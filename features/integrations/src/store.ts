@@ -1,8 +1,8 @@
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { redactSecrets } from '@jini-ai/core';
-import type { SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
+import { redactSecrets, ToolInputError } from '@jini-ai/core';
+import type { ExternalMcpServerRepoPort, SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { VaultError, type VaultMeta } from '@jini-ai/core/contracts/vault';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
@@ -19,6 +19,7 @@ import {
   CredentialInputError, credentialTokenHint, normalizeCredentialToken,
 } from '@jini-ai/platform/secrets/credential-token';
 import { integrationsSchema } from './schema.ts';
+import { mcpHttpSession } from './mcp-http-session.ts';
 import { integrationsWorkspaceId } from './scope.ts';
 
 export { integrationsWorkspaceId } from './scope.ts';
@@ -38,7 +39,35 @@ const ports: HostedMcpStorePorts = {
   settingsLink, reauthRequiredCode: 'EXTERNAL_MCP_REAUTH_REQUIRED',
 };
 
-function openRepository(dataDir: string) {
+export class McpEndpointUnavailable extends ToolInputError {
+  constructor() { super({ message: 'Could not reach the MCP server. Check the URL and that the server accepts anonymous connections.' }); }
+}
+
+function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalMcpServerRepoPort; close: () => void } {
+  const connect = mcpHttpSession(testOrigin);
+  async function verify(url: string | null) {
+    if (!url) throw new ExternalMcpValidationError('Enter the MCP server URL.', 'url');
+    try {
+      // Use Jini's guarded session with no forwarded headers, tokens or tool calls.
+      const session = await connect({ spec: { url, headers: {} }, requestTimeoutMs: 5000 });
+      try { await session.listTools(); } finally { await session.close({}); }
+    } catch { throw new McpEndpointUnavailable(); }
+  }
+  // These are the last ports before Jini's conditional write. By here Jini
+  // has checked the ID, URL, credentials, grants and expected record version.
+  class CheckedRoster extends SqlExternalMcpServerRepo {
+    override async insert(input: Parameters<SqlExternalMcpServerRepo['insert']>[0]) {
+      await verify(input.record.url);
+      return super.insert(input);
+    }
+    override async updateIfVersion(input: Parameters<SqlExternalMcpServerRepo['updateIfVersion']>[0]) {
+      const current = await this.findByServerId(input.record);
+      if (current?.version !== input.expectedVersion) return false;
+      // Revocation, especially switching off a broken server, must still work offline.
+      if (current.url !== input.record.url || (!current.enabled && input.record.enabled)) await verify(input.record.url);
+      return super.updateIfVersion(input);
+    }
+  }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const name = join(dataDir, 'integrations.sqlite');
   const db = new DatabaseSync(name);
@@ -69,13 +98,13 @@ function openRepository(dataDir: string) {
   const vaultRepo = new SqlSecretsVaultRepo({
     kernel: kernel as unknown as ReturnType<typeof sqliteKernel<SecretsVaultDatabase>>,
   });
-  return { repo: new SqlExternalMcpServerRepo({ kernel, vaultRepo,
+  return { repo: new CheckedRoster({ kernel, vaultRepo,
     tables: { servers: 'external_mcp_servers', vault: 'secrets_vault' }, vaultErrors: ports.vaultErrors }),
     close: () => db.close() };
 }
 
-export function openIntegrationsStore(dataDir: string) {
-  const { repo, close } = openRepository(dataDir);
+export function openIntegrationsStore(dataDir: string, testOrigin?: string) {
+  const { repo, close } = openRepository(dataDir, testOrigin);
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_INTEGRATIONS_KEY',
     keyFilePath: join(dataDir, '.jenzi-integrations-key'), hkdfSalt: 'jenzi-integrations-v1',
     allowFileFallback: true, allowFileAutoGenerate: true });
@@ -86,13 +115,19 @@ export function openIntegrationsStore(dataDir: string) {
     list: ({ workspaceId }: { workspaceId: string }) => listExternalMcpServerViews({ workspaceId, deps }),
     configs: () => readEnabledExternalMcpConfigs({ workspaceId: integrationsWorkspaceId, deps }),
     delete: (input: { serverId: string; workspaceId: string }) => deleteExternalMcpServer({ repo }, input),
-    save(input: SaveExternalMcpServerInput) {
+    async save(input: SaveExternalMcpServerInput) {
       if (input.transport !== 'streamable_http') throw new ExternalMcpValidationError('Enter a remote MCP server URL.', 'transport');
       if ((input.authMode !== undefined && input.authMode !== 'none') || input.env !== undefined ||
           input.accessToken !== undefined || input.accessTokenEnvName !== undefined || input.oauth !== undefined) {
         throw new ExternalMcpValidationError('This version supports servers that do not require sign-in.', 'authMode');
       }
-      return saveExternalMcpServer(deps, { ...input, authMode: 'none' });
+      try { return await saveExternalMcpServer(deps, { ...input, authMode: 'none' }); }
+      catch (error) {
+        if (error instanceof ExternalMcpValidationError && error.field === 'id') {
+          throw new ExternalMcpValidationError('Use 1 to 40 lowercase letters, numbers or hyphens for the ID. Start with a letter or number.', 'id');
+        }
+        throw error;
+      }
     },
   };
 }

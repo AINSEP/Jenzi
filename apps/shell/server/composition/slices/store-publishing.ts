@@ -44,7 +44,7 @@ export function bindStorePublishing(dataDir: string, ownerId: string, fixture: S
 
 export const storeReadiness = {
   name: 'store.fixture_status', sideEffects: 'none' as const,
-  description: 'Read the current mobile app’s synthetic store key readiness. Only the owner can change it in Ship.',
+  description: 'Read the current mobile app’s synthetic store key readiness. Only the owner can change it in app Secrets.',
   inputSchema: { type: 'object' as const, properties: { store: { type: 'string', enum: [...stores] } },
     required: ['store'], additionalProperties: false },
 };

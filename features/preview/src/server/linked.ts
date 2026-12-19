@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
 import { parseAst } from 'vite';
+import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { dependenciesInstalled, exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -25,7 +26,7 @@ function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedE
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
   return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
-const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$`;
+const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|css|json|svg)$`;
 export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
   /** Pinned files that no longer exist in the template are checked by digest. */
@@ -41,11 +42,20 @@ const faces: LinkedLayout = {
   source: new RegExp(String.raw`^(?:(?:web|mobile)\/src\/|core\/)` + sourceFile),
   // Owner 12-10: 7fc3d8f (before @expo/ui and expo/types) and c4cc14e (without lucide-react).
   earlierDigests: {
-    'package.json': ['d571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055', 'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2'],
+    'package.json': [
+      'd571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055',
+      'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2',
+      '467c5e35bce88fdb5bdde5ba52d87932d7229b36369649d36583927341e028e1', // e467e8f, before Jini UI 0.7.20
+      '578e7e0c78dee3ca195b8c17b3ddab517ce2936509c46086719ecaffb5cdb76d', // 5b13100, before Jini UI 0.7.21
+      'e1a6d12592ea63eeaf603698e330f42d9c56a2d80c4ee099c37de538f827897e', // 2966482, before starter code checks
+    ],
     'package-lock.json': [
       '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
       '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae',
       '1e2918c3ed9ed42e1f98885436ea81acf3cecd383ebbfab7e304711c8eec0bde', // 1bf12ba, before Jini 0.7.16
+      '911f2deaf09fb877ba1b84eccc0ae0f13bd3f2cd60d91f00557e8055f725a116', // e467e8f, before Jini UI 0.7.20
+      'c8d28695912b2fd811f7571ab24308dbccb106aecadad5752b0abef3e76974f0', // 5b13100, before Jini UI 0.7.21
+      '44d792e65f0ed8b010cf13bafbf7ebcad5818dd3e425529f683f5937735fca7d', // 2966482, before starter code checks
     ],
     'mobile/tsconfig.json': ['ebb8bb87d59e749d6d48a41715332d93d85ac35fefd9554f8d051a8bd23b9d90'],
   },
@@ -67,7 +77,6 @@ const legacy: LinkedLayout = {
   source: new RegExp(String.raw`^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)` + sourceFile),
 };
 export const linkedLayouts = { faces, legacy } as const;
-const lucideImport = /['"]lucide-react['"]/;
 
 /** The layout an app's files use. Only apps made before slice 2 have packages/core or apps/. */
 export function linkedLayout(files: Files): LinkedLayout {
@@ -75,7 +84,16 @@ export function linkedLayout(files: Files): LinkedLayout {
 }
 /** An editable source path, in the given layout or in either one. */
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
-  return (layout ? [layout] : [faces, legacy]).some(({ source }) => source.test(path));
+  return (layout ? [layout] : [faces, legacy]).some(({ source, mobile, web }) =>
+    source.test(path) || path === mobile + '/app.json' || path === web + '/index.html');
+}
+/**
+ * The scaffold files a linked preview still requires to match the starter: the package manifests and lockfile, since
+ * they describe the locked starter independently of any packages added to this app's deps/. The other
+ * scaffold files (entry points, app.json, index.html, tsconfig, oxlint) are the app's own to change (owner 2026-12-16).
+ */
+export function linkedLockedFiles({ pinned }: Pick<LinkedLayout, 'pinned'>) {
+  return pinned.filter((path) => /(?:^|\/)package(?:-lock)?\.json$/.test(path));
 }
 export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
 
@@ -105,6 +123,30 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
  * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
  * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
  */
+/**
+ * The first stylesheet target that would leave the app, or undefined. CSS may @import packages and its own files and
+ * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
+ * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
+ */
+export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
+  const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
+  for (const [path, source] of Object.entries(files)) {
+    if (!path.endsWith('.css')) continue;
+    // Keep quoted URL contents intact while skipping disabled stylesheet rules.
+    const css = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g,
+      part => part.startsWith('/*') ? ' ' : part);
+    for (const [, kind, double, single, bare] of css.matchAll(reference)) {
+      const target = (double ?? single ?? bare ?? '').trim();
+      if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
+      if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
+      // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
+      if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
+      const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
+      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+    }
+  }
+}
+
 export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
   stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
 }) {
@@ -147,17 +189,18 @@ export class InvalidBoardCommand extends Error {
 type BoardRecord<Board> = { token?: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
-async function previewTitleLimit(files: Files): Promise<number> {
+async function previewTitleLimit(files: Files, fallback: number): Promise<number> {
   const logic = linkedLayout(files).core + '/logic.ts';
   const fail = () => new Error(`The linked board needs maxTitleLength exported as an integer literal from 1 to 1000 in ${logic}.`);
   const source = files[logic];
-  if (!source) throw fail();
+  if (!source || !source.includes('maxTitleLength')) return fallback;
   const { code } = await transform(source, { loader: 'ts', format: 'esm' });
   const { body } = parseAst(code);
   const exported = body.some((node) => node.type === 'ExportNamedDeclaration' && !node.source &&
     node.specifiers.some(({ local, exported }) => local.type === 'Identifier' && local.name === 'maxTitleLength' &&
       exported.type === 'Identifier' && exported.name === 'maxTitleLength'));
-  if (exported) for (const node of body) {
+  if (!exported) return fallback;
+  for (const node of body) {
     if (node.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
     for (const { id, init } of node.declarations) {
       if (id.type !== 'Identifier' || id.name !== 'maxTitleLength' || init?.type !== 'Literal' || typeof init.value !== 'number') continue;
@@ -167,9 +210,10 @@ async function previewTitleLimit(files: Files): Promise<number> {
   throw fail();
 }
 
-export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>({ dataDir, shellOrigin, cache, portPlan, listeners, expoVersion, host }: {
+export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>({ dataDir, shellOrigin, cache, portPlan, listeners, expoVersion, host, sharedSdk }: {
   dataDir: string; shellOrigin: string; cache: Cache; portPlan: PreviewPortPlan;
   listeners?: LinkedPreviewListeners; expoVersion: string; host: ExpoHost<Board>;
+  sharedSdk: { installed: () => Promise<boolean>; installApproved: (signal: AbortSignal) => Promise<void> };
 }) {
   const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript } = host;
   const { initialBoard, maxTitleLength, reduceBoard } = linkedBoard;
@@ -192,9 +236,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       && await dependenciesInstalled(modules, await starterDependencies(template))) return modules;
   }
 
-  function installApproved(requestSignal: AbortSignal) {
+  async function installApproved(requestSignal: AbortSignal) {
     const signal = AbortSignal.any([requestSignal, shutdown.signal]);
-    return waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
+    await waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
       if (await installedModules()) return;
       signal.throwIfAborted();
       await mkdir(batch, { recursive: true });
@@ -203,11 +247,14 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
         writeFile(join(batch, path), await readFile(join(template, path)))));
       const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, signal, timeout: 90_000 });
+        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, env: expoInstallEnv(batch), signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
       await writeFile(join(batch, '.installed'), '');
     } });
+    // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
+    // after releasing the starter lock, so the two installs never write into the same tree.
+    await sharedSdk.installApproved(signal);
   }
 
   function boardFor(id: string) {
@@ -285,7 +332,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
 
   async function listen(exact = listeners) {
     let staticOrigin: string | undefined;
-    const api = await portPlan.bind('Board API', async (port) => {
+    const api = await portPlan.bind('Board API', { async start(port) {
       const server = createServer((req, res) => {
         const token = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '')?.[1];
         const record = token && tokens.get(token);
@@ -295,14 +342,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       server.requestTimeout = 10_000;
       await listenTcp(server, port, apiHost);
       return server;
-    }, exact?.apiPort);
+    }, stop: server => new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }) }, exact?.apiPort);
     const apiOrigin = loopbackOrigin(apiHost, api.port);
-    const closeApi = () => new Promise<void>((resolve) => {
-      api.value.close(() => { api.release(); resolve(); });
-      api.value.closeAllConnections();
-    });
     try {
-      const assets = await portPlan.bind('linked web', (port) => {
+      const assets = await portPlan.bind('linked web', { start(port) {
         const origin = loopbackOrigin(staticHost, port);
         return serveStatic({
           root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
@@ -311,27 +357,33 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
               let segments: string[] = [];
               try { segments = decodeURIComponent((req.url ?? '').split('?')[0]).split('/'); } catch { /* Not an export path. */ }
               const [, id, hash, ...asset] = segments;
-              if (!segments[0] && asset.length && published.has(id + '/' + hash) &&
-                !asset.some(part => part === '.' || part === '..' || part === linkedBindingFile || /[\\\u0000]/.test(part))) next();
-              else res.writeHead(404).end();
+              if (segments[0] || !id || !asset.length || !published.has(id + '/' + hash) ||
+                asset.some(part => part === '.' || part === '..' || part === linkedBindingFile || /[\\\u0000]/.test(part))) {
+                res.writeHead(404).end();
+                return;
+              }
+              // Vite serves all apps from this listener. Only this published
+              // export may use its own currently managed server alongside Board.
+              const room = host.serverOrigin?.(id);
+              res.setHeader('Cache-Control', 'no-store');
+              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
+                + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
+                + "; connect-src " + apiOrigin + (room ? ' ' + room : '') + "; img-src data: " + origin + "; font-src data: " + origin
+                + "; base-uri 'none'; form-action 'none'");
+              next();
             });
           } }],
           preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
-            // Let React submit handlers run. form-action still prevents a network form submission.
-            'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
-              + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
-              + "; connect-src " + apiOrigin + "; img-src data: " + origin + "; font-src data: " + origin
-              + "; base-uri 'none'; form-action 'none'",
             'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
           } },
         });
-      }, exact?.staticPort);
+      }, stop: server => server.close() }, exact?.staticPort);
       staticOrigin = loopbackOrigin(staticHost, assets.port);
       return { staticOrigin, apiOrigin, listeners: { staticHost, apiHost, staticPort: assets.port, apiPort: api.port }, async close() {
-        await Promise.allSettled([closeApi(), assets.value.close().finally(assets.release)]);
+        await Promise.allSettled([api.stop(), assets.stop()]);
       } };
     } catch (error) {
-      await closeApi();
+      await api.stop();
       throw error;
     }
   }
@@ -398,8 +450,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function assertPinned(files: Files) {
-    const { pinned, pinnedDigests, earlierDigests } = linkedLayout(files);
-    const required = await Promise.all(pinned.map(async (path) => {
+    const layout = linkedLayout(files);
+    const { pinnedDigests, earlierDigests } = layout;
+    const required = await Promise.all(linkedLockedFiles(layout).map(async (path) => {
       const file = files[path];
       if (file === undefined) return false;
       const digest = () => createHash('sha256').update(file).digest('hex');
@@ -407,33 +460,22 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       if (expected) return digest() === expected;
       return file === await readFile(join(template, path), 'utf8') || Boolean(earlierDigests?.[path]?.includes(digest()));
     }));
-    if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
+    if (required.includes(false)) throw new Error('This linked preview builds with the starter\'s packages, so its package.json and package-lock.json must match the starter. Restore those files before building.');
   }
 
-  /** The phone face runs from the approved Expo download. */
+  /** Web builds and captures only need the locked starter, even while Phone needs setup. */
   async function sdkModules() {
     const modules = await installedModules();
     if (!modules) throw new ExpoSetupRequired();
     return modules;
   }
 
-  /**
-   * The Web face builds from Jenzi's own React, react-dom and @jini-ai/ui (one React, Expo's), so it never waits
-   * for the phone's download. lucide-react comes only with the download (Both apps made before c4cc14e import it),
-   * so a web face that imports it builds from there.
-   */
-  async function webModules(files: Files, layout: LinkedLayout) {
-    await assertPinned(files);
-    const usesLucide = Object.entries(files).some(([path, source]) =>
-      (path.startsWith(layout.web + '/src/') || path.startsWith(layout.core + '/')) && lucideImport.test(source));
-    return usesLucide ? { modules: await sdkModules(), extraImports: 'lucide-react' } : { modules: host.linkedWebModules, extraImports: '' };
-  }
-
   async function phone(id: string, files: Files) {
     await assertPinned(files);
     const modules = await sdkModules();
+    if (!await sharedSdk.installed()) throw new ExpoSetupRequired();
     // The QR serves a source snapshot, even if the desktop has not published that revision.
-    const titleLimit = await previewTitleLimit(files);
+    const titleLimit = await previewTitleLimit(files, maxTitleLength);
     const record = boardFor(id);
     const layout = linkedLayout(files);
     return { modules, metroConfig: linkedMetroConfig(layout), mobile: layout.mobile,
@@ -443,23 +485,23 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     };
   }
 
-  async function render(id: string, files: Files, signal: AbortSignal) {
+  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string> }) {
     const layout = linkedLayout(files);
-    const { modules, extraImports } = await webModules(files, layout);
-    if (Object.entries(files).some(([path, source]) => path.endsWith('.css') && /(?:@import|url\s*\()/i.test(source))) {
-      throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
-    }
+    await assertPinned(files);
+    const escape = linkedCssEscape(files);
+    if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
       throw restoredEndpoints ? new Error(conflict) : error;
     }));
     const board = boardFor(id);
-    const titleLimit = await previewTitleLimit(files);
+    const titleLimit = await previewTitleLimit(files, maxTitleLength);
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
     const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
+    // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -481,12 +523,27 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     // Rollup resolves HTML entry paths through symlinks. Give the builder a canonical root.
     const stage = await realpath(await mkdtemp(join(dir, 'candidate-')));
     try {
-      await symlink(modules, join(stage, 'node_modules'), 'dir');
+      await symlink(host.linkedWebModules, join(stage, 'node_modules'), 'dir');
       await Promise.all(webSources.map(async ([path, content]) => {
         const dest = join(stage, path);
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
+      // Overlay only validated direct pins under web/ and core/. Never write into the
+      // starter or the shared shell node_modules. Both roots must see the same packages.
+      const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));
+      if (!overlay.has('lucide-react')) {
+        const starter = await installedModules();
+        if (starter) overlay.set('lucide-react', join(starter, 'lucide-react'));
+      }
+      for (const [name, path] of overlay) {
+        for (const root of [layout.web, layout.core]) {
+          const dest = join(stage, root, 'node_modules', name);
+          await mkdir(dirname(dest), { recursive: true });
+          await symlink(path, dest, 'dir');
+        }
+      }
+      const extraImports = [...overlay.keys()].join(',');
       const web = join(stage, 'web-dist');
       const result = await execFileBuffered(process.execPath, linkedWebBuildArgs({ stage, outDir: web, base: '/' + key + '/', api,
         previewErrorScript, web: layout.web, core: layout.core, extraImports }), {
@@ -495,6 +552,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         } });
       signal.throwIfAborted();
       if (!result.ok) {
+        if (result.code === starterRequiredExit) throw new ExpoSetupRequired();
         const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
         const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError|cannot import/.test(item));
         throw new Error('Web build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));
@@ -515,7 +573,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, reconcile, phone, board, revoke, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, reconcile, phone, board, revoke, installApproved, sdkModules,
+    installed: async () => Boolean(await installedModules()) && sharedSdk.installed(), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };

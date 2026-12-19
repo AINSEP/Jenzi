@@ -3,6 +3,7 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, mock, test } from 'node:test';
 import { META_TOOLS } from '@jini-ai/mcp';
+import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import * as catalogs from '@jini-ai/registry/tool-catalog-builder';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -127,7 +128,10 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
     else {
       const rows = data(agents).agents;
-      assert.deepEqual(rows.map(({ id }) => id).sort(), ['antigravity', 'claude', 'codex']);
+      const registered = AGENT_DEFS.filter(({ id }) => id !== 'opencode').map(({ id, name }) => ({ id, name }));
+      assert.deepEqual(rows, registered);
+      assert.ok(rows.some(({ id }) => id === 'hermes'));
+      assert.ok(!rows.some(({ id }) => id === 'opencode'));
       assert.ok(rows.every(row => Object.keys(row).sort().join() === 'id,name' && typeof row.name === 'string'),
         'list_agents must return only static Jini registration data');
       proveTool(t, 'list_agents', name);
@@ -207,6 +211,7 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
   const requests = [
     ['workspace.read', 'read the project source code'],
     ['workspace.rename_app', 'rename this app'],
+    ['workspace.add_package', 'Add a Preview dependency to this Linked app'],
     ['shipping.connect', 'connect GitHub source control'],
     ['shipping.publish_plan', 'Publish this app at a public URL'],
   ];
@@ -220,7 +225,6 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
   }
   for (const [prompt, reason] of [
     ['Open a PR with these changes', 'shipping.push only updates the saved default branch'],
-    ['Add a Preview dependency to this Linked app', 'workspace.add_package is React-only'],
   ]) {
     const { results: [result] } = await f.turn([query(prompt)], id);
     t.diagnostic('User request has no tool: ' + JSON.stringify({ prompt, reason, topThree: data(result).slice(0, 3).map(row => row.id) }));

@@ -1,10 +1,15 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
+import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
+import { expoDependencies } from './starter.ts';
+import { appNpmEnv } from './app-task-stage.ts';
+import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
-const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+// npm permits mixed-case names for existing registry packages.
+const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i;
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const validName = (name: unknown): name is string => typeof name === 'string' && name.length <= 214
   && name.trim() === name && registryName.test(name);
@@ -14,13 +19,55 @@ const validVersion = (version: unknown): version is string => {
   return Boolean(match && !match[1]?.split('.').some(part => /^0\d+$/.test(part)));
 };
 
+// What npm resolves from the registry: an exact version, a range (^1.2.0, >=2 <3, 1.x) or a dist-tag (latest).
+// Never a URL, git, file: or npm: alias, so the approved-registry lockfile check below still covers every install.
+const registrySpec = /^[\w.*^~<>=|+ -]+$/;
+const validSpec = (version: unknown): version is string => typeof version === 'string' && version.length > 0
+  && version.trim() === version && registrySpec.test(version);
+
+/** workspace.add_package input. npm resolves the version (or Expo's SDK range, or latest) and Jenzi saves the exact pin. */
+export function packageRequest({ name, version }: Record<string, unknown>): { name: string; version: string | undefined } {
+  if (!validName(name)) throw new ToolInputNormalizationError({ message: 'Provide an npm registry package name, not a URL or a path.' });
+  if (version !== undefined && version !== '' && !validSpec(version)) {
+    throw new ToolInputNormalizationError({ message: 'Provide a registry version: exact (1.2.3), a range (^1.2.0) or a tag (latest), or leave version out.' });
+  }
+  return { name, version: version || undefined };
+}
+
+export type PackageRequest = ReturnType<typeof packageRequest>;
+export type PackageChange = { action: 'add'; requests: readonly PackageRequest[] }
+  | { action: 'update' | 'remove'; requests: readonly [PackageRequest] };
+
+/** Approval choices identify packages by name, so every offered name must identify one spec. */
+export function packageRequests(input: Record<string, unknown>): PackageRequest[] {
+  if (!Object.hasOwn(input, 'packages')) return [packageRequest(input)];
+  if (Object.hasOwn(input, 'name') || Object.hasOwn(input, 'version') || !Array.isArray(input.packages) || !input.packages.length) {
+    throw new ToolInputNormalizationError({ message: 'Provide one nonempty packages list or a single name and optional version.' });
+  }
+  const names = new Set<string>();
+  return input.packages.map(item => {
+    if (!record(item) || Object.keys(item).some(key => key !== 'name' && key !== 'version')) {
+      throw new ToolInputNormalizationError({ message: 'Each package needs a name and optional version only.' });
+    }
+    const request = packageRequest(item);
+    if (names.has(request.name)) throw new ToolInputNormalizationError({ message: 'Request each package name only once.' });
+    names.add(request.name);
+    return request;
+  });
+}
+
+/** Why this app cannot add this package, or undefined. Only real conflicts: a phone app keeps the SDK's single React and Expo. */
+export function packageRefusal(name: string, app: { platform: string; faces: { web: boolean; mobile: boolean } }) {
+  if (app.faces.mobile && Object.hasOwn(expoDependencies, name)) return `${name} comes with the Expo SDK. Import it directly.`;
+}
+
 export function packagePin({ name, version }: Record<string, unknown>) {
   if (!validName(name)) throw new ToolInputNormalizationError({ message: 'Provide an npm registry package name, not a URL or a path.' });
   if (!validVersion(version)) throw new ToolInputNormalizationError({ message: 'Provide an exact semver version, for example 1.2.3.' });
   return { name, version };
 }
 
-export function packageRegistry(value = process.env.JENZI_NPM_REGISTRY ?? 'https://registry.npmjs.org/') {
+export function packageRegistry(value = 'https://registry.npmjs.org/') {
   let url: URL | undefined;
   try { url = new URL(value); } catch { /* Report a fixed input error below. */ }
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -54,6 +101,12 @@ export async function dependencyPins(directory: string) {
   }));
 }
 
+/** Updates and removals are limited to direct, app-managed pins. A stale manifest cannot grant ownership of SDK packages. */
+export function packageEditRefusal(name: string, pins: Record<string, string>, shared?: Readonly<Record<string, string>>) {
+  if (shared && Object.hasOwn(shared, name)) return name + ' is managed by the shared Expo SDK.';
+  if (!Object.hasOwn(pins, name)) return name + ' is not a direct package of this app. Check workspace.list_packages.';
+}
+
 export async function dependencyNames(directory: string) {
   return new Set(Object.entries(await installedDependencies(directory)).filter(([name, version]) => validName(name) && validVersion(version)).map(([name]) => name));
 }
@@ -62,50 +115,94 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-async function verifyPackageLock(staging: string, name: string, registry: string) {
-  const lock: unknown = await readFile(join(staging, 'package-lock.json'), 'utf8')
-    .then(text => JSON.parse(text)).catch(() => undefined);
-  if (!record(lock) || !record(lock.packages) || !Object.hasOwn(lock.packages, 'node_modules/' + name)) {
-    throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
-  }
-  const packages = lock.packages;
-  const approved = new URL(registry);
-  const prefix = approved.pathname.endsWith('/') ? approved.pathname : approved.pathname + '/';
-  function check(path: string, entry: unknown, allowUnresolved = false) {
-    if (record(entry) && !entry.link) {
-      if (entry.resolved === undefined && allowUnresolved) return;
-      if (typeof entry.resolved === 'string' && /^https?:\/\//i.test(entry.resolved)) {
-        const url = URL.parse(entry.resolved);
-        // Match on a directory boundary after URL dot-segment normalization.
-        // Under a scoped registry reject encoded separators (including nested
-        // encodings) rather than assuming how the registry routes them.
-        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash &&
-            url.pathname.startsWith(prefix) && (prefix === '/' || !/%(?:2f|5c|25)/i.test(url.pathname))) return;
+/** Project reviewed direct pins onto existing app manifests. Private backups
+ * fill older missing pins without replacing owner scripts or package metadata. */
+export function manifestPatch(files: Record<string, string>, edits: Record<string, string | undefined>, mobile: boolean, missingOnly = false) {
+  const patch: Record<string, string> = {};
+  const paths = mobile ? ['package.json', 'mobile/package.json'] : ['package.json'];
+  for (const path of paths) {
+    const original = files[path];
+    if (original === undefined) continue;
+    const invalid = () => new ToolInputError({ message: 'Check the manifest and dependencies in ' + path + ' before changing packages.' });
+    let manifest: unknown;
+    try { manifest = JSON.parse(original); } catch { throw invalid(); }
+    if (!record(manifest)) throw invalid();
+    const current = manifest.dependencies;
+    if (current !== undefined && !record(current)) throw invalid();
+    const dependencies: Record<string, unknown> = { ...current };
+    let changed = false;
+    for (const [name, version] of Object.entries(edits)) {
+      if (missingOnly && Object.hasOwn(dependencies, name)) continue;
+      if (version === undefined) {
+        if (!Object.hasOwn(dependencies, name)) continue;
+        delete dependencies[name];
+      } else {
+        if (dependencies[name] === version) continue;
+        dependencies[name] = version;
       }
+      changed = true;
     }
-    throw new ToolInputError({ message: 'Lockfile entry ' + JSON.stringify(path).slice(0, 240) +
-      ' must resolve to a tarball under the approved registry ' + approved.href + '. Git, local paths, links and URLs outside this registry are not allowed.' });
-  }
-  for (const [path, entry] of Object.entries(packages)) {
-    const parent = path.lastIndexOf('/node_modules/');
-    // Bundles with no URL are already inside the parent package's tarball.
-    const bundled = record(entry) && entry.inBundle === true && parent > 0 && Object.hasOwn(packages, path.slice(0, parent));
-    check(path, entry, path === '' || bundled);
-  }
-  // v2 lockfiles also carry a legacy dependency tree. Verify its URLs too.
-  const legacy = record(lock.dependencies) ? Object.entries(lock.dependencies) : [];
-  while (legacy.length) {
-    const [path, entry] = legacy.pop()!;
-    check(path, entry, true);
-    if (record(entry) && record(entry.dependencies)) {
-      for (const child of Object.entries(entry.dependencies)) legacy.push(child);
+    if (changed) {
+      if (Object.keys(dependencies).length) manifest.dependencies = dependencies;
+      else delete manifest.dependencies;
+      patch[path] = JSON.stringify(manifest, null, 2) + '\n';
     }
   }
+  return patch;
+}
+
+function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = []) {
+  const result = verifyPackageLock({ lockfileText, allowedRegistries: [registry] },
+    { requiredPackages: requests.map(({ name }) => name) });
+  if (result.ok) return;
+  if (result.reason === 'unapproved-resolution') {
+    throw new ToolInputError({ message: 'Lockfile entry ' + result.entry +
+      ' must resolve to a tarball under the approved registry ' + new URL(registry).href +
+      '. Git, local paths, links and URLs outside this registry are not allowed.' });
+  }
+  throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+}
+
+/** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */
+async function verifyDirectPins(staging: string, before: Record<string, string>, packages: Record<string, unknown>,
+  local: readonly PackageRequest[], remove: boolean) {
+  const direct = await dependencyPins(staging);
+  const root = packages[''];
+  const locked = record(root) && record(root.dependencies) ? root.dependencies : {};
+  const expected = new Set(Object.keys(before));
+  for (const { name } of local) {
+    if (remove) expected.delete(name);
+    else expected.add(name);
+  }
+  if (expected.size !== Object.keys(direct).length || expected.size !== Object.keys(locked).length) {
+    throw new ToolInputError({ message: 'npm changed the set of direct packages beyond the approved request.' });
+  }
+  for (const name of expected) {
+    const version = direct[name];
+    const entry = packages['node_modules/' + name];
+    const request = local.find(pkg => pkg.name === name);
+    const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
+    if (!Object.hasOwn(direct, name) || locked[name] !== version || !record(entry) || entry.version !== version ||
+        installed.name !== name || installed.version !== version ||
+        (request ? validVersion(request.version) && request.version !== version : before[name] !== version)) {
+      throw new ToolInputError({ message: 'npm did not install the exact approved version of ' + name + '.' });
+    }
+  }
+  return direct;
 }
 
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
-export function installPackage(app: string, { name, version }: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+export function changePackages(app: string, change: PackageChange, registry: string, signal: AbortSignal,
+  shared: Readonly<Record<string, string>> | undefined,
+  savePins: (changes: Record<string, string | undefined>) => Promise<void>): Promise<{ name: string; version: string; shared?: true }[]> {
+  signal.throwIfAborted();
+  const { requests, action } = change;
+  const remove = action === 'remove';
+  const local = requests.filter(({ name }) => !shared || !Object.hasOwn(shared, name));
+  const pins = (versions: Record<string, string>) => requests.map(({ name }) => shared && Object.hasOwn(shared, name)
+    ? { name, version: shared[name], shared: true as const } : { name, version: versions[name] });
+  if (!local.length && action === 'add') return Promise.resolve(pins({}));
   const live = join(app, 'deps');
   const staging = live + '.tmp';
   const previous = live + '.previous';
@@ -119,36 +216,55 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
     await rm(staging, { recursive: true, force: true });
     await mkdir(staging);
     try {
-      await writeFile(join(staging, 'package.json'), manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true }));
+      const source = manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true });
+      await writeFile(join(staging, 'package.json'), shared ? appManifest(source, shared) : source);
+      const before = await dependencyPins(staging);
+      if (action !== 'add') {
+        const refusal = packageEditRefusal(requests[0].name, before, shared);
+        if (refusal) throw new ToolInputError({ message: refusal });
+      }
       const lock = await readIfPresent(join(live, 'package-lock.json'));
-      if (lock !== undefined) await writeFile(join(staging, 'package-lock.json'), lock);
-      const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
+      if (lock !== undefined) {
+        const retained = shared ? appLock(lock, shared).text : lock;
+        // An older lock can refer to another registry. Check it before npm follows any saved URLs.
+        verifyRegistryLock(retained, registry);
+        await writeFile(join(staging, 'package-lock.json'), retained);
+      }
       const result = await execFileBuffered('npm', [
-        'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
+        remove ? 'uninstall' : 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
-        '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'), '--', name + '@' + version,
-      ], { cwd: staging, env, signal, timeout: 90_000 });
+        '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
+        '--', ...local.map(({ name, version }) => remove ? name : name + '@' + (version ?? 'latest')),
+      ], { cwd: staging, env: appNpmEnv(staging), signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
-        throw new ToolInputError({ message: 'Could not install the preview package. ' + detail });
+        throw new ToolInputError({ message: 'Could not ' + (remove ? 'remove' : 'install') + ' the preview package. ' + detail });
       }
-      await verifyPackageLock(staging, name, registry);
-      const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
-      const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
-      if (saved.dependencies?.[name] !== version || installed.version !== version) {
-        throw new ToolInputError({ message: 'npm did not install the exact approved version.' });
-      }
+      // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
+      const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
+      verifyRegistryLock(verified, registry, remove ? [] : local);
+      const { packages } = JSON.parse(verified) as { packages: Record<string, unknown> };
+      if (shared) await removeSharedPackages(staging, verified, shared);
+      const direct = await verifyDirectPins(staging, before, packages, local, remove);
       await rm(join(staging, '.npm-cache'), { recursive: true, force: true });
       await rm(previous, { recursive: true, force: true });
       signal.throwIfAborted();
       if (manifest !== undefined) await rename(live, previous);
-      try { await rename(staging, live); }
-      catch (error) {
+      let swapped = false;
+      try {
+        await rename(staging, live);
+        swapped = true;
+        // Keep the prior tree until the reviewed source revision has committed.
+        // An editor can race npm even while the in-process writer is reserved.
+        await savePins(Object.fromEntries(local.map(({ name }) => [name, remove ? undefined : direct[name]])));
+      } catch (error) {
+        if (swapped) await rename(live, staging);
         if (manifest !== undefined) await rename(previous, live);
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});
+      return pins(remove ? before : direct);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

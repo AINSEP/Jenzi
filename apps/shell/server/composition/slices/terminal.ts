@@ -20,5 +20,13 @@ export function bindWorkspaceTerminal({ origin, projectRoot, reporter }: { origi
     },
   } });
   for (const route of routes) dispatcher.server.route(route);
-  return { handle: dispatcher.handle, close };
+  function watch(id: string, lastEventId: number, send: (value: unknown, cursor: number) => void) {
+    const sink: Parameters<typeof manager.attach>[0]['sink'] = {
+      send(event, data, cursor) { send({ event, data }, cursor); },
+      end() { /* An exiting PTY already sent its exit event. */ },
+    };
+    const result = manager.attach({ principal: operator, id, lastEventId, sink });
+    return () => { if (result === 'attached') manager.detach({ id, sink }); };
+  }
+  return { handle: dispatcher.handle, watch, close };
 }

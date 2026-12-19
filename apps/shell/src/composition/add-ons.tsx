@@ -4,7 +4,7 @@ import { AgentPluginsPage } from './slices/agent-plugins';
 import { PluginsPanel } from './slices/plugins';
 
 export type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
-export type { PluginSummary } from '@jenzi/plugins';
+export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
 
 const Skills = lazy(() => import('./slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
 const Integrations = lazy(() => import('./slices/integrations').then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
@@ -24,7 +24,7 @@ export function buildAddOnPanels({ focusedPlugin, onRefresh, loadingLabel }: {
       nav: { label: 'Skills', group, order: 42 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Skills /></Suspense> },
     { id: 'integrations', description: 'Manage remote MCP servers and their tool access',
-      nav: { label: 'Integrations', group, order: 43, soon: true, soonPreviewable: true },
+      nav: { label: 'Integrations', group, order: 43 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Integrations /></Suspense> },
   ];
 }

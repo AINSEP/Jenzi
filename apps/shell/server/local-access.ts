@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { confirm, execute, InMemoryTokenStore, plan, type GatewayDeps } from '@jini-ai/core/gated-mutations';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { createPluginAssetMounts } from './plugin-assets.ts';
 
 type Mode = 'open' | 'locked';
 type AskOwner = (card: { title: string; description: string; binding: Record<string, string> }) => Promise<'confirm' | 'deny'>;
 type Access = { mode: Mode };
 export interface LocalAccessPolicy {
+  pluginAssets: Pick<ReturnType<typeof createPluginAssetMounts>, 'forPlugin' | 'revoke'>;
   get(): Access;
   set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
   admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean };
@@ -28,7 +30,7 @@ function jsonRequired(request: IncomingMessage, path: string) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) return false;
   // Attachments and design uploads stream binary data. Bodyless operations
   // (e.g. deleting a credential) have no JSON document to decode.
-  if (path === '/api/attachments' || path === '/api/design/asset' || path === '/api/design/capture') return false;
+  if (path === '/api/attachments' || path === '/api/design/asset' || path === '/api/design/capture' || path === '/api/design/preview-shot') return false;
   return path === '/api/tools/call' || !!request.headers['transfer-encoding'] || Number(request.headers['content-length']) > 0;
 }
 
@@ -45,6 +47,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
   });
   let mode: Mode = exists ? 'locked' : 'open';
   const launcherKey = secret();
+  const pluginAssets = createPluginAssetMounts();
   const cookieName = 'jenzi_session_' + port;
   let cookie = secret();
   let mcpToken = secret();
@@ -60,6 +63,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       if (next === 'locked') await writeJsonFileAtomicAsync({ filePath, data: { mode: next } }, { mode: 0o600 });
       else await unlink(filePath);
       revision = randomUUID();
+      pluginAssets.reset();
       cookie = secret();
       mcpToken = secret();
       mode = next;
@@ -98,7 +102,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
   }
 
   return {
-    get, set,
+    get, set, pluginAssets,
     sessionHeaders: () => ({ 'x-jenzi-session': launcherKey }),
     ownerSession(response) {
       response.setHeader('Cache-Control', 'no-store');
@@ -114,8 +118,8 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       const path = (request.url ?? '').split('?', 1)[0]!;
       // A plugin surface is a sandboxed frame with an opaque origin, so its module
       // loads arrive cross-site with Origin: null even though the shell hosts them.
-      // Admit only that opaque origin, only for static asset GETs; a real foreign
-      // origin is still refused, and the lock check below still applies.
+      // The host and lock checks still apply. A signed-in frame can also load
+      // its declared modules with a short-lived, per-surface mount.
       const opaqueAsset = request.method === 'GET' && path.startsWith('/api/plugin-assets/') && headers.origin === 'null';
       if (headers.host !== host || (!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
           (!opaqueAsset && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
@@ -128,6 +132,16 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
         const remaining = cookies.filter(part => !/^jenzi_session_\d+=/.test(part));
         if (remaining.length) headers.cookie = remaining.join('; ');
         else delete headers.cookie;
+      }
+      if (path.startsWith('/api/plugin-assets/~')) {
+        if (upgrade || request.method !== 'GET' || headers.authorization !== undefined) return { status: 403, launcher: false };
+        const frame = (browser || launcher) && site === 'same-origin' && headers['sec-fetch-dest'] === 'iframe';
+        const script = opaqueAsset && headers['sec-fetch-dest'] === 'script' && headers['sec-fetch-mode'] === 'cors';
+        const asset = frame || script ? pluginAssets.resolve(path, frame ? 'entry' : 'module') : undefined;
+        if (!asset) return { status: 403, launcher: false };
+        // Strip the nonce before routing, logging or decoding any path segments.
+        request.url = asset;
+        return { status: 200, launcher: false };
       }
       // Scoped evals must exercise the delegated bridge. A local CLI can forge the
       // browser headers, so keep this launch constraint independent of user settings.

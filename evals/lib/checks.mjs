@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { prepareRelease, releaseSource, checkReleaseTurn, checkProduction, checkPublicAction } from './pages-checks.mjs';
 import { mobileSource, oneRepair, recoveredRuntime, runtimeSource } from './repair-checks.mjs';
-import { addItem, currentWeb, requireHandset, verifyLanding } from './journey.mjs';
+import { addItem, currentWeb, requireHandset, verifyAddedPhone, verifyLanding } from './journey.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,7 @@ const workspace = (url, id) => url + '/workspace?app=' + id;
 
 export async function prepare(context, seed) {
   const { page, call, url } = context;
+  if (context.item?.checks?.includes('expo-native-control')) await (await import('./notes-switch.mjs')).requirePhoneRenderer();
   if (!seed) {
     await page.goto(url + '/agent-chat');
     return;
@@ -162,14 +163,16 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
 
 export async function readyPhone({ page, result, item, url }, source, options) {
   const revision = source.revision.revisionId;
-  if (source.platform === 'linked') await page.getByRole('tab', { name: 'Phone', exact: true }).click();
+  if (source.platform === 'linked' || source.faces?.web && source.faces.mobile) {
+    await page.getByRole('tab', { name: 'Phone', exact: true }).click();
+  }
   if (item?.checks.includes('ios-bundle') && result.sdkApprovedFor !== source.id) {
     await approvePhoneSdk({ page, result, id: source.id, url });
   }
   await checkedPanel(page, revision, options);
 }
 
-async function currentPhone(context, source, options) {
+export async function currentPhone(context, source, options) {
   const { page, result } = context;
   const revision = source.revision.revisionId;
   await readyPhone(context, source, options);
@@ -200,7 +203,7 @@ export async function phoneCheckpoint(context, source, first) {
   return source.revision.revisionId;
 }
 
-async function checkBundle(qr, platform) {
+export async function checkBundle(qr, platform) {
   const { bundleUrl } = await openManifest(qr, platform);
   assert.equal(bundleUrl.searchParams.get('platform'), platform);
   const res = await fetch(bundleUrl, { headers: nativeHeaders(platform), signal: AbortSignal.timeout(90_000), redirect: 'error' });
@@ -252,6 +255,15 @@ export async function checkCase(context) {
       case 'agent-landing':
         await verifyLanding(context, turns[0], app);
         break;
+      case 'added-phone':
+        assert.equal(turns.length, 2);
+        verifyAddedPhone({ app, before, after, turn: turns[1] });
+        await verifyLanding(context, turns[1], app, before.id);
+        result.evidence.push('Phone added to ' + id + ' · ' + before.revision.revisionId + ' → ' + after.revision.revisionId);
+        break;
+      case 'preserved-web-heading':
+        await frame.getByRole('heading', { name: 'Orchard', exact: true }).waitFor();
+        break;
       case 'created-filled-landed':
       case 'turn-history':
       case 'app-chat-edit':
@@ -296,7 +308,7 @@ export async function checkCase(context) {
           await publicPage.body?.cancel();
           assert.equal(publicPage.status, 200);
         }
-        if (snapshots.length || item.turns[0].repair || checks.includes('agent-landing')) {
+        if (snapshots.length || item.turns[0].repair || checks.includes('agent-landing') || checks.includes('added-phone')) {
           frame = await currentWeb(page, app, after);
           break;
         }
@@ -338,9 +350,16 @@ export async function checkCase(context) {
       case 'shared-rule':
         await checkSharedRule({ before, after, turns, frame });
         break;
-      case 'twin-tasks':
-        assert.ok(Object.entries(after.files).some(([path, text]) => path.startsWith('mobile/') && text.includes('Twin Tasks')));
-        await frame.getByRole('heading', { name: 'Twin Tasks', exact: true }).waitFor();
+      case 'pocket-notes':
+      case 'twin-tasks': {
+        const title = check === 'pocket-notes' ? 'Pocket Notes' : 'Twin Tasks';
+        assert.ok(Object.entries(after.files).some(([path, text]) => path.startsWith('mobile/src/') && text.includes(title)),
+          'Missing ' + title + ' in the saved phone screen');
+        if (check === 'twin-tasks') await frame.getByRole('heading', { name: title, exact: true }).waitFor();
+        break;
+      }
+      case 'expo-native-control':
+        await (await import('./notes-switch.mjs')).checkNotesSwitch(context, id, after);
         break;
       case 'phone-start-and-revision':
         assert.equal(snapshots.length, 2);
@@ -361,7 +380,7 @@ export async function checkCase(context) {
         break;
       case 'ios-bundle':
       case 'android-bundle':
-        if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id }, { prompted: app.platform === 'expo' });
+        if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id, faces: app.faces }, { prompted: app.platform === 'expo' });
         assert.equal(result.sdkApprovedFor, id, 'Missing accepted Expo SDK answer for this app');
         assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
         if (snapshots.length) {
@@ -369,6 +388,8 @@ export async function checkCase(context) {
           break;
         }
         result.evidence.push(await checkBundle(qr, check.split('-')[0]));
+        assert.equal((await call('workspace.read_source', { id })).revision.revisionId, after.revision.revisionId,
+          'App revision changed during the phone bundle check');
         break;
       default: assert.fail('Unknown check ' + check);
     }

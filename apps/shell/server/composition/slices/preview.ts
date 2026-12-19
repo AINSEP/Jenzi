@@ -4,13 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { preview as serveStatic } from 'vite';
 import {
   createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedStarterFiles,
-  compileReactAssets, renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
+  compileReactAssets, expoWebCapture, renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
 import { expoAppFiles, expoDependencies, expoFacesFiles } from '../../starter.ts';
-import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
+import { dependencyNames, dependencyPins, packageNameForImport } from '../../dependencies.ts';
 import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
 import { appFaces, FacesManifestError, appIdPattern, sourceLayout } from '../../../src/shared/contracts.ts';
@@ -18,17 +18,28 @@ import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../exampl
 import type { Board, Command } from '../../../../../examples/linked-task-list/core/types.ts';
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
 
-export { buildCheck, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
+export { buildCheck, coreImportError, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, isCorePlatformImport, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
+export { phonePng } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
+
+/** Phone shots build from the mobile entry, even when an unrelated web face is available. */
+export async function phoneCaptureHtml(expo: ExpoPreviewRuntime<Board>, files: Record<string, string>, screen?: string) {
+  const legacy = sourceLayout(Object.keys(files)) === 'src';
+  const { mobile, core } = linkedLayout(files);
+  return expoWebCapture({ files, modules: await expo.linked.sdkModules(), screen,
+    entry: legacy ? 'src/App.tsx' : mobile + '/src/App.tsx', core: legacy ? 'src/rules/' : core + '/' });
+}
 const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
+const vueRuntime = new URL('../../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
-export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
+export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners,
+  serverOrigin?: (id: string) => string | undefined): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {
     linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
+    ...(serverOrigin && { serverOrigin }),
     isAppId: id => appIdPattern.test(id),
     linkedBoard: { initialBoard, maxTitleLength, reduceBoard: ({ command, ...input }) => reduceBoard({ ...input, command: command as Command }) },
   }, linkedPreview);
@@ -58,8 +69,11 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     linkedPhoneInstalled: () => expo.linked.installed(),
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
-      if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
-      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
+      if (platform === 'linked') {
+        const directory = join(location(id), 'deps');
+        return { preview: null, reservation: await expo.linked.render(id, files, signal, { directory, pins: await dependencyPins(directory) }) };
+      }
+      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime, join(location(id), 'deps')) };
       if (appFaces(platform, files).web) {
         return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))) };
       }
@@ -71,6 +85,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   const cache = createPreviewBuildCache(host, compiler);
   return {
     ...cache,
+    sharedPackages: expo.sharedPackages,
     publicAssets: (id, files) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))),
     staticWeb: (id, files) =>
       renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),

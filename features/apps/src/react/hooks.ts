@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { AppPlatform, AppSummary } from '../contract';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { appDisplayName, type AppPlatform, type AppSummary } from '../contract';
 
 export interface AppsPort {
   list(signal?: AbortSignal): Promise<AppSummary[]>;
@@ -8,12 +8,26 @@ export interface AppsPort {
   remove(id: string): Promise<unknown>;
 }
 
-export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id: string) => void; route: string }) {
+/** The New app button returns focus after Cancel, and the name field opens ready to type. */
+export function useAppsPageControls() {
+  const createButton = useRef<HTMLButtonElement>(null);
+  const prepareNameField = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.maxLength = 80;
+    input.focus();
+  }, []);
+  return { createButton, prepareNameField };
+}
+
+export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (app: AppSummary) => void; route: string }) {
   const [refreshCount, setRefreshCount] = useState(0);
   const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState<string>();
+  const [removal, setRemoval] = useState<AppSummary>();
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  const [savingName, setSavingName] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -38,7 +52,7 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id
       setName('');
       setPlatform('react');
       setShowForm(false);
-      openApp(app.id);
+      openApp(app);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -51,8 +65,27 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id
     refresh();
   }, [port, refresh]);
 
-  async function moveToTrash(id: string) {
-    if (deleting) return;
+  function editName(app?: AppSummary) {
+    setError('');
+    setRenaming(app && { id: app.id, name: app.name });
+  }
+  async function saveName() {
+    if (!renaming || savingName) return;
+    const next = renaming.name.trim();
+    if (!next) return setError('Enter an app name.');
+    setSavingName(true);
+    setError('');
+    try {
+      await rename(renaming.id, next);
+      setRenaming(undefined);
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setSavingName(false); }
+  }
+
+  async function moveToTrash() {
+    if (deleting || !removal) return;
+    const { id } = removal;
+    setRemoval(undefined);
     setDeleting(id);
     setError('');
     try {
@@ -63,5 +96,9 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id
     finally { setDeleting(undefined); }
   }
 
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, deleting, moveToTrash, refresh };
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, deleting, moveToTrash, refresh,
+    renaming, savingName, saveName, editName, changeName: (value: string) => {
+      if (renaming) setRenaming({ id: renaming.id, name: value.slice(0, 80) });
+    },
+    removal, setRemoval, displayName: (app: AppSummary) => appDisplayName(app, apps) };
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkCoverage, coverageAllowances, scopes } from './check-tool-coverage.mjs';
 
@@ -88,4 +89,35 @@ test('the existing baseline and first reviewed bootstrap still enforce shrink-on
     assert.ok(checkCoverage({ ...fixture(), ...result }).failures.includes('Allowlist grew: other'));
   }
   assert.throws(() => allowances({ tracked: [path], files: { [path]: '{' } }), SyntaxError);
+});
+
+test('shard zero still checks source when the mandatory eval harness fails after setup', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
+  const steps = matrix.split(/^      - /m);
+  const harness = steps.find(step => step.includes('evals/lib/test-app.selftest.mjs'));
+  const source = steps.find(step => step.includes('run: bash development/ci/check-source.sh'));
+  assert.match(harness, /if: matrix\.shard == 0$/m);
+  assert.match(source, /if: "!cancelled\(\) && steps\.setup\.outcome == 'success' && matrix\.shard == 0"$/m);
+  for (const step of [harness, source]) assert.doesNotMatch(step, /continue-on-error/);
+});
+
+test('a failed shard still uploads mandatory fixture evidence and runs the strict coverage gate', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
+  assert.match(matrix, /fail-fast: false/);
+  assert.match(matrix, /^        shard: \[0, 1, 2, 3\]$/m);
+  assert.match(matrix, /^        run: node development\/ci\/run-suite\.mjs \$\{\{ matrix\.shard \}\} 4$/m);
+  const upload = matrix.split(/^      - /m).find(step => step.includes('name: fixture-tools-'));
+  assert.match(upload, /if: always\(\)/);
+  assert.match(upload, /path: \.ci\/fixture-tools-\$\{\{ matrix.shard \}\}\/\*\.json/);
+  assert.match(upload, /include-hidden-files: true/);
+  assert.match(upload, /if-no-files-found: error/);
+  const gate = workflow.slice(workflow.indexOf('  tool-coverage:'));
+  assert.match(gate, /needs: test/);
+  // Runs after a failed shard (not on cancel) and, per CI waste rule 2, skips draft PRs.
+  assert.match(gate, /^    if: "!cancelled\(\) && github\.event\.pull_request\.draft != true"$/m);
+  assert.match(gate, /pattern: 'fixture-tools-\*', path: \.ci/);
+  assert.match(gate, /^      - run: node development\/ci\/check-tool-coverage\.mjs \.ci 4$/m);
+  assert.doesNotMatch(gate, /continue-on-error/);
 });

@@ -6,11 +6,13 @@ import { bindMemoryHost } from './composition/desktop/memory-host.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
+import { capturePhone } from './composition/desktop/phone-capture.ts';
+import { renderBrowserPreview } from './composition/desktop/browser-capture.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
-import { routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
+import { createShutdownTracker, decideBeforeQuit, routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
 import { isSessionPath } from './server/browser-session.mjs';
 import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
@@ -24,28 +26,30 @@ const ownerPaths = Object.values(pagePaths);
 
 /** @param {import('./server/port-plan.ts').PortPlan} portPlan */
 function pickCdpPort(portPlan) {
-  const candidates = [...portPlan.candidates('CDP')];
-  if (!candidates.length) throw portPlan.exhausted('CDP');
   // Chromium reads its switch before Electron's ready event. Probe synchronously, then
   // confirm that this desktop owns the chosen listener once the window is up.
   const probe = spawnSync(process.execPath, ['--input-type=module', '--eval', `
-    import { readFileSync } from 'node:fs';
     import { createServer } from 'node:net';
-    const { listenTcp, portInUse } = await import(process.argv[1]);
-    for (const port of JSON.parse(readFileSync(0, 'utf8'))) {
-      const server = createServer();
-      try { await listenTcp(server, port, '127.0.0.1'); }
-      catch (error) { if (portInUse(error)) continue; throw error; }
-      await new Promise(resolve => server.close(resolve));
-      console.log(port);
-      break;
+    const { createPortPlan, listenTcp } = await import(process.argv[1]);
+    const plan = createPortPlan();
+    const server = createServer();
+    const lease = await plan.bind('CDP', {
+      start: port => listenTcp(server, port, '127.0.0.1'),
+      stop: () => new Promise(resolve => server.close(resolve)),
+    }).catch(error => {
+      if (error.message === plan.exhausted('CDP').message) return;
+      throw error;
+    });
+    if (lease) {
+      await lease.stop();
+      console.log(lease.port);
     }
   `, new URL('./server/port-plan.ts', import.meta.url).href], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, input: JSON.stringify(candidates), encoding: 'utf8', timeout: 5_000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 5_000,
   });
   if (probe.status !== 0) throw new Error('Could not check for a free CDP port. Set JENZI_CDP_PORT to a free port or off.');
   const port = Number(probe.stdout.trim());
-  if (!candidates.includes(port)) throw portPlan.exhausted('CDP');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw portPlan.exhausted('CDP');
   return String(port);
 }
 
@@ -65,8 +69,7 @@ function configureCdp(portPlan) {
     throw new Error('JENZI_CDP_PORT must be a port number from 1 to 65534 or off.');
   }
   app.commandLine.appendSwitch(portSwitch, String(Number(port)));
-  portPlan.claim(Number(port));
-  return `http://127.0.0.1:${Number(port)}`;
+  return Number(port);
 }
 
 /** @param {string} url @param {string} targetId */
@@ -101,8 +104,8 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
 
 /** Bind native preview actions to the main frame of the current shell or its own pop-out. */
 /** @param {Awaited<ReturnType<typeof startShell>>} shell
- * @param {{ownerPreload: string, speechPort?: Parameters<typeof bindSpeechHost>[0]['port'], isQuitting: () => boolean}} voice */
-function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
+ * @param {{ownerPreload: string, isQuitting: () => boolean, shutdown: ReturnType<typeof createShutdownTracker>}} options */
+function bindPreviewWindows(shell, { ownerPreload, isQuitting, shutdown }) {
   /** @type {BrowserWindow | undefined} */
   let owner;
   /** @type {{ window: BrowserWindow, appId: string } | undefined} */
@@ -140,7 +143,9 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
     previous?.window.close();
     window.once('closed', () => {
       // A native pop-out close with the owner still open is deliberate. Owner teardown and quit are not.
-      if (!isQuitting() && owner && !owner.isDestroyed()) void shell.closePreviewWindow(previewWindowId).catch(() => {});
+      if (!isQuitting() && owner && !owner.isDestroyed()) {
+        void shutdown.track({ promise: shell.closePreviewWindow(previewWindowId) });
+      }
       if (preview !== entry) return;
       preview = undefined;
       if (!owner || owner.isDestroyed()) return;
@@ -156,6 +161,25 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
     if (!fromOwner(event)) throw new Error('Invalid preview request.');
     return preview?.appId;
   });
+  ipcMain.handle('jenzi:preview:capture-phone', async (event, appId, html, screen) => {
+    const ownerRef = () => fromOwner(event) ? new URL(event.sender.getURL()).searchParams.get('app') : undefined;
+    const ref = ownerRef();
+    if (!ref || typeof appId !== 'string' || !appIdPattern.test(appId)) throw new Error('Invalid phone capture window.');
+    const appRef = ref === appId ? appId : (await shell.readApp(appId).catch(() => undefined))?.slug;
+    const ownsApp = () => ref === appRef && ownerRef() === ref;
+    if (!ownsApp()) throw new Error('Invalid phone capture window.');
+    const png = await capturePhone(html, screen);
+    if (!ownsApp()) throw new Error('The active app changed.');
+    return png;
+  });
+  // The agent's Design screenshot of the preview: real pixels from the window that shows it.
+  ipcMain.handle('jenzi:preview:capture', async (event, rect) => {
+    const mine = isSender(event, owner, (path) => path !== livePreviewRoute) || isSender(event, preview?.window, (path) => path === livePreviewRoute);
+    const [x, y, width, height] = [rect?.x, rect?.y, rect?.width, rect?.height];
+    if (!mine || ![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1 || width > 4000 || height > 4000) throw new Error('Invalid preview request.');
+    const image = await event.sender.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
+    return image.toPNG();
+  });
   ipcMain.handle('jenzi:preview:return', (event) => {
     if (!isSender(event, preview?.window, (path) => path === livePreviewRoute)) throw new Error('Invalid preview request.');
     preview?.window.close();
@@ -163,7 +187,7 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
 
   const ownerContents = () => owner && !owner.isDestroyed() ? owner.webContents : undefined;
   const closeSpeech = bindSpeechHost({ ipcMain, session: session.defaultSession, origin: shell.url, paths: ownerPaths,
-    ownerContents, port: speechPort });
+    ownerContents, port: shell.speechPort });
   const open = () => {
     const window = openWindow({ url: shell.url, title: 'Jenzi', preload: ownerPreload });
     owner = window;
@@ -180,8 +204,10 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
 export async function startDesktop({ speechPort } = {}) {
   app.setName(desktopName);
   if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
-  const portPlan = createPortPlan();
-  const cdpURL = configureCdp(portPlan);
+  const initialPortPlan = createPortPlan();
+  const cdpPort = configureCdp(initialPortPlan);
+  const portPlan = cdpPort === undefined ? initialPortPlan : createPortPlan(undefined, undefined, cdpPort);
+  const cdpURL = cdpPort === undefined ? undefined : `http://127.0.0.1:${cdpPort}`;
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await startupPhase('electron-ready', () => app.whenReady());
   applyDesktopDockIcon({ dock: app.dock });
@@ -191,7 +217,8 @@ export async function startDesktop({ speechPort } = {}) {
   let readPreviews = () => ({ sharedAppIds: [], owned: [] });
   const readMemorySnapshot = bindDesktopMemory(() => readPreviews());
   const shell = await startShell({
-    portPlan, readMemorySnapshot,
+    renderBrowserPreview, speechPort,
+    portPlan, readMemorySnapshot, warmCliInventory: true,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);
@@ -213,9 +240,13 @@ export async function startDesktop({ speechPort } = {}) {
   });
   readPreviews = shell.memoryPreviews;
   let closeBindings = () => {};
-  let quitting = false;
+  const shutdown = createShutdownTracker({});
+  /** @type {Parameters<typeof decideBeforeQuit>[0]['phase']} */
+  let quitPhase = 'idle';
   try {
-    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting: () => quitting });
+    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, {
+      ownerPreload, isQuitting: () => quitPhase !== 'idle', shutdown,
+    });
     closeBindings = closeSpeech;
     const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
       readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });
@@ -225,12 +256,24 @@ export async function startDesktop({ speechPort } = {}) {
     console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
     app.on('window-all-closed', () => app.quit());
-    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
-    app.once('before-quit', (event) => {
+    app.on('before-quit', (event) => {
+      const action = decideBeforeQuit({ phase: quitPhase, nothingToDrain: false });
+      if (action === 'proceed') return;
       event.preventDefault();
-      quitting = true;
+      if (action === 'hold') return;
+      quitPhase = 'draining';
       closeBindings();
-      void shell.close().finally(() => app.quit());
+      void shutdown.track({ promise: shell.close().catch((error) => console.error('Could not close Jenzi shell:', error)) });
+      void shutdown.drain().then(() => {
+        quitPhase = 'drained';
+        app.quit();
+      });
+    });
+    routeQuitSignals({
+      processLike: { on: ({ signal, listener }) => process.on(signal, listener) },
+      quit: () => app.quit(),
+      forceExit: () => app.exit(1),
+      deadlineMs: 15_000,
     });
   } catch (error) {
     closeBindings();

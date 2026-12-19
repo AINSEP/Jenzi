@@ -2,16 +2,51 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import type { VaultContext } from '@jini-ai/core/contracts/vault';
 import { SqlSecretsVaultRepo, type SecretsVaultDatabase } from '@jini-ai/db/secrets-vault';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { AesGcmSecretSealer, EnvOrFileKeyring } from '@jini-ai/platform/secrets';
 import { createVaultMetaParsers, SecretsVaultService } from '@jini-ai/platform/secrets/credential-sets';
-import { endpoint } from './vendor.ts';
+import { endpoint, presets } from './vendor.ts';
 
 export class ExecutionCredentialValidation extends Error {}
 export const workspaceId = 'jenzi-local-profile';
-export const credentialSchema = () => readFileSync(new URL('./credentials-schema.sql', import.meta.url), 'utf8');
+
+/** SQLite cannot widen CHECK in place. Rebuild only the exact prior shape, inside a transaction,
+ * so vault identity, sealed fields and revisions survive without opening any secret. */
+export function ensureCredentialSchema(db: DatabaseSync) {
+  const template = readFileSync(new URL('./credentials-schema.sql', import.meta.url), 'utf8');
+  const ids = presets.map(({ id }) => {
+    if (!/^[a-z0-9_-]+$/.test(id)) throw new Error('Unexpected provider identifier.');
+    return `'${id}'`;
+  });
+  const create = template.replace('__FIXED_PROVIDER_IDS__', ids.join(','));
+  const table = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'secrets_vault'");
+  const current = table.get()?.sql;
+  if (current === undefined) return db.exec(create);
+  // SQLite stores the CREATE statement without the guard, leading comments or final semicolon.
+  const canonical = create.slice(create.indexOf('CREATE TABLE')).replace(' IF NOT EXISTS', '').trim().replace(/;$/, '');
+  if (current === canonical) return;
+  const prior = typeof current === 'string' && current.match(/CHECK\(provider IN \(([^)]+)\)\)/)?.[1];
+  if (!prior || !prior.split(',').every(id => ids.includes(id))
+    || canonical.replace(ids.join(','), prior) !== current
+    || db.prepare("SELECT 1 FROM sqlite_schema WHERE name <> 'secrets_vault' AND instr(lower(sql), 'secrets_vault') > 0").get()) {
+    throw new Error('Cannot safely update the execution credential table.');
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (table.get()?.sql !== current) throw new Error('Execution credentials changed during upgrade.');
+    db.exec('ALTER TABLE secrets_vault RENAME TO previous_execution_credentials');
+    db.exec(create);
+    db.exec('INSERT INTO secrets_vault SELECT * FROM previous_execution_credentials');
+    db.exec('DROP TABLE previous_execution_credentials');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 type CredentialInput = { workspaceId: string; principalId: string; protocol?: unknown; providerId?: unknown;
   baseUrl?: unknown; apiKey?: unknown };

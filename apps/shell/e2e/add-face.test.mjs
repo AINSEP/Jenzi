@@ -5,6 +5,58 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
+test('adding a phone face accepts a real dynamic import of the shared web rule', async t => {
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Dynamic greeting', platform: 'react' });
+  const read = () => f.call('workspace.read_source', { id });
+  const original = {
+    'core/greeting.ts': 'export const greeting = "Shared greeting";',
+    'web/src/App.jsx': "import { greeting } from '../../core/greeting'; export default function App(){ return <h1>{greeting}</h1>; }",
+  };
+  await f.call('workspace.write_files', { id, revision: (await read()).revision, files: original });
+  const path = 'mobile/src/App.tsx';
+  const content = [
+    "import { useState, useEffect } from 'react';",
+    "import { Text } from 'react-native';",
+    'export default function App() {',
+    "  const [title, setTitle] = useState('');",
+    "  useEffect(() => { void import('../../core/greeting').then(m => setTitle(m.greeting)); }, []);",
+    '  return <Text>{title}</Text>;',
+    '}',
+  ].join('\n');
+  const toolId = 'apps.add_face';
+  const { results } = await f.turn([{ toolId, input: { id, face: 'mobile', files: [{ path, content }] } }], id);
+  assert.deepEqual(toolOutput(results[0], toolId).faces, { web: true, mobile: true });
+  const { files } = await read();
+  assert.equal(files[path], content);
+  for (const [file, body] of Object.entries(original)) assert.equal(files[file], body);
+});
+
+test('adding a phone face preserves the owner’s start command and compatible React range', async t => {
+  const f = await actionFixture(t, { sandbox: true });
+  const { id } = await f.call('apps.create', { name: 'Existing web commands', platform: 'react' });
+  const read = () => f.call('workspace.read_source', { id });
+  const web = await f.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    'web/src/App.jsx': 'export default function App(){ return <h1>Existing</h1>; }',
+    'core/rule.ts': 'export const value = 1;',
+  } });
+  const manifest = JSON.parse(web.files['package.json']);
+  manifest.scripts.start = 'vite web --host 127.0.0.1';
+  manifest.scripts.test = 'node --test --test-reporter=spec';
+  manifest.dependencies.react = '^' + manifest.dependencies.react;
+  await writeFile(join(f.profile, id, 'files/package.json'), JSON.stringify(manifest));
+  const before = await read();
+  await f.call('apps.add_face', { id, face: 'mobile' });
+  const after = await read();
+  const next = JSON.parse(after.files['package.json']);
+  assert.equal(next.scripts.start, manifest.scripts.start);
+  assert.equal(next.scripts.test, manifest.scripts.test);
+  assert.equal(next.dependencies.react, manifest.dependencies.react);
+  assert.ok(next.dependencies.expo && after.files['mobile/index.js']);
+  await f.call('apps.remove_added_face', { id, revision: after.revision });
+  assert.deepEqual((await read()).files, before.files);
+});
+
 test('Greeting grows in either direction, keeping its original face and shared code', { timeout: 90_000 }, async t => {
   const f = await actionFixture(t, { sandbox: true });
   for (const platform of ['react', 'expo']) {
@@ -25,7 +77,7 @@ test('Greeting grows in either direction, keeping its original face and shared c
     const tabs = page.getByRole('tablist', { name: 'Preview face' });
     await tabs.getByRole('tab', { name: web ? 'Phone' : 'Web', selected: true }).waitFor();
     await page.locator('.jenzi-app-nav-kind').filter({ hasText: 'Both' }).waitFor();
-    await page.getByRole('link', { name: 'Ship', exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor();
     const after = await f.call('workspace.read_source', { id });
     assert.equal(after.platform, platform);
     assert.equal((await f.call('shipping.download', { id })).revision, after.revision.revisionId);
@@ -68,13 +120,18 @@ test('workspace chat adds a face, sees the SDK gate and edits both roots on the 
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await f.call('apps.create', { name: 'Greeting', platform: 'react' });
   const { revision } = await f.call('workspace.read_source', { id });
-  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';" } });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';", 'core/greeting.ts': "export const greeting = 'Hello';" } });
   const { results } = await f.turn([
-    { toolId: 'apps.add_face', input: { id, face: 'mobile' } },
+    // The tool takes the new face's real screens (built on core/); it no longer saves a placeholder.
+    { toolId: 'apps.add_face', input: { id, face: 'mobile', files: [{ path: 'mobile/src/App.tsx',
+      content: "import { greeting } from '../../core/greeting';\nexport default function App() { return greeting; }" }] } },
     { toolId: 'workspace.phone_qr', input: { action: 'status' } },
     { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } },
   ], id);
   assert.deepEqual(toolOutput(results[0], 'apps.add_face').faces, { web: true, mobile: true });
+  const brief = toolOutput(results[0], 'apps.add_face').guidance;
+  assert.match(brief, /renders real native UI from React/);
+  assert.match(brief, /Before picking any UI component, check/);
   assert.equal(toolOutput(results[1], 'workspace.phone_qr').status, 'sdk-required');
   assert.match(toolOutput(results[2], 'apps.open').route, /phone=1/);
   const grown = await f.call('workspace.read_source', { id });

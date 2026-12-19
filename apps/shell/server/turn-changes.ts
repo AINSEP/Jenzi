@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { changedFiles, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
 import { reverseChanges } from '../src/shared/reverse-changes.ts';
@@ -83,11 +84,13 @@ function noteReceipt(turn: ActiveTurn, path: string, after: string | null, unver
   else turn.observed[path] = after;
 }
 
-function noteShellChanges(turn: ActiveTurn, files: Files) {
-  for (const { path, after } of changedFiles(turn.observed, files)) noteReceipt(turn, path, after, true);
+function noteUnverifiedChanges(turn: ActiveTurn, files: Files) {
+  const changes = changedFiles(turn.observed, files);
+  for (const { path, after } of changes) noteReceipt(turn, path, after, true);
+  return changes.length;
 }
 
-export function createTurnChanges(location: (id: string) => string) {
+export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
   async function list(id: string): Promise<WorkspaceTurn[]> {
@@ -116,22 +119,24 @@ export function createTurnChanges(location: (id: string) => string) {
     if (!group) active.set(id, group = new Set());
     group.add(turn);
     const pending = new Map<string, Pending>();
-    function shellReceipt() {
+    function snapshotReceipt() {
       // A completion-only adapter may emit tool_use after the command ran.
       // Compare with the last source/receipt checkpoint, never claim authorship.
       const files: Files = {};
+      let remaining = maxTreeBytes;
       try {
         for (const key of listSource()) {
           const limit = sourceLimit(key);
-          const content = limit ? fileAtReceipt(cwd, key, limit) : undefined;
+          const content = limit ? fileAtReceipt(cwd, key, Math.min(limit, remaining)) : undefined;
           if (content === undefined) throw new Error('Incomplete shell source snapshot');
+          remaining -= Buffer.byteLength(content);
           files[key] = content;
         }
       } catch {
         turn.untrackedNativeEdit = true;
         return;
       }
-      noteShellChanges(turn, files);
+      return noteUnverifiedChanges(turn, files);
     }
     return { turnId: turn.turnId, observeNativeTool(event: NativeToolEvent) {
       if (event.type === 'tool_use') {
@@ -148,14 +153,24 @@ export function createTurnChanges(location: (id: string) => string) {
       // A command that exits nonzero can still have changed source.
       if (edit.kind === 'shell') {
         turn.pendingShells--;
-        return shellReceipt();
+        snapshotReceipt();
+        return;
       }
       if (event.isError !== false) return;
-      if (!edit.paths.length) turn.untrackedNativeEdit = true;
+      if (!edit.paths.length) {
+        // Capture a pathless patch now so reconciliation can distinguish these unverified
+        // bytes from a later save. Malformed paths or no observed change remain untracked.
+        const malformed = edit.fields.paths !== undefined && !Array.isArray(edit.fields.paths);
+        if (malformed || !snapshotReceipt()) turn.untrackedNativeEdit = true;
+        return;
+      }
+      const root = resolve(cwd);
       for (const rawPath of edit.paths) {
-        const path = typeof rawPath === 'string' && rawPath ? relative(cwd, resolve(cwd, rawPath)) : '';
+        const target = typeof rawPath === 'string' && rawPath ? resolve(root, rawPath) : root;
+        const path = relative(root, target);
         const key = path.split(sep).join('/');
-        const limit = path && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep) ? sourceLimit(key) : undefined;
+        const inside = path !== '' && pathContains({ root, target }, { separator: sep, caseSensitive: process.platform !== 'win32' });
+        const limit = inside ? sourceLimit(key) : undefined;
         const content = limit ? fileAtReceipt(cwd, path, limit) : undefined;
         const expected = declaredEdit(edit, turn.observed[key]);
         if (content === undefined || (expected !== undefined && expected !== content)) {
@@ -210,7 +225,7 @@ export function createTurnChanges(location: (id: string) => string) {
       // saved batch only to its author. Other turns and the owner are foreign.
       // An unfinished command can have changed files before this save. Capture
       // those bytes separately so advancing the checkpoint doesn't lose them.
-      if (turn.pendingShells) noteShellChanges(turn, before);
+      if (turn.pendingShells) noteUnverifiedChanges(turn, before);
       reconcileDisk(turn, before, group.size === 1);
       for (const change of result.changes) observe(turn, change, turn.turnId === actor);
       turn.last = result.files;
@@ -229,7 +244,7 @@ export function createTurnChanges(location: (id: string) => string) {
       source = await read();
       for (const running of group) {
         if (source.revision.generation < running.generation) continue;
-        if (running.pendingShells) noteShellChanges(running, source.files);
+        if (running.pendingShells) noteUnverifiedChanges(running, source.files);
         reconcileDisk(running, source.files, group.size === 1);
         running.last = source.files;
         running.observed = { ...source.files };
@@ -238,6 +253,19 @@ export function createTurnChanges(location: (id: string) => string) {
       changes = [...turn.recorded.values()].sort((a, b) => a.path.localeCompare(b.path)).flatMap(change =>
         turn.foreign.has(change.path) ? [{ ...change, interleaved: true as const }] :
           change.before === change.after ? [] : [change]);
+      if (turn.untrackedNativeEdit) {
+        // An engine wrote files without a usable receipt (blind shell, path-less patch, oversize
+        // snapshot). Rebuild the revision from the real bytes: turn start versus turn end. They are
+        // unverified (no receipt vouches for authorship), so Undo asks first, and any path the owner
+        // or another turn also saved stays interleaved and conflicts instead of being clobbered.
+        const known = new Set(changes.map(change => change.path));
+        const actual = changedFiles(turn.initial, source.files).filter(change => !known.has(change.path)).map(change =>
+          ({ ...change, unverified: true as const, ...(turn.foreign.has(change.path) ? { interleaved: true as const } : {}) }));
+        if (actual.length) {
+          changes = [...changes, ...actual].sort((a, b) => a.path.localeCompare(b.path));
+          delete turn.untrackedNativeEdit;
+        }
+      }
     } catch (error) {
       if (turn.untrackedNativeEdit || turn.nativeWrites.size || turn.pendingShells) {
         await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes: [], untrackedNativeEdit: true }, ...await list(id)]));
@@ -277,5 +305,19 @@ export function createTurnChanges(location: (id: string) => string) {
       return { conflicts, needsDelete: inverse.needsDelete, workspace };
     });
   }
-  return { list, begin, committed, finish, undo };
+  function deletionFacts(id: string, turnId: string | undefined, paths: string[]) {
+    const turn = [...(active.get(id) ?? [])].find(item => item.turnId === turnId);
+    return {
+      // Undo restores the state before the turn. A file created and deleted
+      // in the same turn has no earlier contents to restore.
+      undoAvailable: !!turn && !turn.untrackedNativeEdit && !turn.pendingShells
+        && [...turn.recorded.keys(), ...paths].every(path => !turn.foreign.has(path)),
+      createdThisTurn: !!turn && paths.every(path => {
+        const change = turn.recorded.get(path);
+        return change?.before === null && change.after !== null && !change.unverified && !turn.foreign.has(path);
+      }),
+    };
+  }
+
+  return { list, begin, committed, finish, undo, deletionFacts };
 }

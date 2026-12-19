@@ -1,5 +1,5 @@
 {
-  "budget": { "codex": 120 },
+  "budget": { "codex": 120, "claude": 120, "antigravity": 120 },
   "cases": [{
     "id": "answer-only",
     "seed": "react",

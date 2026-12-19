@@ -4,23 +4,36 @@ import { setTimeout } from 'node:timers/promises';
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
+import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
+import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles } from './starter.ts';
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
 export const maxSourceBytes = 64_000;
-export const maxProjectFiles = 48;
-const maxLockBytes = 384_000;
+export const maxProjectFiles = 400;
+const maxDepth = 32;
+// The generated linked starter lock is 402,179 bytes with the development checks.
+// Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
+const maxLockBytes = 416_000;
+// More small files must fit the original worst-case snapshot (47 sources and one generated lock).
+const maxTreeBytes = 3_424_000;
+const sourceByteLimit = (path: string) => path === 'package-lock.json' ? maxLockBytes : maxSourceBytes;
 export const isSourcePath = isEditableSourcePath;
 const filesystem: ProjectFilesystemPort = {
-  createReader: (input, options) => createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options),
+  createReader(input, options) {
+    const reader = createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options);
+    // Jini's project reader requests one global maximum. Clamp each part on revision reads too.
+    return { ...reader, readBytes: ({ relativePath, maxBytes }) => reader.readBytes({
+      relativePath, maxBytes: Math.min(maxBytes, sourceByteLimit(relativePath)),
+    }) };
+  },
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
 };
 const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage',
@@ -29,14 +42,36 @@ const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out
 function sourceReader(rootPath: string) {
   return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
     limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
-      maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
+      maxWalkDepth: maxDepth, maxWalkEntries: maxProjectFiles * (maxDepth + 1) },
   }, { excludedListingDirs: ignoredSourceDirs });
 }
 
-async function readFiles(project: FileTreeProject): Promise<Files> {
-  const parts = await project.target.listParts();
-  return Object.fromEntries(await Promise.all(parts.map(async ({ id }) => [id, await project.target.readPart({ id })])));
+function checkTreeBytes(bytes: number) {
+  if (bytes > maxTreeBytes) throw new ToolInputError({ message: `A project can contain up to ${maxTreeBytes} bytes of source and tooling files.` });
 }
+
+/** Bound the final tree, including generated files, before giving any bytes to a preview compiler. */
+function checkProposedTree(files: Files, platform: AppPlatform) {
+  const paths = Object.keys(files);
+  if (paths.length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
+  let total = 0;
+  for (const path of paths) {
+    const limit = platform === 'linked' ? sourceByteLimit(path) : maxSourceBytes;
+    const bytes = Buffer.byteLength(files[path]!);
+    if (bytes > limit) throw new ToolInputError({ message: `${path} can contain up to ${limit} bytes.` });
+    total += bytes;
+    checkTreeBytes(total);
+  }
+}
+
+/** Host-owned tooling files are readable, but only provisioning or an owner opt-in may create them. */
+export type WorkspaceScaffoldPort = {
+  checkEntry: string;
+  isAppTestPath: (path: string) => boolean;
+  prepareStarter: (files: Files) => Files;
+  withCodeChecks: (files: Files) => Files;
+  codeCheckPatch: (files: Files) => Files;
+};
 
 export type WorkspacePreviewHost = {
   signal: AbortSignal;
@@ -48,6 +83,8 @@ export type WorkspacePreviewHost = {
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
 export type WorkspacePreviewPort = {
+  syncPhone?: (id: string, packagesChanged?: boolean) => void;
+  sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
   publicAssets: (id: string, files: Files) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -86,10 +123,12 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 
 /** Compose Jini's project API with the host-bound app directory and preview compilers. */
-export function createProjects({ location, summary, root, setPlatform }: {
+export function createProjects({ location, summary, root, setPlatform, scaffold: tooling }: {
+  scaffold: WorkspaceScaffoldPort;
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
+  const { checkEntry, isAppTestPath, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
@@ -103,7 +142,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location);
+  const turns = createTurnChanges(location, maxTreeBytes);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource, onChanged, waitForWork,
@@ -111,14 +150,16 @@ export function createProjects({ location, summary, root, setPlatform }: {
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
   const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
-    if (relativePath === facesManifestPath) return true;
+    if (relativePath === checkEntry || relativePath === facesManifestPath || isAppTestPath(relativePath)) return true;
     const editable = isSourcePath(relativePath);
+    if (editable && isProjectModule(relativePath)) return true;
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
     const src = editable && relativePath.startsWith('src/');
     const vue = Object.hasOwn(vueAppFiles, relativePath) || src;
     // Web and Mobile apps list both layouts. Saves check the one the app's files use (sourceLayout).
     const single = [appFiles, expoAppFiles, appFacesFiles, expoFacesFiles].some(scaffold => Object.hasOwn(scaffold, relativePath))
-      || src || editable && (inSourceRoots('react', 'faces', relativePath) || inSourceRoots('expo', 'faces', relativePath));
+      || src || editable && (inSourceRoots('react', 'faces', relativePath) || inSourceRoots('expo', 'faces', relativePath)
+        || isExpoProjectPath(relativePath, 'faces') || isExpoProjectPath(relativePath, 'src'));
     return platform === undefined ? linked || single || vue : platform === 'linked' ? linked : platform === 'vue' ? vue : single;
   };
 
@@ -143,14 +184,31 @@ export function createProjects({ location, summary, root, setPlatform }: {
     return task;
   }
 
-  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
+  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>, stagingRoot?: string): Promise<T> {
     return trackSourceWork(id, async () => {
-      const { platform } = await summary(id);
-      const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
+      // An extracted app has no public metadata until its first React revision has built and committed.
+      const platform = stagingRoot ? 'react' : (await summary(id)).platform;
+      const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
         policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
-      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
+      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes,
+        maxFiles: maxProjectFiles, maxTreeBytes, maxDepth }, historyLimit: 10 });
       try { return await use(project); } finally { await project.close(); }
     });
+  }
+
+  /** Build and commit a new feature's bounded file set in the unpublished app directory. */
+  async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal) {
+    const files = prepareStarter(source);
+    checkProposedTree(files, 'react');
+    return withProject(id, async project => {
+      signal.throwIfAborted();
+      const expectedRevision = await project.getRevision();
+      await preview.build(id, 'react', files, signal);
+      signal.throwIfAborted();
+      const changes: FileChange[] = Object.entries(files).map(([relativePath, content]) => ({ op: 'create', relativePath, content }));
+      const result = await project.applyTurn({ expectedRevision, changes }, { signal });
+      if (result.status === 'rejected') throw new ToolInputError({ message: result.diagnostics.map(item => item.message).join('\n') });
+    }, stagingRoot);
   }
 
   async function scanSource(id: string, signal: AbortSignal) {
@@ -168,6 +226,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     const paths = sourcePaths(reader, platform);
     const spellings = new Map<string, string>();
     const files: Files = {};
+    let total = 0;
     for (const relativePath of paths) {
       signal.throwIfAborted();
       const parts = relativePath.split('/');
@@ -177,7 +236,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
         if (spellings.has(folded) && spellings.get(folded) !== prefix) throw new Error('Conflicting workspace path: ' + relativePath);
         spellings.set(folded, prefix);
       }
-      const bytes = await reader.readBytes({ relativePath, maxBytes: relativePath === 'package-lock.json' ? maxLockBytes : maxSourceBytes });
+      const bytes = await reader.readBytes({ relativePath, maxBytes: sourceByteLimit(relativePath) });
+      total += bytes.byteLength;
+      checkTreeBytes(total);
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
@@ -224,22 +285,92 @@ export function createProjects({ location, summary, root, setPlatform }: {
     throw new Error('The app changed while reading files. Try again.');
   }
 
-  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' = false) {
+  // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
+  // and the app's layout policy instead of walking the profile or exporting generated directories.
+  function mobileBackup({ files, platform }: WorkspaceSource, pins: Record<string, string>): Files {
+    if (platform === 'linked') {
+      return Object.fromEntries(Object.entries(files).filter(([path]) =>
+        path !== facesManifestPath && (path === checkEntry || isAppTestPath(path) || isLinkedScaffold(path) || isLinkedSourcePath(path, files))));
+    }
+    const layout = sourceLayout(Object.keys(files));
+    const routes = (layout === 'faces' ? 'mobile/' : '') + 'app/';
+    if (!files[sourceLayouts[layout].expo.app] && !Object.keys(files).some(path => path.startsWith(routes))) {
+      throw new ToolInputError({ message: 'Save the mobile app before pushing source.' });
+    }
+    const scaffold = layout === 'faces' ? facesScaffold(platform, files) : expoAppFiles;
+    const web = appFaces(platform, files).web;
+    const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
+      (path === checkEntry || isAppTestPath(path) || isProjectModule(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout) || web && inSourceRoots('react', layout, path))));
+    // Older projects kept direct pins only in deps/. Fill those gaps without
+    // reserializing reviewed manifests that already contain their dependencies.
+    if (Object.keys(pins).length) {
+      for (const path of ['package.json', 'mobile/package.json']) {
+        if (scaffold[path] !== undefined) result[path] ??= scaffold[path];
+      }
+      Object.assign(result, manifestPatch(result, pins, true, true));
+    }
+    return result;
+  }
+
+  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' | 'source-zip' = false,
+    download?: { title: string; stem: string }) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
-      const { files, platform, revision } = await readSource(id, signal);
+      const snapshot = await readSource(id, signal);
+      const { files, platform, revision } = snapshot;
       const layout = sourceLayout(Object.keys(files));
-      if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
-      const scaffold = { ...layout === 'faces' ? appFacesFiles : appFiles };
+      const faces = appFaces(platform, files);
+      // Linked archives preserve the reviewed package/lock pair. They have no
+      // standalone React web export and must never pass the Pages build check.
+      if (publish === 'source-zip' && platform === 'linked') {
+        const archive = { ...files };
+        delete archive[facesManifestPath];
+        return { files: archive, revision: revision.revisionId };
+      }
+      if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
+        throw new ToolInputError({ message: 'Save a React web app before shipping.' });
+      }
+      if (publish === 'github-source' || publish === 'source-zip' && faces.mobile) {
+        const pins = await dependencyPins(deps);
+        if (faces.mobile) {
+          if (Object.keys(pins).length) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
+          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId };
+        }
+        if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
+        // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
+        const backup = { ...files };
+        delete backup[facesManifestPath];
+        if (Object.keys(pins).length) {
+          const manifest = JSON.parse(files['package.json']);
+          manifest.dependencies = { ...pins, ...manifest.dependencies };
+          backup['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
+        }
+        return { files: backup, revision: revision.revisionId };
+      }
+      const base = layout === 'faces' ? appFacesFiles : appFiles;
+      const scaffold = files[checkEntry] ? withCodeChecks(base) : { ...base };
       delete scaffold[facesManifestPath];
       const manifest = JSON.parse(scaffold['package.json']!);
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
+      const web: Files = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
+        inSourceRoots('react', layout, name) || name === (layout === 'faces' ? 'web/index.html' : 'index.html') ||
+        download && !faces.mobile && (isProjectModule(name) || isAppTestPath(name) || name === checkEntry ||
+          name === 'tsconfig.json' || name === 'oxlint.json'))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
+      if (download) {
+        // A Both app's web-only package is synthesized. Preserve an existing
+        // single-face owner manifest unless it is exactly our generated copy.
+        const saved = files['package.json'];
+        const generated = faces.mobile || web[checkEntry] === scaffold[checkEntry] && (saved === undefined ||
+          saved === scaffold['package.json'] || saved === manifestPatch(scaffold, pins, false, true)['package.json']);
+        if (!generated) web['package.json'] = manifestPatch(files, pins, false, true)['package.json'] ?? saved;
+        prepareWebArchive(web, { escapedTitle: escapeHtml({ text: download.title }), stem: download.stem },
+          { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
+      }
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
-        ? { assets: await preview.publicAssets(id, web) } : publish && { html: await preview.staticWeb(id, web) }) };
+        ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
@@ -269,6 +400,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
           // Opening the Jini project captures external source changes without rewriting them.
           void withProject(id, (project) => project.getRevision()).then((next) => {
             const changed = next.generation !== generation || captureFailed;
+            if (changed && !signal.aborted) preview.syncPhone?.(id);
             if (!signal.aborted && generation !== undefined && next.generation !== generation) preview.sourceChanged(id);
             generation = next.generation;
             captureFailed = false;
@@ -318,15 +450,15 @@ export function createProjects({ location, summary, root, setPlatform }: {
     };
   }
 
-  async function changeFace(id: string, face: 'web' | 'mobile' | 'undo', signal: AbortSignal, revision?: RevisionToken, turnId?: string) {
+  async function changeFace(id: string, face: 'web' | 'mobile' | 'undo', signal: AbortSignal, revision?: RevisionToken, turnId?: string, screens?: Files) {
     const expectedRevision = revision ?? (await readSource(id, signal)).revision;
-    const output = await update({ id, expectedRevision, face, signal, turnId });
+    const output = await update({ id, expectedRevision, face, signal, turnId, screens });
     onChanged(id);
     return output;
   }
 
-  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face }: {
-    face?: 'web' | 'mobile' | 'undo';
+  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens, addChecks }: {
+    face?: 'web' | 'mobile' | 'undo'; screens?: Files; addChecks?: true;
     id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
     signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
@@ -337,11 +469,13 @@ export function createProjects({ location, summary, root, setPlatform }: {
       if (building) await waitForWork(building.catch(() => {}), signal);
       return withProject(id, async (project) => {
         signal.throwIfAborted();
+        // Jini captures and decodes the bounded tree under one lock. Check the selected generation
+        // after capture too, so an external rewrite cannot silently replace the caller's base.
+        const { id: snapshotId, parts: previous } = await project.target.snapshot();
         const currentRevision = await project.getRevision();
-        if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
+        if (snapshotId !== currentRevision.revisionId || expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
           throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
         }
-        const previous = await readFiles(project);
         if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'Open an existing source file to save it.' });
         }
@@ -353,15 +487,16 @@ export function createProjects({ location, summary, root, setPlatform }: {
         const platform = requestedPlatform ?? current.platform;
         const layout = sourceLayout(Object.keys(previous));
         const present = appFaces(platform, previous);
-        const addition = face && face !== 'undo' ? planFaceAddition(platform, previous, face) : undefined;
+        const addition = face && face !== 'undo' ? planFaceAddition(platform, previous, face, screens) : undefined;
         if (face === 'undo') {
           const saved = additionAt(id, currentRevision);
           if (!saved) throw new ToolInputError({ message: 'The added face has changed and cannot be removed safely.' });
           ({ patch, deletePaths } = saved.rollback);
         } else if (addition) patch = addition.patch;
-        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
+        const editable = (path: string) => isSourcePath(path) && (isProjectModule(path) || (platform === 'linked' ? isLinkedSourcePath(path, previous)
           : platform === 'vue' ? path.startsWith('src/')
-            : present.web && inSourceRoots('react', layout, path) || present.mobile && inSourceRoots('expo', layout, path));
+            : present.web && (inSourceRoots('react', layout, path) || layout === 'faces' && path === 'web/index.html')
+              || present.mobile && (inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout))));
         if (!face && (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath))) {
           throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
         }
@@ -372,21 +507,32 @@ export function createProjects({ location, summary, root, setPlatform }: {
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
+        // Only the reviewed owner action can synthesize non-editable tooling changes.
+        if (addChecks) patch = codeCheckPatch(previous);
         // Native editors can skip scaffold files. Only fill gaps during ordinary saves.
-        const scaffold = face || restoring || platform === 'linked' ? {}
+        const scaffold = addChecks || face || restoring || platform === 'linked' ? {}
           : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous)
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
-        const missing = Object.fromEntries(Object.entries(scaffold).filter(([path]) => !Object.hasOwn(previous, path)));
+        // Keep empty planning workspaces empty until the first actual starter save.
+        const firstSave = !hasFiles && !face && !restoring;
+        const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
+          .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
+        // A package may be approved before the first save, or before a second
+        // face exists. Do not create a source tree just to install a package.
+        if ((firstSave || addition) && platform !== 'linked') {
+          const mobile = present.mobile || face === 'mobile';
+          const pins = await dependencyPins(join(location(id), 'deps'));
+          if (Object.keys(pins).length) {
+            if (mobile) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
+            Object.assign(updates, manifestPatch(updates, pins, mobile, true));
+          }
+        }
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
-        if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
-        const mobile = sourceLayouts[layout].expo;
+        checkProposedTree(files, platform);
+        // The manifest checks face entries. Expo resolves the selected app, including Router and custom hooks.
         const next = appFaces(platform, files);
-        if (platform !== 'linked' && next.mobile && (!Object.hasOwn(files, mobile.app) ||
-          (platform === 'expo' || Object.hasOwn(previous, mobile.hooks)) && !Object.hasOwn(files, mobile.hooks))) {
-          throw new ToolInputError({ message: `An Expo app needs ${mobile.app} and ${mobile.hooks}.` });
-        }
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
           .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
         const removals = deletePaths.map(path => ({ path, before: previous[path], after: null }));
@@ -399,7 +545,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
         // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
         let awaitingSetup = false;
-        const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
+        const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
           if (preview.isSetupRequired(error)) {
             awaitingSetup = true;
@@ -420,8 +566,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
+          else preview.syncPhone?.(id);
           if (!next.web && present.web) preview.evict(id);
-          else if (next.web && !editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
+          else if (next.web && !editorSave && !addChecks && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
@@ -435,22 +582,60 @@ export function createProjects({ location, summary, root, setPlatform }: {
     finally { writes.delete(id); }
   }
 
-  async function addPackage(id: string, pin: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+  /** Recheck the selected packages against the current app under a single workspace write. */
+  async function editPackages(id: string, change: PackageChange, registry: string, signal: AbortSignal,
+    expectedRevision: RevisionToken) {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
     const building = preview.pendingBuild(id);
+    let pinned: Awaited<ReturnType<typeof changePackages>> | undefined;
+    let saved: WorkspaceSource | undefined;
+    let changed = false;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
-      if (!hasReactWeb(await summary(id))) {
-        throw new ToolInputError({ message: 'Preview packages are only supported for React web apps.' });
+      const { files, platform, revision } = await readSource(id, signal);
+      const stale = () => new ToolInputError({ message: 'The app changed. Read the current revision and request package approval again.' });
+      if (revision.generation !== expectedRevision.generation || revision.revisionId !== expectedRevision.revisionId) throw stale();
+      const faces = appFaces(platform, files);
+      for (const { name } of change.requests) {
+        const refusal = packageRefusal(name, { platform, faces });
+        if (refusal) throw new ToolInputError({ message: refusal });
       }
-      await installPackage(location(id), pin, registry, signal);
-      preview.invalidate(id);
+      const shared = faces.mobile ? await preview.sharedPackages(change.requests.map(request => request.name)) : undefined;
+      pinned = await withProject(id, project => changePackages(location(id), change, registry, signal, shared, async edits => {
+        signal.throwIfAborted();
+        const patch: Files = platform === 'linked' ? {} : manifestPatch(files, edits, faces.mobile);
+        const changes = Object.entries(patch).map(([path, after]) => ({ path, before: files[path]!, after }));
+        if (!changes.length) {
+          const current = await project.capture();
+          if (current.generation !== revision.generation || current.revisionId !== revision.revisionId) throw stale();
+          return;
+        }
+        const next = { ...files, ...patch };
+        checkProposedTree(next, platform);
+        committing.set(id, { files, platform });
+        try {
+          const result = await project.applyTurn({ expectedRevision, changes: changes.map(({ path, after }) =>
+            ({ op: 'replace', id: path, content: after })) }, { signal });
+          if (result.status === 'rejected') throw stale();
+          saved = { platform, files: next, revision: result.revision, changes };
+        } catch (error) {
+          if (error instanceof ProjectError && error.code === 'CONFLICT') throw stale();
+          throw error;
+        } finally { committing.delete(id); }
+      }));
+      // Undoing a source turn must not separately undo the dependency metadata.
+      if (saved) turns.committed(id, files, saved);
+      changed = pinned.some(pin => !pin.shared);
+      if (changed) {
+        preview.invalidate(id);
+        preview.syncPhone?.(id, true);
+      }
     });
     writes.set(id, writing);
     try { await writing; }
     finally { writes.delete(id); }
-    onChanged(id);
-    return pin;
+    if (changed) onChanged(id);
+    return { pins: pinned!, saved };
   }
 
   async function finishTurn(id: string, turnId: string, signal: AbortSignal) {
@@ -459,7 +644,10 @@ export function createProjects({ location, summary, root, setPlatform }: {
       if (writing) await waitForWork(writing.catch(() => {}), signal);
       return readSource(id, signal);
     });
-    if (result?.changes.length || result?.untrackedNativeEdit) onChanged(id);
+    if (result?.changes.length || result?.untrackedNativeEdit) {
+      preview.syncPhone?.(id);
+      onChanged(id);
+    }
     return result;
   }
 
@@ -509,7 +697,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     } catch { return false; }
   }
 
-  return { withAppRemoval, changeFace, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
+  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';
@@ -518,9 +706,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
-        ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
+        ? sourceByteLimit(path)
         : undefined, previewRepair),
-    finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
+    finishTurn, undoTurn, deletionFacts: turns.deletionFacts, async listTurns(id: string) { await summary(id); return turns.list(id); },
     rememberPhone: preview.rememberPhone, lastPhone: preview.lastPhone, rememberBuildFailure: preview.rememberBuildFailure,
     lastBuild: preview.lastBuild, async close() {
     lifecycle.abort();

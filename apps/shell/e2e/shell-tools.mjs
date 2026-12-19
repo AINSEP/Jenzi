@@ -14,10 +14,18 @@ export function shellTools({ url, sessionHeaders }) {
   return { request, call };
 }
 
-export async function observeReply(tab) {
-  // Observe the terminal frame before Jini handles it and cancels the upstream fetch.
-  await tab.evaluate(() => {
+export async function observeReply(tab, target) {
+  const marker = target ? 'jenzi-fixture-reply:' + target + ':' : null;
+  const reply = marker && tab.waitForEvent('console', {
+    predicate: message => message.type() === 'debug' && message.text().startsWith(marker),
+    timeout: 30_000,
+  }).then(message => message.text().slice(marker.length));
+  void reply?.catch(() => {});
+  // Deliver the terminal frame to Playwright before the renderer can navigate
+  // or Jini can cancel the upstream fetch after seeing the same frame.
+  await tab.evaluate(marker => {
     const original = window.fetch;
+    // The eval harness also reads the reply directly from the page.
     window.__fixtureReply = new Promise((resolve, reject) => {
       window.fetch = async (...args) => {
         const response = await original(...args);
@@ -28,18 +36,31 @@ export async function observeReply(tab) {
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         const decoder = new TextDecoder();
         let text = '';
+        let delivered = false;
+        const deliver = () => {
+          if (delivered) return;
+          delivered = true;
+          if (marker) console.debug(marker + text);
+          resolve(text);
+        };
         const body = response.body.pipeThrough(new TransformStream({
           transform(chunk, controller) {
             text += decoder.decode(chunk, { stream: true });
-            if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) resolve(text);
+            // The server can put a replay cursor on the line before the event field.
+            if (/(?:^|\n)event: end\n[^\n]*\n\n/.test(text)) deliver();
             controller.enqueue(chunk);
           },
-          flush() { resolve(text + decoder.decode()); },
+          flush() {
+            text += decoder.decode();
+            deliver();
+          },
         }));
         return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
       };
     });
-  });
+    void window.__fixtureReply.catch(() => {});
+  }, marker);
+  return { reply };
 }
 
 export function parseEvents(text) {

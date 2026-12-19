@@ -14,7 +14,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
-export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type ReadMemorySnapshot } from '@jenzi/observability/server';
+export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type MemorySnapshot, type ReadMemorySnapshot } from '@jenzi/observability/server';
 
 export const versions = {
   app: manifest.version,
@@ -38,10 +38,13 @@ export async function createObservability(dataDir: string) {
     // Only the reporter's own incident header is safe to keep. Its diagnostic can quote
     // arbitrary provider payloads as well as messages, local paths and stack frames.
     if (!isIncidentId(meta?.errorId) || meta?.appVersion !== versions.app) return;
-    // Jini groups stable headlines, ignoring labeled correlation IDs. Copy still includes the exact reference.
+    // Jini groups the message, ignoring labeled correlation IDs. Put the app
+    // in that key as well as the metadata used by the scoped log reader.
     const headline = message.replace(' (error ' + meta.errorId + ')', '');
-    buffer.append({ level, source: 'server', message: headline + '\ncorrelationId: ' + meta.errorId, metadata: {
-      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...activeApp.getStore(),
+    const app = activeApp.getStore();
+    const identity = app ? '\nApp: ' + app.appId : '';
+    buffer.append({ level, source: 'server', message: headline + identity + '\ncorrelationId: ' + meta.errorId, metadata: {
+      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app,
     } });
   };
   const reporting = {

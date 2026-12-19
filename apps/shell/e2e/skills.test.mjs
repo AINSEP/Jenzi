@@ -98,6 +98,39 @@ const skillRow = tab => tab.getByRole('listitem', { name: installed.name, exact:
 const waitFor = locator => locator.waitFor({ timeout: 8000 });
 const skillsHeading = tab => tab.getByRole('heading', { name: 'Skills', exact: true });
 
+test('Skills validates GitHub URLs before review and recovers from a confirmed fetch failure without a stack', { timeout: 100_000 }, async t => {
+  let calls = 0;
+  const { page, list } = await fixture(t, { skillFetch: async () => { calls++; return new Response('missing', { status: 404 }); } });
+  const tab = await page('/addons/skills', { waitUntil: 'commit' });
+  await addTab(tab).click();
+  const url = tab.getByLabel('GitHub URL', { exact: true });
+  const install = tab.getByRole('button', { name: 'Add from GitHub', exact: true });
+  const review = tab.getByRole('dialog', { name: 'Install skill', exact: true });
+  const unsafe = /AdminApiError|responseError|\/@fs\/|\.vite\/deps|Reload skills before trying|\bat \w+ \(/i;
+  for (const bad of ['not a url', 'https://github.com.invalid/owner/repo']) {
+    await url.fill(bad);
+    await install.click();
+    await waitFor(tab.getByRole('alert').filter({ hasText: /GitHub URL/i }).or(review).first());
+    assert.equal(await review.count(), 0, 'Bad input reached the owner confirmation');
+    assert.equal(await url.inputValue(), bad);
+    assert.doesNotMatch(await tab.locator('main').innerText(), unsafe);
+    assert.equal(calls, 0);
+  }
+  await url.fill(githubUrl);
+  await install.click();
+  await waitFor(review);
+  assert.equal(calls, 0);
+  await review.getByRole('button', { name: 'Confirm install', exact: true }).click();
+  await waitFor(tab.getByText(/GitHub could not fetch this skill.*404/i).first());
+  const details = tab.getByText('Show details', { exact: true }).first();
+  if (await details.isVisible()) await details.click();
+  const copy = await tab.locator('body').innerText();
+  assert.doesNotMatch(copy, unsafe);
+  assert.match(copy, /check (?:the |your )?(?:repository|GitHub|URL)|correct (?:the |your )?URL/i);
+  assert.ok(calls > 0);
+  assert.deepEqual(await list(), []);
+});
+
 test('Skills UI uses the Tovu desktop inline strip above the GitHub field', { timeout: 120_000 }, async t => {
   const { page } = await fixture(t);
   const tab = await page('/addons/skills?tab=add', { waitUntil: 'commit' });
@@ -137,6 +170,8 @@ test('Skills UI installs a GitHub fixture only after confirmation', { timeout: 1
   const tab = await page('/addons/skills', { waitUntil: 'commit' });
   await skillsHeading(tab).waitFor();
   await waitFor(addTab(tab));
+  await waitFor(tab.getByText('No skills installed yet', { exact: true }));
+  assert.equal(await tab.getByRole('button', { name: 'Add a skill', exact: true }).count(), 1);
   await addTab(tab).click();
   await tab.getByLabel('GitHub URL', { exact: true }).fill(githubUrl);
   await tab.getByRole('button', { name: 'Add from GitHub', exact: true }).click();
@@ -158,7 +193,28 @@ test('Skills UI inspects files, toggles and confirms or cancels removal', { time
   const row = skillRow(tab);
   await waitFor(row);
   await row.getByRole('button', { name: /Inspect skill files/ }).click();
-  await waitFor(tab.getByRole('treeitem', { name: 'SKILL.md', exact: true }));
+  const tree = tab.getByRole('tree', { name: 'Package files' });
+  assert.ok(await tree.evaluate(node => node.classList.contains('jini-ui-file-tree')));
+  const skill = tree.getByRole('treeitem', { name: 'SKILL.md', exact: true });
+  await waitFor(skill);
+  assert.equal(await skill.getAttribute('data-tree-path'), 'SKILL.md');
+  const references = tree.getByRole('treeitem', { name: 'references', exact: true });
+  await references.focus();
+  await references.press('ArrowRight');
+  const file = tree.getByRole('treeitem', { name: 'example.md', exact: true });
+  await waitFor(file);
+  assert.equal(await file.getAttribute('data-tree-path'), 'references/example.md');
+  assert.match(await file.getAttribute('data-agent-element'), /-select$/);
+  await file.focus();
+  await file.press('Enter');
+  const content = tab.locator('.jini-agent-plugin-source-content');
+  await waitFor(content.getByText(example.trim(), { exact: true }));
+  assert.equal(await content.getByRole('heading').textContent(), 'references/example.md');
+  assert.equal(await file.getAttribute('aria-selected'), 'true');
+  assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);
+  await skill.click();
+  await waitFor(content.getByText('Read references/example.md before making a change.', { exact: true }));
+  assert.equal(await skill.getAttribute('aria-selected'), 'true');
   await snap(tab, 'skills-files');
   await tab.keyboard.press('Escape');
   const enabled = row.getByRole('switch');

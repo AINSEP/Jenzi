@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
-import type { PreviewApp, PreviewHost, PreviewKind } from './host.ts';
+import type { CloudBuild, PreviewApp, PreviewHost, PreviewKind } from './host.ts';
 import { type FaceControls, useAddFace, useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import type { usePreviewWindow } from './preview-window.hooks';
 
@@ -23,9 +23,11 @@ function cardHeight(height: unknown) {
   return typeof height === 'number' && Number.isFinite(height) ? Math.max(120, Math.min(520, height)) : undefined;
 }
 
-function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, setAttempt }: {
+type ExpoOffer = Awaited<ReturnType<PreviewHost['requestExpoApproval']>>;
+
+function connectExpoApproval({ id, host, frame, setHeight, setOffer, setError, setAttempt }: {
   id: string; host: PreviewHost; frame: RefObject<HTMLIFrameElement | null>;
-  setHeight: (height: number) => void; setHtml: (html?: string) => void;
+  setHeight: (height: number) => void; setOffer: (offer: ExpoOffer) => void;
   setError: (message: string) => void; setAttempt: (attempt: number) => void;
 }) {
   const controller = new AbortController();
@@ -39,11 +41,11 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
     busy = true;
     void host.answerExpoApproval(id, token, decision, signal).then(() => {
       result({});
-      setHtml(undefined);
+      setOffer({});
       setAttempt(0);
     }).catch((failure: Error) => {
       if (signal.aborted) return;
-      setHtml(undefined);
+      setOffer({});
       setAttempt(0);
       setError(failure.message);
     });
@@ -63,9 +65,10 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
     } else if (method === 'tools/call' && ready) answer({ params, result });
   }
   window.addEventListener('message', receive);
-  void host.requestExpoApproval(id, signal).then(({ html }) => {
-    setHtml(html);
-    if (!html) setAttempt(0);
+  void host.requestExpoApproval(id, signal).then(offer => {
+    if (signal.aborted) return;
+    setOffer(offer);
+    if (!offer.html) setAttempt(0);
   }).catch((failure: Error) => {
     if (signal.aborted) return;
     setError(failure.message);
@@ -77,14 +80,14 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
 export function useExpoDownloadApproval({ id, host }: { id: string; host: PreviewHost }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [attempt, setAttempt] = useState(1);
-  const [html, setHtml] = useState<string>();
+  const [offer, setOffer] = useState<ExpoOffer>({});
   const [height, setHeight] = useState(300);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (attempt) return connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, setAttempt });
+    if (attempt) return connectExpoApproval({ id, host, frame, setHeight, setOffer, setError, setAttempt });
   }, [host, id, attempt]);
   function retry() { setError(''); setAttempt(1); }
-  return { frame, html, height, error, canRetry: !attempt, retry };
+  return { frame, ...offer, height, error, canRetry: !attempt, retry };
 }
 
 export type WorkspacePreviewInput = {
@@ -108,14 +111,14 @@ export function usePreviewFace(app: PreviewApp, host: PreviewHost, prompted = fa
   return { kind, face, select: (next: PreviewFace) => setPicked({ id: app.id, prompted, face: next }) };
 }
 
-export function useWorkspacePreviewState({ app, active, platform, faceControls, refreshApps, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
+export function useWorkspacePreviewState({ app, active, faceControls, refreshApps, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
   const poppedOut = previewWindow.appId === app.id;
   const face = usePreviewFace(app, host, phonePrompted);
   const addFace = useAddFace(faceControls, refreshApps, face.select);
   const phoneVisible = active && !poppedOut && face.face === 'phone';
-  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && face.face === 'web', phoneVisible);
-  const reactWorkspace = !poppedOut && platform !== 'vue' && face.face === 'web';
-  const repair = usePreviewRepair(active && reactWorkspace || phoneVisible, preview, host);
+  const webVisible = active && !poppedOut && face.face === 'web';
+  const preview = useLivePreview(app.id, connection, host, webVisible, phoneVisible);
+  const repair = usePreviewRepair(webVisible || phoneVisible, preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);
@@ -140,7 +143,7 @@ export function useWorkspacePreviewState({ app, active, platform, faceControls, 
     const frame = requestAnimationFrame(() => popoutButton.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [poppedOut, showPreview]);
-  return { poppedOut, face, addFace, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
+  return { poppedOut, face, addFace, preview, webVisible, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
 }
 
 export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
@@ -152,11 +155,12 @@ export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
   useLayoutEffect(() => {
     if (!artifact?.key) return;
     return host.bindStorage(reportScope.id, () => [errorFrame.current], () => setStorageFailure(artifact.key));
-  }, [host, reportScope.id, artifact?.key, errorFrame]);
+  }, [host, reportScope.id, artifact?.key, errorFrame, reportScope.serverOrigin]);
   const html = artifact && 'html' in artifact ? artifact.html : null;
+  const connect = reportScope.serverOrigin ?? "'none'";
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
-    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
-  }) : null, [html]);
+    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src " + connect,
+  }) : null, [html, connect]);
   return { errorFrame, storageFailure, srcDoc };
 }
 
@@ -216,4 +220,71 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
     return () => controller.abort();
   }, [host, id]);
   return { app, error };
+}
+
+/** Starts an Expo cloud development build after the owner confirms, and shows its status and link. */
+function firstTestSuggestion(id: string) {
+  const key = 'jenzi.test-suggestion.' + id;
+  try {
+    if (localStorage.getItem(key)) return false;
+    localStorage.setItem(key, 'shown');
+    return true;
+  } catch { return false; } // Never interrupt build approval or repeat a suggestion if storage is unavailable.
+}
+
+export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+  const [build, setBuild] = useState<CloudBuild>();
+  const [usage, setUsage] = useState<Awaited<ReturnType<PreviewHost['cloudBuildUsage']>>>();
+  const [suggestTests, setSuggestTests] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const failure = (reason: unknown) => reason instanceof DOMException && reason.name === 'AbortError'
+    ? '' : reason instanceof Error ? reason.message : 'The build did not start.';
+  useEffect(() => {
+    const abort = new AbortController();
+    host.cloudBuildStatus(app.id, abort.signal)
+      .then(reply => setBuild(reply.started ? reply : undefined))
+      .catch(reason => setError(failure(reason)));
+    return () => abort.abort();
+  }, [app.id, host]);
+  async function ask() {
+    setChecked(false);
+    setBusy(true);
+    setError('');
+    try {
+      // Read the local count on every approval, including builds submitted from another window.
+      const next = await host.cloudBuildUsage(app.id, AbortSignal.timeout(10_000));
+      setSuggestTests(!next.hasTests && !next.pending && firstTestSuggestion(app.id));
+      setUsage(next);
+    } catch (reason) {
+      setError(failure(reason));
+    } finally { setBusy(false); }
+  }
+  async function start() {
+    if (usage === undefined || busy || (usage.pending && !checked)) return;
+    setUsage(undefined);
+    setBusy(true);
+    setError('');
+    try {
+      setBuild(await host.startCloudBuild(app.id, new AbortController().signal, usage.pending));
+    } catch (reason) {
+      setError(failure(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function refresh() {
+    setBusy(true);
+    setError('');
+    try {
+      const reply = await host.cloudBuildStatus(app.id, new AbortController().signal);
+      setBuild(reply.started ? reply : undefined);
+    } catch (reason) {
+      setError(failure(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
 }

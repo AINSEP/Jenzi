@@ -1,3 +1,4 @@
+import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
@@ -12,7 +13,7 @@ import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
 import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
-import { jszipArchiveReader } from './zip.ts';
+import { withValidatedZip } from './zip.ts';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
 
@@ -157,11 +158,16 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
         await recordInstalled(plugin.pluginId);
       } catch (error) { mapError(error); }
     },
-    async installZip(bytes) {
-      try {
+    async installZip(bytes, validated) {
+      async function install(source: ValidatedPluginArchive) {
         const { createHash } = await import('node:crypto');
-        const plugin = await publish(bytes, createHash('sha256').update(bytes).digest('hex'), jszipArchiveReader);
+        const { archive, archiveReader } = source.installSource();
+        const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader);
         await recordInstalled(plugin.pluginId);
+      }
+      try {
+        if (validated) await install(validated);
+        else await withValidatedZip(bytes, install);
       } catch (error) { mapError(error); }
     },
     async setEnabled(pluginId, enabled, actor) {

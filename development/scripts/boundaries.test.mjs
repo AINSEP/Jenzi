@@ -195,11 +195,13 @@ test('ratchets exact allowance occurrences against the base ref without rewritin
   assert.equal(ratchet().status, 0, 'checked-in allowances may shrink with the debt');
 });
 
-test('Shipping exposes statically visible Node provider imports with no browser or app edges', () => {
+test('Shipping keeps Node providers isolated and shell guidance uses literal plugin paths', () => {
   const checker = fileURLToPath(new URL('./boundaries.mjs', import.meta.url));
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const result = spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /^features\/shipping\/.*\[(?:nonliteral-module-import|node-to-browser|browser-to-node|feature-to-app|feature-to-feature),/m,
     'Shipping used a computed provider import or crossed a feature/runtime boundary');
+  assert.doesNotMatch(result.stdout, /^apps\/shell\/server\/agent-guidance\.ts:.*\[nonliteral-module-import,/m,
+    'Each packaged guide must be visible to the boundary checker as a literal module path');
 });

@@ -1,4 +1,5 @@
 import { WorkspaceTerminal as Panel, publishTerminalAction, type TerminalAction, type TerminalPort } from '@jenzi/terminal/react';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 
 const endpoint = '/api/terminals';
 const pathFor = (id: string) => '/' + encodeURIComponent(id);
@@ -18,13 +19,13 @@ const port: TerminalPort = {
   close: id => terminalRequest({ path: pathFor(id), method: 'DELETE' }),
   write: (id, data) => terminalRequest({ path: pathFor(id) + '/stdin', method: 'POST' }, { value: { data } }),
   connect(id) {
-    const stream = new EventSource(endpoint + pathFor(id) + '/stream');
-    return { close: () => stream.close(), listen(onData, onExit) {
-      stream.addEventListener('data', (event: MessageEvent<string>) => {
-        const { data } = JSON.parse(event.data) as { data: { data: string } };
-        onData(data.data);
+    let close: (() => void) | undefined;
+    return { close: () => close?.(), listen(onData, onExit) {
+      close = subscribeWorkspace({ topic: 'terminal', id }, value => {
+        const { event, data } = value as { event: string; data: { data: string } };
+        if (event === 'data') onData(data.data);
+        else if (event === 'exit') onExit();
       });
-      stream.addEventListener('exit', onExit);
     } };
   },
 };

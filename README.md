@@ -23,10 +23,12 @@ The shell normally serves at `http://127.0.0.1:5410`. For a separate development
 instance, set `JENZI_PORT`, a matching `JENZI_PORT_RANGE`, and a separate
 `JENZI_SHELL_DATA_DIR`. Local access defaults to **open**. Any process on this
 computer can call the loopback API, including an AI agent. To restrict access,
-choose **Lock local access** in **Settings → AI agent** in the launched window.
-The shell sets a session cookie and displays the bearer token for trusted MCP
-clients. The lock persists across restarts. The token changes on each launch
-and each new lock. Unlocking requires approval in Jenzi.
+choose **Lock local access** in **Settings → AI agent** in the desktop app or
+a local Jenzi browser tab. The browser that locks access receives an HttpOnly
+session cookie. The desktop app signs in automatically. Settings displays the
+bearer token for trusted MCP clients. The lock persists across restarts, while
+the cookie and token change on each launch and each new lock. A browser without
+the current cookie cannot open a locked session. Unlocking requires approval in Jenzi.
 
 For browser mode install
 Chromium with `pnpm --filter @jenzi/shell exec playwright install chromium`.

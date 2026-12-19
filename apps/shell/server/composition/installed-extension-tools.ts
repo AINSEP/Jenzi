@@ -10,10 +10,15 @@ import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { defaultFederationMessages, parseFederatedConnectionId } from '@jini-ai/mcp/federation';
 import { createFederatedCallConfirmer } from '@jini-ai/mcp/federation/approvals';
 import { askIntegrationOwner } from './integration-confirmation.ts';
-import { loadJenziGuidance, type GuidanceSeed } from '../agent-guidance.ts';
+import { formatRequiredGuides, loadJenziGuidance, requiredGuideReads, type GuidanceSeed } from '../agent-guidance.ts';
 import type { AgentToolScope } from '../project-tools.ts';
 
 type LiveSkillRegistry = ToolRegistry & { refreshInstalledSkills?: () => Promise<boolean> };
+
+// Missing plugin storage must leave chat usable and tell the assistant exactly which guides it lacks.
+const missingGuidance = async ({ platform }: { platform?: string }) =>
+  formatRequiredGuides({ loaded: [], missing: requiredGuideReads({ platform }) });
+const missingPlatform = (platform: string) => missingGuidance({ platform });
 
 /** Tovu apps/website/src/assistant/installed-extension-tools.ts.
  * The daemon keeps its boot registry for shell tools. This registry owns installed skills,
@@ -25,7 +30,10 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const pluginScope = createToolRegistrationScope({ registry });
   let guidanceIds = '';
   let guidancePrompt = '';
-  let platformPrompt: (platform?: string) => string = () => '';
+  let platformPrompt = missingPlatform;
+  let skillMenu: (platform?: string) => string = () => '';
+  let requiredGuidance: Awaited<ReturnType<typeof loadJenziGuidance>>['requiredGuidance'] = missingGuidance;
+  let guidanceBound = false;
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
     replace: ({ tools: [snapshot] }) => {
@@ -38,7 +46,12 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       if (changed) pluginScope.replace({ registrations });
       guidanceIds = ids;
       guidancePrompt = snapshot?.prompt ?? '';
-      platformPrompt = snapshot?.platformPrompt ?? (() => '');
+      platformPrompt = snapshot?.platformPrompt ?? missingPlatform;
+      skillMenu = snapshot?.skillMenu ?? (() => '');
+      // Each refresh builds a new snapshot. While the pinned ids are unchanged keep the first one, so its cached guide text
+      // survives and the guides are not re-read on every turn.
+      if (changed || !guidanceBound) requiredGuidance = snapshot?.requiredGuidance ?? missingGuidance;
+      guidanceBound = true;
       return changed;
     },
   });
@@ -96,11 +109,13 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   return {
     federation,
     structureFor: (platform: string) => platformPrompt(platform),
-    /** General guidance navigation, plus the structure skills for the workspace's platform when one is given. */
-    async guidancePrompt(platform?: string) {
+    /** Every turn carries the common guides. An existing app also gets its platform guides before launch. */
+    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void) {
       await refreshGuidance();
-      const structure = platformPrompt(platform);
-      return structure ? `${guidancePrompt} ${structure}` : guidancePrompt;
+      const required = await requiredGuidance({ platform, onLoaded });
+      if (platform === 'mobile-ui') return required;
+      // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
+      return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, realpath, rm } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type { DesignBoard, Screen } from '../contract.ts';
 
@@ -23,10 +24,7 @@ export const publicBoard = ({ removed: _removed, updatedAt: _updatedAt, trashed:
 
 const storageError = 'Design storage must be inside the app’s Design folder and outside the checkout.';
 
-function contains(parent: string, path: string) {
-  const rel = relative(parent, path);
-  return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
-}
+const pathOptions = { separator: sep, caseSensitive: process.platform !== 'win32' };
 
 async function missing<T>(op: Promise<T>) {
   return op.catch((error: NodeJS.ErrnoException) => {
@@ -59,13 +57,13 @@ export function createBoardStore(dataDir: string, { checkout, isId, trashRecord 
     const appId = designId(id, 'app');
     const [profile, repo] = await Promise.all([missing(realpath(dataDir)), realpath(checkout)]);
     if (!profile) invalid('App not found.');
-    if (contains(repo, profile)) invalid(storageError);
+    if (pathContains({ root: repo, target: profile }, pathOptions)) invalid(storageError);
     const app = await child(profile, appId);
-    if (contains(repo, app)) invalid(storageError);
+    if (pathContains({ root: repo, target: app }, pathOptions)) invalid(storageError);
     if (!await missing(readFile(await child(app, 'app.json')))) invalid('App not found.');
     let path = await child(app, 'design');
     for (const name of parts) path = await child(path, name);
-    if (contains(repo, path)) invalid(storageError);
+    if (pathContains({ root: repo, target: path }, pathOptions)) invalid(storageError);
     return path;
   }
   const resolvePath = (id: string, ...parts: string[]) => resolveDesignPath(id, 'boards', ...parts);
@@ -119,8 +117,18 @@ export function createBoardStore(dataDir: string, { checkout, isId, trashRecord 
       id: screen.id, entityId: screen.id, entityType: 'Screen', title: screen.title, trashedAt: board.updatedAt, by: 'owner',
     };
   }
+  /** Resolves a path inside the app's own source files. Refuses `..`, absolute paths and symbolic links. */
+  async function resolveAppFile(id: string, path: unknown) {
+    if (typeof path !== 'string' || !path || path.length > 300 || path.startsWith('/') || path.includes('\\') || path.includes('\0')) invalid('Use a path inside this app, such as core/assets/photo.png.');
+    const appId = designId(id, 'app');
+    const profile = await missing(realpath(dataDir));
+    if (!profile) invalid('App not found.');
+    let file = await child(await child(profile, appId), 'files');
+    for (const part of path.split('/')) file = await child(file, part);
+    return file;
+  }
   return {
-    designId, readAll,
+    designId, readAll, resolveAppFile,
     async list(id: string) { return (await readAll(id)).map(boardSummary); },
     async readView(id: string) {
       const file = await resolveDesignPath(id, 'view.json');

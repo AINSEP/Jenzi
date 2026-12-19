@@ -1,7 +1,8 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { listenTcp } from '../server/port-plan.ts';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -29,9 +30,9 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
   const host = '127.0.0.1';
   // Stands in for Metro: the phone preview is a plain server at the QR's host and port, with no path prefix.
   const server = createServer((req, res) => res.writeHead(200).end('Stub phone preview'));
-  const { port, release } = await portPlan.bind('Metro', async port => {
-    server.listen(port, host);
-    await once(server, 'listening');
+  const { port, stop } = await portPlan.bind('Metro', {
+    start: port => listenTcp(server, port, host),
+    stop: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
   });
   const origin = `http://${host}:${port}`;
   try {
@@ -42,8 +43,7 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
       send(origin + '/status');
     });
   } finally {
-    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
-    release();
+    await stop();
   }
 } } });
 
@@ -85,6 +85,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   assert.equal((await call('design.board.open', { id, boardId })).screens.length, 1);
   await tab.goto(url + '/apps');
   await tab.getByRole('button', { name: 'Move app to Trash' }).click();
+  await tab.getByRole('alertdialog', { name: /Trash fixture/ }).getByRole('button', { name: 'Move to Trash', exact: true }).click();
   await tab.getByRole('link', { name: 'Trash fixture', exact: true }).waitFor({ state: 'detached' });
   await tab.goto(url + '/trash');
   await restore('Trash fixture');
@@ -110,10 +111,10 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   const { items: [{ id: trashId }] } = await call('trash.list', {});
   const turn = send(tab, [{ toolId: 'trash.purge', input: { ids: [trashId] } }]);
   void turn.catch(() => {});
-  const card = tab.getByRole('dialog', { name: 'Confirm action' });
+  const card = approvalCard(tab);
   await card.waitFor();
   assert.equal((await call('trash.list', {})).items.length, 1);
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   assert.equal(toolOutput((await turn).results[0], 'trash.purge').purged, 1);
   await tab.reload();
   assert.deepEqual((await call('trash.list', {})).items, []);
@@ -140,6 +141,7 @@ test('Trash detaches the React preview already running in another window', { tim
   const apps = await page('/apps');
   const app = apps.getByRole('link', { name, exact: true });
   await app.locator('..').getByRole('button', { name: 'Move app to Trash' }).click();
+  await apps.getByRole('alertdialog', { name: /Live React removal fixture/ }).getByRole('button', { name: 'Move to Trash', exact: true }).click();
   await app.waitFor({ state: 'detached' });
   await frame.waitFor({ state: 'detached' });
   assert.equal((await call('workspace.preview', { id })).artifact, null);
@@ -297,4 +299,30 @@ test('moving or purging an app revokes its running phone session, exports, pins 
       } finally { stop.abort(); }
     });
   }
+});
+
+// Owner 12-14: an app chat had no tool to move its app to Trash. apps.trash asks first, in both chats, and then moves it.
+test('apps.trash moves an app to Trash only after the owner allows it, from the Dashboard chat and from an app chat', { timeout: 90_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const listed = async id => (await call('apps.list', {})).some(app => app.id === id);
+  const trash = id => ({ toolId: 'apps.trash', input: { id } });
+  const { id: lobbyApp } = await call('apps.create', { name: 'Trash by card', platform: 'react' });
+  const denied = await turn([trash(lobbyApp)], undefined, { onApproval: async card => {
+    assert.ok(await listed(lobbyApp), 'The app moved before the owner answered');
+    assert.match(JSON.stringify(card), /Trash by card/);
+    return 'deny';
+  } });
+  assert.equal(denied.approvals, 1);
+  assert.ok(await listed(lobbyApp), 'A denied card must leave the app in place');
+  const allowed = await turn([trash(lobbyApp)], undefined, { onApproval: () => 'approve' });
+  assert.equal(allowed.approvals, 1);
+  assert.ok(!await listed(lobbyApp));
+  assert.equal((await call('trash.list', {})).items.filter(item => item.entityId === lobbyApp).length, 1);
+  proveTool(t, 'apps.trash', 'lobby');
+  // Inside the app's own chat, where apps.delete is not offered.
+  const { id: ownApp } = await call('apps.create', { name: 'Trash from its own chat', platform: 'react' });
+  const own = await turn([trash(ownApp)], ownApp, { onApproval: () => 'approve' });
+  assert.equal(own.approvals, 1);
+  assert.ok(!await listed(ownApp));
+  proveTool(t, 'apps.trash', 'workspace');
 });

@@ -18,7 +18,7 @@
   },
   "pnpm": {
     "overrides": {
-      "@jini-ai/protocol": "0.7.16",
+      "@jini-ai/protocol": "0.7.31",
       "react": "19.3.0",
       "react-dom": "19.3.0",
       "@tiptap/core": "3.27.2",
@@ -34,20 +34,15 @@
       "@tiptap/extensions": "3.27.2"
     },
     "packageExtensions": {
-      "@jini-ai/http-kit@0.7.12": {
+      "@jini-ai/http-kit@0.7.29": {
         "dependencies": {
           "express": "^4.21.0"
-        }
-      },
-      "@jini-ai/integrations@0.7.12": {
-        "dependencies": {
-          "@cfworker/json-schema": "^4.1.1"
         }
       }
     }
   },
   "devDependencies": {
-    "@jini-ai/agent-plugins": "0.7.16",
+    "@jini-ai/agent-plugins": "0.7.31",
     "oxlint": "1.95.0",
     "tsrs": "7.1.0-rc.2",
     "typescript": "^5.6.0",

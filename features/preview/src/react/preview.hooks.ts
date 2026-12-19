@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
-import type { PreviewRepairState, PreviewView } from '../contract.ts';
+import { isWebFault, isWebReportKind, type PreviewRepairState, type PreviewView } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
 type FaceAction = 'web' | 'mobile' | 'undo';
@@ -33,7 +33,16 @@ export function useAddFace(controls: FaceControls, refreshApps: () => void, sele
 export function usePreviewChanges(id: string, host: PreviewHost) {
   const [viewId] = useState(() => crypto.randomUUID());
   const [revision, setRevision] = useState(0);
-  useEffect(() => host.subscribeChanges(id, viewId, () => setRevision(current => current + 1)), [host, id, viewId]);
+  useEffect(() => {
+    // The lease can be live while its first stream update is delayed or lost.
+    // Try the ordinary scoped render once, keeping the subscription for reconnects.
+    const initial = setTimeout(() => setRevision(current => current || 1), 2500);
+    const unsubscribe = host.subscribeChanges(id, viewId, () => {
+      clearTimeout(initial);
+      setRevision(current => current + 1);
+    });
+    return () => { clearTimeout(initial); unsubscribe(); };
+  }, [host, id, viewId]);
   return { viewId, revision };
 }
 
@@ -85,7 +94,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     }).catch(() => {});
     return () => { mounted = false; };
   }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
-  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision };
+  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, serverOrigin: view.serverOrigin };
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
     setupPending: !preview.document, updating: !revision || preview.loading };
@@ -99,10 +108,12 @@ export function usePreviewErrors({ id, viewId, leaseVersion, revision }: ReturnT
     const receive = (event: MessageEvent) => {
       const source = frame.current?.contentWindow;
       if (!source || event.source !== source) return;
-      const { type, kind, message } = event.data ?? {};
-      if (type !== host.runtimeEvent || (kind !== 'error' && kind !== 'unhandledrejection' && kind !== 'render')
+      const { type, kind, message, stack } = event.data ?? {};
+      if (type !== host.runtimeEvent || !isWebReportKind(kind)
+        || (stack !== undefined && (typeof stack !== 'string' || stack.length > 1024))
         || typeof message !== 'string' || message.length > host.maxErrorLength) return;
-      void host.report({ id, viewId, leaseVersion, revision, report: { kind, message } }).then(onReport).catch(() => {});
+      void host.report({ id, viewId, leaseVersion, revision, report: { kind, message, stack } })
+        .then(isWebFault(kind) ? onReport : undefined).catch(() => {});
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);

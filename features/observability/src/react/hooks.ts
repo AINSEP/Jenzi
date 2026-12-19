@@ -1,7 +1,8 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createBrowserViewerClipboard, useCopyToClipboard, useI18n, useTabbedDialog,
+  createBrowserViewerClipboard, useCopyToClipboard, useFocusTrap, useI18n, useTabbedDialog,
 } from '@jini-ai/ui';
+import { useResourceReadings, type ResourceReadingsPorts } from '@jini-ai/ui/resource-monitor';
 import { useAdminKitValues } from '@jini-ai/admin/react/kit';
 import { createObservabilityApi } from '@jini-ai/admin/screens/observability/api/observability-api';
 import { createObservabilityStatusPort } from '@jini-ai/admin/screens/observability/hooks/observability-status-dependencies.hooks';
@@ -13,6 +14,7 @@ import { useObservabilityTab, type ObservabilityTabArgs } from '@jini-ai/admin/s
 import { useQueriesTab } from '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks';
 import { t as translate } from '@jini-ai/admin/screens/observability/observability-i18n';
 import { observabilityWorkspaceId } from '../index.ts';
+import type { MemorySnapshot } from '../server/memory-snapshot.ts';
 
 type Request = Parameters<typeof createObservabilityApi>[0]['request'];
 type Host = {
@@ -82,4 +84,40 @@ export function bindObservabilityHooks({ request, describeError, replaceRoute }:
     },
     readToolGaps: api.getToolGaps,
   };
+}
+
+export type MemoryReading = { snapshot: MemorySnapshot | null; pollIntervalMs: number };
+export type StopPreview = (id: string) => Promise<void>;
+
+/** Jini's trap records the opener first; then focus moves into the dialog. */
+export function useMemoryDialogFocus() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap({ containerRef });
+  const focusClose = useCallback(() => containerRef.current?.querySelector<HTMLButtonElement>('.jini-tabbed-dialog-close')?.focus(), []);
+  useEffect(focusClose, [focusClose]);
+  return { containerRef, focusClose };
+}
+
+/** One pull hook feeds both views. Only the phone preview's normal teardown can mutate state. */
+export function useMemoryChip({ ports, stopPreview }: { ports: ResourceReadingsPorts<MemoryReading>; stopPreview?: StopPreview }) {
+  const [open, setOpen] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const pending = useRef<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [stopError, setStopError] = useState(false);
+  const reading = useResourceReadings({ panelOpen: open, ports }, { refreshKey: String(refresh) });
+  async function stop(id: string) {
+    if (!stopPreview || pending.current !== null) return;
+    pending.current = id;
+    setPendingId(id);
+    setStopError(false);
+    try { await stopPreview(id); }
+    catch { setStopError(true); }
+    finally {
+      setRefresh(value => value + 1);
+      pending.current = null;
+      setPendingId(null);
+    }
+  }
+  return { open, setOpen, pendingId, stopError, stop, snapshot: reading?.snapshot ?? null };
 }

@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ test('Secrets uses white cards and unfilled-looking fields with hairline borders
   await tab.getByRole('heading', { name: 'Secrets', exact: true }).waitFor();
   const stage = process.env.JENZI_UI_POLISH_STATE;
   if (scratchRoot && stage) await tab.screenshot({ path: join(scratchRoot, stage + '-secrets.png') });
-  const vault = tab.locator('.jenzi-secrets form').filter({ has: tab.getByRole('button', { name: 'Save secret' }) });
+  const vault = tab.getByRole('form', { name: 'Custom secret', exact: true });
   const actual = [];
   for (const [name, element] of [['card', vault], ...['Scope', 'Secret name', 'Secret value'].map(label =>
     [label, vault.getByLabel(label, { exact: true })])]) {
@@ -24,6 +25,27 @@ test('Secrets uses white cards and unfilled-looking fields with hairline borders
   }
   assert.deepEqual(actual, ['card', 'Scope', 'Secret name', 'Secret value'].map(label =>
     [label, 'rgb(255, 255, 255)', '1px', 'solid', true]), 'Secrets card and all form fields must use white fills and visible hairlines');
+});
+
+test('Secrets offers the GitHub and Expo tokens with how-to-get-it help, saved once for Jenzi', { timeout: 120_000 }, async t => {
+  const { page, profile } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const tab = await page('/secrets');
+  for (const [title, href] of [['GitHub token', 'https://github.com/settings/personal-access-tokens/new'],
+    ['Expo access token', 'https://expo.dev/settings/access-tokens'],
+    ['GitHub Pages token', 'https://github.com/settings/personal-access-tokens/new'],
+    ['Cloudflare API token', 'https://dash.cloudflare.com/profile/api-tokens']]) {
+    const card = tab.locator('.jenzi-secret-tokens section').filter({ has: tab.getByRole('heading', { name: title, exact: true }) });
+    await card.waitFor();
+    await card.locator('summary').click();
+    assert.equal(await card.locator('a[target="_blank"]').getAttribute('href'), href);
+    assert.match(await card.innerText(), /Not saved yet/);
+  }
+  const value = 'github_pat_fixture_value_5c2e';
+  await tab.getByLabel('GitHub token', { exact: true }).fill(value);
+  await tab.getByRole('button', { name: 'Save token', exact: true }).first().click();
+  await tab.getByRole('button', { name: 'Replace token', exact: true }).waitFor();
+  assert.ok(!(await tab.content()).includes(value), 'The saved token must never be shown again');
+  assert.ok(!(await readFile(join(profile, 'secrets.json'), 'utf8')).includes(value), 'The token must be stored sealed');
 });
 
 test('Secrets are write-only in the UI, scoped to app or project and require agent approval to delete', { timeout: 120_000 }, async t => {
@@ -45,6 +67,10 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
     await tab.getByLabel('Secret value', { exact: true }).fill(value);
     await tab.getByRole('button', { name: 'Save secret', exact: true }).click();
   }
+  await tab.getByLabel('Scope', { exact: true }).selectOption({ label: 'Jenzi (all projects)' });
+  await tab.getByRole('button', { name: 'Add value', exact: true }).click();
+  await tab.getByLabel('Field name 1', { exact: true }).fill('region');
+  await tab.getByLabel('Field value 1', { exact: true }).fill('extra-private-91bd');
   await save('BUILD_TOKEN', first);
   const entry = tab.getByRole('row', { name: /BUILD_TOKEN/ });
   await entry.waitFor();
@@ -58,31 +84,33 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   await tab.reload();
   await entry.waitFor();
   assert.match(await entry.innerText(), /••••/);
-  for (const raw of [first, second]) {
+  for (const raw of [first, second, 'extra-private-91bd']) {
     assert.ok(!(await tab.locator('body').innerText()).includes(raw));
     assert.ok(!JSON.stringify(await call('secrets.list', {})).includes(raw));
     assert.ok(!(await readFile(join(profile, 'secrets.json'), 'utf8')).includes(raw));
   }
   const resolver = bindSecrets(profile, () => call('apps.list', {}));
   assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN' }), second);
+  assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN', field: 'region' }), 'extra-private-91bd');
   assert.equal(await resolver.openForTool({ appId: id, name: 'PROJECT_TOKEN' }), first);
   assert.equal(await resolver.openForTool({ name: 'PROJECT_TOKEN' }), undefined);
   const read = await send(tab, [{ toolId: 'secrets.list', input: {}, read: true }]);
-  for (const raw of [first, second]) assert.ok(!JSON.stringify(read).includes(raw), 'Secret values must not enter tool responses or chat events');
+  for (const raw of [first, second, 'extra-private-91bd']) assert.ok(!JSON.stringify(read).includes(raw), 'Secret values must not enter tool responses or chat events');
   const [{ id: secretId }] = (await call('secrets.list', {})).filter(row => row.name === 'BUILD_TOKEN');
   const turn = send(tab, [{ toolId: 'secrets.delete', input: { id: secretId } }]);
   void turn.catch(() => {});
-  const card = tab.getByRole('dialog', { name: 'Confirm action' });
+  const card = approvalCard(tab);
   await card.waitFor();
   assert.equal((await call('secrets.list', {})).some(row => row.id === secretId), true);
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   toolOutput((await turn).results[0], 'secrets.delete');
   assert.equal((await call('secrets.list', {})).some(row => row.id === secretId), false);
   await tab.getByRole('row', { name: /BUILD_TOKEN/ }).waitFor({ state: 'detached' });
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).waitFor();
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'secrets.png') });
-  await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).getByRole('button', { name: /Delete.*PROJECT_TOKEN.*Secret fixture/ }).click();
+  await tab.getByRole('alertdialog', { name: /Delete.*PROJECT_TOKEN/ }).getByRole('button', { name: 'Delete', exact: true }).click();
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).waitFor({ state: 'detached' });
   assert.deepEqual(await call('secrets.list', {}), []);
 });
@@ -114,5 +142,19 @@ test('the agent secret catalog lists metadata only in the calling chat scope', {
         assert.deepEqual(metadata(toolOutput(read.results[0], 'secrets.list')), expected, `${label} should only see its own and global metadata`);
       } finally { await tab.context().close(); }
     });
+  }
+});
+
+test('a known sibling secret ID cannot prompt for deletion in another app or the global chat', { timeout: 120_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { sandbox: true });
+  const app = await call('apps.create', { name: 'Secret owner', platform: 'react' });
+  const other = await call('apps.create', { name: 'Other project', platform: 'react' });
+  const saved = await call('secrets.save', { name: 'SIBLING_ONLY', appId: app.id, value: 'private-scope-fixture' });
+  for (const id of [other.id, undefined]) {
+    const result = await turn([{ toolId: 'secrets.delete', input: { id: saved.id } }], id, { onApproval: () => 'deny' });
+    assert.equal(result.approvals, 0, 'Out-of-scope secrets must not reach an approval surface');
+    assert.ok(result.results[0].isError);
+    assert.ok(!JSON.stringify(result).includes('SIBLING_ONLY'));
+    assert.deepEqual(await call('secrets.list', {}), [saved]);
   }
 });

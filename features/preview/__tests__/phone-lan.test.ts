@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPhonePreview } from '../src/server/expo-phone-lan.ts';
 
 // A stand-in for `expo start --lan`: Metro on every interface, answering any path and logging what it got.
@@ -15,6 +15,8 @@ writeFileSync('started.json', JSON.stringify({ argv: process.argv.slice(2), env:
   REACT_NATIVE_PACKAGER_HOSTNAME: process.env.REACT_NATIVE_PACKAGER_HOSTNAME,
   EXPO_PACKAGER_PROXY_URL: process.env.EXPO_PACKAGER_PROXY_URL,
   EXPO_PUBLIC_BOARD_API: process.env.EXPO_PUBLIC_BOARD_API,
+  EXPO_OFFLINE: process.env.EXPO_OFFLINE, HOME: process.env.HOME, EXPO_TOKEN: process.env.EXPO_TOKEN,
+  CI: process.env.CI, EXPO_HOME_OVERRIDE: process.env.__UNSAFE_EXPO_HOME_DIRECTORY,
 } }));
 // Like Metro: the manifest at / names the platform's bundle, and a bundle that fails to compile answers 500.
 const failing = existsSync('bundle-fails.txt') ? readFileSync('bundle-fails.txt', 'utf8').trim() : '';
@@ -33,7 +35,12 @@ createServer((req, res) => {
     return res.end(JSON.stringify({ type: 'UnableToResolveError', message: 'Unable to resolve module ./Missing from src/App.tsx' }));
   }
   res.end(bundle ? '__d(function bundle(){});' : 'metro');
-}).listen(port, '0.0.0.0', () => console.log('Waiting on http://localhost:' + port));
+}).listen(port, '0.0.0.0', () => {
+  console.log(existsSync('alternate-banner') ? 'Metro started on port ' + port : 'Waiting on http://localhost:' + port);
+  // What Expo Go forwards from the phone: a red-box error and a console line that carries a secret.
+  console.error('ERROR  [TypeError: Cannot read property \'play\' of undefined] (android) at PlayButton');
+  console.log('LOG  (android) sign-in used token ghp_' + 'a'.repeat(36));
+});
 `;
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -54,38 +61,97 @@ const listenTcp = (server: Server, port: number, host: string) => new Promise<vo
 type Board = (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 
 /** Starts the phone preview against the fake Expo CLI, without waiting for its QR. */
-async function launchPhone(board?: Board, { failingBundle }: { failingBundle?: 'android' | 'ios' } = {}) {
+async function launchPhone(board?: Board, { failingBundle, alternateBanner, hostLogin = () => undefined, verifyLogin = async () => 'signed-in' }: {
+  alternateBanner?: boolean;
+  failingBundle?: 'android' | 'ios'; hostLogin?: () => { home: string } | undefined;
+  verifyLogin?: () => Promise<'signed-in' | 'expired'>;
+} = {}) {
   const cwd = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-phone-lan-'));
   const cli = join(cwd, 'fake-expo-cli.mjs');
   await writeFile(cli, fakeExpoCli);
+  if (alternateBanner) await writeFile(join(cwd, 'alternate-banner'), '');
   if (failingBundle) await writeFile(join(cwd, 'bundle-fails.txt'), failingBundle);
   const controller = new AbortController();
   const roles: string[] = [];
+  const logged: string[] = [];
+  const notices: (string | undefined)[] = [];
   let sent!: (url: string) => void;
   const qr = new Promise<string>((resolve) => { sent = resolve; });
   const run = runPhonePreview({
-    signal: controller.signal, listenTcp, send: sent,
-    portPlan: { bind: async <T,>(role: string, start: (port: number) => T | Promise<T>) => {
+    signal: controller.signal, listenTcp, hostLogin, onLog: (text: string) => logged.push(text), verifyLogin, send: (url: string, notice?: string) => { notices.push(notice); sent(url); },
+    portPlan: { async bind(role, { start, stop }) {
       roles.push(role);
       const port = await freePort();
-      return { port, value: await start(port) as T, release() {} };
+      const value = await start(port);
+      return { port, value, async stop() { await stop(value); } };
     } },
     stage: async () => ({ cwd, cli, board }),
   });
   const stop = async () => { controller.abort(); await run.catch(() => undefined); };
   cleanups.push(async () => { await stop(); await rm(cwd, { recursive: true, force: true }); });
-  return { cwd, roles, run, qr, stop };
+  return { cwd, roles, run, qr, stop, notices, logged };
 }
 
-async function startPhone(board?: Board) {
-  const { cwd, roles, run, qr, stop } = await launchPhone(board);
+async function startPhone(board?: Board, options?: Parameters<typeof launchPhone>[1]) {
+  const { cwd, roles, run, qr, stop, notices, logged } = await launchPhone(board, options);
   const url = await Promise.race([qr, run.then(() => { throw new Error('The phone preview stopped before it was ready'); })]);
   const started = JSON.parse(await readFile(join(cwd, 'started.json'), 'utf8')) as { argv: string[]; env: Record<string, string | undefined> };
   const requests = async () => (await readFile(join(cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
-  return { url, started, roles, requests, stop };
+  return { url, started, roles, requests, stop, notices, logged };
 }
 
 describe('phone preview on the LAN', () => {
+  it('checks a running Metro and both bundles even when the CLI changes its startup banner', async () => {
+    const phone = await launchPhone(undefined, { alternateBanner: true });
+    await vi.waitFor(() => expect(phone.logged.join('')).toContain('Metro started on port'), { timeout: 5000 });
+    await vi.waitFor(async () => {
+      const requests = await readFile(join(phone.cwd, 'requests.log'), 'utf8').catch(() => '');
+      expect(requests.split('\n')).toContain('/status');
+    }, { timeout: 5000 });
+    const url = await Promise.race([phone.qr, phone.run]);
+    expect(url).toMatch(/^exp:\/\//);
+    const requests = await readFile(join(phone.cwd, 'requests.log'), 'utf8');
+    for (const os of ['android', 'ios']) expect(requests).toContain('/index.bundle?platform=' + os + '&');
+  }, 20_000);
+
+  // 12-15: dead buttons on Android left no trace, because Metro's output (where Expo Go forwards the phone's
+  // console and red-box errors) was read only when startup failed.
+  it('hands every Metro output chunk, including the phone\'s forwarded errors, to onLog', async () => {
+    const { logged } = await startPhone();
+    await vi.waitFor(() => expect(logged.join('')).toContain("Cannot read property 'play' of undefined] (android)"));
+  }, 30_000);
+
+  // iPhone Expo Go only opens a manifest signed by the same Expo account as the phone. Only the real
+  // Expo CLI, online and seeing the owner's login, signs it. Android does not care either way.
+  it('starts Expo online with the owner\'s own Expo home when the Mac is signed in to Expo', async () => {
+    const { started } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }) });
+    expect(started.env.EXPO_OFFLINE, 'Offline Expo cannot sign the manifest').toBeUndefined();
+    expect(started.env.EXPO_HOME_OVERRIDE, 'An isolated Expo home hides the login').toBeUndefined();
+    expect(started.env.HOME).toBe('/Users/owner');
+    expect(started.env.CI, 'CI disables Metro watching and Fast Refresh').toBeUndefined();
+  }, 30_000);
+
+  it('starts offline and isolated, and tells the owner, when the saved Expo sign-in has expired', async () => {
+    const { started, notices, url } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }), verifyLogin: async () => 'expired' });
+    expect(url, 'Android still gets its QR code').toMatch(/^exp:\/\//);
+    expect(started.env.EXPO_OFFLINE).toBe('1');
+    expect(started.env.EXPO_HOME_OVERRIDE).toMatch(/\.expo-home$/);
+    expect(started.env.HOME).toBeUndefined();
+    expect(notices).toEqual(['Your Expo sign-in on this Mac has expired. Run npx expo login, then reopen the phone preview.']);
+  }, 30_000);
+
+  it('says nothing extra when the saved Expo sign-in is valid', async () => {
+    const { notices } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }), verifyLogin: async () => 'signed-in' });
+    expect(notices).toEqual([undefined]);
+  }, 30_000);
+
+  it('keeps the offline, isolated start when the Mac is not signed in to Expo', async () => {
+    const { started } = await startPhone();
+    expect(started.env.EXPO_OFFLINE).toBe('1');
+    expect(started.env.EXPO_HOME_OVERRIDE).toMatch(/\.expo-home$/);
+    expect(started.env.HOME).toBeUndefined();
+  }, 30_000);
+
   it('starts Metro with expo start --lan and puts the plain exp://host:port URL in the QR code', async () => {
     const { url, started, roles } = await startPhone();
     const port = started.argv[started.argv.indexOf('--port') + 1];
@@ -163,4 +229,29 @@ describe('phone preview on the LAN', () => {
     await expect(fetch(api + '/board', { signal: AbortSignal.timeout(2_000) })).rejects.toThrow();
     await expect(fetch(url.replace(/^exp:/, 'http:') + '/status', { signal: AbortSignal.timeout(2_000) })).rejects.toThrow();
   }, 30_000);
+});
+
+describe('missing core/ in a phone bundle error', () => {
+  it('tells the assistant a missing core/ was never created', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    const hint = missingCoreHint('Unable to resolve module ../../core/hooks from /w/mobile/src/App.tsx: ../../core/hooks could not be found');
+    expect(hint).toMatch(/never created/);
+    expect(hint).toMatch(/do not try to restore/);
+    expect(hint).toMatch(/real React Native screens/);
+    expect(missingCoreHint('Unable to resolve module ../../core from /w/mobile/src/App.tsx')).toMatch(/never created/);
+  });
+
+  it('also recognises the quoted form Expo prints', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    expect(missingCoreHint('Unable to resolve "../../core/hooks" from "mobile/src/App.tsx"')).toMatch(/never created/);
+    expect(missingCoreHint("Unable to resolve '../../core' from 'mobile/src/App.tsx'")).toMatch(/never created/);
+    expect(missingCoreHint('Unable to resolve "lodash" from "mobile/src/App.tsx"')).toBe('');
+    expect(missingCoreHint('Unable to resolve "./core.tsx" from "mobile/src/App.tsx"')).toBe('');
+  });
+
+  it('leaves other Metro errors alone', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    expect(missingCoreHint('Unable to resolve module lodash from /w/mobile/src/App.tsx')).toBe('');
+    expect(missingCoreHint('SyntaxError: Unexpected token in /w/mobile/src/core.tsx')).toBe('');
+  });
 });

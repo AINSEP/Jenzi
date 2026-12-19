@@ -1,4 +1,6 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -77,10 +79,10 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
 
   const deleteStep = { toolId: 'workspace.delete_files', input: { paths: [c] } };
   const deletion = send(owner, [deleteStep], 'Delete the file created by the AI');
-  const card = owner.frameLocator('iframe[title="Confirm action"]');
+  const card = approvalCard(owner);
   await Promise.race([card.getByText(c, { exact: true }).waitFor({ timeout: 25_000 }),
     deletion.then(() => assert.fail('Delete completed without an owner confirmation card'))]);
-  await card.getByRole('button', { name: 'Deny', exact: true }).click();
+  await answerApproval(owner, 'Deny');
   await deletion;
   assert.deepEqual(await read(), restored, 'Denying deletion must not change files or revision');
 
@@ -126,15 +128,14 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   assert.deepEqual(toolOutput(last.results[1], 'workspace.undo_turn').conflicts, []);
   assert.deepEqual((await read()).files, beforeLatest.files);
   proveTool(t, 'workspace.undo_turn', 'workspace');
-  assert.deepEqual(last.events.at(-2), { kind: 'window', data: { type: 'navigate', route: route + '&tab=diff', actor: 'agent' } });
-  await caller.waitForURL(url + route + '&tab=diff');
+  await followAppLink(caller, last.events, url + route + '&tab=code', route + '&tab=diff');
   proveTool(t, 'apps.open', 'workspace');
   await caller.getByRole('tabpanel', { name: 'Diff' }).getByText('Final AI edit', { exact: false }).waitFor();
   const beforeDelete = await read();
   const approved = send(caller, [deleteStep], 'Delete the file after reviewing its path');
-  const deleteCard = caller.frameLocator('iframe[title="Confirm action"]');
+  const deleteCard = approvalCard(caller);
   await deleteCard.getByText(c, { exact: true }).waitFor({ timeout: 25_000 });
-  await deleteCard.getByRole('button', { name: 'Allow once', exact: true }).click();
+  await answerApproval(caller, 'Allow once');
   assert.deepEqual(toolOutput((await approved).results[0], deleteStep.toolId).deleted, [c]);
   const afterDelete = await read();
   assert.equal(afterDelete.revision.generation, beforeDelete.revision.generation + 1);

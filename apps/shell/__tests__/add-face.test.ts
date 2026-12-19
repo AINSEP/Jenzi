@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-catalog.ts';
 import { createFacePlanner } from '../server/add-face.ts';
+import { planFeature } from '../server/move-feature.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 
 const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
@@ -36,6 +37,18 @@ it('refuses migration, duplicate faces, and clobbering a native file', () => {
   expect(() => planFaceAddition('react', { ...appFacesFiles, 'mobile/src/App.tsx': 'mine' }, 'mobile')).toThrow(/already/);
 });
 
+it.each([['react', 'mobile', appFacesFiles], ['expo', 'web', expoFacesFiles]] as const)('refuses to add a %s app a %s face when it has no core/, and says what to do', (platform, face, starter) => {
+  const message = (() => { try { planFaceAddition(platform, { ...starter }, face); return ''; } catch (error) { return (error as Error).message; } })();
+  expect(message).toMatch(/no core\/ folder/);
+  expect(message).toMatch(/move .*into core\//i);
+  expect(message).toMatch(/real .*screens/i);
+  expect(message).toMatch(/never import react-dom, react-native or expo/);
+});
+
+it('accepts any core source file as the shared layer, so a starter app still adds a face', () => {
+  expect(() => planFaceAddition('react', { ...appFacesFiles, 'core/ports.ts': 'export interface P {}' }, 'mobile')).not.toThrow();
+});
+
 it.each(['expo', 'react'] as const)('gives new %s projects the shared compiler, lint and adapter boundaries', platform => {
   const scaffold = facesScaffold(platform, {});
   expect(JSON.parse(scaffold['tsconfig.json']!)).toMatchObject({
@@ -47,4 +60,46 @@ it.each(['expo', 'react'] as const)('gives new %s projects the shared compiler, 
   expect(scaffold['core/ports.ts']).toContain('KeyValueStorage');
   // Deleting or replacing an editable adapter file remains a durable owner choice.
   expect(facesScaffold(platform, scaffold)).not.toHaveProperty(['core/ports.ts']);
+});
+
+const withCore = { ...appFacesFiles, 'core/greeting.ts': "export const greeting = 'Hello';" };
+const phoneEntry = "import { greeting } from '../../core/greeting';\nexport default function App() { return null; }\n";
+
+it('counts core test and declaration files as core/ files', () => {
+  for (const name of ['core/x.test.ts', 'core/types.d.ts', 'core/a/b.spec.tsx']) {
+    expect(() => planFaceAddition('react', { ...appFacesFiles, [name]: 'export {};' }, 'mobile')).not.toThrow();
+  }
+});
+
+it('never links the placeholder phone screen to a test or declaration file', () => {
+  const { patch } = planFaceAddition('react', { ...appFacesFiles, 'core/a.test.ts': 'export {};', 'core/types.d.ts': 'export type A = 1;', 'core/rules.ts': 'export const r = 1;' }, 'mobile');
+  expect(patch['mobile/src/App.tsx']).toContain('../../core/rules');
+  expect(patch['mobile/src/App.tsx']).not.toMatch(/a\.test|types\.d/);
+});
+
+it('saves the real screens it is given instead of the placeholder', () => {
+  const screens = { 'mobile/src/App.tsx': phoneEntry, 'mobile/src/features/home/HomeView.tsx': 'export const HomeView = () => null;' };
+  const { patch, rollback } = planFaceAddition('react', withCore, 'mobile', screens);
+  expect(patch['mobile/src/App.tsx']).toBe(phoneEntry);
+  expect(patch['mobile/src/features/home/HomeView.tsx']).toBe(screens['mobile/src/features/home/HomeView.tsx']);
+  expect(Object.values(patch).join('\n')).not.toContain('ready to build');
+  expect(rollback.deletePaths).toEqual(expect.arrayContaining(['mobile/src/App.tsx', 'mobile/src/features/home/HomeView.tsx']));
+});
+
+it.each([
+  ['a screen outside the new face', { 'mobile/src/App.tsx': phoneEntry, 'web/src/App.jsx': 'x' }, /mobile\/src/],
+  ['no entry screen', { 'mobile/src/features/a.tsx': phoneEntry }, /mobile\/src\/App\.tsx/],
+  ['screens that never use core/', { 'mobile/src/App.tsx': 'export default function App() { return null; }' }, /core\//],
+])('refuses %s', (_name, screens, message) => {
+  expect(() => planFaceAddition('react', withCore, 'mobile', screens)).toThrow(message);
+});
+
+it('lets a phone screen import Expo packages such as expo-glass-effect; Metro decides whether the app has them', async () => {
+  const source = {
+    'core/mix.ts': 'export const mix = 1;\n',
+    'web/src/App.jsx': "import { mix } from '../../core/mix';\nexport default function App() { return mix; }\n",
+    'mobile/src/App.tsx': "import { mix } from '../../core/mix';\nimport { GlassView } from 'expo-glass-effect';\nimport { useAudioPlayer } from 'expo-audio';\nexport default function App() { return [mix, GlassView, useAudioPlayer]; }\n",
+  };
+  const files = Object.keys(source).map(path => ({ from: path, path }));
+  await expect(planFeature(source, files)).resolves.toHaveProperty(['mobile/src/App.tsx']);
 });

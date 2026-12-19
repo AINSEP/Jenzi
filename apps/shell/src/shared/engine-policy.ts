@@ -1,34 +1,40 @@
-import { LOCAL_HOST_DEFAULT_PERMISSIONS } from '@jini-ai/agent-runtime/native-tool-policy';
+import type { AgentInventory } from './contracts.ts';
 
+// A workspace can be created midway through a lobby turn. Use the same policy from
+// the first token through every resume, independently of saved dock preferences.
 export const nativeLaunchOptions = {
-  permissionMode: 'bypass', nativeToolAccess: true, cliParity: true,
-  nativeCapabilities: { ...LOCAL_HOST_DEFAULT_PERMISSIONS.capabilities, userMcp: false },
+  permissionMode: 'restricted', nativeToolAccess: false, cliParity: false,
+  nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false,
+    userSettings: false, web: false, workflows: false, loginEnvironment: false },
 } as const;
 
-/** Claude and Codex have an enforceable package-level native subagent restriction. */
-export const supportsMultiAgent = (agentId: string | null | undefined) => agentId === 'claude' || agentId === 'codex';
+type EngineHints = Pick<AgentInventory, 'id' | 'supportsSubagents' | 'supportsNativeToolAccess' | 'fullCliAccessOnly'>;
 
-export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false, repair = false) {
-  // OpenCode is admitted only by the isolated eval profile. Give it an explicit
-  // scoped policy: adding the engine name alone would otherwise inherit the
-  // broad default branch and its native settings. 'restricted' is the only
-  // non-bypass mode Jini accepts; any other value is read as bypass and would
-  // pass OpenCode --dangerously-skip-permissions.
-  if (agentId === 'opencode') return { ...nativeLaunchOptions, permissionMode: 'restricted' as const, cliParity: false, nativeToolAccess: false,
-    nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
-      userMcp: false, userSettings: false, subagents: false, web: false, workflows: false } };
-  // 0.7.8 requires the MCP switch on for admission. With native tools locked, both
-  // package adapters stage only the app bridge and do not inherit personal MCP.
-  // Ordinary Codex turns use the read-only sandbox and Jenzi bridge. Keep
-  // the normal settings policy there until Jini removes its obsolete skills
-  // override. Repairs retain their existing stricter, isolated settings.
-  if (repair || agentId === 'codex') return { ...nativeLaunchOptions, cliParity: false, nativeToolAccess: false,
-    ...(agentId === 'claude' ? { allowedTools: ['mcp__jini__*'] } : {}),
-    nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
-      userMcp: true, userSettings: !repair, subagents: false, web: false, workflows: false } };
-  const userMcp = agentId === 'antigravity' ? agyApproved : supportsMultiAgent(agentId);
-  const subagents = !(preferSubagents === false && supportsMultiAgent(agentId));
-  return { ...nativeLaunchOptions, nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp, subagents } };
+export const supportsMultiAgent = (agentId: string | null | undefined, row?: EngineHints | null) =>
+  !!row && row.id === agentId && row.supportsSubagents === true;
+
+export function launchOptions(_preferSubagents: boolean | undefined, agentId: string | null | undefined,
+  _agyApproved = false, _repair = false, row?: EngineHints | null) {
+  if (row && (row.id !== agentId || row.fullCliAccessOnly || !row.supportsNativeToolAccess)) return nativeLaunchOptions;
+  // Jini 0.7.20 requires Codex's existing MCP consent to start. Its native tool lock
+  // separately strips personal MCP and settings from the staged home and disables
+  // plugins, apps and skill installation in the CLI on both creation and resume.
+  if (agentId === 'codex') return { ...nativeLaunchOptions,
+    nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp: true } };
+  if (agentId === 'claude') return { ...nativeLaunchOptions, chromeIntegration: false,
+    // userSettings:false forces blank setting sources on creation and resume.
+    // Leave hooks unset so Jini can add its owner-turn guard for eligible chats.
+    settings: JSON.stringify({ autoMemoryEnabled: false,
+      permissions: { blockReadsOutsideWorkingDirectories: true } }),
+    allowedTools: ['mcp__jini__*'],
+    disallowedTools: ['Read', 'Glob', 'Grep', 'NotebookRead', 'LSP', 'PowerShell', 'Skill', 'TaskOutput',
+      'SendMessage', 'TeamCreate', 'TeamDelete', 'mcp__claude-in-chrome__*'] };
+  return nativeLaunchOptions;
+}
+
+/** The dock reports effective access. A staged Codex bridge exposes no personal connectors. */
+export function displayedLaunchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, row?: EngineHints | null) {
+  return { ...launchOptions(preferSubagents, agentId, false, false, row), nativeCapabilities: nativeLaunchOptions.nativeCapabilities };
 }
 
 // Keep existing aliases for callers that use the older effect vocabulary.

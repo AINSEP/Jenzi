@@ -1,3 +1,4 @@
+import { basename, dirname } from 'node:path';
 import { channel } from 'node:diagnostics_channel';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -36,20 +37,32 @@ export async function startupPhase(phase, work) {
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
+ * renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer,
+ * speechPort?: import('@jini-ai/voice/desktop').TranscriptionPort,
+ * guideDirectory?: import('./agent-guidance.ts').GuideDirectory,
  * storeFixture?: import('./composition/slices/store-publishing.ts').StoreFixtureHost,
  * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
+ * easRunner?: import('./composition/slices/expo-build.ts').EasRunner,
+ * localServerLanAddress?: () => string | undefined,
+ * androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
- * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>> }} options */
+ * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, evalSession?: boolean }} options */
 export async function startShell({
-  storeFixture, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
+  renderBrowserPreview, speechPort,
+  storeFixture, guideDirectory, easRunner, localServerLanAddress, androidPhoneRun, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials,
+  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory = false, evalSession = false,
 } = {}) {
   if (host !== '127.0.0.1' && host !== '::1') throw new Error('Jenzi requires a loopback address.');
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = await startupPhase('api', () => createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }));
+  if (evalSession && (!scopedWorkspace || basename(dataDir) !== 'profile' ||
+      !basename(dirname(dataDir)).startsWith('jenzi-eval-'))) {
+    throw new Error('Eval session reset requires a disposable, scoped profile.');
+  }
+  const api = await startupPhase('api', () => createApi({ renderBrowserPreview, speechPort, localServerLanAddress, androidPhoneRun,
+    storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }));
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
@@ -62,7 +75,7 @@ export async function startShell({
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
-    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
       '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
@@ -170,8 +183,10 @@ export async function startShell({
     throw error;
   }
   markStartup('vite', 'end');
-  return { url, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+  return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
+    closePreviewWindow: api.closePreviewWindow,
+    ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
+    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
 }
 
 /** Vite 7.2's optimizer close() cancels only the bundle run it can see at that moment. A close

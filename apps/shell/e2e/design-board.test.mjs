@@ -1,5 +1,6 @@
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -10,7 +11,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   const caller = await page(route);
   const other = await page(route);
   caller.on('pageerror', error => t.diagnostic(String(error)));
-  caller.on('console', msg => { if (msg.type() === 'error') t.diagnostic(msg.text()); });
+  const consoleErrors = [];
+  caller.on('console', msg => { if (msg.type() === 'error') { t.diagnostic(msg.text()); consoleErrors.push(msg.text()); } });
   async function tool(toolId, input, read = false) {
     const { results: [result], events } = await send(caller, [{ toolId, input, read }]);
     return [toolOutput(result, toolId), events];
@@ -29,8 +31,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   assert.equal(opened.title, 'Launch designs');
   assert.equal(opened.screens.find(screen => screen.id === phone.id).revision, renamed.revision);
   const [, events] = await tool('apps.open', { appId: id, tab: 'Design', boardId });
-  assert.deepEqual(events.filter(row => row.kind === 'window').map(row => row.data), [{ type: 'navigate', route: designRoute, actor: 'agent' }]);
-  await caller.waitForURL(url + designRoute);
+  assert.equal(events.filter(row => row.kind === 'window').length, 1);
+  await followAppLink(caller, events, url + route, designRoute);
   assert.equal(other.url(), url + route);
   await caller.reload();
   try {
@@ -40,6 +42,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
     throw error;
   }
   await caller.frameLocator('iframe[title="Desktop"]').getByRole('heading', { name: 'Desktop original' }).waitFor({ timeout: 20_000 });
+  assert.equal(await caller.getByText('This Jenzi page could not open').count(), 0);
+  assert.deepEqual(consoleErrors.filter(text => /Invalid hook call/.test(text)), []);
   const persisted = await call('design.board.open', { id, boardId });
   assert.deepEqual(persisted.screens.map(({ id, x, y, title, html }) => ({ id, x, y, title, html })), [
     { id: phone.id, x: 80, y: 125, title: 'Phone revised', html },

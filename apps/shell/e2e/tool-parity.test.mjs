@@ -51,7 +51,7 @@ test('the live shell tool catalog and guide cover every mapped control', async (
   assert.deepEqual(checkParity({ parity, catalog, guideText }), []);
 });
 
-test('the rendered Start phone control has an owner-only parity exemption', { timeout: 120_000 }, async t => {
+test('assistant phone controls are workspace-scoped while the raw QR stream stays in the panel', { timeout: 120_000 }, async t => {
   const { parity } = await import('../server/tool-parity.ts');
   const { call, page, sessionHeaders } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Start control parity', platform: 'linked' });
@@ -85,6 +85,8 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   assert.equal(previewsInFlight, 0, 'Preview route still running when the phone fixture closes');
   assert.equal(operation, 'workspace.phone_preview');
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
+  assert.deepEqual(parity['workspace.phone_control'], { tool: 'workspace.phone_control' });
+  assert.ok(engineToolCatalog(true).some(({ tool }) => tool === 'workspace.phone_control'));
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
     `${operation} must not be a delegated tool`);
   assert.equal(parity[operation]?.exempt, 'owner-input', `${operation} is missing the owner-only parity exemption`);

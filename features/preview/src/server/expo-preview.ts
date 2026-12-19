@@ -1,8 +1,9 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { createExpoCache, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { expoGoDependencies, readBundledModules, sdkPackages } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -23,13 +24,42 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
-  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoFacesFiles });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
+    metroConfig, runPhone, expoAppFiles, expoFacesFiles });
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');
-  const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'))
-    && dependenciesInstalled(join(sdk, 'node_modules'), Object.keys(expoDependencies));
+  const core = Object.keys(expoDependencies);
+  const nodeModules = join(sdk, 'node_modules');
+  /** Every package the staged SDK's own list names (the shared cache). Empty until Expo itself is installed. */
+  async function goModules(): Promise<ReadonlySet<string>> {
+    const bundled = await readBundledModules(nodeModules);
+    return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
+  }
+  /** Report installed versions for requested packages and keep the catalog ranges until setup. */
+  async function sharedPackages(names: readonly string[]) {
+    const packages = await sdkPackages(nodeModules, expoDependencies);
+    for (const name of names) {
+      if (!Object.hasOwn(packages, name)) continue;
+      try {
+        const { version } = JSON.parse(await readFile(join(nodeModules, name, 'package.json'), 'utf8'));
+        if (typeof version === 'string' && version) packages[name] = version;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    return packages;
+  }
+  async function sdkReady() {
+    if (!await exists(join(nodeModules, 'expo', 'bin', 'cli'))) return false;
+    const bundled = await readBundledModules(nodeModules);
+    // A missing catalog must not make an interrupted install look like a complete SDK with zero modules.
+    if (!bundled || typeof bundled !== 'object' || Array.isArray(bundled) || !Object.keys(bundled).length) return false;
+    return dependenciesInstalled(nodeModules, [...core, ...Object.keys(expoGoDependencies(bundled, core))]);
+  }
+  const installed = async () => await exists(marker) && sdkReady();
+  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview,
+    expoVersion: expoDependencies.expo, host: hostPorts, sharedSdk: { installed, installApproved } });
 
   async function install(signal: AbortSignal) {
     if (await installed()) return;
@@ -37,15 +67,25 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     await mkdir(sdk, { recursive: true });
     // An older SDK (before @expo/ui) stays unusable until this install finishes.
     await rm(marker, { force: true });
-    await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies: expoDependencies }));
-    const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
-      cwd: sdk, signal, timeout: 90_000,
-    });
-    if (!result.ok) {
-      const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
-        ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
-      throw new Error('Could not install Expo preview dependencies. ' + detail);
-    }
+    const npm = async (dependencies: Record<string, string>, peers: 'strict' | 'skip') => {
+      await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
+      // Expo's list includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
+      // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
+      const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
+        ...peers === 'skip' ? ['--legacy-peer-deps'] : [], '--cache', join(work, 'npm-cache')], {
+        cwd: sdk, env: expoInstallEnv(sdk), signal, timeout: 180_000,
+      });
+      if (!result.ok) {
+        const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
+          ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
+        throw new Error('Could not install Expo preview dependencies. ' + detail);
+      }
+    };
+    await npm(expoDependencies, 'strict');
+    // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
+    const bundled = await readBundledModules(nodeModules);
+    await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
+    if (!await sdkReady()) throw new Error('Expo preview setup did not install all required Expo Go packages.');
     signal.throwIfAborted();
     await writeFile(marker, '');
   }
@@ -61,10 +101,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     finally {
       linked.revoke(id, permanent);
       await cache.removeApp(id);
+      if (permanent) await phone.removeCache(id);
     }
   }
 
-  return { linked, phone, installed, installApproved, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+    await phone.close();
     await linked.close();
     shutdown.abort();
     await cache.close();

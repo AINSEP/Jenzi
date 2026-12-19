@@ -1,13 +1,46 @@
+import type { PhoneDiagnostics } from './phone-diagnostics.ts';
+
+export type PhoneDevice = {
+  id: string; name: string; platform: 'ios' | 'android' | 'unknown'; diagnostics: PhoneDiagnostics;
+};
+export type PhoneRuntimeUpdate = { type: 'devices'; devices: PhoneDevice[] };
+export type PhoneControl = {
+  id: string; sessionId: string;
+  action: 'reload' | 'devMenu' | 'toggleElementInspector' | 'togglePerformanceMonitor' | 'openDebugger' | 'capture';
+  target?: string;
+};
+export type PhoneControlResult = { screenshot?: string };
+export type AndroidPhoneAction =
+  | { action: 'list' | 'open' | 'logs' | 'screenshot' | 'disconnect' }
+  | { action: 'tap'; x: number; y: number }
+  | { action: 'swipe'; x: number; y: number; toX: number; toY: number; durationMs: number }
+  | { action: 'type'; text: string };
+export type AndroidPhoneInput = AndroidPhoneAction & { id: string; sessionId: string; target?: string };
+export type AndroidPhoneResult = {
+  devices?: { id: string; name: string; enabled: boolean }[];
+  screenshot?: string;
+  logs?: string;
+  sent?: boolean;
+};
+
 export type ReactPreviewArtifact = { key: string; revision: string; html: string };
 export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };
-export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
+const faultKinds = ['error', 'unhandledrejection', 'render', 'securitypolicyviolation'] as const;
+const reportKinds = [...faultKinds, 'log', 'info', 'warn', 'console.error'] as const;
+export type PreviewRuntimeReport = {
+  kind: typeof reportKinds[number];
+  message: string; stack?: string; at?: string;
+};
+export const isWebReportKind = (value: unknown): value is PreviewRuntimeReport['kind'] => reportKinds.some(kind => kind === value);
+export const isWebFault = (value: PreviewRuntimeReport['kind']) => faultKinds.some(kind => kind === value);
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; bundleFailure?: true; error?: string };
-export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
+export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean; logs?: PreviewRuntimeReport[] };
 export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number };
+export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number;
+  assistantPhoneSession?: number; serverOrigin?: string };
 export type PreviewRepairState = {
   offer?: string;
   diagnostic?: string;

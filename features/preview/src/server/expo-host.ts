@@ -6,8 +6,8 @@ type Role = 'linked web' | 'Board API' | 'phone board' | 'Metro';
 
 export interface PreviewPortPlan {
   allowsExact?(port: number): boolean;
-  bind<T>(role: Role, start: (port: number) => T | Promise<T>, exact?: number):
-    Promise<{ port: number; value: T; release: () => void }>;
+  bind<T>(role: Role, starter: { start: (port: number) => T | Promise<T>; stop: (value: T) => void | Promise<void> }, exactPort?: number):
+    Promise<{ port: number; value: T; stop: () => Promise<void> }>;
 }
 export type PreviewPhoneRunner = (input: Omit<Parameters<typeof runPhonePreview>[0], 'portPlan' | 'listenTcp'>) => Promise<void>;
 export type ListenTcp = (server: Server, port: number, host: string) => Promise<void>;
@@ -28,5 +28,6 @@ export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   serveStatic: (options: InlineConfig & { preview: PreviewOptions }) => Promise<PreviewServer>;
   enableStaticPreviewStorage: (html: string) => string;
   previewErrorScript: string;
+  serverOrigin?: (id: string) => string | undefined;
   isAppId: (value: string) => boolean;
 };

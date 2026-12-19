@@ -1,0 +1,6 @@
+# Fix PR #29 CI: `command -v npm` fails in the reviewed-tests e2e
+Read overnight-common-1218.md first. Banned test moves apply in full. Work ON THE EXISTING branch jenzi/cloud-tool-failures-1219 (PR #29). Push once and do not open a new PR.
+CI run 50522424152, job 155912437555, shard test (1): both cases of apps/shell/e2e/workspace-tests.test.mjs:191 ("chat runs reviewed expo/react tests using npm from the desktop user toolchain") fail with
+`Error: Command failed: /bin/sh -c command -v npm`, code 127, empty stdout and stderr, thrown from recordNpm in apps/shell/e2e/package-registry-fixture.mjs:109 (called by npmOutsidePath :121).
+Do a 5 Whys first: why is npm not found at that point in this shard? Check whether an earlier test in the same process leaves process.env.PATH pointing at the isolated desktop-path bin, whether the CI shard's PATH has npm at all, and why the exit code is 127 and not 1. Find the structural cause; do not just retry.
+Fix the cause. For example, resolve the real npm path once from the runner's own environment before any test changes PATH, or restore PATH in every path that changes it. Keep the test's claim intact: npm must be outside PATH when Jenzi runs, and Jenzi must find it under the desktop user toolchain. Put a `Root:` line in the fix commit. Report in the PR body.

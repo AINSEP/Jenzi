@@ -29,8 +29,10 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   await mkdir(repoRoot, { recursive: true });
   const calls = [];
   const messages = [];
+  const requests = [];
   if (withRemote) {
     const remote = createServer(async (req, res) => {
+      requests.push(req.method);
       if (req.method === 'DELETE' || req.method === 'GET') return res.writeHead(405).end();
       let raw = '';
       for await (const chunk of req) raw += chunk;
@@ -67,7 +69,7 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   };
   const save = (fields = {}) => json(200, 'PUT', id, { ...serverFields, ...fields });
   const list = async () => (await json(200, 'GET')).servers;
-  return { ...app, json, save, list, calls, messages };
+  return { ...app, json, save, list, calls, messages, requests };
 }
 
 test('MCP HTTP saves no grants, probes, changes access and survives restart', timeout, async t => {
@@ -113,11 +115,32 @@ test('MCP HTTP refuses unsupported transports and sign-in inputs', timeout, asyn
   assert.deepEqual(messages, []);
 });
 
-test('MCP HTTP never connects to loopback without the fixture port', timeout, async t => {
-  const { save, json, messages } = await fixture(t, { useLoopback: false });
-  await save();
-  await json(502, 'POST', id + '/probe', {});
+test('MCP HTTP probes owner-saved loopback without a fixture exception and refuses unsaved or foreign probes', timeout, async t => {
+  const { save, json, list, calls, messages, requests } = await fixture(t, { useLoopback: false });
+  const probe = id + '/probe';
+  const missing = await json(400, 'POST', probe, {});
+  assert.equal(missing.code, 'INVALID_MCP_SERVER');
+  assert.deepEqual(requests, []);
   assert.deepEqual(messages, []);
+
+  const { server } = await save();
+  assert.deepEqual(server.allowedToolNames, []);
+  assert.deepEqual(server.writeAllowedToolNames, []);
+  // Saving triggers its own discovery. Wait for that refresh before counting probe traffic.
+  const admissions = await json(200, 'GET', '/admissions');
+  assert.ok(admissions.connections.some(row => row.connectionId === serverId));
+  const before = { requests: [...requests], messages: [...messages] };
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://other.invalid' }, { authorization: 'Bearer fixture' }]) {
+    await json(403, 'POST', probe, {}, { headers });
+    assert.deepEqual(requests, before.requests);
+    assert.deepEqual(messages, before.messages);
+  }
+
+  const result = await json(200, 'POST', probe, {});
+  assert.deepEqual(messages.slice(before.messages.length), ['initialize', 'notifications/initialized', 'tools/list']);
+  assert.deepEqual(result.tools.map(tool => tool.remoteName), [lookup, remove]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await list(), [server]);
 });
 
 const toolId = name => 'mcp__' + serverId + '__' + name;
@@ -178,9 +201,9 @@ test('MCP AI routes a granted tool through the Codex bridge', timeout, async t =
   assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'codex' } }]);
 });
 
-test('MCP AI routes a granted tool through the Antigravity bridge', timeout, async t => {
+test('a granted MCP tool cannot authorize a full-access-only Antigravity launch', timeout, async t => {
   const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
-  const { save, call, request, calls, profile } = await fixture(t, { agyConfigHome });
+  const { save, request, calls, profile } = await fixture(t, { agyConfigHome });
   const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
   const launchLog = join(dirname(profile), 'agy-launch.jsonl');
   await writeFile(join(dirname(profile), 'bin', 'agy'), source
@@ -190,16 +213,69 @@ test('MCP AI routes a granted tool through the Antigravity bridge', timeout, asy
     .replace("'__LAUNCH_LOG__'", JSON.stringify(launchLog))
     .replace("'execute_readonly_delegated_tool'", "'execute_delegated_tool'")
     .replace("toolId: 'apps.list', input: {}", `toolId: '${toolId(lookup)}', input: { item: 'agy' }`), { mode: 0o700 });
-  const { token } = await call('agent.agy_setup_offer', {});
-  await call('agent.agy_setup_answer', { token, decision: 'approve' });
   await save({ allowedToolNames: lookup });
   const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
     prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /^event: end$/m);
-  const launch = JSON.parse((await readFile(launchLog, 'utf8')).trim());
-  assert.match(JSON.stringify(launch.result), /fixture:agy/, 'Antigravity did not reach the granted external tool');
-  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
+  const body = await response.text();
+  assert.match(body, /^event: error$/m);
+  assert.match(body, /full CLI access/);
+  assert.doesNotMatch(body, /^event: end$/m);
+  await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
+  assert.deepEqual(calls, []);
+});
+
+test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {
+  const { page, requests, list } = await fixture(t, { useLoopback: false });
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  await tab.getByRole('button', { name: 'Add server', exact: true }).click();
+  const url = tab.getByRole('textbox', { name: /^URL\b/ });
+  const key = tab.getByRole('textbox', { name: /^ID\b/ });
+  await key.fill('bad id');
+  await url.fill(remoteUrl);
+  await url.blur();
+  assert.deepEqual(requests, []);
+  await tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click();
+  await tab.getByText(/letters.*(?:numbers|digits)|(?:numbers|digits).*letters/i).first().waitFor({ timeout: 8000 });
+  const copy = await tab.locator('main').innerText();
+  assert.doesNotMatch(copy, /mcp-federation|connectionId|mcp__|must match \/\^|AdminApiError/i);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(requests, []);
+});
+
+test('owner Add probes anonymous loopback before persistence and a failed initialize leaves no connection', timeout, async t => {
+  const { page, list, restartShell } = await fixture(t, { withRemote: false, useLoopback: false });
+  const probes = [];
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    probes.push({ method: body ? JSON.parse(body).method : request.method,
+      private: !!(request.headers.authorization || request.headers.cookie || request.headers['x-jenzi-session']) });
+    response.writeHead(503).end('fixture-untrusted-body');
+  });
+  await new Promise((resolve, reject) => remote.once('error', reject).listen(remotePort, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => remote.close(resolve)));
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  await tab.getByRole('button', { name: 'Add server', exact: true }).click();
+  const url = tab.getByRole('textbox', { name: /^URL\b/ });
+  await tab.getByRole('textbox', { name: /^ID\b/ }).fill(serverId);
+  await url.fill(remoteUrl);
+  await url.blur();
+  assert.deepEqual(probes, []);
+  const [response] = await Promise.all([
+    tab.waitForResponse(row => row.request().method() === 'PUT' && new URL(row.url()).pathname === path + id),
+    tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click(),
+  ]);
+  assert.equal(response.status(), 502);
+  assert.ok(probes.some(row => row.method === 'initialize'));
+  assert.ok(probes.every(row => !row.private && row.method !== 'tools/call'));
+  await tab.getByText(/could not reach the MCP server|could not connect/i).first().waitFor({ timeout: 8000 });
+  assert.doesNotMatch(await tab.locator('main').innerText(), /ECONNREFUSED|fixture-untrusted-body|AdminApiError/);
+  assert.equal(await url.inputValue(), remoteUrl);
+  assert.deepEqual(await list(), []);
+  await tab.close();
+  await restartShell();
+  assert.deepEqual(await list(), []);
 });
 
 test('MCP UI opens the no-sign-in connection form', timeout, async t => {

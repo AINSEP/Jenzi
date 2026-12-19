@@ -1,7 +1,8 @@
 import { build, type BuildFailure } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import { readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, join, posix, relative, sep } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 type WebRenderHost = {
   root: string;
@@ -13,16 +14,16 @@ type WebRenderHost = {
 };
 /** Where a web app's code lives: src/, or (spec web-mobile-both, slice 2b) Both's web/src plus a shared core/. */
 export type WebLayout = 'src' | 'faces';
-type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL };
+type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL; deps?: string };
 const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
-const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
+const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', '@jini-ai/ui']);
 
-const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
+const extensions = ['.jsx', '.js', '.tsx', '.ts', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'];
 
 function inside(directory: string, path: string) {
-  const rel = relative(directory, path);
-  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+  return pathContains({ root: directory, target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })
+    && relative(directory, path) !== '';
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
@@ -30,22 +31,34 @@ export function renderReactPreview(host: WebRenderHost, files: Record<string, st
   return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone });
 }
 
-export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL) {
-  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset });
+/** Use one Vue runtime throughout the bundle, preferring the app's approved pin. */
+export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string) {
+  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps });
+}
+
+// Select the project's module entry while keeping all reads inside its virtual source tree.
+function vueEntry(html = '') {
+  for (const [tag] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>/gi)) {
+    if (!/\stype\s*=\s*(["'])?module\1(?=\s|>)/i.test(tag)) continue;
+    const source = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag);
+    const path = (source?.[1] ?? source?.[2] ?? source?.[3])?.replace(/^\.?\//, '').split(/[?#]/)[0];
+    if (path?.startsWith('src/') && path === posix.normalize(path)) return path;
+  }
+  return 'src/main.js';
 }
 
 // Compile once through the same virtual filesystem and pinned import policy for all web outputs.
 async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
   files: Record<string, string>, entry: WebEntry) {
   if (!Object.keys(files).length) return null;
-  const deps = entry.platform === 'react' ? entry.deps : undefined;
+  const { deps } = entry;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
   const modules = deps && names.size ? await realpath(join(deps, 'node_modules')).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
   }) : undefined;
   const bundle = await build({
     absWorkingDir: root,
-    entryPoints: [entry.platform === 'vue' ? 'src/main.js' : entry.layout === 'faces' ? 'web/src/main.jsx' : 'src/main.jsx'],
+    entryPoints: [entry.platform === 'vue' ? vueEntry(files['index.html']) : entry.layout === 'faces' ? 'web/src/main.jsx' : 'src/main.jsx'],
     outdir: 'preview',
     bundle: true,
     jsx: entry.platform === 'react' ? 'automatic' : undefined,
@@ -56,9 +69,9 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
     logLevel: 'silent',
     plugins: [{ name: 'workspace-files', setup(builder) {
       const resolvingDependency = Symbol();
-      if (entry.platform === 'vue') {
+      if (entry.platform === 'vue' && !names.has('vue')) {
         // Read via the host so this works for assets inside Electron's ASAR too.
-        builder.onResolve({ filter: /^vue$/, namespace: 'workspace' }, () => ({ path: 'vue', namespace: 'host-vue' }));
+        builder.onResolve({ filter: /^vue$/ }, () => ({ path: 'vue', namespace: 'host-vue' }));
         builder.onLoad({ filter: /^vue$/, namespace: 'host-vue' }, async () => ({
           contents: await readFile(entry.runtimeAsset), loader: 'js',
         }));
@@ -75,10 +88,11 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
         // share that runtime but cannot resolve other files outside deps.
         if (fromDisk && !fromPackage) return;
         if (entry.platform === 'react' && bundledImports.has(path)) return { path: resolveRuntime(path) };
-        const name = !fromDisk && packageNameForImport(path);
+        const name = !fromDisk && kind !== 'entry-point' && packageNameForImport(path);
         if (modules && (fromPackage || name && names.has(name))) {
+          const nested = fromPackage && !(entry.platform === 'vue' && path === 'vue');
           const resolved = await builder.resolve(path, { kind, namespace: 'file',
-            importer: fromPackage ? importer : '', resolveDir: fromPackage ? resolveDir : deps,
+            importer: nested ? importer : '', resolveDir: nested ? resolveDir : deps,
             pluginData: resolvingDependency });
           if (resolved.errors.length || resolved.external) return unsupported(path);
           if (resolved.namespace === 'empty') return { path: resolved.path, namespace: 'empty' };
@@ -97,7 +111,8 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
         return unsupported(path);
       });
       builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
-        contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json',
+        contents: files[path], loader: (/\.[cm]?js$/.test(path) ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : path.endsWith('.svg') ? 'dataurl'
+          : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
       }));
     } }],
   }).catch((error: BuildFailure) => {

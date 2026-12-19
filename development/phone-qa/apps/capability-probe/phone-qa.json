@@ -1,0 +1,1 @@
+{"name":"Capability probe","platform":"expo","note":"Test fixture for development/phone-qa. One screen per Expo capability; screens load lazily so one broken module cannot hide the rest."}

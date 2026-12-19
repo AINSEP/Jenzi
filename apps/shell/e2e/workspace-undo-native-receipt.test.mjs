@@ -12,7 +12,7 @@ const parse = raw => raw.split('\n\n').flatMap(block => {
   return data ? [{ kind, data: JSON.parse(data) }] : [];
 });
 test('native edit receipts drive Undo without taking ownership of later saves', { timeout: 90_000 }, async t => {
-  const { sessionHeaders, url, call, page, profile, isolated, turn } = await actionFixture(t, {
+  const { sessionHeaders, url, call, page, profile, turn } = await actionFixture(t, {
     scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, probeCodex: true,
   });
   const scratch = dirname(profile);
@@ -117,14 +117,15 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       await call('workspace.write_files',{id, revision:(await read()).revision, files:{'web/src/main.jsx':'export {};',[file]:initial}});
       const before = await read();
       assert.deepEqual(await history(), []);
-      if (engine === 'antigravity') {
-        const refused = await reply(id, engine);
-        assert.ok(refused.some(e => e.kind === 'error' && /approve antigravity/i.test(e.data.message)), JSON.stringify(refused));
-        assert.deepEqual(await isolated.agyCalls(), []);
-        const {token} = await call('agent.agy_setup_offer',{});
-        await call('agent.agy_setup_answer',{token,decision:'approve'});
-      }
       const events = await reply(id, engine, engine === 'claude' ? 'Claude ' + nativeTool : '');
+      if (engine === 'antigravity') {
+        assert.equal(events.at(-1)?.kind, 'error', JSON.stringify(events));
+        assert.match(events.at(-1).data.message, /full CLI access/);
+        assert.ok(events.every(event => event.data.kind !== 'tool_use'));
+        assert.deepEqual(await read(), before, 'The full-access fixture must never reach its native edit');
+        assert.deepEqual(await history(), []);
+        return;
+      }
       assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
       const uses = events.filter(e => e.kind === 'agent' && e.data.kind === 'tool_use').map(e => e.data);
       assert.ok(uses.some(e => e.name === nativeTool), JSON.stringify(events));
@@ -178,16 +179,16 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     assert.equal((await read()).files[file], owner);
   });
 
-  await t.test('a successful receipt without a path is visible in Diff but cannot be undone', async () => {
+  await t.test('a successful receipt without a path is rebuilt from the real file changes and can be undone after confirmation', async () => {
     const { id, read, history } = await createApp('Untracked native edit');
     const events = await reply(id, 'codex', 'missing path');
     assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
     assert.equal((await read()).files[file], patched);
     const [entry] = await history();
-    assert.equal(entry?.untrackedNativeEdit, true, 'The successful edit with no attributable bytes must not disappear from Diff');
+    assert.equal(entry?.untrackedNativeEdit, undefined);
+    assert.deepEqual(entry?.changes, [{ path: file, before: initial, after: patched, unverified: true }]);
     const tab = await page('/workspace?app=' + id + '&tab=diff');
     const summary = tab.getByRole('region', { name: 'Recent AI turns' });
-    await summary.getByText("Can't undo: edited outside Jenzi's tracking", { exact: true }).waitFor();
-    assert.equal(await summary.getByRole('button', { name: 'Undo', exact: true }).count(), 0);
+    await summary.getByRole('button', { name: 'Undo', exact: true }).waitFor();
   });
 });

@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { ApiError } from '../../shared/api';
 import { navigation } from '../../app/history.hooks';
+import { useMemoryPorts } from './observability.hooks';
 
 const loadObservability = () => import('@jenzi/observability/react');
 const ObservabilityPage = lazy(async () => ({ default: (await loadObservability()).bindObservability({
@@ -26,25 +27,10 @@ const ObservabilityPage = lazy(async () => ({ default: (await loadObservability(
 
 const MemoryChip = lazy(async () => ({ default: (await loadObservability()).MemoryChip }));
 
-// Jini's pull port uses a delay on each reply. The owner bridge still owns the only sampler.
-const memoryPorts = {
-  getBridge() {
-    const bridge = window.jenziMemory;
-    if (!bridge?.getSnapshot) return;
-    return { async getResources(request: { panelOpen: boolean }) {
-      const snapshot = await bridge.getSnapshot(request).catch(() => null);
-      return { snapshot, pollIntervalMs: request.panelOpen ? 5_000 : 60_000 };
-    } };
-  },
-  get document() { return document; },
-  setTimer: ({ run, delay }: { run: () => void; delay: number }) => window.setTimeout(run, delay),
-  clearTimer: ({ id }: { id: number }) => window.clearTimeout(id),
-};
-
 export function ObservabilityMemorySlot({ apps }: { apps: readonly { id: string; name: string }[] }) {
-  const bridge = window.jenziMemory;
-  if (!bridge?.getSnapshot) return null;
-  return <Suspense fallback={null}><MemoryChip apps={apps} ports={memoryPorts} stopPreview={bridge.stopPhonePreview} /></Suspense>;
+  const ports = useMemoryPorts();
+  if (!ports) return null;
+  return <Suspense fallback={null}><MemoryChip apps={apps} ports={ports} stopPreview={ports.stopPreview} /></Suspense>;
 }
 
 export default ObservabilityPage;

@@ -1,4 +1,4 @@
-import { Suspense, useRef, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -6,14 +6,14 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock, DockKit } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
-import { ExpoPage, useShellPreviewWindow } from '../composition/slices/preview';
+import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
 import { Appearance, useColorMode, useColorModeToggle } from '../composition/slices/appearance';
 import { mobileStoreFixture } from '../composition/app-nav/hooks';
 import { StorePublishingPage } from '../composition/slices/store-publishing';
-import { ShippingPage } from '../composition/slices/shipping';
+import { PublishingDestinations } from '../composition/slices/shipping';
 import { AppAdminPage } from '../composition/slices/app-backend';
 import { Design } from '../composition/slices/design';
 import Observability, { ObservabilityMemorySlot } from '../composition/slices/observability';
@@ -22,10 +22,11 @@ import { buildAddOnPanels } from '../composition/add-ons';
 import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
+import { usePageAppId } from './page-context';
 import { PageHeader } from '../shared/PageHeader';
-import { hasReactWeb } from '../shared/contracts';
+import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -116,12 +117,19 @@ function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
+  const appRef = routeAppId(pathname, query);
+  const routeApp = appRef && (appRef === activeApp?.id || appRef === activeApp?.slug) ? activeApp : undefined;
+  const appPage = useAppPageNavigation(appRef, routeApp?.id);
+  usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/ship', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
+    (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
-  const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
+  const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
-  const repairSender = useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
+  const chatPage = useChatPage(pathname, route, openRoute, openChat);
+  const appChats = useAppChatLinks(apps.apps, openRoute);
+  const repairSender = useRepairSender();
+  const { draftTarget, stageReport } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
   async function repairPreview(viewId: string, offer: string) {
     if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
       throw new Error('Wait for this app’s assistant to open.');
@@ -143,11 +151,19 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
+    // The full-screen chat: the same assistant as the side panel, listing chats from every app.
+    { id: 'chat', description: 'Chat with the Jenzi agent full screen', nav: { label: 'Chat', order: 3 },
+      render: () => <DockKit>
+        <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
+          <AssistantDock key="agent-page" open page close={chatPage.leave} onReply={onReply} onSettled={onSettled}
+            onTerminalAction={onTerminalAction} repairSender={repairSender} appChats={appChats} />
+        </section>
+      </DockKit> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
-          route={route} replaceRoute={replaceRoute}
+          route={route} replaceRoute={appPage.replace}
           initialWorkspace={workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />
@@ -167,24 +183,25 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
-        screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
+        screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
-      render: () => unavailable ? <AppUnavailable title="Secrets" />
-        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
-    { id: 'ship', description: 'Ship the saved React app',
-      render: () => appNav.app && (hasReactWeb(appNav.app) || mobileStoreFixture(appNav.app)) ? <>
-        {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
-        {hasReactWeb(appNav.app) && <ShippingPage id={appNav.app.id} appName={appNav.app.name} />}
-      </>
-        : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
+      render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
+        : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
+        : <>
+          <Secrets appId={routeApp?.id ?? appRef} />
+          {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
+            <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
+            {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
+          </>}
+        </> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
-        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={openRoute} />
+        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="App admin" /> },
     { id: 'observability', description: 'Read local incidents and tool gaps',
       nav: { label: 'Observability', group: administration, order: 25 },
@@ -193,25 +210,25 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       </Suspense> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
       render: () => <Trash /> },
-    { id: 'templates', description: 'Templates',
-      render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];
-  return <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
+  return <PhoneReportProvider value={stageReport}>
+  <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
-      topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat}
+      topbar: <PageBar chatOpen={chatOpen && !chatPage.page} toggleChat={chatPage.page ? chatPage.leave : chatOpen ? closeChat : openChat}
         memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
-      assistantAside: <DockKit>
-        <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}
+      assistantAside: chatPage.page ? undefined : <DockKit>
+        <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
-            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender} />
+            onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
+            draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}
-  />;
+  /></PhoneReportProvider>;
 }

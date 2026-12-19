@@ -53,9 +53,9 @@ async function fixture(t) {
   return { dataDir, origin, request, call, launches };
 }
 
-test('agent finds the reference without approval or cross-app disclosure', { timeout: 45_000 }, async t => {
+for (const platform of ['react', 'expo']) test('agent discovers and uses scoped log filters on ' + platform, { timeout: 45_000 }, async t => {
   const { dataDir, request, call, launches } = await fixture(t);
-  const active = await call('apps.create', { name: 'Observability scope A', platform: 'react' });
+  const active = await call('apps.create', { name: 'Observability scope A', platform });
   const foreign = await call('apps.create', { name: 'Observability scope B', platform: 'react' });
   const baseline = await call('workspace.read_source', { id: active.id });
   const other = await call('workspace.read_source', { id: foreign.id });
@@ -71,8 +71,11 @@ test('agent finds the reference without approval or cross-app disclosure', { tim
   ].map(entry => JSON.stringify(entry) + '\n').join(''), { mode: 0o600 });
   const target = randomUUID();
   const toolId = 'system_read_server_logs';
-  const input = { contains: 'Scoped action failed', limit: 2 };
-  const steps = [{ toolId, input, read: true, target }];
+  const input = { level: 'error', limit: 20, contains: 'Scoped action failed' };
+  const steps = [
+    { toolId: 'describe_tool', input: { id: toolId }, mcp: true, target },
+    { toolId, input, read: true, target },
+  ];
   const response = await request('agent.reply', {
     prompt: 'Find ' + reference + '\nFixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'),
     id: active.id, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false,
@@ -81,15 +84,22 @@ test('agent finds the reference without approval or cross-app disclosure', { tim
   const stream = await response.text();
   const recorded = (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
   const calls = recorded.filter(row => row.target === target);
-  assert.deepEqual(calls.map(({ toolId, input }) => ({ toolId, input })), [{ toolId, input }],
-    'Expected exactly one read call through the real agent bridge. ' + JSON.stringify({ stream, fixtures: recorded.filter(row => row.fixtureError) }));
-  assert.ok(calls[0].result && !calls[0].result.isError, 'The active app does not have the registered read tool. ' + JSON.stringify(calls[0].result));
-  const { entries, matched } = toolOutput(calls[0].result, toolId);
+  assert.deepEqual(calls.map(({ toolId, input }) => ({ toolId, input })), steps.map(({ toolId, input }) => ({ toolId, input })),
+    'Expected discovery and one read through the real agent bridge. ' + JSON.stringify({ stream, fixtures: recorded.filter(row => row.fixtureError) }));
+  const [discovery, lookup] = calls.map(({ result }) => result);
+  assert.ok(!discovery.isError, JSON.stringify(discovery));
+  const descriptor = discovery.structuredContent ?? JSON.parse(discovery.content[0].text);
+  for (const filter of ['level', 'sinceIso', 'limit', 'contains', 'reference']) {
+    assert.ok(Object.hasOwn(descriptor.inputSchema.properties, filter), filter);
+    assert.match(descriptor.description, new RegExp('\\b' + filter + '\\b'));
+  }
+  assert.deepEqual(descriptor.inputExample, { level: input.level, limit: input.limit });
+  const { entries, matched } = toolOutput(lookup, toolId);
   assert.deepEqual(entries.map(row => [row.errorId, row.revision]), [[reference, baseline.revision.revisionId]]);
   assert.equal(matched, 1);
   proveTool(t, toolId, 'workspace');
   assert.doesNotMatch(stream, /approval_request|event: error/);
-  assert.doesNotMatch(JSON.stringify(calls[0].result), /ERR-BBBB/);
+  assert.doesNotMatch(JSON.stringify(lookup), /ERR-BBBB/);
   assert.deepEqual((await call('workspace.read_source', { id: active.id })).revision, baseline.revision);
   assert.deepEqual((await call('workspace.read_source', { id: foreign.id })).revision, other.revision);
 });

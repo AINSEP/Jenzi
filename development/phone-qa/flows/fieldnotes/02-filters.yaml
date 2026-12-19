@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+name: Filter buttons narrow the list
+---
+- tapOn: "To do"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-03-filter-todo
+- assertNotVisible: "Share kickoff notes"
+- tapOn: "Done"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-04-filter-done
+- assertVisible: "Share kickoff notes"
+- assertNotVisible: "Write the launch brief"
+- tapOn: "All tasks"
+- waitForAnimationToEnd
+- assertVisible: "Write the launch brief"

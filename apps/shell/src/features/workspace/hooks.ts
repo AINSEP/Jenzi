@@ -1,11 +1,44 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactEventHandler } from 'react';
 import { usePageDetails } from '../../app/page-context';
+import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
-import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
+import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
+
+/** The Code tab lists exactly the files in the current snapshot. */
+export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
+  return useMemo(() => Object.keys(files ?? {}), [files]);
+}
+
+/** Any build action can land the owner on the Preview tab in one click. */
+export function useShowPreview(setTab: (tab: Tab) => void) {
+  return useCallback(() => setTab('Preview'), [setTab]);
+}
+
+/** Keep the gutter in sync with the native editor's vertical scroll. */
+export function useEditorGutter() {
+  const gutter = useRef<HTMLPreElement>(null);
+  const syncScroll: ReactEventHandler<HTMLTextAreaElement> = event => {
+    if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop;
+  };
+  return { gutter, syncScroll };
+}
+
+export function useCitedLines(lines?: string | null) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = editor.current;
+    const selection = field && lines && lineSelection(field.value, lines);
+    if (!field || !selection) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(selection.from, selection.to);
+    field.scrollTop = Math.max(0, selection.first - 3) * parseFloat(getComputedStyle(field).lineHeight);
+  }, [lines]);
+  return editor;
+}
 
 export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: string) => Promise<void>) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -24,7 +57,8 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
   }
   async function save() {
     const name = draft?.trim();
-    if (!name || saving) return;
+    if (saving) return;
+    if (!name) return setError('Enter an app name.');
     if (name === app.name) { closeEditor(); return; }
     setSaving(true);
     setError('');
@@ -39,7 +73,8 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
     start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
 }
 
-export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace, previewRevision }: {
+export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision }: {
+  tests: WorkspaceTestPort;
   id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource; previewRevision: number;
 }) {
   const query = new URLSearchParams(route?.split('?')[1]);
@@ -50,11 +85,14 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(() => initialWorkspace ?? null);
   const [tab, showTab] = useState<Tab>(landingTab ?? 'Code');
   const [selectedPath, setPath] = useState(landingFile);
+  const [treeKey, setTreeKey] = useState(0);
   const [drafts, editDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
+  const [checkResult, setCheckResult] = useState<{ id: string; revision: string; ok: boolean; output: string }>();
+  const [testReview, setTestReview] = useState<AppTestReview>();
   const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
   const [undoing, setUndoing] = useState(false);
   const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
@@ -78,7 +116,12 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     if (!landingTab) return;
     pickedTab.current = true;
     showTab(landingTab);
-    if (landingFile) setPath(landingFile);
+    if (landingFile) {
+      setPath(landingFile);
+      // Explicit folder collapses override Jini's auto-reveal. Reset only the tree
+      // on a file link, preserving keyboard focus and toggles for ordinary selections.
+      setTreeKey(key => key + 1);
+    }
   }, [route, landingTab, landingFile]);
 
   const setTab = useCallback((next: Tab) => {
@@ -218,6 +261,29 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     }
   }
 
+  const hasChecks = Object.hasOwn(files, 'jenzi-check.mjs');
+  const checkStatus = checkResult?.id === id && checkResult.revision === snapshot?.revision.revisionId ? checkResult : undefined;
+  async function checkCode() {
+    if (!snapshot || busy || saving || drafts.size) return;
+    const revision = snapshot.revision;
+    setBusy(true);
+    setError('');
+    setBuildStatus('');
+    setCheckResult({ id, revision: revision.revisionId, ok: true, output: hasChecks ? 'Checking code…' : 'Adding code checks…' });
+    try {
+      if (hasChecks) {
+        const checked = await invoke('workspace.check_code', { id, revision });
+        setCheckResult({ ...checked, id });
+      } else {
+        const updated = await invoke('workspace.add_code_checks', { id, revision });
+        applySnapshot(updated);
+        setCheckResult({ id, revision: updated.revision.revisionId, ok: true, output: 'Code checks added.' });
+      }
+    } catch (failure) {
+      setCheckResult({ id, revision: revision.revisionId, ok: false, output: (failure as Error).message });
+    } finally { setBusy(false); }
+  }
+
   async function runPreviewAction(tool: 'workspace.build' | 'workspace.refresh_preview') {
     if (busy || !snapshot) return;
     const { revisionId } = snapshot.revision;
@@ -240,6 +306,24 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     }
   }
 
+  async function runTests(token?: string, cancel?: true) {
+    if (busy || !snapshot || (!cancel && (drafts.size || saving || undoing))) return;
+    setTestReview(undefined);
+    setBusy(true);
+    setError('');
+    setBuildStatus(cancel ? '' : token ? 'Running tests…' : 'Finding tests…');
+    try {
+      const result = await tests.request({ id, token, cancel });
+      setBuildStatus('');
+      if (result.status === 'approval') setTestReview(result);
+      else if (result.status === 'passed' || result.status === 'empty') setBuildStatus(result.message);
+      else if (result.status !== 'cancelled') setError(result.message);
+    } catch (failure) {
+      setBuildStatus('');
+      setError((failure as Error).message);
+    } finally { setBusy(false); }
+  }
+
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   const faces = snapshot && appFaces(snapshot.platform, files);
   const canGrow = snapshot && (snapshot.platform === 'react' || snapshot.platform === 'expo')
@@ -255,9 +339,13 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   }
   const faceControls = { faces: faces ?? undefined, missingFace, changeFace, canUndo: !!snapshot?.canRemoveAddedFace,
     disabled: saving || busy || undoing || drafts.size > 0 };
-  return { snapshot, faceControls, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+  // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
+  const loading = snapshot === null && !error;
+  return { snapshot, loading, faceControls, tab, setTab, path, select, treeKey, lines: landingFile === path ? query.get('lines') : null,
+    checkCode, checkStatus, hasChecks,
+    draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
-    undoOffer, cancelUndo };
+    undoOffer, cancelUndo, testReview, testWarning: tests.warning, runTests };
 }
 
 export function useUndoDialog() {

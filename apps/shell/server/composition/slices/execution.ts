@@ -5,7 +5,7 @@ import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { providerRoutes, providerRoutesPrefix, settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
 
 export { executionToolCatalog, openExecutionSettings, resolveTurnCredential, type ExecutionSettings } from '@jenzi/ai-providers/server';
-export { endpoint as fixedProviderEndpoint } from '@jenzi/ai-providers';
+export { fixedProviderPreset } from '@jenzi/ai-providers';
 
 export function providerRequestKind(url: string | undefined) {
   return url === settingsPath ? 'execution' : url?.startsWith(providerRoutesPrefix) ? 'provider' : undefined;

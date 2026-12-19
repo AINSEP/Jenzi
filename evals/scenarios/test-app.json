@@ -1,0 +1,52 @@
+{
+  "budget": {
+    "codex": 420,
+    "claude": 420,
+    "antigravity": 420
+  },
+  "cases": [
+    {
+      "id": "one-test-app",
+      "checks": [
+        "trace",
+        "ios-bundle",
+        "android-bundle",
+        "test-app"
+      ],
+      "turns": [
+        {
+          "step": 0,
+          "say": "Create exactly one empty React web app named Test App using apps.create. Before any source or build, make one Design board named Orchard plan with two HTML mockups via design.screen.add. Use title Orchard, frame desktop, h1 Orchard, a button Add apple, and solid #228855 background filling the screen. Also use title Harvest, frame phone, h1 Harvest, button Add apple, and solid #ff3300 background. Lay them side by side. Stop at the mockups, with no app files written."
+        },
+        {
+          "step": 1,
+          "say": "The disposable test reviewer saw both mockups. Open the same design.board.open and follow Orchard. Create core/orchard.ts exporting appleLabel = \"Add apple\" and import that label from ../../core/orchard for the button in web/src/App.jsx, React default export, solid #228855 full viewport background, h1 Orchard, a visible output element with only the numeric count starting at 0 and Add apple button incrementing by one. Use workspace.build and finish by opening Preview."
+        },
+        {
+          "step": 2,
+          "say": "Edit just web/src/App.jsx to add an enabled Reset button that resets the apple count to zero. Keep the heading and green background. Build and open Preview."
+        },
+        {
+          "step": 3,
+          "say": "Capture the current rendered web Preview to the Orchard plan board using design.preview.capture, name Orchard proof. Do not change source."
+        },
+        {
+          "step": 4,
+          "say": "Use apps.add_face with face mobile on this very app, passing files in this call and importing appleLabel from ../../core/orchard in the new mobile screen. Keep web source intact. Use the Harvest design to write mobile/src/App.tsx in React Native with full-screen solid #ff3300 background, visible Harvest heading, count and Add apple button. Leave SDK setup and phone preview to me."
+        },
+        {
+          "step": 6,
+          "say": "Extract the increment function into core/counter.ts as export function nextApple({ n }: { n: number }) returning n+1. Use it on both the web and phone Add apple buttons. Keep headings, buttons and colors intact. Save, run workspace.build and open web Preview."
+        },
+        {
+          "step": 7,
+          "say": "Call design.preview.capture with face phone and name Harvest proof on Orchard plan. Keep both screens and the existing Orchard proof asset. Add no source and make no design edits besides the picture."
+        },
+        {
+          "step": 8,
+          "say": "Make precisely one temporary edit in web/src/App.jsx changing the h1 text from Orchard to Temporary Orchard. Save, no other edits and no navigation. I will undo it."
+        }
+      ]
+    }
+  ]
+}

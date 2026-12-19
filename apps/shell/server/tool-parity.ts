@@ -2,14 +2,14 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
-  | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
+  | 'workspace.local_server' | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
   | 'store.fixture'
   | 'chat.record_voice'
   | 'execution.selection' | 'execution.credential'
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
   | 'shell.open_page' | 'shell.back' | 'shell.forward' | 'shell.sidebar_tab' | 'shell.app_switcher'
   | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
-  | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
+  | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.image.add' | 'design.preview.capture' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo'
   | 'shipping.push' | 'shipping.publish'
   | 'observability.memory' | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
@@ -20,17 +20,22 @@ export type UiOnlyControl =
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
   | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
-type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files';
+type DelegatedOnlyOperation = 'apps.inspect' | 'chat.run_history' | 'workspace.add_package' | 'workspace.list_packages' | 'workspace.update_package'
+  | 'workspace.remove_package' | 'workspace.delete_files' | 'apps.move_feature';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
 const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversations.' } as const;
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'apps.inspect': { tool: 'apps.inspect' },
+  'chat.run_history': { tool: 'chat.run_history' },
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
+  'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'Jenzi Settings reads the owner’s cross-app chat permission.' },
+  'settings.chat_edits.set': { exempt: 'owner-setting', reason: 'Only the owner can grant cross-app editing access.' },
   'settings.local_access.get': { tool: 'settings.local_access.get' },
   'settings.local_access.set': { tool: 'settings.local_access.set' },
-  'settings.local_access.session': { exempt: 'owner-setting', reason: 'Only the launched shell displays the MCP token.' },
+  'settings.local_access.session': { exempt: 'owner-setting', reason: 'Jenzi Settings displays the MCP token for a signed-in session.' },
   'execution.selection': { tool: 'settings_set_value' },
   'execution.credential': { exempt: 'owner-setting', reason: 'Provider key entry and disconnect belong to the owner’s secure form.' },
   'observability.open': { tool: 'shell.open_page' },
@@ -38,6 +43,7 @@ export const parity = {
   'observability.copy': { tool: 'system_read_server_logs' },
   'observability.gaps': { tool: 'tool_gaps_list' },
   'observability.memory': { tool: 'diagnostics.memory.get' },
+  'observability.memory_stop': { exempt: 'owner-input', reason: 'The owner can stop a running phone preview from its Memory row.' },
   'observability.status': { tool: 'observability.status' },
   'plugins.list': { tool: 'plugins.list' },
   'plugins.install': { tool: 'plugins.install' },
@@ -79,7 +85,7 @@ export const parity = {
   'shipping.providers': { exempt: 'transport', reason: 'Loads the fixed, bundled provider form descriptors.' },
   'shipping.cloudflare_connection': { exempt: 'transport', reason: 'Load the bundled target and saved owner form metadata.' },
   'shipping.cloudflare_save': { exempt: 'owner-input', reason: 'Only the owner can seal the Cloudflare token for this app.' },
-  'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner may submit the token in the secure form.' },
+  'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner names the repository to connect. The GitHub token comes from the Secrets page, never from chat.' },
   'shipping.download': { tool: 'shipping.download' },
   'shipping.push_plan': { tool: 'shipping.push_plan' },
   'shipping.publish_plan': { tool: 'shipping.publish_plan' },
@@ -111,10 +117,14 @@ export const parity = {
   'workspace.select_file': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },
   'apps.add_face': { tool: 'apps.add_face' },
+  'apps.move_feature': { tool: 'apps.move_feature' },
   'apps.remove_added_face': { exempt: 'owner-input', reason: 'Only the owner can remove the unchanged added face in Preview.' },
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },
   'chat.list': chat,
+  'chat.creation': chat,
+  'chat.file_links': chat,
+  'chat.recent': chat,
   'chat.create': chat,
   'chat.messages': chat,
   'chat.rename': chat,
@@ -126,6 +136,8 @@ export const parity = {
   'folders.validate': transport,
   'workspace.read': { tool: 'workspace.read' },
   'workspace.read_source': { tool: 'workspace.read' },
+  'workspace.check_code': { tool: 'workspace.check_code' },
+  'workspace.add_code_checks': { exempt: 'owner-approval', reason: 'Only the owner can add developer tooling to an existing app.' },
   'workspace.backend_status': { tool: 'workspace.backend_status' },
   'workspace.backend_enable': { tool: 'workspace.backend_enable' },
   'workspace.backend_stop': { tool: 'workspace.backend_stop' },
@@ -143,29 +155,37 @@ export const parity = {
   'workspace.expo_answer': { exempt: 'owner-approval', reason: 'Records the owner’s SDK decision.' },
   'workspace.write_files': { tool: 'workspace.write_files' },
   'workspace.build': { tool: 'workspace.build' },
+  'workspace.run_tests': { tool: 'workspace.run_tests' },
+  'expo.dev_build': { tool: 'expo.dev_build' },
+  'expo.dev_build_status': { tool: 'expo.dev_build_status' },
+  'expo.dev_build_usage': { exempt: 'owner-approval', reason: 'The approval card displays the profile’s local monthly count before the owner can start a build.' },
   'workspace.refresh_preview': { tool: 'workspace.refresh_preview' },
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },
-  'agent.agy_setup_offer': { exempt: 'owner-approval', reason: 'Displays the global Antigravity setup approval.' },
-  'agent.agy_setup_answer': { exempt: 'owner-approval', reason: 'Records the owner’s global Antigravity setup decision.' },
   'agent.reply': chat,
   'chat.record_voice': { exempt: 'owner-input', reason: 'Only a pointer gesture from the owner starts the microphone; the transcript is an unsent draft.' },
   'shell.theme': { tool: 'appearance.set' },
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
-  [phonePreviewOperation]: { exempt: 'owner-input', reason: 'The owner starts LAN sharing from the Preview control.' },
+  'workspace.phone_control': { tool: 'workspace.phone_control' },
+  'workspace.android_phone': { tool: 'workspace.android_phone' },
+  [phonePreviewOperation]: { exempt: 'owner-input', reason: 'Only the owner panel receives the live LAN URL. The assistant controls sharing through workspace.phone_qr.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
   'workspace.undo': { tool: 'workspace.undo_turn' },
   'workspace.undo_turn': { tool: 'workspace.undo_turn' },
   'workspace.turns': { tool: 'workspace.turns' },
   'workspace.terminal': { tool: 'workspace.terminal' },
+  'workspace.local_server': { tool: 'workspace.local_server' },
   'terminal.stdin': { exempt: 'owner-input', reason: 'Only the owner writes to the line-mode shell.' },
   'terminal.scrollback': { exempt: 'owner-input', reason: 'Raw shell output stays in the Workbench.' },
   'terminal.resize': transport,
   'terminal.events': transport,
   'workspace.confirmation_answer': { exempt: 'owner-approval', reason: 'Records the owner’s one-time answer in the calling window.' },
   'workspace.add_package': { tool: 'workspace.add_package' },
+  'workspace.list_packages': { tool: 'workspace.list_packages' },
+  'workspace.update_package': { tool: 'workspace.update_package' },
+  'workspace.remove_package': { tool: 'workspace.remove_package' },
   'workspace.delete_files': { tool: 'workspace.delete_files' },
   'design.board.list': { tool: 'design.board.list' },
   'design.board.create': { tool: 'design.board.create' },
@@ -183,8 +203,11 @@ export const parity = {
   'design.board.layout': { exempt: 'owner-input', reason: 'Saves what the owner drags and draws on the board editor. Agents move items with design.board.arrange and add marks with design.sketch.add.' },
   'design.capture.poll': transport,
   'design.screen.measure': transport,
+  'design.preview.poll': transport,
+  'design.preview.capture': { tool: 'design.preview.capture' },
   'design.image.upload': { exempt: 'owner-input', reason: 'The owner drops or picks a local PNG or JPEG.' },
   'design.image.read': { tool: 'design.image.read' },
+  'design.image.add': { tool: 'design.image.add' },
   'design.screen.capture': { tool: 'design.screen.capture' },
   'design.undo_turn': { tool: 'design.undo_turn' },
   'design.screen.build': { exempt: 'owner-chat', reason: 'Prefills a workspace chat draft without sending it.' },

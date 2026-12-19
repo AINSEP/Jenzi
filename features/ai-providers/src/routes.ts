@@ -1,4 +1,5 @@
 import { listProviderModels, testProviderConnection } from '@jini-ai/agent-runtime';
+import { VENDOR_API_BASE_URLS } from '@jini-ai/integrations/media-providers/catalog';
 import { assistantGetExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/get-execution-credential';
 import { assistantPutExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/put-execution-credential';
 import { assistantDeleteExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/delete-execution-credential';
@@ -9,12 +10,26 @@ import type { Principal } from '@jini-ai/core';
 import { err, hostedJsonRoute, validationError, type JsonRouteSpec } from '@jini-ai/core/contracts/server';
 import { rejectRoute } from '@jini-ai/core/errors/route-refusal';
 import { ExecutionCredentialValidation, workspaceId, type ExecutionCredentials } from './credentials.ts';
-import { endpoint } from './vendor.ts';
+import { endpoint, presets } from './vendor.ts';
 
 export const providerRoutesPrefix = '/api/ai-providers/';
 type ByokProbeBody = { protocol?: unknown; providerId?: unknown; baseUrl?: unknown };
 type ProbeCredentialResolver = Parameters<typeof assistantListModelsRoute.handle>[0]['deps']['resolveProbeCredential'];
 const manageAssistantPermission = 'assistant.manage';
+
+// Jini 0.7.20 puts the Google catalog key in the query. Keep it out of request URLs,
+// using the same header as Jini's connection test and turn adapter.
+const googleCatalogFetch: typeof fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  const key = url.searchParams.get('key');
+  if (!key || url.origin !== VENDOR_API_BASE_URLS.google || url.pathname !== '/v1beta/models') {
+    throw new Error('Unexpected model catalog request.');
+  }
+  url.searchParams.delete('key');
+  const headers = new Headers(init?.headers);
+  headers.set('x-goog-api-key', key);
+  return fetch(url, { ...init, headers, redirect: 'error' });
+};
 
 export function providerRoutes({ credentials, operator, host }: {
   credentials: ExecutionCredentials;
@@ -34,13 +49,15 @@ export function providerRoutes({ credentials, operator, host }: {
       } } });
   }
   async function resolve(input: ResolveProbeCredentialInput, protocol: string) {
-    if (!endpoint(protocol, protocol, input.requestedBaseUrl) || input.useStoredCredential ||
+    // Jini's resolver omits the preset id. Recover it only from a unique, already validated pair.
+    const [preset, duplicate] = presets.filter(row => row.protocol === protocol && row.baseUrl === input.requestedBaseUrl);
+    if (!preset || duplicate || input.useStoredCredential ||
       !input.useAdminStoredCredential || input.typedKey || input.principalId !== operator.id) {
       return rejectRoute({ status: 400, error: 'Save a key for this provider before probing its fixed endpoint.', code: 'VALIDATION_ERROR' });
     }
     const credential = await resolveProbeCredential({ input, subjects: { admin: 'execution', site: 'site' },
       openAdmin: ({ principalId }) => credentials.open({
-        workspaceId, principalId, protocol, providerId: protocol, baseUrl: input.requestedBaseUrl,
+        workspaceId, principalId, protocol, providerId: preset.id, baseUrl: preset.baseUrl,
       }), openSite: async () => null });
     if (credential.ok && !credential.apiKey) {
       return rejectRoute({ status: 400, error: 'No key is connected to this provider.', code: 'VALIDATION_ERROR' });
@@ -75,7 +92,8 @@ export function providerRoutes({ credentials, operator, host }: {
     ] }),
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
-      listModels: (request, options) => listProviderModels(request, { ...options, signal }),
+      listModels: (request, options) => listProviderModels(request, { ...options, signal,
+        ...(request.protocol === 'google' ? { fetchFn: googleCatalogFetch } : {}) }),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,

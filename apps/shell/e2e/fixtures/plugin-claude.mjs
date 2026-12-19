@@ -14,7 +14,10 @@ const stdin = createInterface({ input: process.stdin });
 const line = await new Promise(resolve => stdin.once('line', resolve));
 stdin.close();
 process.stdin.pause();
-const prompt = JSON.stringify(JSON.parse(line).message);
+const envelope = JSON.parse(line);
+// Jini discovers Claude models through a separate stream-json initialization probe.
+if (envelope.type === 'control_request' && envelope.request?.subtype === 'initialize') process.exit(0);
+const prompt = JSON.stringify(envelope.message);
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
 const session = resume ?? randomUUID();
 const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');

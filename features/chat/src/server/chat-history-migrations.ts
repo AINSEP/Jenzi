@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { runMigrations, sourceChecksum } from '@jini-ai/db/migrate';
 
 // Migration 0001 freezes Jini's @jini-ai/chat/store/sqlite CHAT_HISTORY_DDL at
 // 0.7.8, with Jenzi's compatibility cursor column. Never read live library DDL
@@ -53,21 +55,20 @@ function addMissingColumns(db: DatabaseSync, table: 'ai_chats' | 'ai_chat_messag
   }
 }
 
-export function migrateChatHistory(db: DatabaseSync) {
-  const version = () => Number(db.prepare('PRAGMA user_version').get()?.user_version);
-  if (version() >= 1) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (version() < 1) {
+export function migrateChatHistory<DB>(db: DatabaseSync, kernel: KyselyKernel<DB>) {
+  return runMigrations(kernel, [{
+    id: '0001_chat_history',
+    checksum: sourceChecksum({ text: JSON.stringify({ conversationColumns, messageColumns, historyDdl }) }),
+    async up() {
+      // This is the same SQLite connection the runner locked for the ledger transaction.
+      // For an already migrated profile, record the step and leave the schema and marker alone.
+      if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 1) return;
       // Index creation already needs the new columns, even before a transcript is read.
       addMissingColumns(db, 'ai_chats', conversationColumns);
       addMissingColumns(db, 'ai_chat_messages', messageColumns);
       db.exec(historyDdl);
+      // Older Jenzi releases still use this marker to recognize the v1 schema.
       db.exec('PRAGMA user_version = 1');
-    }
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+    },
+  }], { ledgerTable: 'jenzi_chat_history_migrations', appName: 'Jenzi', historyCheck: 'ordered-prefix' });
 }

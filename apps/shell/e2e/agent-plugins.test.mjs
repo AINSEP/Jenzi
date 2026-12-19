@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import test from 'node:test';
@@ -6,12 +7,35 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openPluginsApp } from './plugins-app.mjs';
+import { browserTab } from './browser-tab.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 const face = fileURLToPath(new URL('./fixtures/agent-plugins/linked/', import.meta.url));
 const target = 'probe-face';
 const linked = 'This is both an agent plugin and a regular plugin. It can only be turned on in the Plugins page.';
 const navigation = { waitUntil: 'commit' };
+
+test('publishing guidance reaches the app chat as read-only skills without contacting a provider', { timeout: 120_000 }, async t => {
+  const app = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
+    shellOptions: { shippingTransport: { http: { send: () => assert.fail('Guide lookup contacted a provider') } } } });
+  const { id } = await app.call('apps.create', { platform: 'react', name: 'Publishing guidance' });
+  const github = 'agent_plugin_github';
+  const pages = 'agent_plugin_cloudflare_pages';
+  const steps = [[github, 'github'], [github, 'push-code'], [github, 'github-pages'], [pages, 'cloudflare-pages']]
+    .map(([toolId, skill]) => ({ toolId, input: { skill }, read: true }));
+  const { results } = await app.turn(steps, id);
+  const [router, push, site, cloudflare] = results.map((result, index) => {
+    const loaded = toolOutput(result, steps[index].toolId);
+    assert.equal(loaded.skillName, steps[index].input.skill);
+    return loaded.guidance;
+  });
+  assert.match(router, /push-code[\s\S]*github-pages/);
+  assert.match(push, /GITHUB_TOKEN[\s\S]*shipping\.push_plan[\s\S]*approval/);
+  assert.match(site, /GITHUB_PAGES_TOKEN[\s\S]*shipping\.publish_status[\s\S]*live=true/);
+  assert.match(cloudflare, /CLOUDFLARE_API_TOKEN[\s\S]*cloudflare-pages[\s\S]*writable=false/);
+  proveTool(t, github, 'workspace');
+  proveTool(t, pages, 'workspace');
+});
 
 test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -120,7 +144,7 @@ test('polish 2: normal startup never seeds the Probe face fixture', { timeout: 1
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
 });
 
-test('installed Agent plugin rows align the eye and trash and use a neutral linked lock', { timeout: 120_000 }, async t => {
+test('installed Agent plugin rows align the eye, hide unavailable uninstall and use a neutral linked lock', { timeout: 120_000 }, async t => {
   const app = await openPluginsApp(t, { outsideRepoAgent: false });
   await app.call('plugins.install', { path: app.folder });
   await app.call('plugins.enable', { id: 'probe-widget' });
@@ -133,16 +157,15 @@ test('installed Agent plugin rows align the eye and trash and use a neutral link
   await lock.waitFor({ timeout: 12_000 });
   await rows.filter({ has: tab.getByRole('button', { name: /Inspect package files.*Zip Demo/ }) }).waitFor();
   assert.ok(await rows.count() >= 3, 'Include linked, standalone and bundled rows');
-  for (const [name, label] of [['eye', /^Inspect package files/], ['trash', /^Uninstall /]]) {
-    await t.test(`every ${name} shares the same x position down the list`, async () => {
-      const positions = await Promise.all((await rows.all()).map(async row => {
-        const box = await row.getByRole('button', { name: label }).boundingBox();
-        assert.ok(box, `Every row must show a ${name}`);
-        return box.x;
-      }));
-      assert.ok(Math.max(...positions) - Math.min(...positions) < 1, `${name} x positions differ: ${positions.join(', ')}`);
-    });
-  }
+  assert.equal(await tab.getByRole('button', { name: /^Uninstall/ }).count(), 0);
+  await t.test('every inspection button shares the same x position down the list', async () => {
+    const positions = await Promise.all((await rows.all()).map(async row => {
+      const box = await row.getByRole('button', { name: /^Inspect package files/ }).boundingBox();
+      assert.ok(box, 'Every row must offer inspection');
+      return box.x;
+    }));
+    assert.ok(Math.max(...positions) - Math.min(...positions) < 1, `Inspection x positions differ: ${positions.join(', ')}`);
+  });
   await t.test('the linked lock uses muted, not danger, ink', async () => {
     const colors = await lock.evaluate(button => {
       const ink = getComputedStyle(button.querySelector('svg')).color;
@@ -157,6 +180,75 @@ test('installed Agent plugin rows align the eye and trash and use a neutral link
     assert.notEqual(colors.ink, colors.danger, 'Linked lock uses the danger color');
     assert.equal(colors.ink, colors.muted);
   });
+});
+
+test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the disabled validated copy', { timeout: 110_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  const tab = await browserTab(app, '/plugins', navigation);
+  await tab.getByText('Add a plugin', { exact: true }).click();
+  const uploads = [];
+  const privateMarker = 'fixture-ignored-private-data';
+  await writeFile(join(app.folder, '.env'), privateMarker);
+  await writeFile(join(app.folder, 'owner-notes.txt'), privateMarker);
+  tab.on('request', request => {
+    if (!request.url().endsWith('/api/tools/call') || request.method() !== 'POST') return;
+    const { tool, input } = request.postDataJSON();
+    if (tool !== 'plugins.install') return;
+    const payload = JSON.stringify(input);
+    uploads.push({ path: Object.hasOwn(input, 'path') || payload.includes(app.folder), private: payload.includes(privateMarker)
+      || payload.includes('owner-notes.txt') || payload.includes('.env') });
+  });
+  const input = tab.getByLabel('Upload plugin folder', { exact: true });
+  await input.waitFor({ state: 'attached', timeout: 8000 });
+  const listing = async () => (await app.call('plugins.list', {})).plugins;
+  const dialog = tab.getByRole('alertdialog', { name: /install.*probe widget/i });
+  await input.setInputFiles(app.folder);
+  await dialog.waitFor();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await listing(), []);
+  await dialog.getByRole('button', { name: /^Cancel/ }).click();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await listing(), []);
+  const invalid = join(app.scratch, 'missing-declared-file');
+  await mkdir(invalid);
+  await writeFile(join(invalid, 'jenzi.plugin.json'), await readFile(join(app.folder, 'jenzi.plugin.json')));
+  await input.setInputFiles(invalid);
+  await tab.getByRole('alert').filter({ hasText: /missing|required|not found/i }).waitFor();
+  assert.deepEqual(await listing(), []);
+  await input.setInputFiles(app.folder);
+  await dialog.getByRole('button', { name: /^Install/ }).click();
+  await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).waitFor();
+  assert.deepEqual(uploads, [{ path: false, private: false }]);
+  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', false]]);
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  await tab.reload({ waitUntil: 'commit' });
+  const scriptResponse = file => tab.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === app.url && url.pathname.startsWith('/api/plugin-assets/') && url.pathname.endsWith('/ui/' + file);
+  });
+  const script = scriptResponse('app.js');
+  await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).click();
+  const frame = tab.locator('iframe[title="Probe"]');
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(await frame.getAttribute('referrerpolicy'), 'no-referrer');
+  const response = await script;
+  const headers = await response.request().allHeaders();
+  assert.equal(headers.origin, 'null');
+  assert.ok(!headers.cookie && !headers.authorization && !headers['x-jenzi-session'] && !headers.referer);
+  assert.equal(response.status(), 200, 'The locked shell must serve the declared module to its opaque frame');
+  assert.equal(response.headers()['referrer-policy'], 'no-referrer');
+  const output = tab.frameLocator('iframe[title="Probe"]').locator('#probe');
+  await output.filter({ hasText: /undeclared/ }).waitFor();
+  assert.deepEqual(JSON.parse(await output.innerText()), { ping: 'pong', undeclared: 'action-undeclared' });
+  const opaque = { origin: 'null', 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'script' };
+  const replay = async (url, headers = opaque) => (await fetch(url, { headers })).status;
+  assert.equal(await replay(app.url + '/api/plugin-assets/probe-widget/main/ui/app.js'), 403);
+  assert.equal(await replay(response.url(), { ...opaque, origin: 'https://foreign.invalid' }), 403);
+  assert.equal(await replay(response.url().replace('/ui/app.js', '/ui/undeclared.js')), 403);
+  assert.equal(await replay(response.url().replace('/ui/app.js', '/ui/index.html')), 403);
+  await app.call('plugins.disable', { id: 'probe-widget' });
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  assert.equal(await replay(response.url()), 403, 'Disabling revokes the old frame even if enabled again');
 });
 
 test('both Plugins tab strips sit one content inset above their first text', { timeout: 120_000 }, async t => {
@@ -304,12 +396,46 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
     t.diagnostic(await tab.locator('main').innerText({ timeout: 2000 }).catch(() => '<no main>'));
     throw error;
   }
+  await row.getByRole('button', { name: /^Inspect package files/ }).click();
+  const files = tab.getByRole('dialog', { name: /Package files/ });
+  await files.waitFor();
+  assert.equal(await files.getByRole('button', { name: /Uninstall/ }).count(), 0);
+  const tree = files.getByRole('tree', { name: 'Package files' });
+  assert.ok(await tree.evaluate(node => node.classList.contains('jini-ui-file-tree')));
+  const folder = tree.getByRole('treeitem', { name: 'skills', exact: true });
+  await folder.focus();
+  await folder.press('ArrowRight');
+  const nested = tree.getByRole('treeitem', { name: id, exact: true });
+  await nested.focus();
+  await nested.press('ArrowRight');
+  const skill = tree.getByRole('treeitem', { name: 'SKILL.md', exact: true });
+  const path = `skills/${id}/SKILL.md`;
+  await skill.waitFor();
+  assert.equal(await skill.getAttribute('data-tree-path'), path);
+  assert.equal(await skill.getAttribute('title'), path);
+  assert.equal(await skill.getAttribute('aria-level'), '3');
+  await skill.focus();
+  await skill.press('Enter');
+  const body = files.locator('.jini-agent-plugin-source-content');
+  await body.getByRole('heading').filter({ hasText: path }).waitFor();
+  await body.getByRole('status').filter({ hasText: /file names only/i }).waitFor();
+  assert.equal(await body.getByRole('heading').textContent(), path);
+  assert.equal(await skill.getAttribute('aria-selected'), 'true');
+  assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);
+  assert.equal(await body.locator('.code-viewer, code').count(), 0);
+  assert.doesNotMatch(await files.innerText(), /A local test skill|# Test skill/);
+  await nested.focus();
+  await nested.press('ArrowLeft');
+  await skill.waitFor({ state: 'detached' });
+  assert.equal(await nested.getAttribute('aria-expanded'), 'false');
+  await tab.keyboard.press('Escape');
+  await files.waitFor({ state: 'hidden' });
   const toolId = 'agent_plugins.uninstall';
   const pending = app.send(tab, [{ toolId, input: { id } }]);
   void pending.catch(() => {});
-  await tab.getByRole('dialog', { name: 'Confirm action' }).waitFor();
+  await approvalCard(tab).waitFor();
   assert.ok((await app.call('agent_plugins.list', {})).some(row => row.id === id));
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   assert.equal(toolOutput((await pending).results[0], toolId).removed, id);
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
   await row.waitFor({ state: 'detached' });

@@ -2,6 +2,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { readAdminSurfaceFile, type AdminSurfaceDescriptor } from '@jini-ai/agent-plugins/admin-surfaces';
+import { pathContains } from '@jini-ai/core/primitives';
 import type { PluginsService } from './service.ts';
 
 export async function admittedPlugin(service: PluginsService, pluginId: string) {
@@ -17,7 +18,9 @@ async function containedRead(root: string, filename: string) {
   // Reject a replaced package directory too, even when its parent contains platform symlinks.
   if (physicalRoot !== join(await realpath(dirname(root)), basename(root))) throw new AssetMissing();
   const physicalFile = await realpath(join(physicalRoot, filename));
-  if (!physicalFile.startsWith(physicalRoot + sep)) throw new AssetMissing();
+  if (physicalFile === physicalRoot || !pathContains({ root: physicalRoot, target: physicalFile }, { separator: sep })) {
+    throw new AssetMissing();
+  }
   return readFile(physicalFile, 'utf8');
 }
 

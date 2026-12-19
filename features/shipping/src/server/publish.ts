@@ -70,7 +70,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
   async function plan(id: string, principalId: string, signal: AbortSignal): Promise<CloudflarePlan> {
     const connection = await secrets.cloudflareConnection(id);
     if (!connection || !validAccount(connection.accountId) || !validProject(connection.project)) {
-      return refusePages('Save a Cloudflare Pages connection in Ship first.');
+      return refusePages('Save a Cloudflare Pages connection in Secrets first.');
     }
     const { accountId, project, revision: credentialRevision } = connection;
     const opened = await secrets.openCloudflare(id, connection.id, credentialRevision);
@@ -125,14 +125,12 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
         const checkCredential = async () => {
           signal.throwIfAborted();
           await ports.resolveApp(id);
-          const current = await secrets.cloudflareConnection(id);
-          if (current?.id !== credentialId || current.revision !== credentialRevision || current.accountId !== accountId ||
-              current.project !== project || Date.now() >= expiresAtMs) return stale();
+          const opened = await secrets.openCloudflare(id, credentialId, credentialRevision);
+          if (!opened || opened.accountId !== accountId || opened.project !== project || Date.now() >= expiresAtMs) return stale();
+          return opened;
         };
         const rebuild = async () => {
-          await checkCredential();
-          const opened = await secrets.openCloudflare(id, credentialId, credentialRevision);
-          if (!opened || opened.accountId !== accountId || opened.project !== project) return stale();
+          const opened = await checkCredential();
           const artifact = pagesArtifact(id, await ports.readSource(id, signal, 'assets'), opened.token);
           if (artifact.digest !== digest || artifact.revision !== revision || artifact.sourceDigest !== approved.sourceDigest
               || artifact.dependencyDigest !== approved.dependencyDigest) return stale();

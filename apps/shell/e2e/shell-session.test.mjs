@@ -53,7 +53,7 @@ test('open by default accepts local JSON without Origin or credentials and rejec
   assert.equal((await post(url, { 'content-type': 'application/json; charset=utf-8' })).status, 200);
   assert.equal(await upgrade(url, { host: 'foreign.invalid' }), 403);
   const untrusted = await fetch(url + '/api/tools/call', { method: 'POST',
-    headers: { ...json, origin: url, 'sec-fetch-site': 'same-origin' },
+    headers: { ...json, 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool: 'settings.local_access.session', input: {} }) });
   assert.equal(untrusted.status, 403);
   assert.equal(untrusted.headers.has('set-cookie'), false);

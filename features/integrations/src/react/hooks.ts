@@ -8,7 +8,7 @@ import { describeAdmissionDrift } from '@jini-ai/admin/screens/settings/external
 import { admissionRestartHelps } from '@jini-ai/admin/screens/settings/external-mcp-tool-drift';
 import { buildExternalMcpFieldSpecs, mergeSourceUpdate } from '@jini-ai/admin/screens/settings/rules';
 import { useExternalMcpToolPicker } from '@jini-ai/admin/screens/settings/hooks/use-external-mcp-tool-picker.hooks';
-import { useWiredSourceConfigAddForm, type SourceConfigItem } from '@jini-ai/ui';
+import { useT, useWiredSourceConfigAddForm, type SourceConfigItem } from '@jini-ai/ui';
 import { useFetchMutation, useFetchQuery, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { hasPermission, useSerialWrites } from '@jini-ai/ui/panel-kit';
 import { useExternalMcp } from '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp.hooks';
@@ -32,6 +32,12 @@ export const anonymousFieldSpecs: ExternalMcpSettingsPanelProps['deps']['buildEx
     .filter(({ key }) => key !== 'transport' && key !== 'authMode');
 const addFieldSpecs: typeof anonymousFieldSpecs = (fields, options) =>
   anonymousFieldSpecs(fields, options).filter(({ key }) => key === 'id' || key === 'url');
+
+export function useAnonymousCopy() {
+  const t = useT();
+  return useCallback((key: string) => key === 'Click "Add server" to get started — pick a local command or a hosted server.'
+    ? 'Add a hosted MCP server that does not require sign-in.' : t(key), [t]);
+}
 
 export function useDriftCopy() {
   const t = useExternalMcpDriftCopy({ useLocaleHook: useLocale, translate });

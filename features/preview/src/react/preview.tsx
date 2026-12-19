@@ -77,20 +77,21 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
   if (model.face.face !== 'phone') return null;
-  return <PhonePreview setupPending={model.preview.setupPending} sourceRevision={model.preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id}
+  return <PhonePreview setupPending={model.preview.setupPending} sourceRevision={model.preview.sourceRevision} host={host} key={app.id} id={app.id}
+    assistantPhoneSession={model.preview.assistantPhoneSession}
     needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating && !phonePrompted} />;
 }
 
 function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { platform, host, previewWindow } = input;
-  const { poppedOut, preview, reactWorkspace, repair } = model;
+  const { poppedOut, preview, webVisible, repair } = model;
   if (poppedOut) return <PaneEmpty icon="external-link-line">
     <p>Preview is open in its own window.</p>
     <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
   </PaneEmpty>;
   if (model.face.face !== 'web') return null;
   return <PreviewFrame host={host} {...preview} platform={platform}
-    onReport={reactWorkspace ? repair.refresh : undefined} onLoad={reactWorkspace ? repair.loaded : undefined}
+    onReport={webVisible ? repair.refresh : undefined} onLoad={webVisible ? repair.loaded : undefined}
     empty="Build an app to see a preview." />;
 }
 
@@ -123,11 +124,12 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   const { errorFrame, storageFailure, srcDoc } = usePreviewFrame({ artifact, reportScope, host, onReport });
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
-  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface artifact={artifact} webUrl={artifact.webUrl}
+  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface key={reportScope.serverOrigin ?? 'offline'} appId={reportScope.id} artifact={artifact} webUrl={artifact.webUrl}
     errorFrame={errorFrame} storageStatus={storageStatus} onLoad={() => onLoad?.(artifact.key)} />;
-  return <div className="preview-render" data-revision={artifact?.revision}>
+  return <div className="preview-render" data-revision={artifact?.revision} data-app={reportScope.id}>
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={() => {
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key + (reportScope.serverOrigin ?? '')} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={event => {
+      event.currentTarget.dataset.loaded = artifact.revision;
       loaded(artifact.key);
       onLoad?.(artifact.key);
     }}
@@ -136,12 +138,12 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   </div>;
 }
 
-function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus, onLoad }: {
-  onLoad: () => void;
+function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStatus, onLoad }: {
+  appId: string; onLoad: () => void;
   artifact: Extract<NonNullable<Model['artifact']>, { webUrl: string }>; webUrl: string;
   errorFrame: { current: HTMLIFrameElement | null }; storageStatus: ReactNode;
 }) {
-  return <div className="preview-render linked-preview" data-revision={artifact.revision}>
+  return <div className="preview-render linked-preview" data-revision={artifact.revision} data-app={appId}>
       {storageStatus}
       <div className="linked-preview-info">
         <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
@@ -152,7 +154,10 @@ function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus, onL
       </div>
       <section aria-label="React web preview" className="linked-pane">
         <div className="linked-pane-label">React web preview</div>
-        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={onLoad} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={event => {
+          event.currentTarget.dataset.loaded = artifact.revision;
+          onLoad();
+        }} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
       </section>
     </div>;
 }
@@ -179,7 +184,8 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
     <PreviewFaceSwitch face={face} />
-    {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
+    {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
+      assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />}
     {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;

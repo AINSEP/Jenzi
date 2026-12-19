@@ -26,10 +26,10 @@ const secretFields = <Field extends { secret: boolean }>(fields: Field[]) =>
   fields.map(({ secret, ...field }) => ({ ...field, ...(secret ? { secret: true as const } : {}) }));
 export const shippingProviders: AdminSourceControlProviderDescriptor[] = [
   { ...git!, label: 'GitHub source', credential: { ...git!.credential,
-    help: 'Use a fine-grained token for just this private repository, with Contents set to Read and write.',
+    help: 'A fine-grained token for just this repository, with Contents set to Read and write, is safest. A classic token with repo scope also works.',
     fields: [...secretFields(git!.credential.fields), repoField] } },
   { id: pages!.id, label: pages!.label, credential: { ...pages!.credential, tokenField: 'token',
-    help: 'Use a different fine-grained token for the public Pages repository, with Contents and Pages read/write access.',
+    help: 'A separate fine-grained token for the Pages repository, with Contents and Pages read/write access, is safest. A classic token also works.',
     fields: [...secretFields(pages!.credential.fields), repoField] } },
 ];
 const refuse = (message: string): never => { throw new ToolInputError({ message }); };
@@ -67,7 +67,11 @@ export function createShippingGitHub(transport?: ShippingTransport) {
   const pagesModule = (): Promise<DeployTargetModule> => import('@jini-ai/agent-plugins/github-pages/targets/github-pages.mjs').then(bundle => bundle.default);
   const source = (transport = send) => sourceModule.then(module => module.create({ kit: providerKit(transport) }));
   async function target(repository: unknown, token: string): Promise<CredentialedRepositoryTarget> {
-    const [owner, repo, extra] = typeof repository === 'string' && repository.length <= 140 ? repository.trim().toLowerCase().split('/') : [];
+    // Accept only the literal GitHub host and two unescaped path segments. Never fetch a pasted URL.
+    const raw = typeof repository === 'string' && repository.length <= 256 ? repository.trim().toLowerCase() : '';
+    const pasted = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/?$/.exec(raw);
+    const slug = pasted ? pasted[1]!.replace(/\.git$/, '') : raw;
+    const [owner, repo, extra] = slug.length <= 140 ? slug.split('/') : [];
     if (!owner || !repo || extra !== undefined || (await sourceModule).validateTarget?.({ owner, repo })) {
       return refuse('Provide a GitHub repository in owner/name form.');
     }
@@ -77,10 +81,11 @@ export function createShippingGitHub(transport?: ShippingTransport) {
   async function verify(providerId: ProviderId, repository: unknown, value: unknown) {
     let token: string;
     try { token = normalizeCredentialToken({ value, hosted: true }); }
-    catch { return refuse('Enter a valid fine-grained GitHub access token.'); }
-    if (!token.startsWith('github_pat_')) return refuse('Use a fine-grained GitHub access token.');
+    catch { return refuse('Enter a valid GitHub access token.'); }
+    // GitHub decides what a token may do: classic and fine-grained tokens both pass when GitHub grants push below.
     const destination = await target(repository, token);
     let account: string | null | undefined;
+    let warning: string | undefined;
     try {
       if (providerId === 'github') account = await (await source()).readAccountLabel(token);
       else {
@@ -99,15 +104,21 @@ export function createShippingGitHub(transport?: ShippingTransport) {
       const verified = await send({ method: 'GET', url: baseUrl + '/repos/' + owner + '/' + repo,
         headers: { Authorization: authorization, Accept: 'application/vnd.github+json' }, timeoutMs: 10_000 });
       const data = JSON.parse(verified.bodyText);
+      if (verified.status !== 200 || data.permissions?.push !== true) {
+        return refuse('Verify access to the selected repository with Contents write permission.');
+      }
+      // The owner picks the repository; a visibility other than the usual one is their call, so warn, never refuse.
       const visibility = providerId === 'github' ? 'private' : 'public';
-      if (verified.status !== 200 || data.visibility !== visibility || data.permissions?.push !== true) {
-        return refuse('Verify access to the selected ' + visibility + ' repository with Contents write permission.');
+      if (typeof data.visibility === 'string' && data.visibility !== visibility) {
+        warning = providerId === 'github'
+          ? 'This repository is ' + data.visibility + ', so anyone who can see it can read the app source.'
+          : 'This repository is ' + data.visibility + '. GitHub Pages may need a public repository on your plan.';
       }
     } catch (error) {
       if (error instanceof ToolInputError) throw error;
       return refuse('GitHub credential verification could not finish.');
     }
-    return { token, repository: destination.owner + '/' + destination.repo, account, providerId };
+    return { token, repository: destination.owner + '/' + destination.repo, account, providerId, ...(warning ? { warning } : {}) };
   }
   /** The published GitHub provider owns Git Data writes. This port only admits its exact destination. */
   async function backup({ repository, token, folder, appId, signal }: {
@@ -117,6 +128,8 @@ export function createShippingGitHub(transport?: ShippingTransport) {
     const repoPath = '/repos/' + destination.owner + '/' + destination.repo;
     let allowedBranch: string | undefined;
     let refAttempted = false;
+    // The only other write: one README creating the first commit of an empty repository, armed by seed().
+    let seedArmed = false;
     const backupSend: SourceControlKitHttpClient['send'] = async (request, options) => {
       signal.throwIfAborted();
       const url = new URL(request.url);
@@ -126,7 +139,9 @@ export function createShippingGitHub(transport?: ShippingTransport) {
       }
       if (request.method !== 'GET') {
         const branchPath = allowedBranch?.split('/').map(encodeURIComponent).join('/');
-        if (branchPath && request.method === 'PATCH' && path === '/git/refs/heads/' + branchPath && !refAttempted) {
+        if (seedArmed && request.method === 'PUT' && path === '/contents/README.md') {
+          seedArmed = false;
+        } else if (branchPath && request.method === 'PATCH' && path === '/git/refs/heads/' + branchPath && !refAttempted) {
           const body = JSON.parse(Buffer.from(request.body ?? '').toString('utf8'));
           if (body.force !== undefined && body.force !== false) return refuse('Force-push is not allowed.');
           refAttempted = true;
@@ -138,14 +153,29 @@ export function createShippingGitHub(transport?: ShippingTransport) {
     };
     const provider = await source(backupSend);
 
+    /** A repository with no commit: the provider has already checked it is private and writable. */
+    async function emptyState() {
+      const response = await backupSend({ method: 'GET', url: git!.apiOrigin + repoPath, timeoutMs: 10_000, maxResponseBytes: 256 * 1024,
+        headers: { Authorization: destination.authorization!, Accept: 'application/vnd.github+json' } }, { redirect: 'error' });
+      const data = response.status === 200 ? JSON.parse(response.bodyText) : {};
+      if (typeof data.default_branch !== 'string' || typeof data.html_url !== 'string') {
+        return refuse('GitHub could not inspect the saved source repository.');
+      }
+      if (data.html_url.toLowerCase() !== 'https://github.com/' + repository) {
+        return refuse('GitHub returned a different source repository URL.');
+      }
+      return { empty: true as const, branch: data.default_branch, parentCommitSha: '', baseTreeSha: '',
+        htmlUrl: data.html_url as string, folderExists: false };
+    }
+
     async function inspect() {
       const inspected = await provider.inspectBackupRepository({ ...destination, folder });
+      if (!inspected.ok && inspected.code === 'repo-empty') return emptyState();
       if (!inspected.ok) {
         const messages: Record<string, string> = {
           'repo-not-found': 'GitHub could not find the saved repository.',
           'repo-not-private': 'The source repository must be private.',
           'no-push-permission': 'The saved GitHub credential cannot push to this repository.',
-          'repo-empty': 'Initialize the private repository on GitHub before planning a push.',
           'branch-not-found': 'The GitHub branch changed or no longer exists.',
           'folder-is-file': 'The GitHub target folder is already occupied.',
         };
@@ -155,7 +185,20 @@ export function createShippingGitHub(transport?: ShippingTransport) {
       if (state.htmlUrl.toLowerCase() !== 'https://github.com/' + repository) {
         return refuse('GitHub returned a different source repository URL.');
       }
-      return state;
+      return { ...state, empty: false as const };
+    }
+
+    /** The empty repository's first commit: Git's blob and tree APIs refuse an empty repository, so GitHub's contents API makes it. */
+    async function seed(state: { empty: boolean }) {
+      if (!state.empty) return refuse('The repository already has a commit.');
+      signal.throwIfAborted();
+      seedArmed = true;
+      const response = await backupSend({ method: 'PUT', url: git!.apiOrigin + repoPath + '/contents/README.md', timeoutMs: 15_000,
+        headers: { Authorization: destination.authorization!, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Initialize repository', content: Buffer.from('# Jenzi apps\n\nApp sources pushed from Jenzi.\n').toString('base64') }) },
+      { redirect: 'error' });
+      seedArmed = false;
+      if (response.status !== 201) return refuse('GitHub could not create the first commit in the empty repository.');
     }
 
     async function assertOwnedFolder(state: BackupRepositoryState) {
@@ -199,7 +242,7 @@ export function createShippingGitHub(transport?: ShippingTransport) {
         : 'GitHub did not confirm the source commit. Check the branch before planning again.');
       return result.result;
     }
-    return { inspect, assertOwnedFolder, commit };
+    return { inspect, seed, assertOwnedFolder, commit };
   }
   /** The bundled target writes only the already-reviewed Pages branch. Public probes never carry the token. */
   async function pages(repository: string, token: string, signal: AbortSignal) {

@@ -70,25 +70,24 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     assert.throws(() => verifyTrace(trace.since(trace.mark()).runs, selection), /No AI run/);
     t.diagnostic(JSON.stringify(runs));
 
-    if (process.env.JENZI_AGENT_PLUGINS_DIR) {
-      const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
-      const item = { seed: 'react', reasoning: 'low', turns: [
-        scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
-        scripted([
-          { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },
-          { toolId: 'agent_plugin_operations', read: true, input: { skill: 'jini-observability-boundaries' } },
-          { toolId: 'workspace.write_files', input: { files: [edit] } },
-          { toolId: 'workspace.build', input: {} },
-        ]),
-      ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
-      const result = { checked: [], evidence: [], approvals: [] };
-      await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 40, result }).catch(async error => {
-        t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
-        throw error;
-      });
-      assert.deepEqual(result.checked, item.checks);
-      t.diagnostic(result.evidence.join(', '));
-    }
+    const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
+    const item = { seed: 'react', reasoning: 'low', turns: [
+      scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
+      scripted([
+        { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },
+        { toolId: 'agent_plugin_operations', read: true, input: { skill: 'jini-observability-boundaries' } },
+        { toolId: 'workspace.write_files', input: { files: [edit] } },
+        { toolId: 'workspace.build', input: {} },
+      ]),
+    ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
+    const result = { checked: [], evidence: [], approvals: [] };
+    const agents = [{ id: 'codex', available: true, reasoningOptions: [{ id: 'low', label: 'Low' }], models }];
+    await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 40, result }).catch(async error => {
+      t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
+      throw error;
+    });
+    assert.deepEqual(result.checked, item.checks);
+    t.diagnostic(result.evidence.join(', '));
 
     const approvals = [];
     const failure = watchApprovals(page, approvals, { allowDownloads: true });
@@ -229,7 +228,8 @@ test('scripted Codex creates, actually lands, then edits the same app with two r
     scripted(steps('Evening Pantry')),
   ], checks: ['trace', 'react', 'created-filled-landed', 'turn-history', 'preview', 'add-item', 'app-chat-edit', 'scoped-tools-only'] };
   const result = { evidence: [], checked: [], approvals: [] };
-  await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 45, result });
+  const agents = [{ id: 'codex', available: true, models }];
+  await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 45, result });
   assert.deepEqual(result.checked, item.checks);
 });
 
@@ -280,10 +280,10 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   const fixture = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: 'claude-sonnet-4-5' });
   const cli = `
     const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-    const source = require('node:fs').readFileSync('src/App.tsx', 'utf8');
     require('node:http').createServer((req, res) => {
       if (req.url === '/') return res.end(JSON.stringify({launchAsset:{url:'http://127.0.0.1:'+port+'/index.bundle'}}));
-      if (req.url === '/index.bundle') {
+      if (new URL(req.url, 'http://127.0.0.1').pathname === '/index.bundle') {
+        const source = require('node:fs').readFileSync('src/App.tsx', 'utf8');
         if (source.endsWith('}\\n}')) { res.statusCode = 500; return res.end('Unexpected brace in mobile/src/App.tsx'); }
         return res.end(source);
       }
@@ -376,6 +376,49 @@ test('OpenCode never falls back to another inventory default', async () => {
   assert.equal(preferredOption('opencode', [{ id: 'subq/other' }]), undefined);
   assert.equal(preferredOption('codex', [{ id: 'x' }, { id: 'gpt-6.2-sol' }]).id, 'gpt-6.2-sol');
   assert.equal(preferredOption('codex', [{ id: 'x' }]).id, 'x');
+});
+
+test('live plans bind Claude effort and Antigravity model variants before any turn', async () => {
+  const { planSelections } = await import('./engine-plan.mjs');
+  const plan = (engine, agent, turns = [{}]) => planSelections({ engine,
+    agents: [{ id: engine, available: true, authStatus: 'ok', ...agent }], item: { turns } });
+  const claude = { models: [{ id: 'sonnet' }, { id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }],
+    reasoningOptions: [{ id: 'low' }, { id: 'medium' }] };
+  const [sonnet] = plan('claude', claude);
+  assert.equal(sonnet.model, 'claude-sonnet-5-5');
+  assert.equal(sonnet.reasoning, 'medium');
+  assert.throws(() => plan('claude', { ...claude, reasoningOptions: [{ id: 'low' }] }), /medium/);
+  assert.throws(() => plan('claude', { ...claude, authStatus: 'missing' }), /Sign in/);
+  assert.throws(() => plan('claude', { ...claude, models: [{ id: 'claude-opus-5-5' }] }), /claude-sonnet-5-5/);
+  const agy = { models: [{ id: 'low-id', label: 'Gemini 4 Neon (Low)' }, { id: 'native-id', label: 'Gemini 4 Neon (High)' }],
+    reasoningInModelId: { levels: [] } };
+  const [neon] = plan('antigravity', agy);
+  assert.equal(neon.model, 'native-id');
+  assert.equal(neon.reasoning, undefined);
+  assert.throws(() => plan('antigravity', { models: [{ id: 'other', label: 'Gemini 4 Argon High' }] }), /Neon/);
+  assert.throws(() => plan('antigravity', { models: [...agy.models, { id: 'dup', label: '4 Neon High' }] }), /ambiguous/i);
+  const byId = requestedModel => planSelections({ engine: 'antigravity', requestedModel, item: { turns: [{}] },
+    agents: [{ id: 'antigravity', available: true, ...agy }] });
+  assert.equal(byId('low-id')[0].model, 'low-id');
+  assert.throws(() => byId('absent'), /absent/);
+  const turns = [{ model: 'first' }, { model: 'second' }];
+  for (const [engine, agent] of [['claude', claude], ['antigravity', agy]]) {
+    const picks = plan(engine, agent, turns);
+    assert.equal(new Set(picks.map(choice => choice.model)).size, 2);
+    assert.throws(() => plan(engine, { ...agent, models: [agent.models.at(-1)] }, turns), /second/);
+  }
+});
+
+test('a durable picker receipt requires local mode, exact runtime, model and requested effort', () => {
+  const choice = { engine: 'claude', model: 'claude-sonnet-5-5', reasoning: 'medium' };
+  const localCli = { agentId: choice.engine, modelByAgentId: { claude: choice.model }, reasoningByAgentId: { claude: 'medium' } };
+  const saved = { mode: 'local-cli', localCli };
+  assert.ok(selectionPersisted(saved, choice));
+  assert.equal(selectionPersisted({ ...saved, mode: 'byok' }, choice), false);
+  assert.equal(selectionPersisted(saved, { ...choice, engine: 'codex' }), false);
+  assert.equal(selectionPersisted(saved, { ...choice, model: 'sonnet' }), false);
+  assert.equal(selectionPersisted(saved, { ...choice, reasoning: 'high' }), false);
+  assert.equal(selectionPersisted({ ...saved, localCli: { ...localCli, reasoningByAgentId: {} } }, choice), false);
 });
 
 test('the native OpenCode receipt binds one session, one user parent, interval and exact model', () => {
@@ -666,6 +709,67 @@ test('readQr reports a pre-existing alert on timeout but still fails on a new on
   await assert.rejects(pending, /New failure/);
 });
 
+test('phone creation requires saved screen content in this app, not just metadata or a reply', async () => {
+  const { checkCase } = await import('./checks.mjs');
+  const verify = files => checkCase({ result: { checked: [] }, profile: '/fixture', turns: [],
+    item: { checks: ['pocket-notes'] }, call: async tool => tool === 'apps.list'
+      ? [{ id: 'notes', platform: 'expo', name: 'Pocket Notes' }] : { files } });
+  await verify({ 'mobile/src/App.tsx': 'export default function App(){return <Text>Pocket Notes</Text>}' });
+  await assert.rejects(verify({ 'mobile/app.json': 'Pocket Notes', 'mobile/src/App.tsx': 'export default () => null' }), /Pocket Notes/);
+});
+
+test('Pocket Notes requires the imported Expo switch and reversible filtering in the rendered screen', { timeout: 30_000 }, async t => {
+  const { verifyNotesSwitch } = await import('./notes-switch.mjs');
+  const { phoneStarter } = await import('../../apps/shell/server/starter.ts');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const phone = await check.page();
+  const code = `import { Host, Switch as Toggle } from '@expo/ui';
+    import { useState } from 'react';
+    export default function App() {
+      const [hide, setHide] = useState(false);
+      return <Host><Toggle value={hide} label="Hide archived" onValueChange={setHide} /></Host>;
+    }`;
+  const verify = source => verifyNotesSwitch({ 'mobile/src/App.tsx': source }, phone);
+  const render = handler => phone.setContent(`<label><input type="checkbox" role="switch"
+    onchange="${handler}">Hide archived</label><p>Packing list</p><p id="receipt">Archived receipt</p>`);
+  await render('document.getElementById(&quot;receipt&quot;).hidden = this.checked');
+  await verify(code);
+  for (const source of [
+    phoneStarter['mobile/src/App.tsx'], '/* ' + code + ' */',
+    code.replace('@expo/ui', 'react-native'), code.replace('import { Host', 'import type { Host'),
+    code.replace('Switch as Toggle', 'Switch'), code.replace(' onValueChange={setHide}', ''),
+    code.replace('Hide archived', 'Quiet mode'), code.replace('<Toggle', '<OtherSwitch'),
+  ]) await assert.rejects(verify(source), /@expo\/ui Switch/);
+  await render('');
+  await assert.rejects(verify(code), /Archived receipt/);
+  await render('document.getElementById(&quot;receipt&quot;).hidden = true');
+  await assert.rejects(verify(code), /Archived receipt/);
+  await render('document.querySelectorAll(&quot;p&quot;).forEach(p => p.hidden = this.checked)');
+  await assert.rejects(verify(code), /Packing list/);
+});
+
+test('adding a face requires the same app, a successful tool call, a real phone entry and unchanged web and core', async () => {
+  const { verifyAddedPhone } = await import('./journey.mjs');
+  const before = { id: 'notes', platform: 'react', revision: { revisionId: 'one' },
+    files: { 'web/index.html': 'web', 'web/src/App.jsx': 'web', 'core/title.ts': 'core', 'jenzi.json': '{"version":1,"faces":["web"]}' } };
+  const after = { platform: 'react', revision: { revisionId: 'two' }, files: { ...before.files,
+    'web/index.html': 'web', 'mobile/index.js': 'entry', 'mobile/src/App.tsx': "import { title } from '../../core/title';",
+    'package.json': '{"dependencies":{"expo":"fixture"}}', 'jenzi.json': '{"version":1,"faces":["web","mobile"]}' } };
+  const app = { id: 'notes', platform: 'react', faces: { web: true, mobile: true } };
+  const turn = { input: { id: 'notes' }, runs: [{ tools: [{ name: 'apps.add_face', is_error: 0 }] }], events: [] };
+  const verify = overrides => verifyAddedPhone({ app, before, after, turn, ...overrides });
+  verify({});
+  assert.throws(() => verify({ app: { ...app, id: 'replacement' } }), /same app/);
+  assert.throws(() => verify({ turn: { ...turn, runs: [{ tools: [{ name: 'apps.add_face', is_error: 1 }] }] } }), /apps.add_face/);
+  assert.throws(() => verify({ after: { ...after, revision: before.revision } }), /revision/);
+  for (const path of ['core/title.ts', 'web/src/App.jsx', 'mobile/src/App.tsx', 'jenzi.json']) {
+    const files = { ...after.files };
+    delete files[path];
+    assert.throws(() => verify({ after: { ...after, files } }), path);
+  }
+});
+
 test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {
   const { verifyHistory } = await import('./journey.mjs');
   let reloads = 0;
@@ -692,7 +796,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
   // Browser-only fixture. The real, scripted repair test above also exercises the shell and CLI boundary.
   const url = 'http://127.0.0.1:5830';
   for (const [id, platform, edit] of [
-    ['expo-notes', 'expo'], ['one-app-two-faces', 'linked'],
+    ['expo-notes', 'expo'], ['one-app-two-faces', 'linked'], ['web-adds-phone', 'react'],
     ['lobby-phone-then-app-chat', 'expo', true], ['lobby-both-beyond-the-starter', 'linked', true],
     ['phone-bundle-error', 'expo'],
   ]) await t.test(id, async () => {
@@ -735,7 +839,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
         </script>` });
     });
     await page.goto(url + '/workspace?app=' + id);
-    const source = { id, platform, revision: { revisionId: 'first' } };
+    const source = { id, platform, faces: { web: platform !== 'expo', mobile: true }, revision: { revisionId: 'first' } };
     await readyPhone(context, source, { prompted, timeoutMs: 3000 });
     if (edit) {
       await page.evaluate(linked => linked ? window.start('second') : window.offer('Restart', 'second'), platform === 'linked');

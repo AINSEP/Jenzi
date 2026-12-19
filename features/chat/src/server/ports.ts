@@ -1,5 +1,5 @@
 import type { ChatTracing, TurnTrace } from './turn-trace.ts';
-import type { RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
+import type { RuntimeAgentDef, RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
 import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
@@ -22,9 +22,11 @@ type WorkspaceTurn<S extends Snapshot> = {
   turnId?: string;
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
+  userMessage?: string;
+  readOnlyLobby?: boolean;
   trace?: TurnTrace;
   workspace?: WorkspaceTurn<S>;
-  previewRepair?: { platform: 'react' | 'expo' | 'linked'; revision: { revisionId: string; generation: number } };
+  previewRepair?: { platform: 'react' | 'vue' | 'expo' | 'linked'; revision: { revisionId: string; generation: number } };
   cwd?: string;
   ainsep?: B;
   pageContext?: unknown;
@@ -50,7 +52,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
-  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean) => RuntimeBuildOptions;
+  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean,
+    def?: RuntimeAgentDef | null) => RuntimeBuildOptions;
   /** Prompt lines every turn keeps: owner approval, and the pointer to the host guide that holds landing and Preview rules. */
   guidance: { ownerApprovalInstruction: string; guideInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };
@@ -75,7 +78,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   };
   installedSkills?: {
     /** Guidance navigation for the system prompt; `platform` adds that app platform's structure skills. */
-    guidancePrompt: (platform?: string, snapshot?: S) => Promise<string>;
+    guidancePrompt: (platform?: string, snapshot?: S, onLoaded?: (ids: readonly string[]) => void,
+      turn?: { repair: boolean; userMessage?: string }) => Promise<string>;
     prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'> & { admits: (toolId: string) => boolean }>;
   };
   runHostedTurn: (input: {

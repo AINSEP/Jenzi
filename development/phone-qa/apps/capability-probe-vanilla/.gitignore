@@ -1,0 +1,4 @@
+# development/phone-qa/device.sh copies the shared probe screens here from ../capability-probe/mobile/src/probe.
+probe/
+node_modules/
+.expo/

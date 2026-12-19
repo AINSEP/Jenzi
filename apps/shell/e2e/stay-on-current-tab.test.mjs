@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -55,10 +56,8 @@ test('Phone and Design inspection leave Code selected unless apps.open lands aft
   const { results, events } = await send(caller, [phone, openPhone], 'Show the phone controls in Preview.');
   const destination = toolOutput(results[1], openPhone.toolId);
   assert.equal(toolOutput(results[0], phone.toolId).route, destination.route);
-  assert.deepEqual(frames(events), ['navigate']);
-  assert.deepEqual(events.at(-2), { kind: 'window', data: { type: 'navigate', route: destination.route, actor: 'agent' } });
-  assert.equal(events.at(-1).kind, 'end');
-  await caller.waitForURL(url + destination.route);
+  assert.deepEqual(frames(events), ['app-link']);
+  await followAppLink(caller, events, url + code, destination.route);
   await caller.getByRole('tabpanel', { name: 'Preview' }).getByRole('region', { name: 'Real phone preview' }).waitFor();
   assert.equal(await caller.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected'), 'true');
   assert.equal(await codePanel(other).isVisible(), true, 'The other window moved away from Code');

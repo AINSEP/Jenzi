@@ -1,0 +1,8 @@
+# Hard dummy-app ideas for stress-testing Jenzi (Growth Marketing session, 12-16)
+Original names and content. Payments are pretend only.
+
+1. **TripTab:** a group trip expense splitter. Friends add costs on their phones, even offline, and guests settle up from a web link. Hardest parts: offline edits and conflict merging; web and phone on one backend; deep-link invites with guest access; receipt camera plus AI line-item reading with exact money math.
+2. **Echo Relay:** a live party game. Each player records a phrase, hears it reversed, imitates it, and the room votes. Hardest parts: real-time rooms across phones with reconnects; mic recording and audio reversal; synced playback and turn timing; an exportable share video card.
+3. **Nestling:** two people raise a virtual creature together, with shared streaks and catch-up after missed days. Hardest parts: shared state from two phones with time rules on the server; scheduled and partner-triggered push across time zones; gesture-driven animation; invite and referral deep links.
+4. **Clue Run:** a location scavenger hunt. An organizer builds routes on the web, and teams play them live. Hardest parts: GPS geofences with weak signal (an offline cache that syncs later); a live team map and leaderboard; an AI photo check of each find; a web editor and phone player with roles.
+5. **Pantry Rescue:** photograph your fridge, get recipes, share a household list, and track food and money saved. Hardest parts: camera plus Gemini ingredient detection, with user correction; offline shared list sync; expiry reminders as scheduled push; savings charts, and a subscription paywall with free-tier limits and restore.

@@ -1,7 +1,8 @@
-import { engineNames, type ChatInvoke, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
-import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
+import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
+import type { RuntimeAccess } from './runtime-inventory';
+import type { ChatDockPorts, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -10,12 +11,17 @@ import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
-import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
+import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
+import { displayCitations } from '../workspace-citations.ts';
+import { recordPendingSave } from './retry-turn';
+import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
+export type DraftTarget = { current: ((text: string, image?: File) => Promise<void>) | null };
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
 type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
@@ -38,12 +44,23 @@ async function replyRequest({ action, input }: { action: string; input: object }
   }
   return response;
 }
-const pauseReply = () => new Promise<void>(resolve => setTimeout(resolve, 300));
+function pauseReply(attempt: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(done, Math.min(300 * 2 ** attempt, 15_000));
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
-  waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string) {
+  waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string, draftTarget?: DraftTarget) {
   const scope = appId ?? 'agent';
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
@@ -54,6 +71,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     onSelectionChange?.(incoming);
   }, [requested, agents, onSelectionChange]);
   const repair = useRef<PreviewRepairIntent | undefined>(undefined);
+  const retry = useRef<string | undefined>(undefined);
   const saved = options.initialMessages?.at(-1);
   const threadId = options.conversationId;
   const transport = useMemo((): ChatTransport => {
@@ -66,11 +84,23 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [options.transport, saved, threadId]);
   const pane = useChatPane({ ...options, transport, runContext: (input) => {
     const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
+    if (retry.current) return { ...context, retryReplyId: retry.current };
     return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
   }, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  useLayoutEffect(() => {
+    if (!appId || !draftTarget || opening) return;
+    // Keep the callback stable while the owner types. Switching threads invalidates pending captures.
+    const stage = async (text: string, image?: File) => {
+      const { composer, addAttachments } = latest.current;
+      composer.setDraft(appendComposerDiscovery({ draft: composer.draft, insertText: text }));
+      if (image) await addAttachments([image]);
+    };
+    draftTarget.current = stage;
+    return () => { if (draftTarget.current === stage) draftTarget.current = null; };
+  }, [appId, draftTarget, opening, threadId]);
   useLayoutEffect(() => {
     if (!appId || !repairSender) return;
     const sendRepair: SendPreviewRepair = async (viewId, offer) => {
@@ -113,7 +143,14 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
   }, []);
-  return { ...pane, conversation: { ...pane.conversation, cancel } };
+  const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
+  async function retryPrompt(text: string, replyId: string) {
+    if (retry.current || repair.current) return;
+    retry.current = replyId;
+    try { await pane.sendPrompt(text); }
+    finally { retry.current = undefined; }
+  }
+  return { ...pane, conversation: { ...pane.conversation, messages, cancel }, retryPrompt };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {
@@ -171,14 +208,18 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
-export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution']) {
+export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution'], access: RuntimeAccess) {
   const settings = useSettings();
   const config = settings.value ?? defaultConfig;
+  const { runnable, blocked } = useSyncExternalStore(access.subscribe, access.current);
   const { agentId: storedAgentId, modelByAgentId, reasoningByAgentId } = config.localCli;
-  const agentId = storedAgentId ?? 'claude';
-  const selection = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
+  const unavailable = config.mode === 'local-cli' ? blocked.find(row => row.id === storedAgentId) : undefined;
+  const selected = runnable.find(row => row.id === storedAgentId) ?? runnable[0];
+  const agentId = selected?.id ?? storedAgentId ?? '';
+  const requested = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
+  const selection = selected ? resolveChatPaneSelection({ agents: runnable, requested }) : requested;
   function onSelectionChange(next: ChatPaneAgentSelection) {
-    if (!settings.value) return;
+    if (!settings.value || !access.current().runnable.some(row => row.id === next.agentId)) return;
     settings.onChange({ ...config, localCli: { agentId: next.agentId,
       modelByAgentId: next.model ? { [next.agentId]: next.model } : {},
       reasoningByAgentId: next.reasoning ? { [next.agentId]: next.reasoning } : {},
@@ -189,21 +230,10 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
     const next = typeof change === 'function' ? change(settings.value) : change;
     if (next !== settings.value) settings.onChange(next);
   }
-  return { waitForSave: settings.waitForSave, localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
+  return { blocked, unavailable, selected: unavailable ? undefined : selected,
+    waitForSave: settings.waitForSave, localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
     executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
-
-async function pickerInventory({ invoke }: Pick<ChatDockPorts, 'invoke'>, { rescan = false }: { rescan?: boolean } = {}) {
-  const agents = await invoke('agent.inventory', { rescan });
-  // Jini's selectable rows use the version slot as their status text.
-  return agents.map(agent => agent.needsSetup ? { ...agent, version: 'Needs setup' } : agent);
-}
-
-export const createRuntimeAccess = (invoke: ChatDockPorts['invoke']) => ({
-  listAgents: () => pickerInventory({ invoke }),
-  rescanAgents: () => pickerInventory({ invoke }, { rescan: true }),
-  daemonOnline: async () => true,
-});
 
 function validateMessage({ value }: { value: unknown }): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -235,10 +265,18 @@ function decodeLegacySnapshot({ key, raw }: { key: string; raw: string }) {
   return invalid ? null : messages;
 }
 
+// The server owns durable history. Only this tab should restore its selected
+// transcript and reattach to its active run when the document reloads.
+function tabConversation(scope: string) {
+  let storage: Storage | null = null;
+  try { storage = window.sessionStorage; } catch { /* Unavailable storage disables auto-restore. */ }
+  return createLastConversationStore({ scope: 'jenzi:' + scope }, { storage });
+}
+
 function bindLegacyHistory({ appId, scope, invoke, isAppId }: HistoryScope) {
   const threadKey = 'jenzi-thread:' + scope;
   const transcriptKey = 'jenzi-chat:' + scope;
-  const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
+  const remembered = tabConversation(scope);
   const lastConversation = { ...remembered, read() {
     try { return remembered.read() ?? legacyThreadId({ raw: localStorage.getItem(threadKey), isAppId }) ?? null; }
     catch { return null; }
@@ -285,7 +323,7 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         throw error;
       }).finally(() => { checkedRestore = true; initialList = undefined; });
     },
-    async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
+    async createConversation() { await migrate(); return invoke('chat.create', { appId }, AbortSignal.timeout(8000)); },
     async loadMessages({ conversationId }: { conversationId: string }) {
       const messages = await invoke('chat.messages', { appId, id: conversationId });
       // Legacy stream-only messages have no server checkpoint to resume.
@@ -293,11 +331,106 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         message.lastRunEventId === undefined ? { ...message, runStatus: 'canceled' as const } : message);
     },
     async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
-      await invoke('chat.save', { appId, id: conversationId, message });
+      await invoke('chat.save', { appId, id: conversationId, message },
+        message.role === 'user' ? AbortSignal.timeout(8000) : undefined);
     },
     async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
     async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
   } };
+}
+
+export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
+type DockChat = UseAssistantChats['conversations'][number];
+
+/** The header and history menu share the same durable creation and restore controller. */
+export function useNewChatAction({ activeId, create }: Pick<UseAssistantChats, 'activeId' | 'create'>) {
+  const [failedAt, setFailedAt] = useState<string | null>();
+  const start = useCallback(() => {
+    setFailedAt(undefined);
+    void create().catch(() => setFailedAt(activeId));
+  }, [create, activeId]);
+  return { start, failed: failedAt === activeId };
+}
+
+/** Dashboard list: its own chats plus the newest from every app, so work started inside an app is not hidden. */
+export function mergeAppChats({ own, recent, names }: {
+  own: DockChat[]; recent: RecentChat[]; names: ReadonlyMap<string, string>;
+}): { conversations: DockChat[]; foreign: ReadonlyMap<string, string> } {
+  const foreign = new Map<string, string>();
+  const shown: DockChat[] = [];
+  for (const chat of recent) {
+    if (chat.appId === null || !names.has(chat.appId) || own.some(({ id }) => id === chat.id)) continue;
+    if (shown.length >= 8) break;
+    foreign.set(chat.id, chat.appId);
+    shown.push({ id: chat.id, title: `${names.get(chat.appId)} · ${chat.title ?? 'New chat'}${chat.running ? ' (running)' : ''}`,
+      titleSource: 'fallback', messageCount: 1, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
+  }
+  return { conversations: [...own, ...shown].sort((a, b) => b.updatedAt - a.updatedAt), foreign };
+}
+
+/** Open an app on a chat: remember it as that app's last chat, so the app's own dock lands on it. */
+export function rememberAppChat({ appId, threadId }: { appId: string; threadId: string }) {
+  tabConversation(appId).write(threadId);
+}
+
+type CreationLookups = { unsupported: boolean; pending: Map<string, Promise<string | undefined>> };
+const creationLookups = new WeakMap<ChatDockPorts, CreationLookups>();
+
+// Hot reload can install a client before its server route. Share pending requests
+// across remounts, caching only a definitive protocol mismatch for this document.
+function creationLookup(appId: string, ports: ChatDockPorts) {
+  const state: CreationLookups = creationLookups.get(ports) ?? { unsupported: false, pending: new Map() };
+  creationLookups.set(ports, state);
+  if (state.unsupported) return Promise.resolve(undefined);
+  const pending = state.pending.get(appId);
+  if (pending) return pending;
+  const lookup = ports.invoke('chat.creation', { appId }, AbortSignal.timeout(6000)).then(
+    result => result?.threadId,
+    (error: unknown) => {
+      if (ports.statusOf(error) === 400 && error instanceof Error && error.message === 'Unknown chat action.') {
+        state.unsupported = true;
+      }
+      return undefined;
+    },
+  ).finally(() => state.pending.delete(appId));
+  state.pending.set(appId, lookup);
+  return lookup;
+}
+
+/** Keep the original transcript in main chat. Only the explicit link switches scopes. */
+export function useCreationChat(appId: string | undefined, ports: ChatDockPorts) {
+  const [target, setTarget] = useState<{ appId: string; threadId?: string }>();
+  useEffect(() => {
+    if (!appId) return;
+    let mounted = true;
+    void creationLookup(appId, ports).then(threadId => {
+      if (mounted) setTarget({ appId, threadId });
+    });
+    return () => { mounted = false; };
+  }, [appId, ports]);
+  const restart = !!appId && creationLookups.get(ports)?.unsupported === true;
+  const threadId = !restart && target?.appId === appId ? target?.threadId : undefined;
+  const openCreation = threadId ? () => {
+    rememberAppChat({ appId: 'agent', threadId });
+    ports.openMainChat();
+  } : undefined;
+  return { openCreation, restart };
+}
+
+/** Poll the other apps' chats only while a chat surface (docked or full page) is on screen. */
+function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
+  const [recent, setRecent] = useState<RecentChat[]>([]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const load = () => { invoke('chat.recent', { limit: 20 }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
+    load();
+    const timer = setInterval(load, 8000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [enabled, invoke, tick]);
+  const reload = useCallback(() => setTick(count => count + 1), []);
+  return { recent, reload };
 }
 
 /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
@@ -309,7 +442,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
-  return function useScopedThread(appId?: string): UseAssistantChats & { opening: string | undefined } {
+  return function useScopedThread(appId?: string, links?: AppChatLinks, visible = true): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -327,7 +460,29 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       finally { setCreating(false); }
     }, [chats.create]);
     const restoring = rememberedId !== null && !restored && chats.activeId === null;
-    return { ...chats, create, opening: restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined };
+    const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
+    const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
+      names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
+    const opening = restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined;
+    if (!merged || !links) return { ...chats, create, opening };
+    const select: UseAssistantChats['select'] = ({ id }) => {
+      const owner = merged.foreign.get(id);
+      if (owner) { rememberAppChat({ appId: owner, threadId: id }); links.open(owner, id); } else chats.select({ id });
+    };
+    // A chat listed from another app is renamed or deleted in that app's own chat list.
+    const remove: UseAssistantChats['remove'] = async input => {
+      const owner = merged.foreign.get(input.id);
+      if (!owner) return chats.remove(input);
+      await invoke('chat.delete', { appId: owner, id: input.id });
+      reload();
+    };
+    const rename: UseAssistantChats['rename'] = async input => {
+      const owner = merged.foreign.get(input.id);
+      if (!owner) return chats.rename(input);
+      await invoke('chat.rename', { appId: owner, id: input.id, title: input.title });
+      reload();
+    };
+    return { ...chats, conversations: merged.conversations, create, opening, select, remove, rename };
   };
 }
 
@@ -345,11 +500,14 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   const { appId, runId, threadId, handlers, terminals, decodeWindow } = input;
   let { after } = input;
   let terminal = false;
-  let reconnecting = false;
+  let attempts = 0;
+  const stopped = new AbortController();
+  const waiting = signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal;
   const settle = (end: SavedTerminal) => {
     if (terminal || signal?.aborted) return;
     terminal = true;
-    handlers.onTerminal?.({ runId, status: end.status, events: end.events ?? [],
+    stopped.abort();
+    handlers.onTerminal?.({ runId, status: end.status, events: withFailureNotice(end),
       ...(end.error ? { error: new Error(end.error) } : {}) });
     if (!appId) onSettled?.();
   };
@@ -358,7 +516,8 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
     if (seq > 0) {
       if (seq <= after) return;
       after = seq;
-      reconnecting = false;
+      // A connection alone may replay old frames. Only new progress resets the delay.
+      attempts = 0;
     }
     if (frame.event === 'agent') handlers.onEvent(JSON.parse(frame.data) as AgentEvent);
     else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
@@ -373,23 +532,34 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   try {
     while (!signal?.aborted && !terminal) {
       await attach().catch(error => { if (error instanceof ReplyHttpError && error.status < 500) throw error; });
-      windowId = undefined; // Window changes and approvals belong only to the original attachment.
       if (terminal || signal?.aborted) break;
-      if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
-      reconnecting = true;
-      await pauseReply();
+      if (!attempts) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
+      await pauseReply(attempts++, waiting);
     }
   } finally {
     if (terminals.get(runId) === settle) terminals.delete(runId);
   }
 }
 
+type AppLink = Extract<WindowEvent, { type: 'app-link' }>;
+
+/** Keep app links in the requesting dock only. They confer no navigation on a follower or a resumed run. */
+export function useAppLinks() {
+  const [links, setLinks] = useState<AppLink[]>([]);
+  const onAppLink = useCallback((link: AppLink) => {
+    setLinks(previous => [...previous.filter(item => item.replyId !== link.replyId || item.threadId !== link.threadId).slice(-99), link]);
+  }, []);
+  return { links, onAppLink };
+}
+
 type ScopedTransportSettings = {
+  onAppLink: (link: AppLink) => void;
+  runtimeAccess: RuntimeAccess; unsupportedReason?: string;
   appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
-  onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
+  onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>, detached?: boolean) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
-  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
+  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
 };
 type WindowFrame = { event: string | null; data: string };
 type DecodeWindow = <Frame extends WindowFrame>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
@@ -402,7 +572,7 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
   const recent = history.slice(0, lastUserIndex).filter(item => item.role === 'user'
     || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
   const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
-  const prompt = context && context.length + message.length + 20 <= 60_000 ? `${context}\n\nCurrent request:\n${message}` : message;
+  const prompt = context && context.length + message.length + 20 <= maxChatMessageChars ? `${context}\n\nCurrent request:\n${message}` : message;
   return { prompt, previousReplyId };
 }
 
@@ -420,7 +590,13 @@ function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
   const { appId, executionMode, preferSubagents, replyLength } = config;
-  if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
+  if (executionMode === 'local-cli') {
+    if (config.unsupportedReason) throw new Error(config.unsupportedReason);
+    const { runnable, blocked } = config.runtimeAccess.current();
+    if (!runnable.some(row => row.id === input.agentId)) {
+      throw new Error(blocked.find(row => row.id === input.agentId)?.reason ?? 'Choose an available engine.');
+    }
+  }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
   const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
   const sources = replySources({ input, previewRepair, previousReplyId });
@@ -429,6 +605,7 @@ function buildReplyInput({ ports, config, input, message }: {
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
     previousReplyId: sources.previousReplyId, replyId: input.assistantMessageId,
+    retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: sources.folders, attachmentRefs: sources.attachmentRefs,
     selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
   };
@@ -447,6 +624,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
         else confirmations.delete(event.token);
         onConfirmation(event);
       } else if (event.type === 'terminal') onTerminalAction(event);
+      else if (event.type === 'app-link') config.onAppLink(event);
       else if (event.type === 'local-access') ports.refreshLocalAccess();
       else if (event.type === 'execution-settings') ports.refreshExecution();
       else if (event.type === 'navigate' || event.type === 'history') landing = event;
@@ -461,7 +639,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
         yield frame;
       }
     } finally {
-      for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
+      for (const token of confirmations) onConfirmation({ type: 'confirmation', token }, !complete);
       if (complete) ports.completeWindowTurn(appId, landing);
     }
   };
@@ -501,10 +679,11 @@ async function recoverRunReceipt({ payload, signal, appId, conversationId }: {
   payload: ReturnType<typeof buildReplyInput>; signal: AbortSignal; appId: string | undefined; conversationId: string;
 }): Promise<Receipt | undefined> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)]);
+  let attempts = 0;
   do {
     try {
       return await (await replyRequest({ action: 'status', input: { id: appId, threadId: conversationId, replyId: payload.replyId } }, { signal: deadline })).json();
-    } catch { if (!deadline.aborted) await pauseReply(); }
+    } catch { await pauseReply(attempts++, deadline); }
   } while (!deadline.aborted);
   return undefined;
 }
@@ -516,11 +695,11 @@ async function requestRunReceipt(input: {
   try {
     const response = await replyRequest({ action: 'start', input: payload }, { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
     const receipt: Receipt = await response.json();
-    return { receipt, live: true };
+    return receipt;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof ReplyHttpError && error.status < 500) throw error;
-    return { receipt: await recoverRunReceipt(input), live: false };
+    return recoverRunReceipt(input);
   }
 }
 
@@ -529,6 +708,7 @@ async function persistAcceptedTurn({ input, conversationId, persistUserTurn }: {
 }) {
   const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
   if (conversationId && user) {
+    if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
     const { inputPending: _pending, ...accepted } = user;
     await persistUserTurn({ conversationId, message: accepted });
   }
@@ -545,23 +725,43 @@ function assertScopedStart({ user, conversationId, replyId }: {
 function bindStartRun({ config, transport, replyInput, follow }: {
   config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
 }): ChatTransport['startRun'] {
-  const { appId, chats, executionMode, configLoaded, requestAgyApproval } = config;
+  const { appId, chats, configLoaded } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   return async (input, handlers) => {
     if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
-    if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
-    const thread = input.conversationId ?? await ensureConversationId();
-    input.signal.throwIfAborted();
-    const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+    const deadline = AbortSignal.timeout(6000);
+    const gate = AbortSignal.any([deadline, input.signal, ...(input.cancelSignal ? [input.cancelSignal] : [])]);
+    const pending = async () => {
+      const thread = input.conversationId ?? await ensureConversationId();
+      gate.throwIfAborted();
+      const plainText = !input.context?.previewRepair && !input.attachments?.length && !input.folders?.length;
+      if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId,
+        typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
+      const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+      gate.throwIfAborted();
+      if (thread) recordPendingSave(appId, thread);
+      return { thread, user };
+    };
+    // The request that can start a model lives strictly outside the raced
+    // operation. A late chat save must never wake up and launch a second run.
+    let stop: () => void;
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () => reject(gate.reason === deadline.reason ?
+        new Error('Jenzi could not confirm the chat save. No reply was started.') : gate.reason);
+      if (gate.aborted) stop();
+      else gate.addEventListener('abort', stop, { once: true });
+    });
+    const { thread, user } = await Promise.race([pending(), interrupted])
+      .finally(() => gate.removeEventListener('abort', stop));
     const turn = { ...input, conversationId: thread };
     if (input.context?.previewRepair) return transport.startRun(turn, handlers);
     input.signal.throwIfAborted();
     const { message, conversationId } = assertScopedStart({ user, conversationId: thread, replyId: input.assistantMessageId });
     const payload = replyInput({ input: turn, message });
-    const { receipt, live } = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
+    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
     if (!receipt?.runId) throw new Error('Start not confirmed');
     const { runId } = receipt;
-    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: live ? payload.windowId : undefined })
+    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
       .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
     return { runId };
   };
@@ -605,129 +805,45 @@ function bindScopedTransport({ ports, config, activeThread }: {
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
-  const { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled,
-    requestAgyApproval, onConfirmation, onTerminalAction } = config;
+  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, preferSubagents, onResult, onSettled,
+    onConfirmation, onTerminalAction, onAppLink } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
-    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
+    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
+      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
 }
 
-export type AgyApprovalOffer = { answer: (decision: 'approve' | 'cancel') => Promise<void> };
-
-/** Pause the original send until the owner answers in the shell. No agent receives the token. */
-export function useAgyApproval(invoke: ChatInvoke) {
-  const [offer, setOffer] = useState<AgyApprovalOffer | null>(null);
-  const request = useCallback(async (signal: AbortSignal) => {
-    const { token } = await invoke('agent.agy_setup_offer', {}, signal);
-    if (!token) return;
-    signal.throwIfAborted();
-    await new Promise<void>((resolve, reject) => {
-      const finish = (error?: unknown) => {
-        signal.removeEventListener('abort', abort);
-        setOffer(null);
-        if (error === undefined) resolve();
-        else reject(error);
-      };
-      const abort = () => finish(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      setOffer({ async answer(decision) {
-        try {
-          await invoke('agent.agy_setup_answer', { token, decision }, signal);
-          finish(decision === 'cancel' ? new Error('Antigravity setup canceled. Send again when you’re ready.') : undefined);
-        } catch (error) { finish(error); }
-      } });
-    });
-  }, [invoke]);
-  return { offer, request };
-}
-
-export function useAgyApprovalCard(offer: AgyApprovalOffer) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const busy = useRef(false);
-  const [answering, setAnswering] = useState(false);
-  const title = useId();
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  function answer(decision: 'approve' | 'cancel') {
-    if (busy.current) return;
-    busy.current = true;
-    setAnswering(true);
-    void offer.answer(decision);
-  }
-  return { dialog, answer, answering, title };
-}
-
-function confirmationSender({ frame, event }: { frame: { current: HTMLIFrameElement | null }; event: MessageEvent }) {
-  const sender = frame.current?.contentWindow;
-  if (!sender || event.source !== sender || event.origin !== 'null' || event.data?.jsonrpc !== '2.0') return;
-  return sender;
-}
-
-function confirmationDecision({ params, token, windowId }: {
-  params?: { name?: string; arguments?: { token?: string; windowId?: string; decision?: unknown } };
-  token: string; windowId: string;
-}) {
-  if (params?.name !== 'workspace.confirmation_answer' || params.arguments?.token !== token || params.arguments?.windowId !== windowId) return;
-  const decision = params.arguments.decision;
-  return decision === 'approve' || decision === 'deny' ? decision : undefined;
-}
-
-export function useToolConfirmation({ token, onClose, transport }: { token: string; onClose: () => void; transport: ConfirmationTransport }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const answer = useRef<(decision: 'approve' | 'deny') => void>(() => {});
-  const closed = useRef(onClose);
-  closed.current = onClose;
-  const [height, setHeight] = useState(300);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const element = dialog.current!;
-    const controller = new AbortController();
-    const windowId = transport.shellWindowId();
-    let ready = false;
-    let busy = false;
-    answer.current = decision => {
-      if (busy) return;
-      busy = true;
-      void transport.invoke('workspace.confirmation_answer', { token, windowId, decision }, controller.signal)
-        .then(() => closed.current()).catch((failure: Error) => {
-          if (controller.signal.aborted) return;
-          setError(failure.message);
-          busy = false;
-        });
-    };
-    function receive(event: MessageEvent) {
-      const sender = confirmationSender({ frame, event });
-      if (!sender) return;
-      const { method, params, id } = event.data;
-      if (method === 'ui/initialize') {
-        sender.postMessage({ jsonrpc: '2.0', id, result: {
-          protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' },
-        } }, '*');
-      } else if (method === 'ui/notifications/initialized') ready = true;
-      else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
-        setHeight(params.height);
-      } else if (method === 'tools/call' && ready) {
-        const decision = confirmationDecision({ params, token, windowId });
-        if (decision) answer.current(decision);
+/** Attach explanations only to the dialog identified by this pane's own runtime trigger. */
+export function useRuntimeMenu() {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [target, setTarget] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const controls = anchor.current?.closest('.jini-chat-pane')?.querySelector('.jini-chat-pane__controls');
+    if (!controls) return;
+    let frame = 0;
+    function sync() {
+      cancelAnimationFrame(frame);
+      const trigger = controls?.querySelector('.jini-runtime-trigger');
+      const id = trigger?.getAttribute('aria-controls');
+      if (!trigger || !id || trigger.getAttribute('aria-expanded') !== 'true') {
+        setTarget(null);
+        return;
       }
+      const dialog = trigger.ownerDocument.getElementById(id);
+      // The package measures the anchor before portalling an opened picker.
+      if (!dialog) {
+        frame = requestAnimationFrame(sync);
+        return;
+      }
+      setTarget(dialog.querySelector('[role="radiogroup"]') ?? dialog);
     }
-    window.addEventListener('message', receive);
-    element.showModal();
-    return () => { controller.abort(); window.removeEventListener('message', receive); element.close(); };
-  }, [token, transport]);
-  return { dialog, frame, answer, height, error };
-}
-
-export function useConfirmationOffer() {
-  const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
-  const onConfirmation = useCallback(({ token, html }: Extract<WindowEvent, { type: 'confirmation' }>) =>
-    setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
-  return { confirmation, onConfirmation };
+    const observer = new MutationObserver(sync);
+    // The footer can mount after discovery or be replaced while switching chats.
+    observer.observe(controls, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'aria-controls'] });
+    sync();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
+  return { anchor, target };
 }

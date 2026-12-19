@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { once } from 'node:events';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
@@ -13,6 +14,16 @@ import { actionFixture } from './action-fixture.mjs';
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const name = 'Offline Vue app';
 const entry = 'src/main.js';
+
+test('Bundled Vue runtime and license match their recorded SHA-256 hashes', async () => {
+  const directory = new URL('../assets/vue/', import.meta.url);
+  const readme = await readFile(new URL('README.md', directory), 'utf8');
+  for (const file of ['vue.runtime.esm-browser.prod.js', 'LICENSE']) {
+    const contents = await readFile(new URL(file, directory));
+    const hash = createHash('sha256').update(contents).digest('hex');
+    assert.ok(readme.split('\n').includes(`${hash}  ${file}`), `SHA-256 mismatch for ${file}`);
+  }
+});
 
 test('Vue New App seeds source and renders an interactive Preview offline', { timeout: 90_000 }, async t => {
   const { call, page, profile, scratch, url } = await actionFixture(t, { scratchRoot });
@@ -41,12 +52,14 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   await radio.check();
   await form.getByRole('button', { name: 'Create app', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=*');
-  const id = new URL(tab.url()).searchParams.get('app');
-  assert.ok(id);
-  assert.deepEqual((await call('apps.list', {})).map(app => [app.id, app.name, app.platform]), [[id, name, 'vue']]);
+  const slug = new URL(tab.url()).searchParams.get('app');
+  const apps = await call('apps.list', {});
+  const { id } = apps.find(app => app.slug === slug);
+  assert.deepEqual(apps.map(app => [app.id, app.name, app.platform]), [[id, name, 'vue']]);
   const before = await call('workspace.read_source', { id });
   assert.equal(before.platform, 'vue');
-  assert.deepEqual(Object.keys(before.files).sort(), ['index.html', 'package.json', entry, 'vite.config.js']);
+  assert.deepEqual(Object.keys(before.files).sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md',
+    '__tests__/unit/README.md', 'index.html', 'jenzi-check.mjs', 'package.json', entry, 'vite.config.js']);
   assert.equal(JSON.parse(before.files['package.json']).dependencies.vue, '3.5.43');
   assert.equal(await readFile(join(profile, id, 'files', entry), 'utf8'), before.files[entry]);
 
@@ -65,7 +78,7 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   await tab.getByRole('link', { name, exact: true }).click();
   await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
   await iframe.getByRole('button', { name: 'Edited count: 0', exact: true }).waitFor();
-  assert.equal(new URL(tab.url()).searchParams.get('app'), id);
+  assert.equal(new URL(tab.url()).searchParams.get('app'), slug);
   assert.equal(await tab.getByRole('region', { name: 'Real phone preview' }).count(), 0);
   assert.equal(await tab.getByRole('button', { name: 'Show phone preview' }).count(), 0);
   assert.equal(await readFile(installerLog, 'utf8'), '', 'Create or Preview invoked a package command');
@@ -104,7 +117,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
     await writeFile(location, source);
   }
   // Reuse installed pins without making any package downloads into the fixture.
-  const vue = fileURLToPath(new URL('../../../../Jini/node_modules/.pnpm/vue@3.5.43_typescript@5.9.3/node_modules/vue/', import.meta.url));
+  const vue = dirname(fileURLToPath(import.meta.resolve('vue/package.json')));
   const vite = dirname(fileURLToPath(import.meta.resolve('vite/package.json')));
   for (const [pkg, path, version] of [['vue', vue, '3.5.43'], ['vite', vite, '7.2.4']]) {
     assert.equal(JSON.parse(await readFile(join(path, 'package.json'), 'utf8')).version, version);

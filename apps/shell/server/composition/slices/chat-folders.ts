@@ -5,9 +5,17 @@ import { BadRequest, string } from '../../project-tools.ts';
 
 export class FolderPickerBusy extends Error {}
 
+function hasControlCharacter(value: string) {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export async function validateFolder(value: unknown) {
   const path = string(value, 4096);
-  if (!isAbsolute(path) || /[\x00-\x1f\x7f]/.test(path) || !(await stat(path).catch(() => null))?.isDirectory()) {
+  if (!isAbsolute(path) || hasControlCharacter(path) || !(await stat(path).catch(() => null))?.isDirectory()) {
     throw new BadRequest('Choose an existing folder on this computer.');
   }
   return path;

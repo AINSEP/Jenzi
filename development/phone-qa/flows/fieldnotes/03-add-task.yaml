@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+name: Add a task from the phone
+---
+- tapOn: "What needs doing\\?"
+- inputText: "Phone QA task"
+- takeScreenshot: fieldnotes-05-typing
+- hideKeyboard
+- tapOn: "Add task"
+- extendedWaitUntil:
+    visible: "Phone QA task"
+    timeout: 10000
+- takeScreenshot: fieldnotes-06-task-added
+- assertVisible: "1 of 5 complete"

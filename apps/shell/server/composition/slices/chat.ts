@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
@@ -18,46 +19,53 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
-export type ChatScope = AgentToolScope & { trace?: TurnTrace };
+export { maxChatMessageChars } from '@jenzi/chat';
+export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
+export { getAgentDef } from '@jini-ai/agent-runtime';
+export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
   env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
 
 type ChatRuntime = ReturnType<typeof createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>>;
-type ChatHistory = ReturnType<typeof createChatHistory>;
+type ChatHistory = Awaited<ReturnType<typeof createChatHistory>>;
 type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport'> & {
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
 
-export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
+export async function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
   protectedRelease?: boolean; dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
-}): { agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments } {
+}): Promise<{ agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments }> {
   const { reporter, sqlite, outbound } = observability;
-  const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
-    launchOptions: protectedRelease ? (_, agentId) => launchOptions(false, agentId, false, true) : launchOptions,
+    launchOptions: protectedRelease ? (_, agentId, _approved, _repair, def) => launchOptions(false, agentId, false, true, def) : launchOptions,
     installedSkills: !protectedRelease && installedSkills ? {
       prepare: installedSkills.prepare,
-      guidancePrompt(platform, snapshot) {
+      guidancePrompt(platform, snapshot, onLoaded, turn) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
         const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
-        return installedSkills.guidancePrompt(faces?.web && faces.mobile ? 'linked' : platform);
+        if (turn?.repair) return faces?.mobile ? installedSkills.guidancePrompt('mobile-ui', onLoaded) : Promise.resolve('');
+        // apps.add_face takes real screens on its first call. Supply the UI guidance before the
+        // model writes those files, even when the saved app still only has a web face.
+        const phone = faces?.mobile || /\b(?:mobile|phone|android|ios|iphone|expo|react native)\b/i.test(turn?.userMessage ?? '');
+        return installedSkills.guidancePrompt(phone ? (faces?.web ? 'linked' : 'expo') : platform, onLoaded);
       },
     } : undefined,
     guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
-      { opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }) }),
+      { opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }),
+        knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
     // The fixture's watched tabs belong to the owner flow. A chat turn cannot discover an
     // installed extension, open an unrestricted session or inherit any installed tools.
     browser: protectedRelease ? {
-      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in Ship.' }),
+      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in app Secrets.' }),
       openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), gateIds: [], registrations: () => [],
     } : { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
     tools: {
@@ -96,17 +104,20 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
       });
     },
   }, agyConfigHome, engineCredentials);
+  const pdf = createUnpdfDocumentTextExtractor({});
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });
     const host = routeHost(() => Number(new URL(origin).port), reporter);
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  });
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: 100 } }, { signal }));
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);
     },
   };
+  const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
+    workspace: { root: projects.root, readSource: projects.readSource } });
   return { agents: runtime, history, attachments };
 }

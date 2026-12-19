@@ -79,14 +79,19 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     const response = await fetch(settingsUrl, { headers });
     assert.equal(response.status, 200, 'Read the fixture execution selection');
     const previous = await response.json();
-    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: fixtureModel } } };
+    const next = { ...previous, localCli: { ...previous.localCli, agentId: 'claude', modelByAgentId: { claude: fixtureModel } } };
     const save = await fetch(settingsUrl, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
     assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
     await save.json();
+    const saved = await fetch(settingsUrl, { headers });
+    assert.equal(saved.status, 200);
+    const { localCli } = await saved.json();
+    assert.equal(localCli.agentId, 'claude');
+    assert.equal(localCli.modelByAgentId?.claude, fixtureModel);
   }
   const session = { url: shell.url, sessionHeaders: () => shell.sessionHeaders() };
   const { request, call } = shellTools(session);
-  async function page(route = '/agent-chat', navigationOptions) {
+  async function page(route = '/agent-chat', navigationOptions, prepareContext) {
     browser ??= await launchChromium();
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
     if (repoLocal) await context.route('**/*', route => {
@@ -98,14 +103,19 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         Number(url.port) >= Number(previewRange[1]) && Number(url.port) <= Number(previewRange[2])) return route.fallback();
       return route.abort();
     });
-    await bindShellSession(context, session);
+    if (prepareContext) await prepareContext(context);
+    else await bindShellSession(context, session);
+    return contextPage(context, route, navigationOptions);
+  }
+  // Additional tabs share the browser connection pool, cookies and origin storage.
+  async function contextPage(context, route, navigationOptions) {
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
       // still go through the real shell, native launcher and run-scoped MCP bridge.
       await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
         ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok',
-          models: [{ id: fixtureModel, label: 'Fixture Sonnet' }] }] })
+          supportsNativeToolAccess: true, supportsSubagents: true, models: [{ id: fixtureModel, label: 'Fixture Sonnet' }] }] })
         : route.fallback());
     }
     const executionReady = selectFixtureModel && tab.waitForResponse(response => response.ok()
@@ -130,11 +140,13 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   }
   async function send(tab, steps, message) {
     const target = randomUUID();
-    const dock = tab.getByRole('complementary', { name: 'Assistant' });
-    // The top bar's toggle is on every page.
-    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+    const fullPage = new URL(tab.url()).pathname === '/chat';
+    const dock = fullPage ? tab.getByRole('region', { name: 'Chat', exact: true })
+      : tab.getByRole('complementary', { name: 'Assistant' });
+    // On /chat the toggle returns to the previous page. Never navigate away before testing the full-page composer.
+    if (!fullPage && !await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
-    await observeReply(tab);
+    const { reply } = await observeReply(tab, target);
     const turnResponse = tab.waitForResponse(response => {
       const request = response.request();
       return request.method() === 'POST' && response.url().endsWith('/api/tools/call')
@@ -150,7 +162,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     if (response.status() !== 202) {
       assert.fail('The composer reply did not receive a run receipt: ' + response.status() + ' ' + (await response.text()).slice(0, 500));
     }
-    const events = parseEvents(await tab.evaluate(() => window.__fixtureReply));
+    const events = parseEvents(await reply);
     assert.equal(events.find(({ kind }) => kind === 'end')?.data.status, 'succeeded', JSON.stringify(events.slice(-5)));
     assertTurn(events);
     return { events, results: await records(steps, target) };
@@ -172,8 +184,9 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       if (frame.event === 'window' && data.type === 'confirmation' && data.html) {
         assert.ok(onApproval, 'Unexpected owner approval card');
         approvals++;
-        const decision = await onApproval(data);
-        await call('workspace.confirmation_answer', { token: data.token, windowId, decision });
+        const choice = await onApproval(data);
+        const { decision, selections } = typeof choice === 'string' ? { decision: choice } : choice;
+        await call('workspace.confirmation_answer', { token: data.token, windowId, decision, selections });
       }
     }
     assertTurn(events);
@@ -198,7 +211,9 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     await shell.close();
     shell = await start();
   }
-  return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
+  return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log,
+    sibling: (tab, route, options) => contextPage(tab.context(), route, options),
+    memoryPreviews: () => shell.memoryPreviews() };
 }
 
 function assertTurn(events) {

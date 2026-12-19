@@ -3,6 +3,16 @@ import { carriesAppId, shellPage, type PageContext } from '../shared/shell-pages
 
 // One route snapshot per renderer. Only the mounted page can publish its actual selection.
 let active: { route: string; details: Partial<Omit<PageContext, 'route' | 'page'>> } | undefined;
+let appRoute: { route: string; appId: string } | undefined;
+
+export function usePageAppId(route: string, appId: string | undefined) {
+  useLayoutEffect(() => {
+    if (!appId) return;
+    const snapshot = { route, appId };
+    appRoute = snapshot;
+    return () => { if (appRoute === snapshot) appRoute = undefined; };
+  }, [route, appId]);
+}
 
 export function usePageDetails(route: string, details: Partial<Omit<PageContext, 'route' | 'page'>>) {
   useLayoutEffect(() => {
@@ -18,6 +28,11 @@ export function readPageContext(): PageContext {
   const route = path + search;
   const page = shellPage(path);
   const details = active?.route === route ? active.details : undefined;
-  const appId = carriesAppId(page) ? new URLSearchParams(search).get('app') ?? undefined : undefined;
-  return { route, page, appId, ...details };
+  const query = new URLSearchParams(search);
+  const ref = carriesAppId(page) ? query.get('app') ?? undefined : undefined;
+  const appId = appRoute?.route === route ? appRoute.appId : ref;
+  // Server-side actions and preview repair keep validating the original UUID.
+  if (!ref || !appId || ref === appId) return { route, page, appId, ...details };
+  query.set('app', appId);
+  return { route: path + '?' + query, page, appId, ...details };
 }

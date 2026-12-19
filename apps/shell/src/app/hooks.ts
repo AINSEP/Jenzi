@@ -5,24 +5,44 @@ import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-promp
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
-import type { AgentReply, AppSummary } from '../shared/contracts';
+import { appByRoute, type AgentReply, type AppSummary } from '../shared/contracts';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
-import { useApps } from '../composition/slices/apps';
+import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { workspacePath } from '../shared/paths';
-import { addonsPaths, pagePaths } from '../shared/shell-pages';
+import { addonsPaths, carriesAppId, pagePaths, shellPage } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
 const base = '';
 const subscribe = (onChange: () => void) => navigation.subscribe({ base, onChange });
 const readRoute = () => navigation.readRoute({ base });
-const openApp = (id: string) => navigation.navigate({ base, routePath: workspacePath(id) });
+const openApp = (app: AppSummary) => navigation.navigate({ base, routePath: appWorkspacePath(app) });
 const localSession: AdminShellSessionController = {
   state: { status: 'authenticated', session: { user: { id: 'local', username: 'Local operator' } } },
   refresh: async () => {}, logout: async () => {},
 };
 
 export function useLocalSession() { return localSession; }
+
+/** The open app chat registers its Preview repair sender for this window. */
+export function useRepairSender() {
+  return useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
+}
+
+/** A phone image belongs only to the app and thread selected at the click. */
+export function usePhoneReport(appId: string | undefined, dockId: string | undefined, openChat: () => void) {
+  const draftTarget = useRef<((text: string, image?: File) => Promise<void>) | null>(null);
+  async function stageReport(id: string, text: string, capture: () => Promise<File | undefined>) {
+    if (appId !== id || dockId !== id) throw new Error('Open the matching app first.');
+    openChat();
+    const stage = draftTarget.current;
+    if (!stage) throw new Error('Wait for this app’s assistant to open.');
+    const image = await capture();
+    if (draftTarget.current !== stage) throw new Error('The active conversation changed.');
+    await stage(text, image);
+  }
+  return { draftTarget, stageReport };
+}
 
 export function useOwnerSidebarAgent(userId: string) {
   return useMemo(() => {
@@ -39,16 +59,16 @@ export function useOwnerSidebarAgent(userId: string) {
 
 const dockOpenKey = 'jenzi-shell-dock-open';
 
-/** Restore the dock on this shell's origin without depending on storage availability. */
+/** Reload this tab's dock without adopting another tab's open/closed state. */
 export function useDockOpen(forceOpen: boolean) {
   const [open, setOpen] = useState(() => {
     if (forceOpen) return true;
-    try { return localStorage.getItem(dockOpenKey) === 'true'; }
+    try { return sessionStorage.getItem(dockOpenKey) === 'true'; }
     catch { return false; }
   });
   const update = useCallback((next: boolean) => {
     setOpen(next);
-    try { localStorage.setItem(dockOpenKey, String(next)); }
+    try { sessionStorage.setItem(dockOpenKey, String(next)); }
     catch { /* The current window still reflects the action. */ }
   }, []);
   return [open, update] as const;
@@ -80,7 +100,8 @@ export function useShell() {
   const requestedId = query.get('app');
   const providerId = query.get('plugin');
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
-  const activeApp = apps.apps.find(({ id }) => id === (requestedId ?? lastId));
+  const activeApp = appByRoute(apps.apps, requestedId ?? lastId);
+  const activeId = activeApp?.id;
   useEffect(() => {
     const { redirectPath } = addonsRoute(route);
     if (redirectPath) navigation.navigate({ base, routePath: redirectPath }, { replace: true });
@@ -96,11 +117,26 @@ export function useShell() {
     navigation.navigate({ base, routePath: requestedId ? workspacePath(requestedId) : pagePaths.workspace }, { replace: true });
   }, [pathname, requestedId]);
   useEffect(() => {
-    if (!requestedId || activeApp?.id !== requestedId) return;
-    sessionStorage.setItem('jenzi-current-app', requestedId);
-    setLastId(requestedId);
-  }, [activeApp?.id, requestedId]);
+    if (!requestedId || !activeId) return;
+    sessionStorage.setItem('jenzi-current-app', activeId);
+    setLastId(activeId);
+  }, [activeId, requestedId]);
   return { apps, activeApp, pathname, route };
+}
+
+/** Keep the address readable when page controls generate a route using the app's internal ID. */
+export function useAppPageNavigation(ref: string | undefined, appId: string | undefined) {
+  return useMemo(() => {
+    function navigate(routePath: string, replace = false) {
+      const url = new URL(routePath, window.location.origin);
+      if (ref && appId && ref !== appId && carriesAppId(shellPage(url.pathname)) && url.searchParams.get('app') === appId) {
+        url.searchParams.set('app', ref);
+        routePath = url.pathname + url.search + url.hash;
+      }
+      navigation.navigate({ base, routePath }, { replace });
+    }
+    return { open: (path: string) => navigate(path), replace: (path: string) => navigate(path, true) };
+  }, [ref, appId]);
 }
 
 export const themeEnvironment = {
@@ -136,6 +172,34 @@ export function subscribePluginRefresh(listener: () => void) {
   return () => window.removeEventListener(pluginRefreshEvent, listener);
 }
 
+/** What the Dashboard chat list needs to show recent chats from every app and open one in its app. */
+export function useAppChatLinks(apps: readonly AppSummary[], openRoute: (route: string) => void) {
+  return useMemo(() => ({
+    apps: apps.map(({ id, name }) => ({ id, name })),
+    open: (appId: string) => {
+      const app = apps.find(({ id }) => id === appId);
+      openRoute(app ? appWorkspacePath(app) : workspacePath(appId));
+    },
+  }), [apps, openRoute]);
+}
+
+/**
+ * The full-screen Chat page (`/chat`) replaces the docked panel. "Back to side panel" returns to the
+ * last page that was not Chat, with the dock open, so the two views never run side by side.
+ */
+export function useChatPage(pathname: string, route: string, openRoute: (route: string) => void, openChat: () => void) {
+  const page = pathname === pagePaths.chat;
+  const [returnTo, setReturnTo] = useState<string>(pagePaths.dashboard);
+  useEffect(() => {
+    if (!page) setReturnTo(route);
+  }, [page, route]);
+  const leave = useCallback(() => {
+    openChat();
+    openRoute(returnTo);
+  }, [openChat, openRoute, returnTo]);
+  return { page, leave };
+}
+
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
   // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
@@ -146,7 +210,6 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (workspaceApp || !administration) setLastProject(workspaceApp);
   }, [workspaceApp, administration]);
   const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
-  const [expanded, setExpanded] = useState(false);
   const [workspaceReply, setWorkspaceReply] = useState<{ id: string; reply?: AgentReply }>();
   const dockRef = useRef<HTMLElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -159,10 +222,14 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     requestAnimationFrame(() => fabRef.current?.focus());
   }, [setChatOpen]);
   useEffect(() => {
-    if (pathname === '/agent-chat') openChat();
+    if (pathname !== pagePaths['agent-chat']) return;
+    openChat();
+    // Keep existing bookmarks, with one canonical Dashboard history entry and the same dock.
+    navigation.navigate({ base, routePath: pagePaths.dashboard }, { replace: true });
   }, [openChat, pathname]);
+  const chatPage = pathname === pagePaths.chat;
   useEffect(() => {
-    if (!chatOpen) return;
+    if (!chatOpen || chatPage) return;
     dockRef.current?.focus();
     // Record ownership before a document-level picker listener closes its non-modal portal.
     const owned = new WeakSet<KeyboardEvent>();
@@ -181,7 +248,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
       document.removeEventListener('keydown', recordOwner, true);
       document.removeEventListener('keydown', escape);
     };
-  }, [chatOpen, closeChat]);
+  }, [chatOpen, chatPage, closeChat]);
   const onReply = useCallback((reply: AgentReply) => {
     if (reply.app) refresh();
     if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
@@ -192,10 +259,10 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     else refresh();
   }, [workspaceId, refresh]);
   const openDesignDraft = useCallback((id: string, text: string) => {
-    openApp(id);
+    navigation.navigate({ base, routePath: workspacePath(id) });
     openChat();
     requestAssistantPrompt({ text });
   }, [openChat]);
-  return { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded: () => setExpanded(current => !current),
+  return { dockApp, chatOpen, openChat, closeChat,
     workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft };
 }

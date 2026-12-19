@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Probe (plain Expo)",
+    "slug": "capability-probe-vanilla",
+    "scheme": "probe",
+    "plugins": ["expo-router"],
+    "ios": { "bundleIdentifier": "local.jenzi.probevanilla" },
+    "android": { "package": "local.jenzi.probevanilla" }
+  }
+}

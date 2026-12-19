@@ -7,15 +7,15 @@ export type WorkbenchTabId = Lowercase<WorkbenchTab>;
 export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/integrations' } as const;
 
 export const pagePaths = {
-  dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', workspace: '/workspace',
-  design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
-  ship: '/ship', expo: '/expo', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
+  dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', chat: '/chat', workspace: '/workspace',
+  design: '/design', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
+  expo: '/expo', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
 } as const;
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';
 /** Pages whose ?app= names the app they show: the app pages plus an app's own Secrets and Admin. */
-export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'ship' || page === 'expo';
-export const shippingPath = (id: string) => pagePaths.ship + '?app=' + encodeURIComponent(id);
+export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'expo';
+export const shippingPath = (id: string) => pagePaths.secrets + '?app=' + encodeURIComponent(id);
 /** The app's Expo page: its phone QR and how to open it with Expo Go. */
 export const expoPath = (id: string) => pagePaths.expo + '?app=' + encodeURIComponent(id);
 /** The app's own Admin, one page per section. */
@@ -47,6 +47,21 @@ export function workspaceLandingPath(id: string, tab?: WorkbenchTab, file?: stri
 }
 
 export const workspacePhonePath = (id: string) => workspaceLandingPath(id, 'Preview') + '&phone=1';
+
+export function codeCitationPath(id: string, { path, start, end }: { path: string; start?: number; end?: number }) {
+  return workspaceLandingPath(id, 'Code', path) + (start ? `&lines=${start}-${end ?? start}` : '');
+}
+
+export function lineSelection(source: string, lines: string) {
+  const match = /^([1-9]\d{0,7})-([1-9]\d{0,7})$/.exec(lines);
+  if (!match) return;
+  const first = Number(match[1]);
+  const last = Number(match[2]);
+  const rows = source.split('\n');
+  if (last < first || last > rows.length) return;
+  const from = first === 1 ? 0 : rows.slice(0, first - 1).join('\n').length + 1;
+  return { first, from, to: from + rows.slice(first - 1, last).join('\n').length };
+}
 
 export function shellPage(path: string): PageId {
   if (path === '/integrations') return 'integrations';

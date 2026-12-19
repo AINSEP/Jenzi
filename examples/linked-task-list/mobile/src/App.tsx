@@ -16,8 +16,8 @@ function Board({ deps }: { deps: Dependencies }) {
   const model = useTaskList(deps);
   const themeId = model.board?.theme ?? defaultTheme;
   const theme = themes[themeId];
-  const s = usePhoneStyles(theme);
-  const draft = useDraftField(model.draft);
+  const s = usePhoneStyles({ theme });
+  const draft = useDraftField({ draft: model.draft });
   const busy = !model.board || model.pending;
   return <SafeAreaView style={s.safe}><Host style={s.host} colorScheme={themeId === 'glass' ? 'dark' : 'light'} seedColor={theme.colors.primary}>
     <Column alignment="start">
@@ -69,7 +69,7 @@ function Board({ deps }: { deps: Dependencies }) {
 }
 
 function Fallback({ reset }: { reset: () => void }) {
-  const s = usePhoneStyles(themes[defaultTheme]);
+  const s = usePhoneStyles({ theme: themes[defaultTheme] });
   return <SafeAreaView style={s.safe}><Host style={s.host}>
     <Column alignment="center" spacing={8} style={s.state}>
       <Text textStyle={s.stateText}>This board couldn’t open.</Text>

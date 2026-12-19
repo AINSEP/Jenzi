@@ -1,8 +1,10 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
+import type { RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contracts/agents';
+import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' } as const;
-export type EngineId = keyof typeof engineNames;
+export type EngineId = RuntimeAgentDef['id'];
+export const maxChatMessageChars = 64_000;
 /** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
 export const opencodeEngineId = 'opencode' satisfies EngineId;
 export const opencodeEvalModel = 'subq/subq-savant-1.4';
@@ -16,15 +18,25 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'execution-settings' }
   | { type: 'local-access'; mode: 'open' | 'locked' }
   | { type: 'navigate'; route: string; actor?: 'agent' }
+  | { type: 'app-link'; route: string; label: string; threadId: string; replyId: string }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
-  | { type: 'confirmation'; token: string; html?: string };
-export type AgentInventory = {
+  | { type: 'confirmation'; token: string; replyId?: string; html?: string; packageChoice?: true;
+    card?: Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> };
+export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 'supportsSubagents' | 'fullCliAccessOnly'
+  | 'reasoningInModelId' | 'reasoningOptions' | 'defaultReasoning' | 'supportsConcreteModelSelection'> & {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
-  needsSetup?: true;
-  models?: { id: string; label: string }[];
+  models?: RuntimeModelOption[];
+  defaultModel?: string;
+  unsupportedReason?: string;
 };
+/** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
+export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
+export type CodeCitation = { path: string; start?: number; end?: number };
 export type ChatOperations = {
+  'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
+  'chat.creation': { input: { appId: string }; output: { threadId: string } | null };
+  'chat.recent': { input: { limit?: number }; output: RecentChat[] };
   'chat.create': { input: { appId?: string }; output: ChatConversation };
   'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };
   'chat.rename': { input: { appId?: string; id: string; title: string }; output: object };
@@ -34,9 +46,8 @@ export type ChatOperations = {
   'folders.probe': { input: Record<string, never>; output: { available: boolean } };
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
-  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
-  'agent.agy_setup_offer': { input: object; output: { token?: string } };
-  'agent.agy_setup_answer': { input: { token: string; decision: 'approve' | 'cancel' }; output: object };
+  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' | 'cancel';
+    selections?: string[]; customAnswer?: string }; output: object };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
 };
 export type ChatInvoke = <K extends keyof ChatOperations>(

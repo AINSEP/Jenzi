@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
@@ -9,11 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { createPortPlan } from '../server/port-plan.ts';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
 import { clickRepair, repairAction, scriptReactRepair } from './fixtures/preview-repair.mjs';
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 
 const repo = 'octo/backups';
 const range = '5700-5709';
 const scratch = fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/cross-page-evals/', import.meta.url));
-const confirmationFrame = 'iframe[title="Confirm action"]';
+const confirmationFrame = '[data-agent-element="chat-transcript"] iframe[title="Confirm action"]';
 const tools = (toolId, input = {}, read = false) => ({ toolId, input, read });
 const context = tools('shell.page_context', {}, true);
 const open = input => tools('apps.open', input);
@@ -21,7 +23,7 @@ const designRoute = (app, board, screen) => '/design?' + new URLSearchParams({ a
 const sourcePath = 'web/src/main.jsx';
 const source = label => "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>" + label + '</h1>);';
 const confirmation = events => events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
-const cardDialog = page => page.getByRole('dialog', { name: 'Confirm action' });
+const activeCard = page => approvalCard(page).or(page.locator(confirmationFrame));
 const noProvider = () => assert.fail('Cross-page evals must never call a real provider');
 const fixtureModel = 'claude-sonnet-fixture';
 const wait = { timeout: 30_000 };
@@ -96,8 +98,9 @@ async function journey(t, github) {
     });
     const noObserverApproval = async () => {
       assert.equal(observer.url(), fx.url + observerRoute, 'Agent actions must not navigate the observer');
-      assert.equal(await observer.locator(confirmationFrame).count(), 0, 'Only the caller may see the approval iframe');
-      assert.equal(await cardDialog(observer).count(), 0, 'Only the caller may see the approval dialog');
+      assert.equal(await activeCard(observer).count(), 0, 'An observer outside the app must not see its approvals');
+      assert.equal(await observer.locator('iframe[title="Confirm action"]').count(), 0);
+      assert.equal(await observer.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
     };
     let launches = 0;
     let windowId;
@@ -108,20 +111,19 @@ async function journey(t, github) {
       void pending.catch(() => {});
       let answer;
       if (review) {
-        const dialog = cardDialog(caller);
-        const card = caller.frameLocator(confirmationFrame);
-        const button = card.getByRole('button', { name: review.button, exact: true });
-        await dialog.waitFor(wait);
-        await button.waitFor(wait);
-        assert.equal(await dialog.count(), 1);
-        assert.equal(await caller.locator(confirmationFrame).count(), 1);
+        const element = activeCard(caller);
+        await element.waitFor(wait);
+        assert.equal(await element.count(), 1);
+        assert.equal(await caller.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
         await noObserverApproval();
-        const srcdoc = await caller.locator(confirmationFrame).getAttribute('srcdoc');
-        const token = /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1];
-        assert.ok(token, 'The rendered approval has a real one-use token');
-        await review.check(card, srcdoc);
+        const srcdoc = await element.getAttribute('srcdoc');
+        const token = srcdoc ? /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1] : await element.getAttribute('data-card-id');
+        assert.match(token, /^[\da-f-]{36}$/, 'The rendered approval has a real one-use token');
+        const card = srcdoc ? element.contentFrame() : element;
+        await review.check(card, srcdoc ?? await element.innerHTML());
         const answersBefore = answers.length;
-        await button.click();
+        if (srcdoc) await card.getByRole('button', { name: review.button, exact: true }).click(wait);
+        else await answerApproval(caller, review.button);
         answer = { token, answersBefore, decision: review.button === 'Deny' ? 'deny' : 'approve' };
       }
       const { results, events } = await pending;
@@ -141,8 +143,11 @@ async function journey(t, github) {
       assert.deepEqual(output, expectedContext);
       const landing = destination?.(results);
       const navigation = events.filter(({ kind, data }) => kind === 'window' && ['navigate', 'history'].includes(data.type));
-      assert.deepEqual(navigation.map(({ data }) => data), landing ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
-      if (landing) {
+      const link = landing && orderedTools.some(step => step.toolId === 'apps.open');
+      assert.deepEqual(navigation.map(({ data }) => data), landing && !link ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
+      if (link) {
+        await followAppLink(caller, events, fx.url + expectedContext.route, landing);
+      } else if (landing) {
         assert.deepEqual(events.at(-2), navigation[0], 'Navigate once, immediately before the terminal event');
         assert.equal(events.at(-1).kind, 'end');
         await caller.waitForURL(fx.url + landing, wait);
@@ -153,7 +158,7 @@ async function journey(t, github) {
         assert.equal(answers.length, answer.answersBefore + 1, 'Only the rendered card submitted an answer');
         assert.deepEqual(answers.at(-1), { token: answer.token, windowId, decision: answer.decision });
         assert.equal(cards[0].data.token, answer.token);
-        await cardDialog(caller).waitFor({ state: 'detached', ...wait });
+        await activeCard(caller).waitFor({ state: 'detached', ...wait });
       }
       await noObserverApproval();
       return { results, events, token: answer?.token };
@@ -190,7 +195,7 @@ async function selectedDesign(tab, appId, board, screen) {
   assert.equal(await editor.locator('textarea[name="html"]').inputValue(wait), screen.html);
 }
 
-test('Dashboard → Design → Workspace → Ship reviews and pushes only the approved saved revision.', { timeout: 300_000 }, async t => {
+test('Dashboard → Design → Workspace → Secrets reviews and pushes only the approved saved revision.', { timeout: 300_000 }, async t => {
   const github = new FakeGitHub();
   const f = await journey(t, github);
   const { call, log, windows, toolOutput } = f;
@@ -207,7 +212,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     id = app.id;
     design = designRoute(id);
     const landing = toolOutput(opened, 'apps.open');
-    assert.deepEqual([landing.appId, landing.route, landing.queued], [id, design, true]);
+    assert.deepEqual([landing.appId, landing.route, landing.queued], [id, design, false]);
     for (const tool of ['apps.create', 'apps.open', 'shell.page_context', 'execute_delegated_tool']) proveTool(t, tool, 'lobby');
     return design;
   });
@@ -263,7 +268,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
   const output = toolOutput(edit.results[2], 'workspace.write_files');
   assert.equal(output.built, true);
-  assert.deepEqual([...output.changed].sort(), ['core/ports.ts', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
+  assert.deepEqual([...output.changed].sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
+    'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
   const failed = await call('workspace.read_source', { id });
   assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
   assert.equal(failed.files[sourcePath], broken);
@@ -307,14 +313,14 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   await reloadCaller();
   await scope.locator(`option[value="${id}"]:checked`).waitFor({ state: 'attached', ...wait });
   assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
-  const ship = '/ship?app=' + id;
+  const destination = secrets;
   let receiptSubscriptions = 0;
   let failedSubscription = 0;
   const callerReady = Promise.withResolvers();
   await caller.route('**/api/tools/call', async route => {
     if (route.request().postDataJSON()?.tool !== 'shipping.watch_push_receipt') return route.fallback();
     const attempt = ++receiptSubscriptions;
-    // Ship can remount while restoring the selected app. Fail the settled watch, not
+    // Secrets can remount while restoring the selected app. Fail the settled watch, not
     // an earlier request that is already aborted by the time it sees the response.
     await callerReady.promise;
     if (!failedSubscription && attempt === receiptSubscriptions) {
@@ -323,35 +329,35 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     }
     return route.fallback();
   });
+  // Reload after installing the watch interceptor. The destination form now shares the Secrets page.
+  await reloadCaller();
+  const synthetic = 'github_pat_' + randomBytes(28).toString('hex');
+  await call('secrets.save', { name: 'GITHUB_TOKEN', value: synthetic });
   const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
-    { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => ship);
+    { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => destination);
   const metadata = toolOutput(readSecrets.results[1], 'secrets.list');
-  assert.deepEqual(metadata.map(row => [row.appId, row.name]), [[id, secretName]]);
+  assert.deepEqual(metadata.filter(row => row.appId).map(row => [row.appId, row.name]), [[id, secretName]]);
   assert.ok(!JSON.stringify(readSecrets).includes(secretValue));
-  assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: ship, queued: true });
+  assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: destination, queued: true });
   proveTool(t, 'secrets.list', 'workspace');
   proveTool(t, 'shipping.connect', 'workspace');
 
-  // Owner input only, using the real credential UI and the fake's guarded HTTP port.
+  // Owner input only: the repository name, checked with the Secrets token through the fake's guarded HTTP port.
   github.folder = 'jenzi-' + id;
-  const row = caller.locator('details.source-control-row').filter({ has: caller.getByText('GitHub source', { exact: true }) });
+  const row = caller.getByRole('group', { name: 'GitHub source', exact: true });
   await row.waitFor(wait);
-  const accessToken = row.getByLabel('Access token', { exact: true });
-  if (!await accessToken.isVisible()) await row.locator('summary').first().click();
   await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repo);
-  const synthetic = 'github_pat_' + randomBytes(28).toString('hex');
-  await accessToken.fill(synthetic);
   const verified = caller.waitForResponse(r => r.request().method() === 'POST'
     && r.request().postDataJSON()?.tool === 'shipping.credential_save', wait);
   void verified.catch(() => {});
-  await row.getByRole('button', { name: 'Save', exact: true }).click();
+  await row.getByRole('button', { name: 'Verify and save', exact: true }).click();
   assert.equal((await verified).status(), 200);
-  await row.getByText('Replace token', { exact: true }).waitFor(wait);
+  await row.getByText('Uses your GitHub token from Secrets.').waitFor(wait);
   assert.ok(github.calls.some(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user'));
   assert.deepEqual(github.writeRoutes(), []);
 
   const reviewPush = button => turn('Plan a source push to the saved repository, then ask me to approve that plan.',
-    { route: ship, page: 'ship', appId: id }, [
+    { route: destination, page: 'secrets', appId: id }, [
       tools('shipping.push_plan', { repo }, true), tools('shipping.push', { planId: '$step1.planId' }),
     ], undefined, { button, async check(card) {
       const details = card.locator('details:has(> summary:text-is("Details"))');
@@ -379,7 +385,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const watching = receiptObserver.waitForResponse(response => response.ok()
     && response.request().postDataJSON()?.tool === 'shipping.watch_push_receipt', wait);
   void watching.catch(() => {});
-  await receiptObserver.goto(f.url + ship, { waitUntil: 'domcontentloaded' });
+  await receiptObserver.goto(f.url + destination, { waitUntil: 'domcontentloaded' });
   await watching;
   const { results, events, token } = await reviewPush('Allow once');
   assert.notEqual(token, denied.token);
@@ -399,7 +405,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const marker = JSON.parse(github.files.get(github.folder + '/jenzi-source.json'));
   assert.deepEqual([marker.appId, marker.revision, marker.digest], [id, saved.revision.revisionId, plan.digest]);
   assert.equal(github.files.get(github.folder + '/' + sourcePath).toString(), bytes);
-  assert.deepEqual(marker.files.map(file => file.path), ['core/ports.ts', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
+  assert.deepEqual(marker.files.map(file => file.path), ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
+    'core/ports.ts', 'jenzi-check.mjs', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
   for (const file of marker.files) {
     const blob = github.files.get(github.folder + '/' + file.path);
     assert.equal(blob.length, file.bytes);
@@ -409,12 +416,12 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   proveTool(t, 'shipping.push_plan', 'workspace');
   proveTool(t, 'shipping.push', 'workspace');
 
-  await t.test('Ship shows the approved repaired revision receipt after one subscription 503', async () => {
+  await t.test('Secrets shows the approved repaired revision receipt after one subscription 503', async () => {
     const receipt = receiptIn(caller);
     await receipt.waitFor(wait).catch(error => {
-      throw new Error(`Expected the Ship receipt after one subscription 503, saw ${receiptSubscriptions - failedSubscription} retry request(s).`, { cause: error });
+      throw new Error(`Expected the Secrets receipt after one subscription 503, saw ${receiptSubscriptions - failedSubscription} retry request(s).`, { cause: error });
     });
-    assert.equal(receiptSubscriptions, failedSubscription + 1, 'Ship should reconnect once after the 503 without remounting');
+    assert.equal(receiptSubscriptions, failedSubscription + 1, 'Secrets should reconnect once after the 503 without remounting');
     assert.equal(await receipt.getByText(`Source pushed to ${pushed.repository} · ${pushed.branch}.`, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByText(marker.revision, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByRole('link', { name: `View commit ${github.commitSha}` }).getAttribute('href'), pushed.commitUrl);
@@ -422,8 +429,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   });
 
   await caller.reload({ waitUntil: 'domcontentloaded' });
-  await caller.getByRole('heading', { name: 'Source ZIP', exact: true }).waitFor(wait);
-  assert.equal(caller.url().endsWith(ship), true);
+  await caller.getByRole('heading', { name: 'GitHub connections', exact: true }).waitFor(wait);
+  assert.equal(caller.url().endsWith(destination), true);
   assert.deepEqual((await call('apps.list', {})).filter(app => app.id === id).map(({ name, platform }) => ({ name, platform })), [{ name, platform: 'react' }]);
   const persistedBoard = await call('design.board.open', { id, boardId: board.id });
   assert.equal(persistedBoard.title, board.title);
@@ -492,7 +499,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
     const result = await turn('List this app’s secret metadata and ask to delete the selected app’s BUILD_TOKEN.', secretContext, [
       tools('secrets.list', {}, true), tools('secrets.delete', { id: '$step1.0.id' }),
     ], undefined, { button, async check(card, srcdoc) {
-      const text = await card.locator('body').innerText();
+      const text = await card.innerText();
       assert.ok(text.includes(id) && text.includes(target.name), 'The card identifies the selected credential scope');
       assert.ok(!text.includes(sibling.id));
       noRaw(srcdoc);
@@ -505,7 +512,8 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   const denied = await decide('Deny');
   const refusal = denied.results[2];
   assert.equal(refusal.isError, true, 'Deny must refuse the delegated tool');
-  assert.match(refusal.content.find(block => block.type === 'text').text, /^HTTP 403:/);
+  // The tool passed scope authorization. Its separate owner review must report an explicit Deny.
+  assert.equal(refusal.content.find(block => block.type === 'text').text, 'HTTP 400: BAD_REQUEST: The owner denied this action.');
   assert.deepEqual(await ownerRows(), savedRows);
   await secretRow.waitFor(wait);
   const allowed = await decide('Allow once');
@@ -546,7 +554,7 @@ test('Reloading app Secrets keeps the selected app in the next assistant turn.',
 });
 
 test('Shared chat renders a level-four heading instead of raw Markdown markers',
-  { timeout: 90_000, todo: 'The shared Jini renderer only recognizes levels 1–3' }, async t => {
+  { timeout: 90_000 }, async t => {
   const f = await journey(t);
   const caller = await f.page('/agent-chat', { waitUntil: 'domcontentloaded' });
   await f.send(caller, [], 'Fixture markdown depth');

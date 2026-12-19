@@ -20,20 +20,24 @@ type ApprovalScope = Pick<AgentToolScope, 'windowId' | 'onConfirm'>;
 export interface ShippingSlice {
   dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope): Promise<ShippingDispatchOutput>;
   ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal): Promise<OwnerShippingOutput>;
-  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void, receivePages: (receipt: CloudflareStatus) => void) => () => void>;
+  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void, receivePages: (receipt: CloudflareStatus) => void, receivePublished: (urls: string[]) => void) => () => void>;
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
 export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
-  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
+  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'resolveForTool' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
-  async function app(value: unknown) {
-    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose a React web app to ship.' });
+  async function app(value: unknown, purpose?: 'github-source' | 'source-zip') {
+    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose an app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
-    if (!found || !hasReactWeb(found) || (await appBackend.status(value)).state !== 'disabled') {
-      throw new ToolInputError({ message: 'Shipping is available only for React web apps without a local backend.' });
+    const source = purpose === 'github-source';
+    const linkedZip = purpose === 'source-zip' && found?.platform === 'linked' && !found.facesError;
+    const supported = found && (source ? !found.facesError : linkedZip || hasReactWeb(found));
+    if (!found || !supported || (await appBackend.status(value)).state !== 'disabled') {
+      throw new ToolInputError({ message: source ? 'Choose a Web, Mobile or Both app without a local backend.' :
+        'Shipping is available only for React web apps without a local backend.' });
     }
     return found;
   }
@@ -56,7 +60,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     }
     const match = /^\/api\/ship\/([\da-f-]{36})\/download\/([\da-f-]{36})$/.exec(path);
     if (!match || !appIdPattern.test(match[1]!)) { response.writeHead(404).end(); return; }
-    try { await app(match[1]); }
+    try { await app(match[1], 'source-zip'); }
     catch { response.writeHead(404).end(); return; }
     const result = shipping.takeDownload(match[1], match[2]!);
     if (!result.ok) { response.writeHead(result.code === 'PLAN_EXPIRED' ? 410 : 404).end(); return; }
@@ -86,8 +90,8 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     ownerDispatch: (...args) => shipping.ownerDispatch(...args).catch(rethrow),
     async watchReceipt(input) {
       const principalId = windowBinding(input.windowId);
-      const { id } = await app(input.id);
-      return (receive, receivePages) => shipping.watchReceipt(id, principalId, receive, receivePages);
+      const { id } = await app(input.id, 'github-source');
+      return (receive, receivePages, receivePublished) => shipping.watchReceipt(id, principalId, receive, receivePages, receivePublished);
     },
     download,
   };

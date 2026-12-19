@@ -1,0 +1,7 @@
+# Probe: leave a capability screen and return to the list.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "probe-back"
+- assertVisible:
+    id: "probe-list"

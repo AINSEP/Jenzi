@@ -1,17 +1,17 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { parseEvents } from './shell-tools.mjs';
 import { agent, file, initial, installNativeEdges, owner } from './fixtures/native-undo-edges.mjs';
 
 async function lane(t) {
   const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
   await installNativeEdges(fx);
   const { url, call, profile } = fx;
-  const { token } = await call('agent.agy_setup_offer', {});
-  await call('agent.agy_setup_answer', { token, decision: 'approve' });
 
   async function create(engine, scenario, toolName, onToolUse) {
     const { id } = await call('apps.create', { name: engine + ' ' + scenario, platform: 'react' });
@@ -25,6 +25,7 @@ async function lane(t) {
       body: JSON.stringify({ tool, input: { id, ...input } }),
     });
     const prompt = 'Native edge ' + scenario;
+    const before = engine === 'antigravity' ? await read() : undefined;
     const model = { claude: 'claude-sonnet-fixture', codex: 'gpt-6.1-sol' }[engine];
     const response = await raw('agent.reply', { prompt, message: prompt,
       selection: { agentId: engine, ...(model && { model }) }, preferSubagents: false }, 'text/event-stream');
@@ -43,6 +44,17 @@ async function lane(t) {
       stream += decoder.decode();
     } else stream = await response.text();
     assert.equal(response.status, 200, stream);
+    if (engine === 'antigravity') {
+      // A full-CLI-only adapter must stop before either a path receipt or Bash can touch this workspace.
+      const events = parseEvents(stream);
+      assert.equal(events.at(-1)?.kind, 'error', stream);
+      assert.match(events.at(-1).data.message, /full CLI access.*cannot enforce Jenzi’s app permissions/);
+      assert.ok(events.every(event => event.data.kind !== 'tool_use' && event.kind !== 'end'), stream);
+      assert.equal(await readFile(saved, 'utf8'), initial);
+      assert.deepEqual(await read(), before);
+      assert.deepEqual(await history(), []);
+      return;
+    }
     assert.match(stream, /^event: end$/m);
     assert.doesNotMatch(stream, /^event: error$/m);
     assert.ok(stream.includes('"name":"' + toolName + '"'), stream);
@@ -72,6 +84,7 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
   for (const [engine, toolName] of [['codex', 'apply_patch'], ['antigravity', 'Edit'], ['claude', 'Write']]) {
     await t.test(engine, async () => {
       const app = await create(engine, 'owner-before', toolName);
+      if (engine === 'antigravity') return assert.equal(app, undefined);
       assert.equal(await readFile(app.saved, 'utf8'), owner);
       const [entry] = await app.history();
       assert.ok(entry);
@@ -81,8 +94,12 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       assert.equal(await readFile(app.saved, 'utf8'), owner,
         'Undo clobbered the owner save made before the path-only success receipt');
       if (engine === 'claude') {
-        assert.equal(entry.untrackedNativeEdit, true, 'Claude Write must still check declared contents');
-        assert.equal(unsafe.status, 400);
+        // The declared bytes disagree with disk, so the turn is rebuilt from the real file changes:
+        // restorable, but only after confirmation or as a conflict, never a silent clobber.
+        assert.equal(entry.untrackedNativeEdit, undefined, 'Claude Write mismatch must still land as a history entry');
+        assert.ok(entry.changes.some(change => change.path === file), 'the file change must be recorded');
+        assert.equal(unsafe.status, 200);
+        assert.ok(body.confirmationRequired?.includes(file) || body.conflicts?.includes(file), JSON.stringify(body));
         return;
       }
       assert.equal(unsafe.status, 200);
@@ -103,12 +120,12 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       // The chat gateway must offer the same decision, not silently run the inverse.
       const step = { toolId: 'workspace.undo_turn', input: undoInput };
       const review = send(tab, [step], 'Undo the latest AI turn');
-      const chat = tab.frameLocator('iframe[title="Confirm action"]');
+      const chat = approvalCard(tab);
       await Promise.race([chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 }),
         review.then(() => assert.fail('Chat Undo finished without a confirmation card'))]);
       assert.deepEqual(await app.read(), before);
       const denied = toolResponse(tab, 'workspace.confirmation_answer');
-      await chat.getByRole('button', { name: 'Deny', exact: true }).click();
+      await answerApproval(tab, 'Deny');
       assert.ok((await review).results[0].isError);
       assert.deepEqual(await app.read(), before);
       await assertChatAnswerCannotBeReplayed(app, await denied);
@@ -117,7 +134,7 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
         const approve = send(tab, [step], 'Undo after reviewing the files');
         await chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 });
         const approved = toolResponse(tab, 'workspace.confirmation_answer');
-        await chat.getByRole('button', { name: 'Allow once', exact: true }).click();
+        await answerApproval(tab, 'Allow once');
         assert.deepEqual(toolOutput((await approve).results[0], step.toolId).conflicts, []);
         await assertChatAnswerCannotBeReplayed(app, await approved);
       } else {
@@ -205,6 +222,7 @@ test('native Bash source changes stay in Recent AI turns as unverified', { timeo
   for (const engine of ['codex', 'antigravity', 'claude']) {
     await t.test(engine, async () => {
       const deletion = await create(engine, 'shell-delete', 'Bash');
+      if (engine === 'antigravity') return assert.equal(deletion, undefined);
       await assert.rejects(stat(deletion.saved), { code: 'ENOENT' });
       const [entry] = await deletion.history();
       assert.ok(entry, 'Native Bash deletion changed source but no journal entry or cannot-undo marker was recorded');

@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+import { browserTab } from './browser-tab.mjs';
+
+const timeout = { timeout: 100_000 };
+const title = 'Pantry Rescue';
+const shortId = app => app.id.slice(0, 8);
+const label = app => new RegExp(title + '.*' + shortId(app));
+const card = (tab, app) => tab.getByRole('list', { name: 'Your apps' })
+  .getByRole('listitem').filter({ has: tab.locator('a[href="/workspace?app=' + app.slug + '"]') });
+
+async function duplicates(t) {
+  const fx = await actionFixture(t, { sandbox: true });
+  const create = () => fx.call('apps.create', { name: title, platform: 'react' });
+  const first = await create();
+  const second = await create();
+  assert.notEqual(first.id, second.id);
+  const apps = () => fx.call('apps.list', {});
+  assert.deepEqual((await apps()).map(app => app.name), [title, title]);
+  return { fx, first, second, apps };
+}
+
+test('duplicate app names carry the same stable identity in cards, Secret scope and Switch app', timeout, async t => {
+  const { fx, first, second } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  for (const app of [first, second]) {
+    const row = card(tab, app);
+    assert.match(await row.innerText(), label(app));
+    assert.equal(await row.getByRole('link', { name: label(app) }).count(), 1);
+  }
+  // Exercise both pending states: before the sidebar identifies the app,
+  // then with its roster ready but Secrets still waiting for metadata.
+  const apps = Promise.withResolvers();
+  const secrets = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  const requests = new Set();
+  await tab.route('**/api/tools/call', async route => {
+    const tool = route.request().postDataJSON()?.tool;
+    if (tool === 'apps.list' || tool === 'secrets.list') {
+      requests.add(tool);
+      if (requests.size === 2) held.resolve();
+      await (tool === 'apps.list' ? apps : secrets).promise;
+    }
+    await route.fallback();
+  });
+  const scope = tab.getByRole('combobox', { name: 'Scope', exact: true });
+  const switcher = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' });
+  const token = tab.getByRole('button', { name: 'Save token', exact: true }).first();
+  try {
+    await tab.goto(fx.url + '/secrets?app=' + first.id);
+    const timer = setTimeout(() => held.reject(new Error('Missing held requests. Saw ' + [...requests].join(', '))), 8000);
+    try { await held.promise; } finally { clearTimeout(timer); }
+    await scope.waitFor();
+    assert.equal(await scope.isDisabled(), true);
+    assert.ok(await token.isDisabled());
+    assert.equal(await tab.getByText(/Tokens saved here apply to all apps/).count(), 0);
+    apps.resolve();
+    await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
+    assert.equal(await scope.isDisabled(), true);
+    assert.match(await scope.locator('option:checked').innerText(), /loading/i);
+    assert.equal(await scope.locator('option[value="' + first.id + '"]').count(), 0);
+    assert.ok(await token.isDisabled());
+  } finally { apps.resolve(); secrets.resolve(); }
+  for (const app of [first, second]) {
+    const option = 'option[value="' + app.id + '"]';
+    const choice = await scope.locator(option).innerText();
+    assert.match(choice, label(app));
+    assert.equal(await switcher.locator(option).innerText(), choice);
+  }
+  assert.equal(await scope.inputValue(), first.id);
+  assert.ok(await scope.isEnabled());
+  assert.ok(await token.isEnabled());
+  await switcher.selectOption(second.id);
+  await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
+  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
+});
+
+test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  const move = card(tab, second).getByRole('button', { name: new RegExp('Move.*Trash.*' + title + '.*' + shortId(second), 'i') });
+  const dialog = tab.getByRole('alertdialog', { name: /trash/i });
+  await move.click({ timeout: 10_000 });
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), label(second));
+  assert.doesNotMatch(await dialog.innerText(), new RegExp(shortId(first)));
+  assert.equal((await apps()).length, 2);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal((await apps()).length, 2);
+  await move.click();
+  await dialog.getByRole('button', { name: /move.*trash/i }).click();
+  await card(tab, second).waitFor({ state: 'detached' });
+  assert.deepEqual((await apps()).map(app => app.id), [first.id]);
+  assert.deepEqual((await fx.call('trash.list', {})).items.map(item => item.entityId), [second.id]);
+});
+
+test('Rename is discoverable from Apps and a blank edit explains how to correct it without changing either app', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  await card(tab, second).getByRole('button', { name: /rename/i }).click({ timeout: 10_000 });
+  const editor = tab.getByRole('textbox', { name: 'Rename app' });
+  assert.equal(await editor.inputValue(), title, 'The display suffix must not become part of the stored name');
+  await editor.fill('   ');
+  await editor.press('Enter');
+  await tab.getByRole('alert').filter({ hasText: /name/i }).waitFor();
+  assert.deepEqual((await apps()).map(app => app.name), [title, title]);
+  await editor.fill('Pantry copy');
+  await editor.press('Enter');
+  await editor.waitFor({ state: 'hidden' });
+  await tab.goto(fx.url + '/apps');
+  assert.match(await card(tab, second).innerText(), /Pantry copy/);
+  assert.equal((await apps()).find(app => app.id === first.id).name, title);
+  // Preserve the existing workspace breadcrumb path as well.
+  await card(tab, second).getByRole('link').click();
+  await tab.getByRole('heading', { name: 'Pantry copy', level: 1 }).click();
+  await editor.fill('');
+  await editor.press('Enter');
+  await tab.getByRole('alert').filter({ hasText: /name/i }).waitFor();
+  assert.equal((await apps()).find(app => app.id === second.id).name, 'Pantry copy');
+});
+
+test('approval to trash an identically named app identifies which app before the owner decides', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const turn = await fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], undefined, {
+    onApproval: review => {
+      assert.match(JSON.stringify(review), label(second));
+      assert.doesNotMatch(JSON.stringify(review), new RegExp(shortId(first)));
+      return 'deny';
+    },
+  });
+  assert.equal(turn.approvals, 1);
+  assert.equal((await apps()).length, 2);
+});
+
+test('an app chat cannot present or execute a Trash request for its sibling', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const turn = await fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], first.id, {
+    // The wrong workspace must be rejected before a card can be offered.
+    onApproval: () => 'approve',
+  });
+  assert.equal(turn.approvals, 0);
+  assert.equal(turn.results[0].isError, true);
+  assert.deepEqual(new Set((await apps()).map(app => app.id)), new Set([first.id, second.id]));
+  assert.deepEqual((await fx.call('trash.list', {})).items, []);
+});

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeCloudflare } from './fixtures/ship-fake-cloudflare.ts';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 const target = 'cloudflare-pages';
 const timeout = { timeout: 180_000 };
@@ -30,8 +31,10 @@ async function fixture(t, platform = 'react') {
   const journal = async () => JSON.parse(await readFile(history, 'utf8'));
   const plan = () => fx.call('shipping.publish_plan', scope);
   const status = requestId => fx.call('shipping.publish_status', { id, target, requestId });
-  const save = (revision = 0) => fx.call('shipping.cloudflare_save',
-    { id, accountId: fake.accountId, project: fake.project, revision, token: token() });
+  const save = async (revision = 0) => {
+    if (!revision) await fx.call('secrets.save', { appId: id, name: 'CLOUDFLARE_API_TOKEN', value: token() });
+    return fx.call('shipping.cloudflare_save', { id, accountId: fake.accountId, project: fake.project, revision });
+  };
   async function change(label) {
     const { revision } = await fx.call('workspace.read_source', { id });
     const script = "const root=document.getElementById('root'); const button=document.createElement('button');"
@@ -69,32 +72,43 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   assert.deepEqual(targets.map(row => row.id), [target]);
   assert.deepEqual(fake.calls, []);
 
-  const tab = await fx.page('/ship?app=' + id);
+  const tab = await browserTab(fx, '/secrets?app=' + id);
   const section = tab.getByRole('region', { name: 'Cloudflare Pages', exact: true });
   const secret = token();
   await section.getByLabel('Account ID', { exact: true }).fill(fake.accountId);
   await section.getByLabel('Pages project', { exact: true }).fill(fake.project);
-  const input = section.locator('input[name=token]');
+  assert.equal(await section.locator('input[name=token]').count(), 0);
+  const tokenCard = tab.locator('.jenzi-secret-tokens section').filter({ has: tab.getByRole('heading', { name: 'Cloudflare API token', exact: true }) });
+  const input = tokenCard.getByLabel('Cloudflare API token', { exact: true });
   await input.fill(secret).catch(() => { throw new Error('Could not fill Cloudflare token field.'); });
-  await section.getByRole('button', { name: 'Save Cloudflare connection' }).click();
-  await section.getByText(/Encrypted connection saved.*revision 1/).waitFor();
-  assert.equal(await input.inputValue(), '');
+  await tokenCard.getByRole('button', { name: 'Save token' }).click();
+  await tokenCard.getByRole('button', { name: 'Replace token' }).waitFor();
+  const [connectionRequest] = await Promise.all([
+    tab.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'shipping.cloudflare_save'),
+    section.getByRole('button', { name: 'Save Cloudflare connection' }).click(),
+  ]);
+  await assertBrowserRequest(connectionRequest);
+  await section.getByText(/revision 1/).waitFor();
+  assert.equal(await tokenCard.locator('input[name=value]').inputValue(), '');
   const metadata = await fx.call('shipping.cloudflare_connection', { id });
   const { connection } = metadata;
   assert.deepEqual(connection, { id: connection.id, project: fake.project, accountId: fake.accountId,
     purpose: 'public-web', providerId: target, revision: 1 });
-  assert.deepEqual(await fx.call('secrets.list', {}), []);
+  const [stored] = await fx.call('secrets.list', {});
+  assert.deepEqual(await fx.call('secrets.list', {}), [{ appId: id, name: 'CLOUDFLARE_API_TOKEN', id: stored.id }]);
   assert.equal(fake.calls.length, 2);
   assert.ok(fake.calls[0].endsWith('/tokens/verify'));
   assert.ok(fake.calls[1].endsWith('/pages/projects'));
   assert.ok(!(await readFile(join(fx.profile, 'secrets.json'), 'utf8')).includes(secret));
-  assert.equal(await section.getByRole('button', { name: 'Show Cloudflare API token' }).evaluate(el => getComputedStyle(el).position), 'absolute');
-  await section.getByRole('button', { name: 'Review Cloudflare publish' }).click();
-  await section.getByText(/Create https:\/\/disposable-jenzi-project.pages.dev/).waitFor();
-  await section.getByRole('button', { name: 'Publish to Cloudflare Pages' }).click();
+  assert.equal(await tokenCard.getByRole('button', { name: 'Show Cloudflare API token' }).evaluate(el => getComputedStyle(el).position), 'absolute');
+  const agent = async (toolId, input) => (await fx.send(tab, [{ toolId, input: { target, ...input }, read: toolId !== 'shipping.publish' }])).results[0];
+  const proposal = toolOutput(await agent('shipping.publish_plan'), 'shipping.publish_plan');
+  assert.equal(proposal.effect, 'create');
+  assert.equal(proposal.url, 'https://disposable-jenzi-project.pages.dev');
+  const decline = agent('shipping.publish', { planId: proposal.planId });
   const deny = tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Deny', exact: true });
   await deny.click();
-  await section.getByText('Publication cancelled.', { exact: true }).waitFor();
+  assert.equal(toolOutput(await decline, 'shipping.publish').phase, 'cancelled');
   const before = await plan();
   assert.equal(before.projectId, null);
   assert.equal(before.credentialRevision, 1);
@@ -104,12 +118,16 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   const wrong = await publish(before.planId, { owner: randomUUID() });
   assert.equal(wrong.cards, 0);
   assert.equal(wrong.error.code, 'SHIP_PLAN_STALE');
+  const shared = tab.locator('iframe[title="Confirm action"]');
   const denied = await publish(before.planId, { decision: 'deny', onCard: async ({ token }) => {
+    await shared.contentFrame().getByRole('button', { name: 'Deny', exact: true }).click({ trial: true, timeout: 12_000 });
+    assert.ok((await shared.getAttribute('srcdoc')).includes(token));
     const other = await fx.request('workspace.confirmation_answer', { token, windowId: randomUUID(), decision: 'approve' });
     assert.equal(other.status, 400);
   } });
   assert.equal(denied.cards, 1);
   assert.equal(denied.result.phase, 'cancelled');
+  await shared.waitFor({ state: 'detached', timeout: 12_000 });
   assert.equal((await publish(before.planId)).error.code, 'SHIP_PLAN_STALE');
   const replay = await fx.request('shipping.publish', { ...scope, planId: before.planId });
   assert.equal(replay.status, 409);
@@ -122,12 +140,11 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   assert.notEqual(frozen.revision, before.revision);
   assert.equal(frozen.dependencyDigest, before.dependencyDigest);
   const replacement = token();
-  const rotated = await publish(frozen.planId, { onCard: () => fx.call('shipping.cloudflare_save',
-    { id, accountId: fake.accountId, project: fake.project, revision: 1, token: replacement }) });
+  const rotated = await publish(frozen.planId, { onCard: () => fx.call('secrets.save', { id: stored.id, value: replacement }) });
   assert.equal(rotated.error.code, 'SHIP_PLAN_STALE');
   assert.ok(fake.calls.every(path => path.startsWith('GET ')));
 
-  const agent = async (toolId, input) => (await fx.send(tab, [{ toolId, input: { target, ...input }, read: toolId !== 'shipping.publish' }])).results[0];
+  await fx.call('shipping.cloudflare_save', { id, accountId: fake.accountId, project: fake.project, revision: 1 });
   const reviewed = toolOutput(await agent('shipping.publish_plan'), 'shipping.publish_plan');
   const { planId } = reviewed;
   assert.equal(reviewed.credentialRevision, 2);
@@ -263,7 +280,7 @@ test('an Expo web face reconciles a lost create and an unavailable journal witho
 });
 
 test('an outstanding review cannot overtake a deployment or send bytes changed during provisioning', timeout, async t => {
-  const { fake, change, plan, publish, save, journal } = await fixture(t);
+  const { fx, fake, change, plan, publish, save, journal } = await fixture(t);
   await save();
   fake.beforeUpload = () => change('Changed while provisioning');
   const stale = await publish((await plan()).planId);
@@ -286,11 +303,22 @@ test('an outstanding review cannot overtake a deployment or send bytes changed d
   assert.equal((await publish(update.planId)).error.code, 'SHIP_PLAN_STALE');
   assert.equal((await journal()).planId, first.planId, 'A failed update preserved the last proven deployment');
   assert.equal(fake.deployments, 1);
+  const retry = await plan();
+  const [credential] = await fx.call('secrets.list', {});
+  fake.beforeUpload = () => fx.call('secrets.save', { id: credential.id, value: token() });
+  assert.equal((await publish(retry.planId)).error.code, 'SHIP_PLAN_STALE');
+  assert.equal(fake.deployments, 1, 'Rotating a token in Secrets also invalidates the upload');
 });
 
 test('an active token with no Pages read access cannot create a connection or leak provider text', timeout, async t => {
   const { fake, fx, id } = await fixture(t);
-  const input = { id, accountId: fake.accountId, project: fake.project, revision: 0, token: token() };
+  const input = { id, accountId: fake.accountId, project: fake.project, revision: 0 };
+  const secret = token();
+  const missing = await fx.request('shipping.cloudflare_save', { ...input, token: secret });
+  assert.equal(missing.status, 400);
+  assert.deepEqual(fake.calls, []);
+  await fx.call('secrets.save', { name: 'CLOUDFLARE_API_TOKEN', value: secret });
+  await fx.call('settings.local_access.set', { mode: 'locked' });
   const untrusted = await fetch(fx.url + '/api/tools/call', { method: 'POST',
     headers: { origin: fx.url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool: 'shipping.cloudflare_save', input }) });
@@ -300,7 +328,7 @@ test('an active token with no Pages read access cannot create a connection or le
   const refused = await fx.request('shipping.cloudflare_save', input);
   assert.equal(refused.status, 400);
   const body = await refused.text();
-  assert.ok(!body.includes(input.token));
+  assert.ok(!body.includes(secret));
   assert.match(body, /Cloudflare project inventory/);
   assert.equal((await fx.call('shipping.cloudflare_connection', { id })).connection, undefined);
   assert.deepEqual(fake.calls.map(path => path.split(' ')[0]), ['GET', 'GET']);

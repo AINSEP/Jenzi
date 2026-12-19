@@ -2,13 +2,15 @@
   "page": "apps",
   "shows": "The user's local app list and the unscoped assistant. React and Expo projects start empty. Linked projects start with a paired Web + Expo task app.",
   "appMemory": "For memory UI in a web app you build, load references/app-memory.json. The desktop diagnostics tool is not the app's sampler.",
-  "creation": "After apps.create, follow the returned platform guidance. Use workspace.read, workspace.write_files and workspace.build in that turn, then apps.open on Preview. Opening an existing app requires a new app chat to edit it.",
+  "creation": "After apps.create, follow the returned platform guidance. Use workspace.read, workspace.write_files and workspace.build in that turn, then apps.open for a Preview link. Retry continues the saved app. Read its current files before editing.",
   "tools": {
     "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read where this window was at send time. Lobby or chat may have no current app.",
     "apps.list": "Find the exact app ID and platform.",
+    "apps.inspect": "Answer questions about saved files without switching the owner’s page. Search a literal query across all apps, list paths by id, then read each matching path with its id. Check deps/package.json for direct dependency pins and the source for imports. Report any unreadable apps separately. After creation, only the created app is available.",
+    "chat.run_history": "Use saved terminal runs for questions about previous replies. Distinguish canceled from failed. Report the relevant app or main chat, run ID, time and available error. Incidents alone cannot establish run outcomes.",
     "apps.create": "Create a local app with name and platform: react, vue, expo, or linked.",
-    "apps.open": "Use appId and, for a result, the most useful tab. Without a caller window the tool returns a route only.",
+    "apps.open": "Offer one link to a validated app and tab in the calling chat. The owner chooses whether to follow it. No caller window means a route only. Use apps.inspect to read another app.",
     "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page in the calling window.",
     "skills.list": "Find standalone skills, their tool IDs, source and enabled status in this Jenzi profile.",
     "skills.files": "Inspect a standalone skill package using its toolId.",
@@ -21,5 +23,5 @@
     "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
     "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
-  "approval": "Creating or opening a local app needs no extra approval. Ask before downloads, publication or deletion."
+  "approval": "When main chat edits are off, use apps.inspect and chat.run_history. Ask the owner to edit in app chat. Offer links without switching pages. Ask before downloads, publication or deletion."
 }

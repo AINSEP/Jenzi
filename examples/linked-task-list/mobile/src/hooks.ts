@@ -6,7 +6,7 @@ import type { Theme } from '../../core/theme/tokens.ts';
  * The New task field keeps its text in Expo UI native state. This keeps that text in step with the
  * board's draft, so the field empties after a task is added.
  */
-export function useDraftField(draft: string) {
+export function useDraftField({ draft }: { draft: string }) {
   const field = useNativeState(draft);
   useEffect(() => { if (field.get() !== draft) field.set(draft); }, [field, draft]);
   return field;
@@ -16,7 +16,7 @@ type Box = UniversalStyle;
 type Type = NonNullable<ComponentProps<typeof Text>['textStyle']>;
 
 /** Phone styles from the shared theme tokens, in the shapes Expo UI's universal components take. */
-export function usePhoneStyles(theme: Theme) {
+export function usePhoneStyles({ theme }: { theme: Theme }) {
   return useMemo(() => {
     const c = theme.colors;
     const corner = Math.max(4, theme.radius * .55);

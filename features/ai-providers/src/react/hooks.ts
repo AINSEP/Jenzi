@@ -96,17 +96,18 @@ export function useByokModelDiscovery(config: ExecutionConfig, change: (next: Ex
   return listModels;
 }
 
-type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean;
+type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean; unsupportedReason?: string;
   authStatus?: 'ok' | 'missing' | 'unknown'; models?: { id: string; label: string }[] };
+type LocalAgent = ExecutionCardAgent & Pick<Inventory, 'available' | 'unsupportedReason'>;
 
-async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: ExecutionCardAgent) => void) {
+async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: LocalAgent) => void) {
   const response = await fetch('/api/tools/call', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify({ tool: 'agent.inventory', input: { rescan } }), signal,
   });
   const failure = 'Could not scan local CLIs.';
   if (!response.ok || !response.body) throw new Error(failure);
-  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available });
+  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available && !row.unsupportedReason });
   // An older inventory endpoint can still return a single, complete JSON snapshot.
   if (response.headers.get('content-type')?.startsWith('application/json')) {
     const rows: Inventory[] = await response.json();
@@ -115,19 +116,25 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
     return;
   }
   const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
-  let completed = false;
+  let order: Map<string, number> | undefined;
   for await (const frame of decodeSseStream({ source })) {
-    if (frame.event === 'end') completed = true;
+    if (frame.event === 'end') {
+      const { orderedIds = [] } = JSON.parse(frame.data);
+      if (!Array.isArray(orderedIds) || !orderedIds.every(id => typeof id === 'string')) throw new Error(failure);
+      order = new Map(orderedIds.map((id, index) => [id, index]));
+    }
     if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
     if (frame.event === 'agent') publish(JSON.parse(frame.data));
   }
-  if (!completed) throw new Error(failure);
+  if (!order) throw new Error(failure);
+  return order;
 }
 
-type Rows = readonly ExecutionCardAgent[];
+type Rows = readonly LocalAgent[];
 type Scan = { controller: AbortController; firstRows: Promise<Rows> };
-type Snapshot = { scan: Scan } & ({ rows: Rows } | { error: unknown });
+type Snapshot = { scan: Scan } & ({ rows: Rows; pending: boolean } | { error: unknown });
 
+/** Show ready cards immediately, but keep the scan open until the last CLI has reported. */
 export function useLocalAgentInventory(enabled: boolean) {
   const active = useRef<Scan | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -144,15 +151,25 @@ export function useLocalAgentInventory(enabled: boolean) {
     const scan = { controller, firstRows };
     active.current?.controller.abort();
     active.current = scan;
-    const rows = new Map<string, ExecutionCardAgent>();
+    // A forced scan can queue behind a detached observer's probe. Retire its cards
+    // immediately so the old CLI cannot be selected before the first fresh row.
+    if (rescan) setSnapshot({ scan, rows: [], pending: true });
+    const rows = new Map<string, LocalAgent>();
     const stillCurrent = () => active.current === scan && !controller.signal.aborted;
     void streamInventory(rescan, controller.signal, row => {
       if (!stillCurrent()) return;
       rows.set(row.id, row);
       const found = [...rows.values()];
       resolveFirst(found);
-      setSnapshot({ scan, rows: found });
-    }).then(() => resolveFirst([...rows.values()]), error => {
+      setSnapshot({ scan, rows: found, pending: true });
+    }).then(order => {
+      if (!stillCurrent()) return;
+      const found = [...rows.values()];
+      // Live cards arrive as each CLI finishes. Use the final chat order only once the scan completes.
+      if (order?.size) found.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+      resolveFirst(found);
+      setSnapshot({ scan, rows: found, pending: false });
+    }, error => {
       rejectFirst(error);
       if (stillCurrent()) setSnapshot({ scan, error });
     });
@@ -161,7 +178,7 @@ export function useLocalAgentInventory(enabled: boolean) {
 
   // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest
   // snapshot without launching another probe, polling, or replacing any of its controls.
-  return useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
+  const inventory = useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
     detectLocalAgents() {
       const scan = active.current;
       if (!scan) return start(false);
@@ -170,4 +187,19 @@ export function useLocalAgentInventory(enabled: boolean) {
     },
     rescanLocalAgents: () => start(true),
   }), [snapshot, start]);
+  const current = enabled && snapshot && 'rows' in snapshot ? snapshot : undefined;
+  // Jini collapses uninstalled cards. Name those engines without making them selectable.
+  const unavailable = current?.rows.filter(row => !row.available).map(row => row.label) ?? [];
+  const unsupported = current?.rows.filter(row => row.available && row.unsupportedReason) ?? [];
+  const firstAvailable = current?.rows.find(row => row.installed)?.id;
+  return { inventory, pending: current?.pending, unavailable, unsupported, firstAvailable };
+}
+
+/** The Jini tab rechecks discovery when the port changes. Only a matching committed key (not the draft) enables it. */
+export function useExecutionPort(inventory: ReturnType<typeof useLocalAgentInventory>['inventory'],
+  listModels: ReturnType<typeof useByokModelDiscovery>) {
+  return useMemo(() => ({
+    ...inventory, testConnection: providerProbes.testConnection,
+    ...(listModels ? { listModels } : {}),
+  }), [inventory, listModels]);
 }

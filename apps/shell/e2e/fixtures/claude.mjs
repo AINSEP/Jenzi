@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -115,13 +116,17 @@ if (scripted || repairSteps) {
       });
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      const advertised = [];
-      let cursor;
-      do {
-        const page = await request('tools/list', cursor ? { cursor } : {});
-        advertised.push(...page.tools);
-        cursor = page.nextCursor;
-      } while (cursor);
+      async function listTools() {
+        const tools = [];
+        let cursor;
+        do {
+          const page = await request('tools/list', cursor ? { cursor } : {});
+          tools.push(...page.tools);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return tools;
+      }
+      let advertised = await listTools();
       let readToolResultPages = 0;
       async function readSavedResults(result) {
         readToolResultPages = 0;
@@ -163,6 +168,7 @@ if (scripted || repairSteps) {
           }
         }
         if (direct || toolId === 'search_tools') {
+          if (!advertised.some(tool => tool.name === toolId)) advertised = await listTools();
           if (!advertised.some(tool => tool.name === toolId)) throw new Error('Missing advertised MCP tool: ' + toolId);
           const result = await readSavedResults(await request('tools/call', { name: toolId, arguments: input }));
           const body = result?.content?.find(block => block.type === 'text')?.text;
@@ -217,6 +223,7 @@ if (prompt.includes('Fixture call rename tool')) {
 }
 if (prompt.includes('Fixture fail after tools.')) process.exit(9);
 const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
+  : prompt.includes('Fixture cite workspace lines.') ? '[main.jsx](' + pathToFileURL(join(process.cwd(), 'web/src/main.jsx')).href + '#L2-L3) [outside](file:///etc/passwd)'
   : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
   : 'Fixture engine replied.';
 emit({ type: 'assistant', session_id: session, message: {

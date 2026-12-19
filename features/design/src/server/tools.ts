@@ -3,6 +3,7 @@ import { frames, maxDrawingChars, maxDrawingElements, maxItemScale, minItemScale
   type BoardPlacementInput, type DesignBoard, type DrawingElement, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
+import { createPreviewShots, type PreviewTarget } from './preview-shots.ts';
 import { createBoardStore, invalid, publicBoard, type DesignStorePorts, type ScreenChange } from './store.ts';
 
 const board = { boardId: { type: 'string' } } as const;
@@ -28,6 +29,13 @@ export const designCapabilities = {
   'design.screen.remove': { description: 'Remove a screen from this board without deleting its stored data.', risk: 'write', properties: version, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1 } },
   'design.screen.read': { description: 'Read the editable HTML, frame, position and current revision. Includes an image capture when Design is open or Build in app prepared one.', risk: 'read', properties: target, required: screenRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example' } },
   'design.image.read': { description: 'Read a board reference PNG or JPEG as image content. Find asset IDs in design.board.open.', risk: 'read', properties: { ...board, assetId: { type: 'string' } }, required: ['assetId'], inputExample: { boardId: 'board-example', assetId: 'asset-example' } },
+  'design.image.add': { description: 'Put a picture on a Design board as a reference image, the same as the owner dropping it in. path is a file inside this app, a PNG or JPEG or a source module that exports a base64 image data URI, for example core/stillwave/assets/lunar.js. Never send image bytes or base64 in the tool call. Returns the image with its asset ID; position it with design.board.arrange.', risk: 'write',
+    properties: { ...board, path: { type: 'string', description: 'File path inside this app.' }, name: { type: 'string', description: 'Optional label. Defaults to the file name.' } },
+    required: ['boardId', 'path'], inputExample: { boardId: 'board-example', path: 'core/assets/hero.png' } },
+  'design.preview.capture': { description: 'Save the current app to a Design board as a reference PNG. Jenzi opens Preview in the active app window. Use face web (default) or phone for the Expo web build at 390x844, never a native device. Optional screen targets an app-defined hash route with a matching data-jenzi-screen marker. No URLs. Retry after rebuilding if the app changed.', risk: 'write',
+    properties: { ...board, name: { type: 'string', description: 'Optional label, for example the screen name.' },
+      face: { type: 'string', enum: ['web', 'phone'] }, screen: { type: 'string', description: 'A screen or sheet id, for example player. Letters, digits, underscores and dashes only.' } },
+    required: ['boardId'], inputExample: { boardId: 'board-example', name: 'Home screen' } },
   'design.screen.capture': { description: 'Capture a screen’s current revision as PNG tiles while its Design board is open. It returns the size and revision.', risk: 'read', properties: target, required: ['screenId'], inputExample: { screenId: 'screen-example' } },
   'design.undo_turn': { description: 'Undo one recent AI turn on a Design board. Edits from outside that turn on any affected screen report conflicts without changing anything.', risk: 'write', properties: { ...board, turnId: { type: 'string' } }, required: ['boardId', 'turnId'], inputExample: { boardId: 'board-example', turnId: 'turn-example' } },
   'design.sketch.add': { description: 'Add a note, arrow or box to a Design board.', risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 } },
@@ -197,6 +205,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
   const { designId } = store;
   const assets = designAssets(store);
   const captures = createCaptures(store);
+  const previewShots = createPreviewShots(store, (...args) => assets.add(...args));
 
   function pick(screens: Screen[], value: unknown) {
     const id = designId(value, 'screen');
@@ -288,7 +297,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
     return result;
   }
 
-  async function dispatch(tool: string, id: string, input: Record<string, unknown>, signal: AbortSignal, turn?: DesignTurn) {
+  async function dispatch(tool: string, id: string, input: Record<string, unknown>, signal: AbortSignal, turn?: DesignTurn, target?: PreviewTarget) {
     const { boardId, screenId } = input;
     switch (tool) {
       case 'design.board.list': return store.list(id);
@@ -317,6 +326,19 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         return { content: [{ type: 'text', text: asset.name + ' · ' + asset.width + ' × ' + asset.height + ' px' },
           { type: 'image', mimeType: asset.mimeType, data: bytes.toString('base64') }] };
       }
+      case 'design.preview.poll': return previewShots.poll(id, designId(input.viewId, 'view'), input.busy === true,
+        input.windowId === undefined ? undefined : designId(input.windowId, 'window'));
+      case 'design.preview.capture': {
+        const board = designId(boardId, 'board');
+        if (input.face === 'phone' && !target?.phoneHtml) invalid('The Expo web build is unavailable.');
+        if (input.screen !== undefined && !target?.screen) invalid('Open the app to select a screen.');
+        const label = input.name === undefined ? target?.phoneHtml ? 'Expo web · 390 × 844' : 'Preview screenshot' : text(input.name, 120, 'name');
+        const asset = await previewShots.request(id, board, label, signal, target);
+        return { content: [{ type: 'text', text: 'Added "' + asset.name + '" (' + asset.width + ' × ' + asset.height + ' px) to the board as a reference image.' }] };
+      }
+      case 'design.image.add':
+        return assets.addFromAppFile(id, designId(boardId, 'board'), text(input.path, 300, 'path'),
+          input.name === undefined ? undefined : text(input.name, 120, 'name'), signal);
       case 'design.screen.capture': {
         const { screen, boardId: key } = await find(id, boardId, screenId);
         const { contentHeight, tiles } = await captures.rasterize(id, key, screen, signal);
@@ -445,5 +467,5 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
       default: return invalid('Unknown Design action.');
     }
   }
-  return { designId, dispatch, readForAgent, assets, captures, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
+  return { designId, dispatch, readForAgent, assets, captures, previewShots, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
 }

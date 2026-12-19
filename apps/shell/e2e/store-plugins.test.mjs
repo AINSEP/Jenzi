@@ -12,6 +12,7 @@ import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { installBundles, pins } from './fixtures/store-plugins/catalog.mjs';
 import { fakeConsoles } from './fixtures/store-console/server.mjs';
 import { fakeWorker, hash } from './fixtures/store-eas-worker.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 const play = 'google-play-publishing';
 const apple = 'apple-app-store-publishing';
@@ -82,12 +83,12 @@ async function fixture(context) {
   return { fx, id, key, catalog, consoles, worker, status, change, review, host };
 }
 
-test('Mobile Ship pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
+test('Mobile Secrets pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
   const { fx, id, key, catalog, consoles, worker, status, change, review, host } = await fixture(t);
   assert.equal(catalog.inventory.length, 4);
   assert.ok(catalog.inventory.every(row => !row.enabled && !row.mcpServerIds.length));
-  t.diagnostic('Store fixture: open mobile Ship');
-  const page = await fx.page('/ship?app=' + id);
+  t.diagnostic('Store fixture: open mobile Secrets');
+  const page = await browserTab(fx, '/secrets?app=' + id);
   const panel = page.getByRole('region', { name: 'Google Play' });
   const button = name => panel.getByRole('button', { name, exact: true });
   t.diagnostic('Store fixture: select Play plugin and save synthetic key');
@@ -95,7 +96,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   await panel.getByLabel('Synthetic store key', { exact: true }).fill(key);
   await button('Save key').click();
   await button('Rotate key').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Download ZIP' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Download web ZIP' }).count(), 0);
   assert.equal((await fx.request('shipping.download', { id })).ok, false);
   assert.equal((await status(apple)).version, null);
   assert.equal((await catalog.installed(pins[apple]['0.1.0']))[0].enabled, false);
@@ -187,16 +188,24 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   await button('Refresh status').click();
   const refresh = await refreshed;
   assert.equal(refresh.status(), 200);
+  await assertBrowserRequest(refresh.request());
   assert.equal((await refresh.json()).next, 'manual');
   await button('Upload first AAB to Play internal draft').click();
   const frame = page.getByRole('dialog', { name: 'Confirm action' }).frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Allow once', exact: true }).click();
+  const [answer] = await Promise.all([
+    page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.confirmation_answer'),
+    frame.getByRole('button', { name: 'Allow once', exact: true }).click(),
+  ]);
+  await assertBrowserRequest(answer);
   await panel.getByText('0.1.0 · draft').waitFor();
   assert.equal(await tab.getByLabel('Signed AAB', { exact: true }).evaluate(input => input.files[0].name), 'signed.aab');
   worker.advance(googleScope);
   const repeat = await review(play);
   assert.match(repeat.card.html, /repeat AAB/);
+  const shared = page.locator('iframe[title="Confirm action"][srcdoc*="' + repeat.card.token + '"]');
+  await shared.contentFrame().getByRole('button', { name: 'Allow once', exact: true }).click({ trial: true, timeout: 12_000 });
   assert.equal((await repeat.finish()).status, 'draft');
+  await shared.waitFor({ state: 'detached', timeout: 12_000 });
   assert.equal((await repeat.answer('approve')).status, 400);
   assert.deepEqual(consoles.writes.map(row => row.effect), ['upload', 'group', 'manual', 'draft']);
   assert.deepEqual(worker.calls.map(row => row.effect), ['upload', 'draft']);

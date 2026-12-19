@@ -1,5 +1,4 @@
 import { registerNativeSpeechIpc, type TranscriptionPort } from '@jini-ai/voice/desktop';
-import { unavailablePort } from '@jini-ai/voice/macos';
 import type { IpcMain, Session, WebContents } from 'electron';
 import { createOwnerFrameGuard } from './owner-frame.ts';
 
@@ -15,13 +14,9 @@ const messages = {
 /** Bind the published IPC, keeping window and frame identity in the Electron host. */
 export function bindSpeechHost({ ipcMain, session, origin, paths, ownerContents, port }: {
   ipcMain: IpcMain; session: Session; origin: string; paths: readonly string[];
-  ownerContents: () => WebContents | undefined; port?: TranscriptionPort;
+  ownerContents: () => WebContents | undefined; port: TranscriptionPort;
 }) {
   const { shellUrl, owns, fromOwner } = createOwnerFrameGuard({ ownerContents, origin, paths });
-  const speech = port ?? unavailablePort({
-    reason: process.platform === 'darwin' ? 'no-voice-source' : `unsupported-platform:${process.platform}`,
-    message: () => 'On-device speech recognition is not configured in this Jenzi desktop.',
-  });
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     if (permission !== 'media') return true;
     return owns(contents, details.requestingUrl ?? requestingOrigin) && details.isMainFrame && details.mediaType === 'audio';
@@ -41,7 +36,7 @@ export function bindSpeechHost({ ipcMain, session, origin, paths, ownerContents,
       removeHandler: (channel) => ipcMain.removeHandler(channel),
     },
     isTrustedSender: ({ senderUrl }) => shellUrl(senderUrl),
-    host: { channelNamespace, messages }, port: speech,
+    host: { channelNamespace, messages }, port,
   });
   return () => {
     unregister();

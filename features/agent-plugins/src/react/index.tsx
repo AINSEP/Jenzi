@@ -1,10 +1,11 @@
 import { createPluginRules } from '@jini-ai/admin/screens/plugins/rules';
 import { PluginRulesProvider } from '@jini-ai/admin/screens/plugins/rules-context';
 import { AgentPluginRow as JiniAgentPluginRow } from '@jini-ai/admin/screens/plugins/AgentPluginRow';
+import { PackageFilesModal } from '@jini-ai/admin/screens/plugins/PackageFilesModal';
 import type { AgentPluginListRow } from '@jini-ai/admin/agent-plugins/models';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, ConfirmDialog, Dialog, TextField } from '@jini-ai/ui-kit/react';
+import { Button, TextField } from '@jini-ai/ui-kit/react';
 import type { AgentPluginRow, AgentPluginsClient } from '../types.ts';
 import { agentPluginTabs, useAgentPluginsPanel } from './hooks.ts';
 
@@ -22,11 +23,14 @@ export function AgentPluginsPanel({ client, onRefresh }: { client: AgentPluginsC
   const t = useT();
   const { locale } = useI18n();
   const view = useAgentPluginsPanel(client, onRefresh);
+  // The management API exposes paths only. Inspecting a package must never read its source.
+  const files = view.inspected?.files.map(relativePath => ({
+    relativePath, content: null, unavailableReason: t('This viewer lists file names only.'),
+  })) ?? [];
 
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Agent plugin sections')} activeId={view.tab} onChange={view.selectTab}
-      tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} />,
-        ...(id === 'marketplace' ? { tag: t('Soon'), disabled: true } : {}) }))} />
+      tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
     <div className="jenzi-plugins-body" role="tabpanel" aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
       {view.error && <p className="page-error" role="alert">{view.error}</p>}
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>
@@ -39,32 +43,21 @@ export function AgentPluginsPanel({ client, onRefresh }: { client: AgentPluginsC
             onChange={event => void view.addZip(event.target.files?.[0])} />
         </div>
       </form> : <>
-        <p className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
+        <p id={uninstallNoteId} className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
         {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.rows.length === 0 ? <p className="plugin-panel-status">{t('No plugins installed yet.')}</p>
           : <ul className="agent-plugin-rows">{view.rows.map(row => <JiniAgentPluginRow key={`${row.pluginId}:${row.archiveDigest}`}
               plugin={toListRow(row)} t={t} locale={locale} expanded={view.expanded === row.pluginId} busy={view.busyId !== null}
-              onToggleExpanded={() => view.toggleExpanded(row.pluginId)} onInspect={() => view.setInspected(row)}
+              onToggleExpanded={() => view.toggleExpanded(row.pluginId)} onInspect={() => view.inspect(row)}
               stateControl={{ kind: 'toggle', onToggleEnabled: () => void view.setEnabled(row.pluginId, !row.enabled) }}
               uninstallNoteId={uninstallNoteId} agentHandleBase={`agent-plugin-${row.pluginId}`}
               update={row.skills.some(skill => skill.summary) && <ul className="jenzi-plugin-summaries">
                 {row.skills.filter(skill => skill.summary).map(skill => <li key={skill.name}><strong>{skill.name}</strong> {skill.summary}</li>)}
               </ul>} />)}</ul>}
-        <div className="agent-plugins-footnotes">
-          <p id={uninstallNoteId} className="plugin-panel-status">{t('Bundled plugins cannot be uninstalled. To remove a plugin you added, disable it and open its package files.')}</p>
-        </div>
       </>}
     </div>
-    {view.inspected && <Dialog open title={`${t('Package files')} — ${view.inspected.displayName}`} onClose={() => view.setInspected(undefined)}>
-      <ul className="jenzi-plugin-summaries">{view.inspected.files.map(file => <li key={file}><code>{file}</code></li>)}</ul>
-      {/* Jini 0.7.8 reserves the row's trash slot, with no uninstall callback. */}
-      {view.inspected.origin === 'operator-installed' && <Button variant="secondary" disabled={view.inspected.enabled || view.busyId !== null}
-        attrs={{ 'aria-describedby': uninstallNoteId }} onPress={() => {
-          view.requestRemove(view.inspected);
-          view.setInspected(undefined);
-        }}>{t('Uninstall')}</Button>}
-    </Dialog>}
-    <ConfirmDialog open={view.removal !== undefined} title={`${t('Remove Agent plugin')} ${view.removal?.displayName ?? ''}?`}
-      consequence={t('The installed files will be deleted. You can install it again from its original folder or ZIP.')}
-      confirmLabel={t('Remove')} cancelLabel={t('Cancel')} tone="danger" onConfirm={view.confirmRemove} onCancel={view.cancelRemove} />
+    {view.inspected && <PackageFilesModal title={`${t('Package files')} — ${view.inspected.displayName}`}
+      files={files} selectedFile={files.find(file => file.relativePath === view.selectedPath) ?? null}
+      onSelectFile={view.selectFile} onClose={() => view.inspect()} handlePrefix="agent-plugin-file" t={t}
+      status={files.length ? null : { role: 'status', text: t('No package files.') }} />}
   </PluginRulesProvider>;
 }

@@ -1,29 +1,18 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createConnection, createServer } from 'node:net';
+import { createConnection } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
 
-const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const shellPort = 5415;
 const cdpPort = 5416;
 const secondShellPort = 5417;
 const shellURL = `http://127.0.0.1:${shellPort}`;
 const cdpURL = `http://127.0.0.1:${cdpPort}`;
-
-async function checkPortAvailable(port) {
-  const server = createServer();
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen({ host: '127.0.0.1', port }, resolve);
-  });
-  await new Promise(resolve => server.close(resolve));
-}
 
 function assertConnectionRefused(host) {
   return new Promise((resolve, reject) => {
@@ -35,50 +24,6 @@ function assertConnectionRefused(host) {
     });
     socket.once('error', error => error.code === 'ECONNREFUSED' ? resolve() : reject(error));
   });
-}
-
-function launchDesktop(scratch, { args, port, cdp }) {
-  const desktop = spawn('pnpm', args, {
-    cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: {
-      ...process.env,
-      JENZI_PORT: String(port),
-      JENZI_CDP_PORT: String(cdp),
-      JENZI_SHELL_DATA_DIR: join(scratch, 'workspace'),
-      JENZI_ELECTRON_PROFILE: join(scratch, 'profile'),
-    },
-  });
-  let log = '';
-  for (const stream of [desktop.stdout, desktop.stderr]) stream.on('data', chunk => { log += chunk; });
-  let finished = false;
-  const closed = new Promise(resolve => desktop.once('close', (code, signal) => {
-    finished = true;
-    resolve({ code, signal });
-  }));
-  let spawnError;
-  desktop.once('error', error => { spawnError = error; });
-  const waitForExit = (ms) => Promise.race([closed, sleep(ms, undefined, { ref: false })]);
-  const startLine = `Jenzi desktop is running at http://127.0.0.1:${port}`;
-  return {
-    get log() { return log; },
-    waitForExit,
-    async waitForStart() {
-      for (let i = 0; i < 100 && !log.includes(startLine) && !finished; i++) await sleep(200);
-      if (spawnError) throw spawnError;
-      assert.ok(log.includes(startLine), `Jenzi did not start on port ${port}\n${log}`);
-      return log.split('\n').find(line => line.includes(startLine));
-    },
-    async stop() {
-      if (!desktop.pid || finished) return;
-      const signalGroup = (signal) => {
-        try { process.kill(-desktop.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-      };
-      signalGroup('SIGTERM');
-      if (!(await waitForExit(5_000))) {
-        signalGroup('SIGKILL');
-        await closed;
-      }
-    },
-  };
 }
 
 test('desktop exposes the Jenzi page over loopback-only CDP', { timeout: 90_000 }, async (t) => {

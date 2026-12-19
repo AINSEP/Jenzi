@@ -1,12 +1,6 @@
-import { useState } from 'react';
-import { useSourceControlCredentials } from '@jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks';
-import { useFetchQuery } from '@jini-ai/ui/fetch-query';
-import { localizeSourceControlProviders } from '@jini-ai/admin/shell/lib/descriptor-i18n';
-import { credentialDraftError as jiniCredentialDraftError } from '@jini-ai/admin/security';
-import { sourceControlCredentialsLoadErrorMessage, sourceControlCredentialSaveErrorMessage } from '@jini-ai/admin/source-control/source-control-i18n';
-import { assertCredentialToken, CredentialInputError } from '@jini-ai/platform/secrets/credential-token';
-import { useGitBackup } from '@jini-ai/admin/screens/import-export/hooks/use-git-backup.hooks';
+import { useEffect, useState } from 'react';
 import type { GitBackupPort } from '@jini-ai/admin/screens/import-export/hooks/git-backup-port.hooks';
+import type { CloudflareConnection } from '../receipt';
 
 export function useSourceDownload(download: () => Promise<{ url: string; filename: string }>) {
   const [busy, setBusy] = useState(false);
@@ -27,68 +21,84 @@ export function useSourceDownload(download: () => Promise<{ url: string; filenam
   return { busy, error, start };
 }
 
-type CredentialHookInput = Parameters<typeof useSourceControlCredentials>[0];
-export type ShippingConnectionsPort = CredentialHookInput['port'];
+type CredentialHookInput = Parameters<typeof import('@jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks').useSourceControlCredentials>[0];
+type JiniConnectionsPort = CredentialHookInput['port'];
+export type ShippingConnectionsPort = JiniConnectionsPort;
+export type ShippingConnection = Awaited<ReturnType<ShippingConnectionsPort['createCredential']>> & { repository?: string; account?: string };
+export const githubSlots = [
+  { providerId: 'github', title: 'GitHub source', hint: 'The private repository that holds all faces of your app and their shared code.' },
+  { providerId: 'github-pages', title: 'GitHub Pages', hint: 'The public repository for GitHub Pages. Save a GitHub Pages token above, or use the GitHub token.' },
+] as const;
+type SlotId = typeof githubSlots[number]['providerId'];
 export type ShippingBackupPort = Pick<GitBackupPort, 'plan' | 'push'>;
 export const english = (key: string) => key;
 const describeApiError: CredentialHookInput['describeApiError'] = ({ e, fallback }) => e instanceof Error ? e.message : fallback;
-const credentialDraftError: CredentialHookInput['credentialDraftError'] = ({ value }, options) =>
-  jiniCredentialDraftError({ value, assertToken: ({ value: draft }) => assertCredentialToken({ value: draft, hosted: true }),
-    describeInputError: ({ error }) => error instanceof CredentialInputError ? error.message : undefined }, { required: options?.required });
 
+/** Two repository slots, verified against GitHub with the token from Secrets. No token is typed or held here. */
 export function useShippingConnections(port: ShippingConnectionsPort) {
-  return useSourceControlCredentials({
-    port, locale: 'en', t: english, useFetchQueryHook: useFetchQuery, localizeSourceControlProviders,
-    credentialDraftError, translateCredentialMessage: ({ message }) => message, describeApiError,
-    sourceControlCredentialsLoadErrorMessage, sourceControlCredentialSaveErrorMessage,
-    classifyCredentialSubmitError: ({ error }) => error instanceof Error
-      ? { kind: 'validation', detail: error.message } : { kind: 'generic' },
-  }, {});
+  const [load] = useState(() => port);
+  const [rows, setRows] = useState<ShippingConnection[]>();
+  const [drafts, setDrafts] = useState<Partial<Record<SlotId, string>>>({});
+  const [busy, setBusy] = useState<SlotId>();
+  const [errors, setErrors] = useState<Partial<Record<SlotId | 'load', string>>>({});
+  useEffect(() => {
+    let current = true;
+    load.listCredentials().then(list => {
+      if (current) setRows(list.credentials);
+    }).catch(cause => { if (current) setErrors({ load: describeApiError({ e: cause, fallback: 'Could not load the GitHub connections.' }) }); });
+    return () => { current = false; };
+  }, [load]);
+  const saved = (providerId: SlotId) => rows?.find(row => row.providerId === providerId);
+  async function save(providerId: SlotId) {
+    const repository = (drafts[providerId] ?? '').trim();
+    if (!repository || busy) return;
+    const existing = saved(providerId);
+    setBusy(providerId);
+    setErrors({});
+    try {
+      const connection = { providerId, repository, token: '' };
+      const next = existing ? await port.updateCredential({ id: existing.id, input: { connection } })
+        : await port.createCredential({ label: providerId, connection });
+      setRows(list => [...(list ?? []).filter(row => row.providerId !== providerId), next]);
+      setDrafts(current => ({ ...current, [providerId]: '' }));
+    } catch (cause) {
+      setErrors({ [providerId]: describeApiError({ e: cause, fallback: 'GitHub could not verify the repository.' }) });
+    } finally { setBusy(undefined); }
+  }
+  return { rows, saved, drafts, setDraft: (providerId: SlotId, value: string) => setDrafts(current => ({ ...current, [providerId]: value })),
+    busy, errors, save };
 }
 
-const sourceCopy: Record<string, string> = {
-  'Git backup': 'Push source to GitHub',
-  'Commit this site to a private Git repository.': 'Commit the saved source and dependency pins to the private repository’s existing default branch.',
-  'Plan backup': 'Review source push',
-  'Push backup': 'Push source',
-  'Pushing…': 'Waiting for approval or pushing…',
-  'Backed up to {repository}.': 'Source pushed to {repository}.',
-  'Back up again': 'Plan another push',
-};
-export const sourceText = (key: string) => sourceCopy[key] ?? key;
-export function useShippingBackup(port: ShippingBackupPort, saved: Awaited<ReturnType<ShippingConnectionsPort['createCredential']>>) {
-  return useGitBackup({ port: { ...port, listConnections: async () => [saved] }, t: sourceText, host: { describeError: describeApiError } });
-}
-
-type PagesPlan = { planId: string; repository: string; revision: string; url: string };
-type PagesResult = { published: boolean; live: boolean; url?: string; revision?: string };
-export type PagesPort = {
-  plan(): Promise<PagesPlan>;
-  publish(planId: string): Promise<PagesResult>;
-  status(): Promise<PagesResult>;
+export type CloudflarePort = {
+  connection(signal: AbortSignal): Promise<{ connection?: CloudflareConnection; writable: boolean; targets: { id: string; label: string }[] }>;
+  save(input: { accountId: string; project: string; revision: number }): Promise<CloudflareConnection>;
 };
 
-// The target is fixed by the saved connection. Jenzi's window-bound approval consumes the plan even on denial.
-export function usePages(port: PagesPort) {
-  const [plan, setPlan] = useState<PagesPlan>();
-  const [busy, setBusy] = useState(false);
+/** Load the Pages connection once, then save a replacement for the same account. */
+export function useCloudflarePages(port: CloudflarePort) {
+  const [metadata, setMetadata] = useState<Awaited<ReturnType<CloudflarePort['connection']>>>();
   const [error, setError] = useState<string>();
-  const [result, setResult] = useState<PagesResult>();
-  const [cancelled, setCancelled] = useState(false);
-  async function run(action: 'plan' | 'publish' | 'status') {
+  const [busy, setBusy] = useState(false);
+  const [load] = useState(() => port.connection);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal).then(setMetadata, () => {
+      if (!controller.signal.aborted) setError('Cloudflare Pages settings could not be loaded.');
+    });
+    return () => controller.abort();
+  }, [load]);
+  async function save(form: HTMLFormElement) {
+    if (busy || !metadata) return;
     setBusy(true);
     setError(undefined);
-    setResult(undefined);
-    setPlan(undefined);
-    setCancelled(false);
     try {
-      if (action === 'plan') return setPlan(await port.plan());
-      const next = action === 'publish' && plan ? await port.publish(plan.planId) : await port.status();
-      setCancelled(action === 'publish' && !next.published);
-      setResult(next);
+      const fields = new FormData(form);
+      const connection = await port.save({ accountId: String(fields.get('accountId')).trim(),
+        project: String(fields.get('project')).trim(), revision: metadata.connection?.revision ?? 0 });
+      setMetadata({ ...metadata, connection });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not reach GitHub Pages.');
+      setError(cause instanceof Error ? cause.message : 'Could not complete the Cloudflare Pages request.');
     } finally { setBusy(false); }
   }
-  return { plan, result, busy, error, cancelled, run };
+  return { metadata, error, busy, save };
 }

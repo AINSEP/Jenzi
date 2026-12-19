@@ -48,6 +48,11 @@ function snapshot(file) {
   };
 }
 
+function migrations(file) {
+  using db = new DatabaseSync(file, { readOnly: true });
+  return db.prepare('SELECT id, checksum FROM jenzi_chat_history_migrations').all();
+}
+
 const variants = [
   ['without either run column', '', ', pinned_at INTEGER'],
   ['with only run_id', 'run_id TEXT,', ', pinned_at INTEGER'],
@@ -64,7 +69,7 @@ for (const [variant, runColumn, pinnedColumn] of variants) test(`upgrades legacy
   const read = history => history.dispatch('chat.messages', { id: 'thread-a' });
   try {
     seedLegacyHistory(file, runColumn, pinnedColumn);
-    const history = open();
+      const history = await open();
     let saved;
     try {
       assert.partialDeepStrictEqual(await read(history), [
@@ -81,11 +86,27 @@ for (const [variant, runColumn, pinnedColumn] of variants) test(`upgrades legacy
     } finally { history.close(); }
     const before = snapshot(file);
     assert.equal(before.version.user_version, 1);
+    assert.partialDeepStrictEqual(migrations(file), [{ id: '0001_chat_history' }]);
     assert.partialDeepStrictEqual({ ...before.chats[0] }, { title: 'Saved title', title_source: 'manual', pinned_at: null });
     assert.equal(before.messages[0].last_run_event_id, null);
-    const reopened = open();
+    const reopened = await open();
     try { assert.deepEqual(await read(reopened), saved); }
     finally { reopened.close(); }
     assert.deepEqual(snapshot(file), before);
+
+    if (variant === variants[0][0]) {
+      // Simulate a profile that already migrated with the old user_version-only runner.
+      {
+        using db = new DatabaseSync(file);
+        db.exec('DROP TABLE jenzi_chat_history_migrations');
+      }
+      const adopted = await open();
+      try { assert.deepEqual(await read(adopted), saved); }
+      finally { adopted.close(); }
+      const { schemaVersion: _newVersion, ...afterAdoption } = snapshot(file);
+      const { schemaVersion: _oldVersion, ...beforeAdoption } = before;
+      assert.deepEqual(afterAdoption, beforeAdoption);
+      assert.partialDeepStrictEqual(migrations(file), [{ id: '0001_chat_history' }]);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

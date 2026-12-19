@@ -2,7 +2,8 @@
    Jenzi composes the existing project editor and sandbox preview in the main column. */
 .jini-admin-content:has(> .workspace-page) { padding: var(--space-4); }
 .workspace-page { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 480px; }
-.workspace-heading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1); color: var(--muted); }
+.workspace-publication { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1); color: var(--muted); }
 .workspace-heading h1 {
   margin: 0; min-width: 0; overflow-wrap: anywhere;
   color: var(--fg); font: var(--weight-heading) var(--text-lg)/1.35 var(--font-display);
@@ -30,7 +31,10 @@
 :is(.workbench, .expo-page) .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--selected-text); border-bottom-color: var(--selected-ring); }
 :is(.workbench, .expo-page) .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
 .workbench-body { flex: 1; min-width: 0; min-height: 0; }
-.preview-pane:not([hidden]), .live-preview-window { display: flex; flex-direction: column; }
+/* A repair notice and the Expo approval can fill the pane together. Keep the face
+   tabs and preview reachable inside it, above the workbench action row. */
+.preview-pane:not([hidden]), .live-preview-window { display: flex; flex-direction: column; overflow: auto; }
+.expo-download-approval ~ :is(.preview-render, .phone-share-main) { min-height: min(16rem, 45%); }
 .preview-toolbar {
   display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-2);
   min-height: 44px; padding: var(--space-1) var(--space-3);
@@ -61,24 +65,44 @@
 .expo-download-approval summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg); }
 .expo-download-approval iframe { display: block; border: 0; width: 100%; color-scheme: normal; }
 .workbench-error { padding: var(--space-2) var(--space-3); white-space: pre-wrap; background: var(--danger-bg); }
-.code-pane { height: 100%; min-width: 0; display: grid; grid-template-columns: minmax(102px, 26%) minmax(0, 1fr); }
-.file-tree { padding: var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2); overflow: auto; }
+/* A long file list must scroll within its own column, leaving the editor in view. */
+.code-pane {
+  display: grid; height: 100%; min-width: 0; direction: ltr;
+  grid-template-columns: min(40%, clamp(15rem, 30%, 21rem)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.file-tree {
+  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px;
+  padding: 0 var(--space-2) var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2);
+  --jini-ui-file-tree-gap: var(--space-1);
+  --jini-ui-file-tree-padding: var(--space-1) var(--space-2);
+  --jini-ui-file-tree-radius: var(--r-sm);
+  --jini-ui-file-tree-text: var(--fg-2);
+  --jini-ui-file-tree-hover: var(--surface-3);
+  --jini-ui-file-tree-selected: var(--accent-dim);
+  --jini-ui-file-tree-selected-text: var(--selected-text-on-tint);
+}
 .workbench-label {
   display: flex; align-items: center; gap: var(--space-2);
   font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
 }
-.file-tree h2, .file-tree p { margin: var(--space-1) var(--space-2) var(--space-2); color: var(--muted); }
-.file-tree summary, .file-tree button {
-  width: 100%; min-height: 32px; padding: var(--space-1) var(--space-2);
-  border: 0; border-radius: var(--r-sm); background: transparent; text-align: start;
-  font: var(--text-xs)/1.4 var(--font-ui); color: var(--fg-2); cursor: pointer;
+.file-tree h2 {
+  position: sticky; top: 0; min-height: 44px; margin: 0 0 var(--space-1); padding-inline: var(--space-2);
+  color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
 }
-.file-tree button { display: flex; align-items: center; gap: 6px; }
-.file-tree button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-tree details button { padding-inline-start: var(--space-4); }
-.file-tree :is(button, summary):hover { background: var(--surface-3); }
-.file-tree button[aria-current] { color: var(--selected-text-on-tint); background: var(--accent-dim); font-weight: var(--weight-strong); }
-.file-tree p { font-size: var(--text-xs); }
+.file-tree .jini-ui-file-tree { font: var(--text-xs)/1.4 var(--font-ui); }
+.file-tree .jini-ui-file-tree__row { min-height: 32px; }
+.file-tree .jini-ui-file-tree__indent { max-width: 25%; }
+.file-tree .jini-ui-file-tree__label { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+/* The open file keeps a short pill in the theme's selection color inside its tinted row. An inset edge shadow followed the
+   rounded corners and read as a dark bracket. */
+.file-tree .jini-ui-file-tree__row { position: relative; }
+.file-tree .jini-ui-file-tree__row[aria-selected="true"] { font-weight: var(--weight-strong); }
+.file-tree .jini-ui-file-tree__row[aria-selected="true"]::before {
+  content: ''; position: absolute; inset-block: 8px; inset-inline-start: 2px; width: 3px;
+  border-radius: 3px; background: var(--selected-ring);
+}
+.file-tree p { margin: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
 .panel-empty {
   display: flex; flex-direction: column; height: 100%; align-items: center; justify-content: center;
@@ -87,11 +111,11 @@
 .panel-empty p { margin: 0; }
 .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor header {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
   min-height: 44px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border);
 }
-.editor-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--text-xs)/1.5 var(--font-mono); }
-.editor-actions { display: flex; gap: var(--space-1); }
+.editor-path { min-width: 0; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
+.editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .editor-status { flex: none; color: var(--muted); font-size: var(--text-xs); }
 .source-editor { flex: 1; min-height: 0; display: flex; }
 .source-editor pre, .source-editor textarea {
@@ -99,20 +123,45 @@
   font: var(--text-xs)/1.6 var(--font-mono); tab-size: 2;
 }
 .source-editor pre { min-width: 3ch; text-align: end; overflow: hidden; color: var(--muted); background: var(--surface); }
-.source-editor textarea { flex: 1; min-width: 0; resize: none; background: var(--surface); color: var(--fg); }
+.source-editor textarea { flex: 1; min-width: 0; min-height: 0; overflow: auto; resize: none; background: var(--surface); color: var(--fg); }
 .source-editor textarea:focus-visible { outline-offset: -2px; }
+@container admin-content (max-width: 30rem) {
+  .file-tree {
+    padding-inline: var(--space-1); --jini-ui-file-tree-indent: 0.5rem;
+    --jini-ui-file-tree-padding: var(--space-1); --jini-ui-file-tree-gap: 2px;
+  }
+  .file-tree h2 { padding-inline: var(--space-1); }
+  .file-tree .jini-ui-file-tree__row { align-items: flex-start; }
+  .editor header { gap: var(--space-1); max-height: 45%; overflow: auto; }
+  .source-editor pre, .source-editor textarea { padding-inline: var(--space-1); }
+}
 .diff-pane { overflow: auto; height: 100%; padding: var(--space-3); }
 .diff-pane section + section { margin-top: var(--space-4); }
 .diff-pane h2 { margin: 0 0 var(--space-2); font: var(--weight-strong) var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .diff-pane h2 span { font-family: var(--font-ui); color: var(--muted); font-weight: var(--weight-body); }
+.diff-pane .jini-revision-diff-card { border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.diff-pane .jini-revision-diff-card__head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: var(--space-2); background: var(--surface);
+}
+.diff-pane .jini-revision-diff-card__head h2 { margin: 0; }
+.diff-pane .jini-revision-diff-card__head small { flex: none; color: var(--muted); }
 .diff-files { display: flex; gap: var(--space-2); }
 .diff-files > div { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
 .diff-files pre { overflow: auto; margin: 0; padding: var(--space-2); font: var(--text-xs)/1.6 var(--font-mono); }
+.diff-files .diff-line { display: block; min-height: 1.6em; width: max-content; min-width: 100%; }
+.diff-files .diff-line::before {
+  content: attr(data-number) " " attr(data-mark); display: inline-block; width: 6ch; padding-inline-end: 1ch;
+  text-align: end; color: var(--muted); user-select: none;
+}
+.diff-before + pre .changed { background: var(--danger-bg); }
+.diff-after + pre .changed { background: var(--ok-bg); }
 .diff-caption { padding: var(--space-1) var(--space-2); font-weight: var(--weight-strong); }
 .diff-before { background: var(--danger-bg); color: var(--danger); }
 .diff-after { background: var(--ok-bg); color: var(--ok); }
 
 .workspace-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-top: 1px solid var(--border); }
+.code-check-result { flex: 1 0 100%; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto; margin: 0; font: var(--text-xs)/1.5 var(--font-mono); }
 .build-status { align-self: center; margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
 /* Web preview for a linked app. The surrounding shell keeps its own theme. */
@@ -145,11 +194,21 @@
 .phone-share canvas { display: block; width: clamp(108px, 28vw, 164px) !important; height: auto !important; border-radius: var(--r-sm); }
 .phone-share p { margin: 0; }
 .phone-share-body p + p { margin-top: var(--space-1); }
+.phone-share-starting { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); color: var(--fg); }
 .phone-share-status { color: var(--fg-muted); font-size: var(--text-sm); }
 .expo-page-steps { margin: 0 0 var(--space-3); padding-left: var(--space-5); max-width: 650px; color: var(--fg); }
 .expo-page-steps li + li { margin-top: var(--space-1); }
 .expo-page .jini-page-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .phone-share-body strong { color: var(--fg); }
+.phone-diagnostics { display: grid; gap: var(--space-2); min-width: 0; }
+.phone-diagnostics pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 12rem;
+  margin: 0; padding: var(--space-2); border-radius: var(--r-sm); background: var(--surface-2);
+}
+.phone-diagnostics [role="alert"] { color: var(--danger); }
+.phone-diagnostics img { max-width: 100%; max-height: 50vh; object-fit: contain; }
+.phone-diagnostics details .phone-share-actions { margin-top: var(--space-2); }
+.phone-diagnostics details .phone-share-actions > * { min-width: 0; max-width: 100%; }
 
 [data-jenzi-wrap-tabs="false"] .workbench .jini-ui-tab-bar { flex-wrap: nowrap; overflow-x: auto; }
 

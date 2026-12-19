@@ -1,7 +1,8 @@
-import { useCallback, type ComponentProps, type ComponentType } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
+import { createPortal } from 'react-dom';
 import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
 import { defaultExecution, useExecutionSettings, useSettingsCredential } from '@jenzi/ai-providers/react';
-import { presets } from '@jenzi/ai-providers';
+import { presets, providerIconId } from '@jenzi/ai-providers';
 import { JenziMicButton, useComposerVoiceInput } from '@jenzi/voice-input/react';
 import type { ChatPaneComposerHandle } from '@jini-ai/chat/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
@@ -11,15 +12,24 @@ import { navigation } from '../../app/hooks';
 import { stepPageHistory } from '../../app/history.hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
-import { appIdPattern, type AgentReply, type AppSummary, type WorkspaceSnapshot } from '../../shared/contracts';
-import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
-import { appAdminPath } from '../../shared/shell-pages';
+import { subscribeWorkspace } from '../../shared/workspace-events';
+import { appIdPattern, type AgentReply } from '../../shared/contracts';
+import { useAssistantDockResult } from './chat.hooks';
+import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
+import { appAdminPath, codeCitationPath, pagePaths } from '../../shared/shell-pages';
 
 export { DockKit } from '@jenzi/chat/react';
 
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
   ...transport,
+  watchApprovals: (id, receive) => subscribeWorkspace({ topic: 'approvals', id }, data => {
+    if (Array.isArray(data)) receive(data);
+  }),
+  createPortal,
+  openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
+  openAppLink: routePath => navigation.navigate({ base: '', routePath }),
+  openMainChat: () => navigation.navigate({ base: '', routePath: pagePaths.chat }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),
   readPageContext,
@@ -35,17 +45,15 @@ const ports: ChatDockPorts = {
     useSettings: useExecutionSettings,
     useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
-    launchOptions, nativeLaunchOptions, supportsMultiAgent,
+    providerIconId,
+    launchOptions: displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent,
   },
   voice: { MicButton: JenziMicButton, useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>() },
 };
 const Dock: ComponentType<AssistantDockProps> = bindChatDock(ports);
 
 export function AssistantDock({ onReply, ...props }: Omit<ComponentProps<typeof Dock>, 'onResult'> & { onReply?: (reply: AgentReply) => void }) {
-  const onResult = useCallback((kind: 'app' | 'workspace', data: string) => {
-    if (kind === 'app') onReply?.({ text: '', app: JSON.parse(data) as AppSummary });
-    else onReply?.({ text: '', workspace: JSON.parse(data) as WorkspaceSnapshot });
-  }, [onReply]);
+  const onResult = useAssistantDockResult(onReply);
   return <Dock {...props} onResult={onResult} />;
 }
 

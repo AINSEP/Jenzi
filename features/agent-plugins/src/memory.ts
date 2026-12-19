@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 import { AgentPluginError } from './errors.ts';
 import { readDisplayName, readProviderPlugin, validateAgentPluginManifest } from './manifest.ts';
 import type { AgentPluginOrigin, AgentPluginRow, AgentPluginStore, ProviderActivationPort } from './types.ts';
-import { jszipArchiveReader } from './zip.ts';
+import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import { withValidatedZip } from './zip.ts';
 
 async function walk(root: string, dir = ''): Promise<Record<string, Uint8Array>> {
   const out: Record<string, Uint8Array> = {};
@@ -17,17 +18,14 @@ async function walk(root: string, dir = ''): Promise<Record<string, Uint8Array>>
   return out;
 }
 
-const unsafe = (path: string) => path.startsWith('/') || path.split('/').includes('..') || path.includes('\\');
-
-async function readZip(bytes: Uint8Array): Promise<Record<string, Uint8Array>> {
-  const out: Record<string, Uint8Array> = {};
-  for await (const entry of jszipArchiveReader.entries({ archive: bytes })) {
+async function readZip(archive: ValidatedPluginArchive): Promise<Record<string, Uint8Array>> {
+  const out: Record<string, Uint8Array> = Object.create(null);
+  for await (const entry of archive.entries()) {
     if (entry.kind === 'directory') continue;
-    if (unsafe(entry.entryPath)) throw new AgentPluginError('AGENT_PLUGIN_UNSAFE_ARCHIVE', `The archive entry "${entry.entryPath}" leaves the plugin folder.`);
-    if (entry.kind !== 'file') throw new AgentPluginError('AGENT_PLUGIN_UNSAFE_ARCHIVE', `The archive entry "${entry.entryPath}" is a link or special file.`);
+    if (entry.kind !== 'file') throw new AgentPluginError('AGENT_PLUGIN_UNSAFE_ARCHIVE', 'The archive contains a link or special file.');
     const chunks: Uint8Array[] = [];
     for await (const chunk of entry.openReadStream({})) chunks.push(chunk);
-    out[posix.normalize(entry.entryPath)] = Buffer.concat(chunks);
+    out[entry.entryPath] = Buffer.concat(chunks);
   }
   return out;
 }
@@ -67,7 +65,10 @@ export async function createMemoryAgentPluginStore({ bundled = [] }: { bundled?:
       });
     },
     installFolder: async path => add(await walk(path), 'operator-installed', false),
-    installZip: async bytes => add(await readZip(bytes), 'operator-installed', false),
+    async installZip(bytes, validated) {
+      const files = validated ? await readZip(validated) : await withValidatedZip(bytes, readZip);
+      await add(files, 'operator-installed', false);
+    },
     async setEnabled(pluginId, enabled) {
       const item = installed.get(pluginId);
       if (!item) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', `No agent plugin named "${pluginId}" is installed.`);

@@ -1,11 +1,20 @@
 import { useEffect, useState } from 'react';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
-import { watchSourcePushReceipt, type CloudflarePort, type CloudflareStatus, type ShippingBackupPort, type SourcePushReceipt } from '@jenzi/shipping/react';
-import { invoke, shellWindowId } from '../../shared/api';
-import { useConfirmedAction } from './confirmation.hooks';
+import { watchSourcePushReceipt, type CloudflareStatus, type SourcePushReceipt } from '@jenzi/shipping/react';
+import { shellWindowId } from '../../shared/api';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 
-function useSourcePushReceipt(id: string) {
+export function usePublishedUrls(id: string) {
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => subscribeWorkspace({ topic: 'published', id }, value => {
+    if (Array.isArray(value)) setUrls(value.filter(url => typeof url === 'string' && url.startsWith('https://')));
+  }), [id]);
+  return urls;
+}
+
+export function useSourcePushReceipt(id: string) {
+  const [published, setPublished] = useState<{ id: string; urls: string[] }>();
   const [pages, setPages] = useState<{ id: string; result: CloudflareStatus }>();
   const [received, setReceived] = useState<{ id: string; receipt: SourcePushReceipt | null }>();
   useEffect(() => {
@@ -27,6 +36,10 @@ function useSourcePushReceipt(id: string) {
         if (response.ok && response.body) {
           const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
           for await (const frame of decodeSseStream({ source })) {
+            if (frame.event === 'published' && !signal.aborted) {
+              const urls: unknown = JSON.parse(frame.data);
+              if (Array.isArray(urls)) setPublished({ id, urls: urls.filter(url => typeof url === 'string' && url.startsWith('https://')) });
+            }
             if (frame.event === 'pages' && !signal.aborted) setPages({ id, result: JSON.parse(frame.data) });
             if (frame.event !== 'receipt' || signal.aborted) continue;
             setReceived({ id, receipt: JSON.parse(frame.data) });
@@ -35,7 +48,7 @@ function useSourcePushReceipt(id: string) {
             retriesLeft = backoffScheduleMs.length;
           }
         }
-      } catch { /* Reconnect if the stream was interrupted while Ship is open. */ }
+      } catch { /* Reconnect if the stream was interrupted while the app is open. */ }
       if (signal.aborted || retriesLeft === 0) return;
       const decision = backoff.recordFailure({ isPortConflict: false });
       if (decision.action === 'retry') {
@@ -46,49 +59,5 @@ function useSourcePushReceipt(id: string) {
     void watch();
     return () => { controller.abort(); clearTimeout(retry); };
   }, [id]);
-  return { receipt: received?.id === id ? received.receipt ?? undefined : undefined, pagesReceipt: pages?.id === id ? pages.result : undefined };
-}
-
-export function useShippingPush(id: string) {
-  const { receipt, pagesReceipt } = useSourcePushReceipt(id);
-  const action = useConfirmedAction(id);
-  const port: ShippingBackupPort = {
-    plan: ({ owner, repo, branch }) => invoke('shipping.push_plan', { id, windowId: shellWindowId(), repo: owner + '/' + repo, branch }),
-    push: ({ planId }) => action.run('shipping.push', { id, planId }, {
-      open: 'Ship could not open the source push.',
-      incomplete: 'No push result returned. Check the GitHub branch before planning again.',
-    }),
-  };
-  const status = () => invoke('shipping.publish_status', { id });
-  const pages = {
-    async plan() {
-      const plan = await invoke('shipping.publish_plan', { id, windowId: shellWindowId() });
-      if (!('repository' in plan)) throw new Error('Unexpected Pages target.');
-      return plan;
-    },
-    publish: (planId: string) => action.run<Awaited<ReturnType<typeof status>>>('shipping.publish', { id, planId }, {
-      open: 'Ship could not open the Pages approval request.',
-      incomplete: 'No publish result returned. Check GitHub Pages before planning again.',
-    }),
-    status,
-  };
-  const target = 'cloudflare-pages';
-  const cloudflare: CloudflarePort = {
-    connection: signal => invoke('shipping.cloudflare_connection', { id }, signal),
-    save: input => invoke('shipping.cloudflare_save', { id, ...input }),
-    async plan() {
-      const plan = await invoke('shipping.publish_plan', { id, windowId: shellWindowId(), target });
-      if (!('target' in plan)) throw new Error('Unexpected Pages target.');
-      return plan;
-    },
-    publish: planId => action.run<CloudflareStatus>('shipping.publish', { id, target, planId }, {
-      open: 'Ship could not open the Cloudflare review.', incomplete: 'No deployment result. Check Cloudflare status.',
-    }),
-    async status() {
-      const status = await invoke('shipping.publish_status', { id, target });
-      if (!('target' in status)) throw new Error('Unexpected Pages target.');
-      return status;
-    },
-  };
-  return { port, pages, receipt, cloudflare, pagesReceipt, confirmation: action.confirmation, close: action.close };
+  return { urls: published?.id === id ? published.urls : [], receipt: received?.id === id ? received.receipt ?? undefined : undefined, pagesReceipt: pages?.id === id ? pages.result : undefined };
 }

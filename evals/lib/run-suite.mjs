@@ -3,6 +3,7 @@ import { evalProfilePrefix, opencodeEvalCase, opencodeEvalModel } from '../../fe
 import { watchdogDisposition } from '../../features/chat/src/server/native-cleanup.ts';
 import { canonicalLeaseApp, verifyCanonicalLease } from './subq-lock.mjs';
 import { assertOpenCodePlan } from './opencode-plan.js';
+import { planSelections, preferredModels } from './engine-plan.mjs';
 import { boundSessionId, readOpenCodeReceipt, sessionIdFromEvents } from './opencode-receipt.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -13,17 +14,16 @@ import { join, resolve } from 'node:path';
 import { startShell } from '../../apps/shell/server/start.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
-import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, waitForPersistedSelection, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { observePhoneSetup } from './phone-setup.mjs';
-import { checkpoint, verifyHistory } from './journey.mjs';
+import { captureOriginalWeb, checkpoint, verifyHistory } from './journey.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
 
 const shellRequire = createRequire(new URL('../../apps/shell/package.json', import.meta.url));
 const { execFileBuffered } = shellRequire('@jini-ai/platform/shell');
-const { concreteModelOptions } = shellRequire('@jini-ai/agent-runtime/model-selection');
 
 async function waitForCapacity() {
   if (loadavg()[0] <= 40) return;
@@ -35,48 +35,29 @@ async function waitForCapacity() {
   });
 }
 
-async function inventory(call, engine) {
-  const agents = await call('agent.inventory', {});
-  const agent = agents.find(a => a.id === engine);
-  assert.ok(agent?.available, `${engine} is unavailable in Jenzi`);
-  const models = concreteModelOptions(agent);
-  assert.ok(models.length, `No concrete models for ${engine} in the UI picker`);
-  // OpenCode has no default fallback: the picker must offer Savant's exact ID.
-  if (engine === 'opencode') assert.ok(models.some(({ id }) => id === opencodeEvalModel),
-    `The OpenCode picker does not offer the exact eval model ${opencodeEvalModel}`);
-  return models;
-}
-
-/**
- * Choose the turn's model without a fallback for OpenCode: if the exact model
- * is absent, the caller fails instead of using another inventory default.
- */
-export function preferredOption(engine, models) {
-  if (engine === 'opencode') return models.find(option => option.id === opencodeEvalModel);
-  return models.find(option => option.id === 'gpt-6.2-sol') ?? models[0];
-}
+export { preferredOption } from './engine-plan.mjs';
 
 export async function exercise(context) {
-  const { item, page, engine, models, seconds, trace, result } = context;
+  const { item, page, engine, agents, seconds, trace, result } = context;
+  const selections = planSelections({ engine, agents, item, requestedModel: context.requestedModel });
   if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
-  const before = await prepare(context, item.seed);
+  let before = await prepare(context, item.seed);
   const turns = [];
   const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
   const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
   for (const turn of prompts) {
-    const preferred = preferredOption(engine, models);
-    const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
-    assert.ok(option, 'The picker did not offer a second concrete model');
-    const selection = { engine, model: option.id, models, reasoning: item.reasoning };
+    const selection = selections[turns.length];
     const delay = item.checks.includes('repair-picker-committed');
-    if (!delay && (!turns.length || turn.model || snapshots.length)) {
-      const persisted = await pick(page, selection);
-      if (engine === 'opencode' && persisted) {
-        result.evidence.push('Admission · ' + engine + '/' + persisted.localCli?.modelByAgentId?.[engine]
-          + ' persisted in the isolated profile');
-      }
+    if (!delay) {
+      const persisted = !turns.length || turn.model || snapshots.length
+        ? await pick(page, selection) : await waitForPersistedSelection(page, selection);
+      const effort = persisted.localCli.reasoningByAgentId?.[engine];
+      if (effort) selection.reasoning = effort;
+      result.evidence.push('Admission · ' + engine + '/' + persisted.localCli.modelByAgentId[engine]
+        + (effort ? ' · ' + effort : '') + ' persisted in the isolated profile');
     }
+    if (result.turns !== undefined) result.turns++;
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
     turns.push(delay ? await pendingPickerRepair(page, selection, send)
       : guidance ? await observeGuidance(send) : await send());
@@ -106,6 +87,7 @@ export async function exercise(context) {
         result.evidence.push('Model receipt · ' + (error.code ?? 'failed'));
       }
     }
+    if (item.checks.includes('added-phone') && turns.length === 1) before = await captureOriginalWeb(context, turns[0]);
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
       snapshots.push(current);
@@ -139,7 +121,7 @@ export async function teardownCase({ check, shell, removeScratch }) {
   return errors;
 }
 
-async function runCase(dir, run, item, { headless, seconds, engine, admission, engineCredentials, subqKeySet }) {
+async function runCase(dir, run, item, { headless, seconds, engine, model, admission, engineCredentials, subqKeySet }) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
   const trace = openTrace(run.trace, scenario);
@@ -226,18 +208,21 @@ async function runCase(dir, run, item, { headless, seconds, engine, admission, e
     }
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
-    shell = await startShell({ engineCredentials, scopedWorkspace: true });
+    const testApp = run.scenario === 'test-app'
+      ? await (await import('./test-app.mjs')).testAppFixture({ profile, scratch, item }) : undefined;
+    shell = await startShell({ engineCredentials, scopedWorkspace: true, ...testApp?.options });
     const { call, request } = shellTools(shell);
-    const models = await inventory(call, engine);
+    const agents = await call('agent.inventory', {});
     const page = await check.page();
     await bindShellSession(page.context(), shell);
     const allowDownloads = item.checks.includes('add-item');
     // Inventory and page setup are waits too: the canonical boundary must hold
     // immediately before the one live case.
     admission?.revalidate();
+    const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads, humanRelease: item.seed === 'release' }),
-      exercise({ item, result, engine, models, page, call, request, url: shell.url, trace, profile, scratch, seconds }),
+      testApp ? testApp.exercise(context) : exercise(context),
     ]);
   } catch (error) { failure = error; }
   finally {
@@ -252,13 +237,20 @@ async function runCase(dir, run, item, { headless, seconds, engine, admission, e
 
 export async function run(options) {
   const opencode = options.engine === 'opencode';
-  assert.ok((options.engine === 'codex' || opencode) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
+  assert.ok(Object.hasOwn(preferredModels, options.engine) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
     'Only the owner’s Mac can run these evals');
+  if (options.scenario === 'test-app') {
+    const { checkPlan } = await import('./test-app-plan.mjs');
+    assert.equal(options.engine, 'codex', 'Test App includes the Codex login preflight');
+    assert.equal(options.seconds, options.budget?.codex);
+    checkPlan({ cases: options.cases, budget: options.budget },
+      { headless: options.headless, model: options.model });
+  }
   if (opencode) {
     assert.equal(options.model, opencodeEvalModel, `OpenCode evals require the exact model ${opencodeEvalModel}`);
     assert.equal(options.headless, false, 'OpenCode evals run headed only');
     assertOpenCodePlan({ scenario: options.scenario, cases: options.cases });
-  } else {
+  } else if (options.engine === 'codex') {
     const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
     assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
       'Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
@@ -281,7 +273,8 @@ export async function run(options) {
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
-  const run = { scenario: options.scenario, engine: options.engine, trace: join(dir, 'trace.sqlite'),
+  const run = { scenario: options.scenario, engine: options.scenario === 'test-app' ? 'antigravity → claude → codex' : options.engine,
+    trace: join(dir, 'trace.sqlite'),
     cliVersion, cases: [] };
   console.log('Results:', dir);
   for (const item of options.cases) {

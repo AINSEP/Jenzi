@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { engineToolCatalog } from '../server/project-tools.ts';
 import { checkParity, browserParity as parity } from '../server/tool-parity.ts';
 
@@ -62,23 +63,22 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   toolOutput((await turn([seeded], id)).results[0], seeded.toolId);
   const caller = await page(workspace);
   const other = await page(workspace);
-  const nav = events => events.filter(({ kind, data }) => kind === 'window' && data.type === 'navigate').map(({ data }) => data);
   async function endsOn(message, steps, route) {
+    const original = caller.url();
     const { results, events } = await send(caller, steps, message);
-    const expected = route ? [{ type: 'navigate', route, actor: 'agent' }] : [];
-    assert.deepEqual(nav(events), expected, message + ' must record exactly its final agent navigation');
-    if (route) {
-      const frame = events.findIndex(({ kind, data }) => kind === 'window' && data.type === 'navigate');
-      assert.equal(events[frame + 1]?.kind, 'end', 'Send navigation only when the turn has finished saving its results');
-      await caller.waitForURL(url + route);
-    }
+    if (route) await followAppLink(caller, events, original, route);
+    else assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && ['app-link', 'navigate', 'history'].includes(data.type)),
+      [], message + ' must leave the caller in place without a link');
     for (const [i, step] of steps.entries()) toolOutput(results[i], step.toolId);
     assert.equal(other.url(), url + workspace, 'The other Jenzi window must not move');
     return results.map((result, i) => toolOutput(result, steps[i].toolId));
   }
   const preview = caller.getByRole('tabpanel', { name: 'Preview' });
   await caller.getByRole('tab', { name: 'Code' }).click();
-  await caller.getByRole('button', { name: 'App.tsx' }).click();
+  const code = caller.getByRole('tabpanel', { name: 'Code' });
+  const appFile = code.getByRole('treeitem', { name: 'App.tsx', exact: true })
+    .and(code.getByTitle('web/src/App.tsx', { exact: true }));
+  await appFile.click();
   const before = await endsOn('Change the button text', [
     context, writes({ 'web/src/App.tsx': label('Updated button') }), open({ appId: id, tab: 'Preview' }),
   ], workspace + '&tab=preview');
@@ -91,9 +91,8 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   await endsOn('Edit App.tsx', [
     writes({ 'web/src/App.tsx': label('Edited in Code') }), open({ appId: id, tab: 'Code', file: 'web/src/App.tsx' }),
   ], workspace + '&tab=code&file=web%2Fsrc%2FApp.tsx');
-  const code = caller.getByRole('tabpanel', { name: 'Code' });
-  await code.getByRole('button', { name: 'App.tsx' }).waitFor();
-  assert.equal(await code.getByRole('button', { name: 'App.tsx' }).getAttribute('aria-current'), 'true');
+  await appFile.waitFor();
+  assert.equal(await appFile.getAttribute('aria-selected'), 'true');
   assert.equal(await code.getByRole('textbox', { name: 'Editor for web/src/App.tsx' }).inputValue(), label('Edited in Code'));
 
   const board = await call('design.board.create', { id, title: 'Result design board' });
@@ -103,9 +102,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   const designResult = await send(caller, [added, open({ appId: id, boardId: board.id, screenId: '$step0.id' })], 'Add a screen to the board');
   const screen = toolOutput(designResult.results[0], added.toolId);
   toolOutput(designResult.results[1], 'apps.open');
-  assert.deepEqual(nav(designResult.events), [{ type: 'navigate', actor: 'agent', route: designRoute + '&screen=' + screen.id }]);
-  assert.equal(designResult.events.at(-2).data.type, 'navigate');
-  await caller.waitForURL(url + designRoute + '&screen=' + screen.id);
+  await followAppLink(caller, designResult.events, url + workspace + '&tab=code&file=web%2Fsrc%2FApp.tsx', designRoute + '&screen=' + screen.id);
   assert.equal(await caller.getByLabel('Selected screen').inputValue(), screen.id);
 
   const rename = name => ({ toolId: 'workspace.rename_app', input: { name } });
@@ -134,8 +131,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.ok(saved);
     assert.ok((await call('workspace.board', { id: linked.id })).tasks.some(item => item.id === saved.id));
     const linkedPreview = '/workspace?app=' + linked.id + '&tab=preview';
-    assert.deepEqual(nav(linkedResult.events), [{ type: 'navigate', actor: 'agent', route: linkedPreview }]);
-    await linkedCaller.waitForURL(url + linkedPreview);
+    await followAppLink(linkedCaller, linkedResult.events, url + '/workspace?app=' + linked.id, linkedPreview);
     const build = await call('workspace.preview', { id: linked.id });
     assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
     await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
@@ -149,7 +145,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     const mobile = await call('apps.create', { name: 'Mobile landing', platform: 'expo' });
     const mobileCaller = await page('/workspace?app=' + mobile.id);
     const result = await send(mobileCaller, [open({ appId: mobile.id, tab: 'Preview' })], 'Show me the phone preview');
-    assert.deepEqual(nav(result.events), [{ type: 'navigate', actor: 'agent', route: '/workspace?app=' + mobile.id + '&tab=preview&phone=1' }]);
+    await followAppLink(mobileCaller, result.events, url + '/workspace?app=' + mobile.id, '/workspace?app=' + mobile.id + '&tab=preview&phone=1');
   });
 
   const lobby = await page();
@@ -157,10 +153,9 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   const lobbyResult = await send(lobby, [
     context, reference, open({ id }), open({ appId: id, boardId: board.id, screenId: screen.id }),
   ], 'Open the Design result from lobby chat');
-  assert.equal(toolOutput(lobbyResult.results[0], context.toolId).page, 'agent-chat');
+  assert.equal(toolOutput(lobbyResult.results[0], context.toolId).page, 'dashboard');
   assert.equal(JSON.parse(toolOutput(lobbyResult.results[1], reference.toolId).guidance).page, 'design');
-  assert.deepEqual(nav(lobbyResult.events), [{ type: 'navigate', actor: 'agent', route: designRoute + '&screen=' + screen.id }]);
-  await lobby.waitForURL(url + designRoute + '&screen=' + screen.id);
+  await followAppLink(lobby, lobbyResult.events, url + '/', designRoute + '&screen=' + screen.id);
   assert.equal(await lobby.getByLabel('Selected screen').inputValue(), screen.id);
 });
 
@@ -178,9 +173,7 @@ test('Diff result opened from Design contains the saved turn’s changes', { tim
   toolOutput(results[1], 'apps.open');
   assert.equal((await call('workspace.read_source', { id })).files['web/src/App.tsx'], label('Edited from Design'));
   const route = '/workspace?app=' + id + '&tab=diff';
-  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'navigate').map(({ data }) => data),
-    [{ type: 'navigate', route, actor: 'agent' }]);
-  await caller.waitForURL(url + route);
+  await followAppLink(caller, events, url + '/design?app=' + id + '&board=' + board.id, route);
   await caller.getByRole('tabpanel', { name: 'Diff' }).getByText('Edited from Design', { exact: false }).waitFor({ timeout: 5_000 });
 });
 

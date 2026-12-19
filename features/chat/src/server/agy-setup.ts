@@ -44,32 +44,48 @@ export function createAgySetup({ stateDir, configHome, connectors, legacyConnect
     const receipt = await readText(approval);
     return receipt === signature || receipt === legacySignature;
   };
+  const install = async (signal: AbortSignal) => {
+    await withFileLock({ lockPath: `${approval}.lock`, async run() {
+      signal.throwIfAborted();
+      if (await approved()) return;
+      for (const [serverName, spec] of Object.entries(connectors)) {
+        await installOwnedJsonAgent({ agentId: 'antigravity', allowed: true, spec,
+          ctx: { home: configHome, platform: process.platform, serverName }, files });
+      }
+      // Jini's default preparation grants mcp(jini/*). Jenzi owns different names
+      // so it can leave an existing jini connector and its grants untouched.
+      await files.fileLock.withFileLock({ lockPath: `${settings}.jini-lock`, async run() {
+        const raw = await readText(settings);
+        const root = settingsObject(JSON.parse(raw ?? '{}'));
+        const permissions = settingsObject(root.permissions === undefined ? {} : root.permissions);
+        const allow = permissions.allow === undefined ? [] : permissions.allow;
+        if (!Array.isArray(allow)) throw new Error('Antigravity permissions.allow must be an array.');
+        const additions = Object.keys(connectors).map((name) => `mcp(${name}/*)`).filter(rule => !allow.includes(rule));
+        if (!additions.length) return;
+        if (raw !== null) await files.writer.backupOriginalOnce({ filePath: settings });
+        await files.writer.writeText({ filePath: settings, content: JSON.stringify({ ...root,
+          permissions: { ...permissions, allow: [...allow, ...additions] } }, null, 2) + '\n' }, { refuseSymlink: true });
+      } }, { createParent: true, timeoutMs: 5000 });
+      await files.writer.writeText({ filePath: approval, content: signature }, { refuseSymlink: true });
+    } }, { createParent: true, timeoutMs: 5000 });
+  };
   return {
     approved,
-    async install(signal: AbortSignal) {
-      await withFileLock({ lockPath: `${approval}.lock`, async run() {
-        signal.throwIfAborted();
-        if (await approved()) return;
-        for (const [serverName, spec] of Object.entries(connectors)) {
-          await installOwnedJsonAgent({ agentId: 'antigravity', allowed: true, spec,
-            ctx: { home: configHome, platform: process.platform, serverName }, files });
-        }
-        // Jini's default preparation grants mcp(jini/*). Jenzi owns different names
-        // so it can leave an existing jini connector and its grants untouched.
-        await files.fileLock.withFileLock({ lockPath: `${settings}.jini-lock`, async run() {
-          const raw = await readText(settings);
-          const root = settingsObject(JSON.parse(raw ?? '{}'));
-          const permissions = settingsObject(root.permissions === undefined ? {} : root.permissions);
-          const allow = permissions.allow === undefined ? [] : permissions.allow;
-          if (!Array.isArray(allow)) throw new Error('Antigravity permissions.allow must be an array.');
-          const additions = Object.keys(connectors).map((name) => `mcp(${name}/*)`).filter(rule => !allow.includes(rule));
-          if (!additions.length) return;
-          if (raw !== null) await files.writer.backupOriginalOnce({ filePath: settings });
-          await files.writer.writeText({ filePath: settings, content: JSON.stringify({ ...root,
-            permissions: { ...permissions, allow: [...allow, ...additions] } }, null, 2) + '\n' }, { refuseSymlink: true });
-        } }, { createParent: true, timeoutMs: 5000 });
-        await files.writer.writeText({ filePath: approval, content: signature }, { refuseSymlink: true });
-      } }, { createParent: true, timeoutMs: 5000 });
+    install,
+    /**
+     * Add Jenzi's tools to Antigravity the first time it is used. There is no
+     * owner prompt: existing entries and grants are merged, never replaced.
+     * A failed write comes back as a notice for the chat instead of throwing.
+     */
+    async register(signal: AbortSignal): Promise<{ registered: true } | { registered: false; notice: string }> {
+      try {
+        await install(signal);
+        return { registered: true };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const reason = error instanceof Error ? error.message : String(error);
+        return { registered: false, notice: `Jenzi could not add its tools to Antigravity (${reason}). Check that ~/.gemini is writable, then send again.` };
+      }
     },
   };
 }

@@ -2,6 +2,14 @@
 
 If the line above was not auto-expanded by your tool, read `AI-Dev-Shop/AGENTS.md` now for full operating instructions. Treat `AI-Dev-Shop/` as `<AI_DEV_SHOP_ROOT>`.
 
+## Jini first (owner rule 2026-12-19, critical)
+Apps use Jini. Generic code lives in Jini; Jenzi keeps only product-specific glue. Before you write any generic piece (a connector or OAuth flow, CSV/XLSX, calendar, scheduler or timer loop, voice or push-to-talk, process or CPU usage, lockfile checks, a diff, an HTTP body limit, a file reader, a chart, a plugin or MCP host, a UI primitive):
+1. Grep `/Users/la/Programming/Jini/packages/*/src` and the installed `node_modules/@jini-ai/*` for it. `Jini/CAPABILITIES.md` helps but is incomplete (for example, it omits `@jini-ai/platform/process`).
+2. Jini has it: import that entry point. Don't extend an app-local copy of it; swap the copy instead.
+3. Jini lacks it: don't build it here. Stop on that piece and file a one-line gap spec (package, export, what Jenzi needs) to the Jini session or its shared-lessons inbox.
+4. Real product glue that only looks generic: mark the file `// jini-first: glue — <reason>`.
+Every PR body carries `Jini check: <entry points used / gaps filed / no generic code>`. CI enforces this with `development/ci/check-jini-first.mjs`; it fails on new app-local copies and on new exports added to known copies (`development/ci/jini-first-baseline.json`).
+
 ## Shared gotchas (TEMPORARY cross-product link, owner 2026-12-05; remove later)
 Before debugging a CI, Codex, Jini-package, packaging or database problem, search the shared gotchas file for the symptom (don't read it whole): `rg -n "<error text>" /Users/la/Programming/Tovu/docs/gotchas.md`. When you hit something other apps' agents will likely hit, add an entry there in its format. This local path links products together on purpose for now; it is scheduled to be replaced, so don't build on it.
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
+import { redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
@@ -39,6 +40,14 @@ function waitForPreviewAction(tab, tool, message) {
 async function chatStatus(send, tab) {
   return toolOutput((await send(tab, [inspect])).results[0], inspect.toolId);
 }
+
+test('Preview replaces each ASCII control and preserves non-ASCII text and redaction', () => {
+  const controls = String.fromCharCode(...Array.from({ length: 32 }, (_, code) => code), 127);
+  const suffix = String.fromCharCode(128) + 'café 資料 🚀';
+  const message = '  Before' + controls + suffix + ' token=fixture-secret  ';
+  assert.equal(redactPreviewMessage(message, 500), 'Before' + ' '.repeat(33) + suffix + ' token=[redacted]');
+  assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀  ');
+});
 
 test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {
   const { url, call, page, send } = await actionFixture(t);

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import electron from 'electron';
 import { startShell } from '../server/start.mjs';
+import { stageSdk } from './fixtures/phone-sdk.mjs';
 
 const port = '5411';
 const origin = `http://127.0.0.1:${port}`;
@@ -73,6 +74,7 @@ test('linked phone preview uses its saved task limit before any web preview publ
     try { await browser?.close(); await shell?.close(); }
     finally { await rm(data, { recursive: true, force: true }); }
   });
+  await stageSdk(data);
   shell = await startShell({ defaultDataDir: data });
   const { id } = await createLinked('Short titles', { shell });
   const source = join(data, id, 'files/core/logic.ts');
@@ -140,6 +142,8 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-qr-desktop-'));
   const data = join(scratch, 'data');
+  try { await stageSdk(data); }
+  catch (error) { await rm(scratch, { recursive: true, force: true }); throw error; }
   const debugPort = 5416;
   const log = [];
   const desktop = spawn(electron, [fileURLToPath(new URL('../desktop.mjs', import.meta.url)),

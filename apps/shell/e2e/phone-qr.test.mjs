@@ -1,11 +1,12 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { homedir, networkInterfaces, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { followAppLink } from './fixtures/app-link.mjs';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { expoDependencies } from '../server/starter.ts';
+import { stageSdk } from './fixtures/phone-sdk.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -28,6 +29,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
       }
     }
   });
+  const sdk = await stageSdk(data);
   shell = await startShell({ defaultDataDir: data });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const call = async (tool, input) => {
@@ -113,6 +115,9 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await expectStopped(metro(reopened, '/status'));
   await page.close();
 
+  // The standalone half deliberately starts cold after the linked phone has closed.
+  const parked = join(data, 'parked-fixture');
+  await rename(sdk, parked);
   const single = await call('apps.create', { name: 'Standalone', platform: 'expo' });
   // An existing app on a fresh profile can have source but no approved SDK download yet.
   const src = join(data, single.id, 'files', 'src');
@@ -136,10 +141,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   assert.match(blocked.body.error, /approval card/);
   await approval.getByRole('button', { name: 'Cancel' }).click();
   await workspace.close();
-  const sdk = 'sdk-' + expoDependencies.expo;
-  const localSdk = process.env.JENZI_TEST_EXPO_SDK ?? join(homedir(), '.jenzi', 'workspace', 'expo', sdk);
-  await cp(localSdk, join(data, 'expo', sdk), { recursive: true, mode: 2,
-    filter: (path) => dirname(path) !== localSdk || !basename(path).startsWith('build-') });
+  await rename(parked, sdk);
   const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
   await bindShellSession(warmWorkspace.context(), shell);
   await warmWorkspace.goto(shell.url + '/workspace?app=' + single.id);
@@ -170,7 +172,8 @@ async function expectStopped(url) {
 
 
 test('agent shows the QR panel, LAN starts only after the owner clicks Start, agent stop revokes it', { timeout: 155_000 }, async t => {
-  const { url, call, page, send, turn } = await actionFixture(t, { previewListeners: true });
+  const { url, call, page, send, turn, profile } = await actionFixture(t, { previewListeners: true });
+  const sdk = await stageSdk(profile);
   const { id } = await call('apps.create', { name: 'Agent phone QR', platform: 'linked' });
   const route = '/workspace?app=' + id;
   const caller = await page(route);
@@ -190,9 +193,11 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   const status = action('status');
   const stop = action('stop');
   const phoneRoute = route + '&tab=preview&phone=1';
+  const beforeShow = caller.url();
   const { results: [shown], events } = await send(caller, [show, { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } }]);
   assert.deepEqual(toolOutput(shown, show.toolId), { status: 'pending', route: phoneRoute });
-  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'navigate', route: phoneRoute, actor: 'agent' }]);
+  assert.equal(events.filter(({ kind }) => kind === 'window').length, 1);
+  await followAppLink(caller, events, beforeShow, phoneRoute);
   const start = caller.getByRole('button', { name: 'Start phone preview', exact: true });
   await start.waitFor();
   assert.equal(await other.getByRole('button', { name: 'Start phone preview', exact: true }).count(), 0);
@@ -211,9 +216,17 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   });
 
   const unrelated = await call('apps.create', { name: 'Unrelated phone app', platform: 'expo' });
-  const unrelatedTurn = await turn([stop, status], unrelated.id);
-  assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { status: 'stopped' });
-  assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { status: 'sdk-required' });
+  const busy = toolOutput((await turn([status], unrelated.id)).results[0], status.toolId);
+  assert.equal(busy.status, 'busy');
+  assert.equal(busy.holder, 'Agent phone QR');
+  assert.match(busy.message, /stop/i);
+  assert.doesNotMatch(JSON.stringify(busy), /exp:\/\/|sessionId|https?:\/\//);
+  // Simulate an incomplete SDK for the next start without moving files watched by the active Metro process.
+  const marker = join(sdk, '.installed');
+  await rename(marker, marker + '.parked');
+  const unrelatedTurn = await turn([stop, status], unrelated.id).finally(() => rename(marker + '.parked', marker));
+  assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { ...busy, prerequisite: 'sdk-required' });
+  assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { ...busy, prerequisite: 'sdk-required' });
   assert.equal((await fetch(metro(qr, '/status'))).status, 200, 'A different app cannot stop this QR lease');
 
   const stopped = await send(caller, [stop, status]);

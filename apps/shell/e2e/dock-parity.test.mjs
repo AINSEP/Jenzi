@@ -19,7 +19,7 @@ const chosen = join(scratch, 'Chosen folder');
 const launches = join(scratch, 'launches.jsonl');
 const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
-const hint = /PNG, JPEG, GIF or WebP up to 4 MB/;
+const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
 let shell, browser, isolated;
 before(async () => {
@@ -117,8 +117,10 @@ async function until(read, predicate, label, attempts = 100) {
 }
 
 const fixtureAgents = [
-  { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] },
-  { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models: [{ id: 'codex-fixture', label: 'Fixture Codex' }] },
+  { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', supportsSubagents: true,
+    supportsNativeToolAccess: true, models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] },
+  { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', supportsSubagents: false,
+    supportsNativeToolAccess: true, models: [{ id: 'codex-fixture', label: 'Fixture Codex' }] },
 ];
 function stubInventory(page) {
   return page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
@@ -351,7 +353,8 @@ test('attachment limits are only shown on refusal', async (t) => {
   const { page } = await workspace(t);
   await hidden(dock(page).getByText(hint));
   await page.getByTestId('composer-attachment-input').setInputFiles({
-    name: 'too-big.txt', mimeType: 'text/plain', buffer: Buffer.alloc(9000, 65),
+    // Owner 2026-12-16: text and PDFs pass; only binary files the engine cannot read are refused.
+    name: 'archive.zip', mimeType: 'application/zip', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0xff, 0]),
   });
   await visible(dock(page).getByText(hint));
 });
@@ -373,6 +376,22 @@ test('folder picker stages a directory and delivers it with the turn', async (t)
   await writeFile(join(chosen, 'not-a-directory.txt'), 'scratch contents');
   for (const path of ['relative/path', join(chosen, 'not-a-directory.txt'), join(chosen, 'missing')]) {
     assert.equal((await call('folders.validate', { path })).status, 400);
+  }
+});
+
+test('folder validation rejects existing paths with ASCII controls and preserves Unicode names', async () => {
+  const unicode = join(chosen, 'Projet café 資料 🚀');
+  await mkdir(unicode, { recursive: true });
+  const accepted = await call('folders.validate', { path: unicode });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { path: unicode });
+  // These directories exist on the CI filesystem. A missing directory would also be refused.
+  for (const code of [1, 9, 10, 31, 127]) {
+    const path = join(chosen, 'before' + String.fromCharCode(code) + 'after');
+    await mkdir(path, { recursive: true });
+    const refused = await call('folders.validate', { path });
+    assert.equal(refused.status, 400, 'Control code ' + code);
+    assert.deepEqual(await refused.json(), { error: 'Choose an existing folder on this computer.' });
   }
 });
 
@@ -439,6 +458,61 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   const preserved = (await call('chat.list', { appId: id }).then(r => r.json())).find(({ id }) => id === legacyId);
   assert.equal(preserved.title, 'Renamed legacy');
   assert.equal(preserved.messageCount, 2);
+});
+
+test('the scope header creates a second app chat and history restores both after reload', async t => {
+  const { page, id, legacyId } = await workspace(t, { name: 'Garden', messages: [user('Plan'), assistant('Earlier design')] });
+  const scope = dock(page).getByRole('group', { name: 'Chat scope' });
+  await visible(scope.getByText('App: Garden', { exact: true }));
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  await scope.getByRole('button', { name: 'New chat', exact: true }).click();
+  const second = await until(() => active(page), value => value && value !== legacyId, 'Second conversation did not open');
+  await hidden(dock(page).getByText('Earlier design', { exact: true }));
+  const saved = await call('chat.save', { appId: id, id: second, message: user('Second plan') });
+  assert.equal(saved.status, 200);
+  await page.reload();
+  await visible(dock(page).locator('.jini-message-user').getByText('Second plan', { exact: true }));
+  assert.equal(await active(page), second);
+  await openChats(page);
+  await visible(page.getByTestId('conversation-select-' + second));
+  await page.getByTestId('conversation-select-' + legacyId).click();
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  await page.reload();
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  assert.equal(await active(page), legacyId);
+  assert.deepEqual((await call('chat.messages', { appId: id, id: second }).then(r => r.json())).map(row => row.content), ['Second plan']);
+});
+
+test('a scripted file citation opens the exact app and inclusive lines without browsing a file URL', { timeout: 60_000 }, async t => {
+  const { page, id } = await workspace(t);
+  const path = 'web/src/main.jsx';
+  const lines = ["import { createRoot } from 'react-dom/client';", "const title = 'Target';",
+    "const root = createRoot(document.getElementById('root'));", 'root.render(<h1>{title}</h1>);'];
+  const steps = [{ toolId: 'workspace.write_files', input: { files: { [path]: lines.join('\n') } }, target: 'cited-file' }];
+  const links = page.waitForResponse(response => response.request().method() === 'POST' &&
+    response.request().postDataJSON()?.tool === 'chat.file_links');
+  void links.catch(() => {});
+  await send(page, 'Fixture cite workspace lines. Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  const chip = dock(page).getByRole('button', { name: 'main.jsx · lines 2–3', exact: true });
+  await chip.waitFor({ timeout: 25_000 });
+  assert.deepEqual(await (await links).json(), [{ path, start: 2, end: 3 }]);
+  assert.equal(await dock(page).locator('a[href^="file:"]').count(), 0);
+  assert.equal(await dock(page).getByText(/file:\/\//).count(), 0);
+  // The citation must reveal its file even if this pane previously hid its ancestors.
+  await page.getByRole('tab', { name: 'Code', exact: true }).click();
+  const tree = page.getByRole('tree', { name: 'Project files', exact: true });
+  const web = tree.getByRole('treeitem', { name: 'web', exact: true });
+  await web.waitFor();
+  if (await web.getAttribute('aria-expanded') === 'true') await web.click();
+  await visible(tree.getByRole('treeitem', { name: 'web', exact: true, expanded: false }));
+  await chip.click();
+  await page.waitForURL(shell.url + '/workspace?app=' + id + '&tab=code&file=web%2Fsrc%2Fmain.jsx&lines=2-3');
+  const editor = page.getByRole('textbox', { name: 'Editor for ' + path, exact: true });
+  await visible(editor);
+  await visible(tree.getByRole('treeitem', { name: 'main.jsx', selected: true }));
+  assert.equal(await tree.getByRole('treeitem', { selected: true }).getAttribute('title'), path);
+  const selected = await editor.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd));
+  assert.equal(selected, lines.slice(1, 3).join('\n'));
 });
 
 test('dock title uses chat title, twenty characters including ellipsis, with full tooltip', async (t) => {
@@ -536,7 +610,7 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
-test('multi-agent defaults on and the gear toggle changes engine launch policy', async (t) => {
+test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
   const { page, id } = await workspace(t);
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
   await settings.click();
@@ -575,10 +649,13 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
     const end = args.findIndex((arg, index) => index > start && arg.startsWith('-'));
     return args.slice(start + 1, end < 0 ? undefined : end);
   };
-  for (const run of [runs[0], runs[2]]) assert.deepEqual(denied(run), []);
-  assert.deepEqual(denied(runs[1]).sort(), ['Agent', 'Task']);
-  for (const { args } of runs) {
-    assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions', 'The toggle must not reduce other native access');
+  for (const run of runs) {
+    assert.deepEqual(denied(run).sort(), denied(runs[0]).sort());
+    for (const tool of ['Agent', 'Task', 'Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'Skill', 'WebFetch']) {
+      assert.ok(denied(run).includes(tool), tool + ' was restored by the dock preference');
+    }
+    assert.ok(!run.args.includes('bypassPermissions'));
+    assert.ok(run.args.includes('--strict-mcp-config') && run.args.includes('mcp__jini__*'));
   }
 
   for (const runtimeContext of [{ cwd: chosen }, { cwd: chosen, resumeSessionId: randomUUID() }]) {
@@ -589,7 +666,8 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
     assert.deepEqual(on, off);
     for (const option of ['features.multi_agent=false', 'features.collab=false', 'features.shell_tool=false',
       'features.apply_patch_freeform=false', 'sandbox_mode="read-only"']) assert.ok(on.includes(option), option);
-    assert.ok(!on.includes('features.skills=false'));
+    for (const option of ['features.plugins=false', 'features.apps=false', 'features.skill_mcp_dependency_install=false',
+      'skills.include_instructions=false', 'skills.bundled.enabled=false']) assert.ok(on.includes(option), option);
     if (!runtimeContext.resumeSessionId) assert.equal(on[on.indexOf('--add-dir') + 1], chosen);
   }
 });
@@ -633,19 +711,38 @@ test('Jini jump arrows switch direction in a long transcript', async (t) => {
   await visible(up);
 });
 
-test('dock can expand and collapse in the desktop-sized app', async (t) => {
+test('the dock has no expand button; the full-screen chat is its own page', async (t) => {
   const { page } = await workspace(t);
-  const before = await dock(page).boundingBox();
-  const expand = dock(page).getByRole('button', { name: 'Expand assistant panel' });
-  await visible(expand);
-  await expand.click();
-  const collapse = dock(page).getByRole('button', { name: 'Collapse assistant panel' });
-  await visible(collapse);
-  await until(() => dock(page).boundingBox(), ({ width }) => width > before.width, 'Desktop dock did not grow');
-  await screenshot(page, '07-expanded-desktop');
-  await collapse.click();
-  await visible(expand);
-  assert.equal((await dock(page).boundingBox()).width, before.width);
+  assert.equal(await dock(page).getByRole('button', { name: /(Expand|Collapse) assistant panel/ }).count(), 0);
+  const nav = page.getByRole('navigation', { name: 'Jenzi navigation' });
+  await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
+  await nav.getByRole('link', { name: 'Chat', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'Chat', exact: true });
+  await visible(chat);
+  assert.match(new URL(page.url()).pathname, /^\/chat$/);
+  assert.equal(await dock(page).count(), 0, 'the full page replaces the docked panel instead of showing two');
+  await visible(chat.getByPlaceholder('Message Jenzi…'));
+  const [box, view] = [await chat.boundingBox(), page.viewportSize()];
+  assert.ok(box.width > view.width * 0.6, 'The page chat fills the main area, not a 380px column');
+  await screenshot(page, '07-full-page-chat');
+  await visible(chat.getByRole('button', { name: 'Chats', exact: true }));
+  await chat.getByRole('button', { name: 'Back to side panel', exact: true }).click();
+  await visible(dock(page).getByPlaceholder('Message Jenzi…'));
+  assert.equal(await page.getByRole('region', { name: 'Chat', exact: true }).count(), 0);
+  assert.doesNotMatch(new URL(page.url()).pathname, /^\/chat$/);
+});
+
+test('the full-screen chat lists chats from every app', async (t) => {
+  const { page, id } = await workspace(t, { name: 'Chat page app' });
+  const created = await (await call('chat.create', { appId: id })).json();
+  assert.ok(created.id);
+  await call('chat.save', { appId: id, id: created.id, message: { id: randomUUID(), role: 'user', content: 'Plan the garden planner' } });
+  await page.goto(shell.url + '/chat');
+  const chat = page.getByRole('region', { name: 'Chat', exact: true });
+  await visible(chat);
+  await visible(chat.getByRole('group', { name: 'Chat scope' }).getByText('Jenzi', { exact: true }));
+  await chat.getByRole('button', { name: 'Chats', exact: true }).click({ timeout: 3500 });
+  await visible(page.getByTestId('conversation-menu').getByText(/Chat page app · /));
 });
 
 test('workspace breadcrumb renames the app and persists the name', async (t) => {
@@ -710,6 +807,35 @@ async function holdChatResponse(t, page, tool, matches = () => true) {
     },
   };
 }
+
+test('New chat hides the previous reply while opening and cannot carry a stale fragment into the first turn',
+  { timeout: 45_000 }, async t => {
+    const fragment = 'Old Echo Relay marker -rn';
+    const { page, id, legacyId } = await workspace(t, {
+      messages: [user('Old dashboard plan'), assistant(fragment)], setupPage: stubInventory,
+    });
+    const panel = dock(page);
+    const old = panel.getByText(fragment, { exact: true });
+    await visible(old);
+    const pending = await holdChatResponse(t, page, 'chat.create');
+    await panel.getByRole('group', { name: 'Chat scope' }).getByRole('button', { name: 'New chat', exact: true }).click();
+    await pending.arrived;
+    try {
+      await old.waitFor({ state: 'hidden', timeout: 3000 });
+      assert.equal(await panel.getByPlaceholder('Message Jenzi…').isEditable(), false);
+    } finally { await pending.release(); }
+    const second = await until(() => active(page), value => value && value !== legacyId, 'The new chat did not open');
+    assert.equal(await panel.getByPlaceholder('Message Jenzi…').inputValue(), '');
+    const prompt = 'Start the fresh planning session';
+    const request = await send(page, prompt);
+    assert.equal(request.threadId, second);
+    assert.doesNotMatch(request.prompt, /Old Echo Relay|Old dashboard plan/);
+    await visible(panel.getByText('Fixture engine replied.', { exact: true }));
+    assert.equal(await old.count(), 0);
+    const transcript = thread => call('chat.messages', { id: thread, appId: id }).then(response => response.json());
+    assert.deepEqual((await transcript(second)).map(row => row.content), [prompt, 'Fixture engine replied.']);
+    assert.deepEqual((await transcript(legacyId)).map(row => row.content), ['Old dashboard plan', fragment]);
+  });
 
 test('the dock cannot send from the old thread while New chat is pending', { timeout: 30_000 }, async t => {
   const { page } = await workspace(t, { setupPage: stubInventory });

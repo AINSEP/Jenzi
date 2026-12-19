@@ -3,11 +3,13 @@ import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-promp
 import { mobileStoreFixture } from '../app-nav/hooks';
 import { shippingPath } from '../../shared/shell-pages';
 import { invoke, shellWindowId } from '../../shared/api';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 import { PageHeader } from '../../shared/PageHeader';
 import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import { bindPreviewStorage } from '../../shared/preview-storage';
+export { PhoneReportProvider } from '@jenzi/preview/react';
 
 declare global {
   interface Window { jenziPreview?: DesktopPreview }
@@ -17,10 +19,14 @@ export const previewHost: PreviewHost = {
   subscribeChanges(id, viewId, onChange) {
     const nativeWindow = window.jenziPreview && window.location.pathname === livePreviewRoute
       ? new URLSearchParams(window.location.search).get('previewWindow') : undefined;
-    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId,
-      window: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }));
-    source.onmessage = onChange;
-    return () => source.close();
+    let seen: string | undefined;
+    return subscribeWorkspace({ topic: 'preview', id, viewId,
+      windowId: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }, change => {
+      // Joining a different tab replaces the stream, not this preview.
+      if (typeof change !== 'string' || change === seen) return;
+      seen = change;
+      onChange();
+    });
   },
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
   shown: input => invoke('workspace.preview_shown', input),
@@ -33,18 +39,24 @@ export const previewHost: PreviewHost = {
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,
-  async startPhone(id, signal, lastGood) {
+  phoneControl: (input, signal) => invoke('workspace.phone_control', input, signal),
+  androidPhone: (input, signal) => invoke('workspace.android_phone', input, signal),
+  stopPhone: (id, sessionId, signal) => invoke('workspace.phone_control', { id, sessionId, action: 'stop' }, signal),
+  async startPhone(id, signal, lastGood, session, clearSession) {
     const reply = await fetch('/api/tools/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool: phonePreviewOperation, input: { id, lastGood } }), signal,
+      body: JSON.stringify({ tool: phonePreviewOperation, input: { id, lastGood, session, clearSession } }), signal,
     });
     if (!reply.ok) {
       const body = await reply.json();
-      throw Object.assign(new Error(body.error), { lastGoodPhone: body.lastGoodPhone });
+      throw Object.assign(new Error(body.error), { lastGoodPhone: body.lastGoodPhone, busyPhone: body.busyPhone });
     }
     return reply.body!;
   },
   requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
+  startCloudBuild: (id, signal, acknowledged) => invoke('expo.dev_build', { id, acknowledged }, signal),
+  cloudBuildUsage: (id, signal) => invoke('expo.dev_build_usage', { id }, signal),
+  cloudBuildStatus: (id, signal) => invoke('expo.dev_build_status', { id }, signal),
   answerExpoApproval: (id, token, decision, signal) => invoke('workspace.expo_answer', { id, token, decision }, signal),
 };
 

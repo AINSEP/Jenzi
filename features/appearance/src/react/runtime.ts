@@ -2,7 +2,7 @@ import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refr
 import type { AppearancePort } from './ports';
 import {
   accentInk, builtInThemes, defaultAppearance, defaultTheme, fonts, isAccent, isBuiltInTheme, isFont, isMode, splitThemeCss, validateThemeCss,
-  type AppearanceState, type BuiltInThemeId,
+  type AppearanceSettings, type AppearanceState, type BuiltInThemeId,
 } from '../shared/appearance';
 import { composeThemeCss } from '../shared/theme-package';
 import { themePackages } from '../themes';
@@ -135,13 +135,61 @@ export function readAccent() {
   return '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
 }
 
-export function setAppearance(next: AppearanceState, { cache = true } = {}) {
+// The top bar, Appearance page and storage refreshes share a window, even across route changes.
+// Keep their requests in order, including recovery reads after a failed save.
+let tail = Promise.resolve();
+const pending = new Set<Partial<AppearanceSettings>>();
+function enqueue(task: () => Promise<void>) {
+  const result = tail.then(task);
+  tail = result.catch(() => {}); // A failed import must not poison later saves.
+  return result;
+}
+
+function setAppearance(next: AppearanceState, { cache = true } = {}) {
+  // Other windows get only the server snapshot. Locally paint newer picks in click order.
   state = next;
+  for (const patch of pending) state = { ...state, ...patch };
   if (cache) {
     try { localStorage.setItem(cacheKey, JSON.stringify(next)); } catch { /* The look still applies for this session. */ }
   }
-  apply(next);
+  apply(state);
   for (const listener of listeners) listener();
+}
+
+export function updateAppearance(action: () => Promise<AppearanceState>) {
+  return enqueue(async () => setAppearance(await action()));
+}
+
+let cancelAccent: (() => void) | undefined;
+export function changeAppearance(port: Pick<AppearancePort, 'get' | 'set'>, patch: Partial<AppearanceSettings>,
+  report: (error?: unknown) => void, { debounceAccent = false } = {}) {
+  if (patch.accent !== undefined) cancelAccent?.();
+  const pick = { ...patch };
+  pending.add(pick);
+  setAppearance(state, { cache: false });
+  const save = () => enqueue(async () => {
+    try {
+      const saved = await port.set(pick);
+      pending.delete(pick);
+      setAppearance(saved);
+      report();
+    } catch (failure) {
+      pending.delete(pick);
+      report(failure);
+      try { setAppearance(await port.get()); } catch { /* Keep what is shown. */ }
+    }
+  });
+  if (!debounceAccent) {
+    void save();
+    return;
+  }
+  // Paint every drag step but save only the final colour, even after leaving Appearance.
+  const timer = setTimeout(() => { cancelAccent = undefined; void save(); }, 250);
+  cancelAccent = () => {
+    clearTimeout(timer);
+    pending.delete(pick);
+    cancelAccent = undefined;
+  };
 }
 
 export const getAppearance = () => state;
@@ -150,7 +198,7 @@ export function subscribeAppearance(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-export async function reloadAppearance({ cache = true } = {}) {
+async function reloadAppearance({ cache = true } = {}) {
   let legacy: string | null = null;
   try { legacy = localStorage.getItem(legacyModeKey); } catch { /* Storage can be unavailable. */ }
   try {
@@ -169,12 +217,12 @@ export function bootAppearance({ live = true, port }: { live?: boolean; port: ty
   apply(state);
   if (booted || !live) return;
   booted = true;
-  void reloadAppearance();
+  void enqueue(reloadAppearance);
   window.addEventListener('storage', event => {
-    if (event.storageArea === localStorage && event.key === cacheKey) void reloadAppearance({ cache: false });
+    if (event.storageArea === localStorage && event.key === cacheKey) void enqueue(() => reloadAppearance({ cache: false }));
   });
   subscribeToContentRefresh({ listener: scope => {
-    if (!scope || scope.includes('appearance')) void reloadAppearance();
+    if (!scope || scope.includes('appearance')) void enqueue(reloadAppearance);
   } });
 }
 

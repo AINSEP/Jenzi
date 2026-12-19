@@ -12,8 +12,8 @@ export async function prepareRelease({ call, url, page }, id) {
   const metadata = await load();
   assert.ok(metadata.writable, 'Cloudflare publishing is disabled until Jini enforces ownership');
   assert.equal(metadata.connection, undefined, 'Expected a clean release profile');
-  await page.goto(url + '/ship?app=' + id);
-  console.log('In Ship, connect a disposable Cloudflare Pages project. Enter the token only in the owner form.');
+  await page.goto(url + '/secrets?app=' + id);
+  console.log('In app Secrets, save the Cloudflare API token, then connect a disposable Cloudflare Pages project.');
   await page.getByText(/Encrypted connection saved.*revision 1/).waitFor({ timeout: 180_000 });
   const { connection } = await load();
   assert.equal(connection.providerId, target);

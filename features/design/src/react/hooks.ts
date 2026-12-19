@@ -28,7 +28,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const board = hasBoard && appData?.board?.id === boardId ? appData?.board : undefined;
   const empty = appData !== undefined && !list.length;
   const missingBoard = !!boardId && appData !== undefined && !hasBoard;
-  const opening = !!id && !board && !error && (!appData || (boardId ? hasBoard : !!list.length));
+  const opening = !!id && !board && !error && (!appData || hasBoard);
   const pendingScreenId = boardId ? undefined : screenId;
   const screen = board?.screens.find(item => item.id === (screenId ?? selection)) ?? board?.screens[0];
   usePageDetails(route, { appId: id, boardId: board?.id, screenId: screen?.id,
@@ -46,8 +46,10 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     if (signal.aborted) return;
     setData(current => signal.aborted ? current : { id, list: nextList, board: current?.id === id ? current.board : undefined });
     if (!boardId) {
-      // Refreshes after actions do not navigate. The current route owns default selection.
-      if (visit && nextList.length) {
+      // Only the first successful load may select a default, even if the list was empty.
+      const entering = visit?.entering;
+      if (visit) visit.entering = false;
+      if (entering && nextList.length) {
         const { lastBoardId } = await invoke('design.view.read', { id }, signal);
         const next = nextList.find(item => item.id === lastBoardId) ?? nextList[0];
         if (!signal.aborted) replaceRoute(designPath(id, next.id, pendingScreenId));
@@ -316,6 +318,7 @@ function canvasSnapshot(board: DesignBoard, sent: Map<string, Cached>, marks: Ma
 /** Wraps the Jini Excalidraw surface so the page can fit the board and read the editor's scene. */
 function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
   const live: { controller: BoardSceneController | null; scene: readonly BoardSceneElement[] } = { controller: null, scene: [] };
+  let opening = true;
   const Base = excalidrawBoardScene.Surface;
   const Surface: BoardScenePort['Surface'] = props => {
     const { onConnect, onChange } = props;
@@ -326,6 +329,15 @@ function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
     }, [onConnect]);
     return createElement(Base, { ...props, onConnect: connect, onChange: change => {
       live.scene = change.scene;
+      // Jini fits new screens only. References can start left of the origin, so fit an image-only
+      // board once after the editor loads its scene. Never reset the owner's pan or zoom on updates.
+      if (opening && live.controller && change.scene.length) {
+        opening = false;
+        const { x, y, zoom } = change.viewport;
+        if (x === 0 && y === 0 && zoom === 1 && props.initialScene.length && props.initialScene.every(row => row.kind === 'image')) {
+          live.controller.fit({ scene: change.scene });
+        }
+      }
       onScene(change.scene);
       onChange(change);
     } });

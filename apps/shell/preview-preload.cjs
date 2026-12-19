@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('jenziPreview', Object.freeze({
   close: () => ipcRenderer.invoke('jenzi:preview:close'),
   current: () => ipcRenderer.invoke('jenzi:preview:current'),
   returnToJenzi: () => ipcRenderer.invoke('jenzi:preview:return'),
+  capture: (rect) => ipcRenderer.invoke('jenzi:preview:capture', rect),
+  capturePhone: (appId, html, screen) => ipcRenderer.invoke('jenzi:preview:capture-phone', appId, html, screen),
   onClosed(callback) {
     const listener = (_event, appId) => callback(appId);
     ipcRenderer.on('jenzi:preview:closed', listener);

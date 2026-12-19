@@ -1,22 +1,34 @@
-import { ShippingView, type ShippingConnectionsPort } from '@jenzi/shipping/react';
-import { PageHeader } from '../../shared/PageHeader';
+import { ShippingConnections, SourceDownload, type ShippingConnectionsPort } from '@jenzi/shipping/react';
 import { invoke } from '../../shared/api';
-import { ShellToolConfirmation } from './chat';
-import { useShippingPush } from './shipping.hooks';
+import { usePublishedUrls, useSourcePushReceipt } from './shipping.hooks';
 
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort } from '@jenzi/shipping/react';
 
-export function ShippingPage({ id, appName }: { id: string; appName: string }) {
-  const push = useShippingPush(id);
+export function FullSourceDownload({ id }: { id: string }) {
+  return <SourceDownload webOnly={false} download={() => invoke('shipping.download', { id })} />;
+}
+
+export function WorkspacePublication({ id, mobile }: { id: string; mobile: boolean }) {
+  const urls = usePublishedUrls(id);
+  return <div className="workspace-publication">
+    {urls.length > 0 && <span>Published at</span>}
+    {urls.map(url => <a className="text-link" key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
+    {mobile && <FullSourceDownload id={id} />}
+    <SourceDownload webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />
+  </div>;
+}
+
+export function PublishingDestinations({ id, web }: { id: string; web: boolean }) {
+  const { receipt, pagesReceipt } = useSourcePushReceipt(id);
   const connectionPort: ShippingConnectionsPort = {
     listProviders: () => invoke('shipping.providers', { id }),
     listCredentials: () => invoke('shipping.connections', { id }),
-    createCredential: ({ connection }) => invoke('shipping.credential_save', { id, ...connection }),
-    updateCredential: ({ id: credentialId, input }) => invoke('shipping.credential_save', { id, credentialId, ...input.connection }),
+    createCredential: ({ connection }) => invoke('shipping.credential_save', { id, providerId: connection.providerId, repository: connection.repository }),
+    updateCredential: ({ id: credentialId, input: { connection } }) => invoke('shipping.credential_save', {
+      id, credentialId, providerId: connection?.providerId, repository: connection?.repository,
+    }),
   };
-  return <ShippingView id={id} appName={appName} port={connectionPort} backup={push.port} pages={push.pages}
-    cloudflare={push.cloudflare} pagesReceipt={push.pagesReceipt} receipt={push.receipt}
-    header={<PageHeader title="Ship" description="Download or back up your source, publish to GitHub Pages, or review a Cloudflare Pages build." />}
-    download={() => invoke('shipping.download', { id })}
-    confirmation={push.confirmation && <ShellToolConfirmation key={push.confirmation.token} {...push.confirmation} onClose={push.close} />} />;
+  return <ShippingConnections web={web} port={connectionPort} receipt={receipt} pagesReceipt={pagesReceipt}
+    cloudflare={{ connection: signal => invoke('shipping.cloudflare_connection', { id }, signal),
+      save: input => invoke('shipping.cloudflare_save', { id, ...input }) }} />;
 }

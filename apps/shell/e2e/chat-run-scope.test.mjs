@@ -7,7 +7,7 @@ import { createChatHistory } from '@jenzi/chat/server';
 
 test('the shared run lookup for follow, stop and status requires the exact chat scope', async t => {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-run-scope-'));
-  const history = createChatHistory(dir, async () => undefined, {
+  const history = await createChatHistory(dir, async () => undefined, {
     isAppId: value => /^[\w-]+$/.test(value), invalidInput: message => new Error(message),
     object: value => value, string: value => String(value ?? ''),
   });
@@ -27,5 +27,14 @@ test('the shared run lookup for follow, stop and status requires the exact chat 
   });
   await t.test('same app and thread do not substitute for owner', () => {
     assert.equal(history.runs.byId('other-owner', row.runId, scope, thread), undefined);
+  });
+  await t.test('opening the chat restores a failure carried only by the end frame', async () => {
+    const error = 'The engine stopped responding.';
+    history.runs.checkpoint(row.runId, 'end', { status: 'failed', error }, 'failed');
+    const [reply] = await history.dispatch('chat.messages', { appId: scope, id: thread });
+    const notice = reply.events.at(-1);
+    assert.equal(notice.code, 'run_terminal');
+    assert.equal(notice.label, error);
+    assert.match(notice.detail, /try again/i);
   });
 });

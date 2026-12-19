@@ -18,7 +18,7 @@ createRoot(document.getElementById('root')).render(
 `;
 
 export const appFiles: Files = {
-  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: {
+  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: {
     react: '19.3.0', 'react-dom': '19.3.0', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
   }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
@@ -28,7 +28,7 @@ export const appFiles: Files = {
 // Managed Preview compiles this entry directly. Vite is only for standalone development.
 export const vueAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-vue-app', private: true, type: 'module',
-    scripts: { dev: 'vite', build: 'vite build' }, dependencies: { vue: '3.5.43' },
+    scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: { vue: '3.5.43' },
     devDependencies: { vite: shellManifest.dependencies.vite } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vue app</title><div id="root"></div><script type="module" src="/src/main.js"></script></html>\n',
   'src/main.js': `import { createApp, h, ref } from 'vue';
@@ -58,7 +58,7 @@ export const expoDependencies = {
 
 export const expoAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
-    scripts: { start: 'expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+    scripts: { start: 'expo start', test: 'node --test' }, dependencies: expoDependencies }, null, 2) + '\n',
   'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app' } }, null, 2) + '\n',
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
@@ -85,7 +85,7 @@ export type HttpClient = (url: string, options: { method: 'GET' | 'POST'; body?:
 export const appFacesFiles: Files = {
   ...coreChecks,
   'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
-    scripts: { dev: 'vite web', build: 'vite build web' } }, null, 2) + '\n',
+    scripts: { dev: 'vite web', build: 'vite build web', test: 'node --test' } }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["web"]}\n',
   'web/index.html': appFiles['index.html']!,
   'web/src/main.jsx': reactEntry,
@@ -95,11 +95,39 @@ export const appFacesFiles: Files = {
 export const expoFacesFiles: Files = {
   ...coreChecks,
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true,
-    scripts: { start: 'cd mobile && expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+    scripts: { start: 'cd mobile && expo start', test: 'node --test' }, dependencies: expoDependencies }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["mobile"]}\n',
   'mobile/package.json': JSON.stringify({ name: 'jenzi-expo-app-mobile', private: true, main: 'index.js' }, null, 2) + '\n',
   'mobile/app.json': expoAppFiles['app.json']!,
   'mobile/index.js': expoAppFiles['index.js']!,
+};
+
+// Keep the editable example separate from the scaffold used for user- and agent-written screens.
+export const phoneSwitch = '<Switch label="Quiet mode" value={quiet} onValueChange={setQuiet} />';
+export const phoneStarter: Files = {
+  ...expoFacesFiles,
+  'core/ports.ts': corePorts,
+  'core/hooks.ts': `import { useState } from 'react';
+
+export function useQuietMode() {
+  return useState(false);
+}
+`,
+  'mobile/src/App.tsx': `import { Column, Host, Switch, Text } from '@expo/ui';
+import { useQuietMode } from '../../core/hooks';
+
+export default function App() {
+  const [quiet, setQuiet] = useQuietMode();
+  return (
+    <Host style={{ flex: 1, padding: 24 }}>
+      <Column spacing={12}>
+        ${phoneSwitch}
+        <Text>{quiet ? 'Sounds off' : 'Sounds on'}</Text>
+      </Column>
+    </Host>
+  );
+}
+`,
 };
 
 const todoHooks = `import { useState } from 'react';
@@ -168,4 +196,28 @@ ul { padding: 0; list-style: none; }
 li { justify-content: space-between; padding: .5rem 0; border-top: 1px solid #dde6ed; }
 `,
   };
+}
+
+/** Work on the web ZIP copy only. Preserve owner bytes and retain template
+ * material whenever a reference could be computed rather than literal. */
+export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escapedTitle: string; stem: string },
+  { generated, pinnedUi }: { generated: boolean; pinnedUi: boolean }) {
+  const index = Object.hasOwn(files, 'web/index.html') ? 'web/index.html' : 'index.html';
+  if (files[index] === appFiles['index.html']) {
+    files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapedTitle}</title>`);
+  }
+  if (!generated) return;
+  const manifest = JSON.parse(files['package.json']);
+  manifest.name = stem;
+  const source = Object.entries(files).filter(([path]) => path !== 'package.json' && path !== 'jenzi-check.mjs');
+  const dynamic = source.some(([, text]) => /\b(?:import|require)\s*[(.]|\\[ux]/.test(text));
+  if (!dynamic) {
+    const used = (token: string) => source.some(([, text]) => text.includes(token));
+    if (!pinnedUi && !used('@jini-ai/ui')) delete manifest.dependencies['@jini-ai/ui'];
+    const hooks = index === 'web/index.html' ? 'core/hooks.ts' : 'src/hooks.ts';
+    if (files[hooks] === todoHooks && !used('hooks')) delete files[hooks];
+    const styles = index === 'web/index.html' ? 'web/src/styles.css' : 'src/styles.css';
+    if (files[styles] === offlineTodoFiles()['web/src/styles.css'] && !used('styles.css')) delete files[styles];
+  }
+  files['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
 }

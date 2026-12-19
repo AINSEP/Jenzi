@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+name: Fieldnotes opens and loads the shared Board
+---
+- runFlow: ../common/dismiss.yaml
+- extendedWaitUntil:
+    visible: "Fieldnotes"
+    timeout: 60000
+- takeScreenshot: fieldnotes-01-open
+- extendedWaitUntil:
+    visible: "Write the launch brief"
+    timeout: 20000
+- takeScreenshot: fieldnotes-02-board-loaded
+- assertVisible: "1 of 4 complete"

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "github",
+  "version": "0.1.0",
+  "description": "Jenzi guidance for private source backups and public GitHub Pages releases.",
+  "license": "Apache-2.0",
+  "extensions": { "jini": { "id": "jenzi/github", "displayName": "GitHub" } }
+}

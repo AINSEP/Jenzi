@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
+import { createProjects } from '../server/projects.ts';
+import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
@@ -11,6 +15,144 @@ const { actionFixture } = await import('./action-fixture.mjs');
 // under the repo, the way actionFixture requires.
 const fixtureOptions = { previewListeners: true, ...process.env.JENZI_TEST_SCRATCH_ROOT && { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT } };
 const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
+
+test('the linked starter locks the same development-only code checks as the shell', async () => {
+  const shell = await json('../package.json');
+  const linked = await json('../../../examples/linked-task-list/package.json');
+  const lock = await json('../../../examples/linked-task-list/package-lock.json');
+  assert.equal(linked.scripts.check, 'node jenzi-check.mjs');
+  assert.equal(linked.scripts.test, 'node --test');
+  for (const name of ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint']) {
+    const pin = shell.devDependencies[name];
+    assert.match(pin, /^\d+\.\d+\.\d+$/, name);
+    assert.equal(linked.devDependencies[name], pin, name);
+    assert.equal(lock.packages[''].devDependencies[name], pin, name);
+    assert.equal(lock.packages['node_modules/' + name].version, pin, name);
+    assert.equal(linked.dependencies[name], undefined, name);
+    assert.equal(shell.dependencies[name], undefined, name);
+  }
+});
+
+async function budgetFixture(t) {
+  const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
+  const files = join(app, 'files');
+  const signal = new AbortController().signal;
+  let builds = 0;
+  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
+    () => ({
+      isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
+      pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
+      build: async () => { builds++; return { preview: null }; },
+      rememberBuild: async () => ({ artifact: null }),
+    }), () => {});
+  t.after(async () => {
+    try { await projects.close(); }
+    finally { await rm(app, { recursive: true, force: true }); }
+  });
+  await mkdir(join(files, 'core'), { recursive: true });
+  return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
+    update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
+}
+
+test('only the generated root lock has a larger workspace read budget', async t => {
+  const { files, projects, read } = await budgetFixture(t);
+  const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');
+  const path = join(files, 'package-lock.json');
+  await writeFile(path, lock);
+  assert.equal((await read()).files['package-lock.json'], lock);
+  assert.equal((await projects.readSource('fixture')).files['package-lock.json'], lock);
+  await writeFile(path, ' '.repeat(416_001));
+  await assert.rejects(read(), { code: 'too_large', message: /package-lock\.json.*416000-byte/ });
+  await writeFile(path, lock);
+  await writeFile(join(files, 'core/logic.ts'), ' '.repeat(64_001));
+  await assert.rejects(read(), { code: 'too_large', message: /core\/logic\.ts.*64000-byte/ });
+});
+
+test('400 small source files survive a revisioned edit, while a 401st file is refused before preview', async t => {
+  const { files, projects, read, update, builds } = await budgetFixture(t);
+  for (let index = 0; index < 400; index++) await writeFile(join(files, 'core', index + '.ts'), 'export {};');
+  assert.equal(Object.keys((await read()).files).length, 400);
+  const before = await projects.readSource('fixture');
+  assert.equal(Object.keys(before.files).length, 400);
+  const saved = await update(before.revision, { 'core/399.ts': 'export const last = true;' }, true);
+  assert.equal(Object.keys(saved.files).length, 400);
+  assert.notEqual(saved.revision.revisionId, before.revision.revisionId);
+  await assert.rejects(update(before.revision, { 'core/399.ts': 'export {};' }, true), /project changed/i);
+  await assert.rejects(update(saved.revision, { 'core/400.ts': 'export {};' }), /400 files/);
+  assert.equal(builds(), 0);
+  const reread = await projects.readSource('fixture');
+  assert.deepEqual(reread.revision, saved.revision);
+  assert.equal(reread.files['core/399.ts'], 'export const last = true;');
+  assert.equal(Object.hasOwn(reread.files, 'core/400.ts'), false);
+  await writeFile(join(files, 'core/400.ts'), 'export {};');
+  await assert.rejects(read(), /source tree limits/);
+  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+});
+
+test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across raw reads, Jini and saves', async t => {
+  const { files, projects, read, update, builds, signal } = await budgetFixture(t);
+  await writeFile(join(files, 'package-lock.json'), '{}'.padEnd(416_000));
+  const full = '//' + 'é'.repeat(31_999);
+  assert.equal(Buffer.byteLength(full), 64_000);
+  for (let index = 0; index < 46; index++) await writeFile(join(files, 'core', index + '.ts'), full);
+  await writeFile(join(files, 'core/46.ts'), '//'.padEnd(63_997));
+  const tail = 'core/tail.ts';
+  await writeFile(join(files, tail), '//a');
+  const raw = await read();
+  assert.equal(Object.values(raw.files).reduce((total, text) => total + Buffer.byteLength(text), 0), 3_424_000);
+  const before = await projects.readSource('fixture');
+  assert.deepEqual(before.files, raw.files);
+  await assert.rejects(update(before.revision, { [tail]: '//é' }), /3424000 bytes/);
+  await assert.rejects(update(before.revision, { [tail]: '//é' }, true), /3424000 bytes/);
+  // Same total, but a linked source path must never inherit the lockfile's allowance.
+  await assert.rejects(update(before.revision, { 'core/0.ts': full + 'x', [tail]: '//' }), /64000 bytes/);
+  assert.equal(builds(), 0);
+  assert.deepEqual((await projects.readSource('fixture')).revision, before.revision);
+  assert.equal(await readFile(join(files, tail), 'utf8'), '//a');
+  const cwd = await realpath(files);
+  const exact = projects.beginTurn('fixture', before, cwd);
+  exact.observeNativeTool({ type: 'tool_use', id: 'exact', name: 'Bash', input: {} });
+  exact.observeNativeTool({ type: 'tool_result', toolUseId: 'exact', isError: false });
+  assert.equal((await projects.finishTurn('fixture', exact.turnId, signal)).untrackedNativeEdit, undefined);
+  // A temporary overflow at receipt time must remain untracked even when the final read is back in budget.
+  const overflow = projects.beginTurn('fixture', before, cwd);
+  overflow.observeNativeTool({ type: 'tool_use', id: 'overflow', name: 'Bash', input: {} });
+  await writeFile(join(files, tail), '//é');
+  overflow.observeNativeTool({ type: 'tool_result', toolUseId: 'overflow', isError: false });
+  await assert.rejects(read(), /3424000 bytes/);
+  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+  await writeFile(join(files, tail), '//a');
+  const finished = await projects.finishTurn('fixture', overflow.turnId, signal);
+  assert.equal(finished.untrackedNativeEdit, true);
+  assert.deepEqual(finished.changes, []);
+  await assert.rejects(projects.undoTurn('fixture', overflow.turnId, signal), /outside Jenzi's tracking/);
+});
+
+test('an engine edit with no usable receipt still lands as a restorable history entry from the real file changes', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const file = 'core/engine.ts';
+  await writeFile(join(files, file), 'export const v = 1;');
+  const before = await projects.readSource('fixture');
+  const turn = projects.beginTurn('fixture', before, await realpath(files));
+  // The engine reports success without naming a path, then the bytes change on disk.
+  turn.observeNativeTool({ type: 'tool_use', id: 'blind', name: 'apply_patch', input: {} });
+  await writeFile(join(files, file), 'export const v = 2;');
+  turn.observeNativeTool({ type: 'tool_result', toolUseId: 'blind', isError: false });
+  const finished = await projects.finishTurn('fixture', turn.turnId, signal);
+  assert.equal(finished.untrackedNativeEdit, undefined, 'a diffable edit must not be marked untracked');
+  assert.deepEqual(finished.changes, [{ path: file, before: 'export const v = 1;', after: 'export const v = 2;', unverified: true }]);
+  const undone = await projects.undoTurn('fixture', turn.turnId, signal, undefined, paths => paths.includes(file));
+  assert.equal(undone.conflicts.length, 0);
+  assert.equal(await readFile(join(files, file), 'utf8'), 'export const v = 1;');
+});
+
+test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
+  const { files, projects, signal, builds } = await budgetFixture(t);
+  const sources = Object.fromEntries(Array.from({ length: 54 }, (_, index) => ['core/' + index + '.ts', '//'.padEnd(64_000)]));
+  await assert.rejects(projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal), /3424000 bytes/);
+  assert.equal(builds(), 0);
+  assert.deepEqual(await readdir(join(files, 'core')), []);
+});
 
 // Owner 12-10 (option b): one React for Jenzi, its React apps and the phone, pinned to Expo's.
 test('Jenzi, its React starter and the Both starter run the React that Expo pins', async () => {
@@ -66,7 +208,7 @@ function earlierPins(commit) {
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba']) {
+  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100', '2966482']) {
     const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
