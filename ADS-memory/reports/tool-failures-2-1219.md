@@ -32,3 +32,5 @@ Root and layer: Jenzi's code checker classified an expected empty-workspace stat
 - `tsrs -p tsconfig.json --noEmit` passed in `apps/shell`. Scoped `oxlint` passed on all four changed shell source and E2E files.
 - Both regressions were written before product edits. The prior behavior was established by source inspection. No red CI run was captured because the PR stayed draft through implementation and local tests were prohibited. Green verification is tracked on [PR #28](https://github.com/AINSEP/Jenzi/pull/28).
 - The published Jini packages were available through the frozen lockfile. Both failures are in Jenzi's tool and scaffold behavior. No Jini gap was identified.
+
+The first run on the report commit [skipped every job](https://github.com/AINSEP/Jenzi/actions/runs/50522361868). This report update was pushed after GitHub confirmed that the PR was ready for review, to trigger a fresh run.
