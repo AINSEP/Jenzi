@@ -35,3 +35,17 @@ Root (app layer) — The dependency installer treated the desktop's inherited PA
 ## Jini gaps
 
 None for this failure mode. The installed `@jini-ai/platform@0.7.12` exports `wellKnownUserToolchainBins` from `@jini-ai/platform/toolchain`. Both callers reuse it and keep the child environment allowlist.
+
+## PR #29 CI follow-up
+
+Done in `b943675`. In run `50522424152`, shard `test (1)` failed both Expo and React reviewed-test cases during fixture setup with `command -v npm` exiting 127.
+
+1. Both cases stopped before approval because `npmOutsidePath` called `recordNpm` to prepare the real npm wrapper.
+2. The lookup inherited the active test process PATH, so `/bin/sh` could not find npm. In this environment the shell returns 127 with no output for a missing `command -v` lookup.
+3. Each case first calls `actionFixture` with `sandbox: true`. That case's `sandboxShell` replaces PATH with the discovery bin, `/usr/bin`, and `/bin`. The discovery bin contains Node but no npm. The later desktop-only PATH is applied in the approval callback and had not been set when setup failed.
+4. The shard's Node 24 setup succeeded and puts its Node distribution, which includes npm, on the runner PATH. The per-file runner removes only `/opt/codex/bin`. An earlier test's desktop PATH is also ruled out by the `npmOutsidePath` finally block and the action fixture's teardown, which restores the runner environment.
+5. The test fixture used the same mutable PATH for locating the runner tool and for simulating desktop application discovery, even though these lookups have different requirements.
+
+Root (Jenzi test fixture layer) — The real npm lookup inherited the active shell sandbox's PATH. The fixture now captures the runner PATH at module load and passes it only to the host lookup. The approval callback still applies the isolated desktop PATH, and the assertions still require the reviewed test's marker and a recorded npm invocation from the user toolchain.
+
+Shell `tsrs -p tsconfig.json --noEmit` and oxlint on `e2e/package-registry-fixture.mjs` both exited 0. Test count is unchanged at 5 in the reviewed-test suite and 12 across the two suites covered by this report. No local tests ran.
