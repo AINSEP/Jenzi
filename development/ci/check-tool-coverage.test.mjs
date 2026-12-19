@@ -115,7 +115,8 @@ test('a failed shard still uploads mandatory fixture evidence and runs the stric
   assert.match(upload, /if-no-files-found: error/);
   const gate = workflow.slice(workflow.indexOf('  tool-coverage:'));
   assert.match(gate, /needs: test/);
-  assert.match(gate, /if: "!cancelled\(\)"/);
+  // Runs after a failed shard (not on cancel) and, per CI waste rule 2, skips draft PRs.
+  assert.match(gate, /^    if: "!cancelled\(\) && github\.event\.pull_request\.draft != true"$/m);
   assert.match(gate, /pattern: 'fixture-tools-\*', path: \.ci/);
   assert.match(gate, /^      - run: node development\/ci\/check-tool-coverage\.mjs \.ci 4$/m);
   assert.doesNotMatch(gate, /continue-on-error/);
