@@ -7,7 +7,7 @@ Jenzi `8ea6310438f1b4f8c389da00e3869c0b15b4bd4a`, Node 24.22.3, pnpm 9.0.0. The 
 | Workspace area | Build | tsc | tsrs | Root Vitest pass / fail / skip | Suite load errors |
 | --- | --- | --- | --- | ---: | ---: |
 | `jenzi` | No script | No config | No config | — | 0 |
-| `@jenzi/shell` | No script | Fail (features/store-publishing/src/server/index.ts(79,41): error TS2345: Argument of type '{ requestId: string; plan: unknown; }' is not assignable to parameter of type '{ plan: Plan; requestId: string; }'.) | Fail (features/store-publishing/src/server/index.ts(79,41): error TS2345: Argument of type '{ requestId: string; plan: unknown; }' is not assignable to parameter of type '{ plan: Plan; requestId: string; }'.) | 136 / 3 / 0 | 0 |
+| `@jenzi/shell` | No script | Fail (features/store-publishing/src/server/index.ts(79,41): error TS2345: Argument of type '{ requestId: string; plan: unknown; }' is not assignable to parameter of type '{ plan: Plan; requestId: string; }'.) | Fail (features/store-publishing/src/server/index.ts(79,41): error TS2345: Argument of type '{ requestId: string; plan: unknown; }' is not assignable to parameter of type '{ plan: Plan; requestId: string; }'.) | 138 / 1 / 0 | 0 |
 | `@jenzi/agent-plugins` | No script | Pass | Pass | 73 / 0 / 0 | 0 |
 | `@jenzi/ai-providers` | No script | No config | No config | — | 0 |
 | `@jenzi/app-backend` | No script | Pass | Fail (features/app-backend/src/react/index.tsx(8,8): error TS2882: Cannot find module or type declarations for side-effect import of './owner.css'.) | — | 0 |
@@ -18,7 +18,7 @@ Jenzi `8ea6310438f1b4f8c389da00e3869c0b15b4bd4a`, Node 24.22.3, pnpm 9.0.0. The 
 | `@jenzi/integrations` | No script | Pass | Pass | 1 / 0 / 0 | 0 |
 | `@jenzi/observability` | No script | No config | No config | — | 0 |
 | `@jenzi/plugins` | No script | Pass | Pass | 43 / 0 / 0 | 0 |
-| `@jenzi/preview` | No script | No config | No config | 109 / 1 / 0 | 0 |
+| `@jenzi/preview` | No script | No config | No config | 110 / 0 / 0 | 0 |
 | `@jenzi/secrets` | No script | No config | No config | 5 / 0 / 0 | 0 |
 | `@jenzi/settings` | No script | No config | No config | — | 0 |
 | `@jenzi/shipping` | No script | No config | No config | 12 / 0 / 0 | 0 |
@@ -29,19 +29,67 @@ Jenzi `8ea6310438f1b4f8c389da00e3869c0b15b4bd4a`, Node 24.22.3, pnpm 9.0.0. The 
 | `@jenzi/trash` | No script | No config | No config | — | 0 |
 | `@jenzi/voice-input` | No script | No config | No config | — | 0 |
 
-Root Vitest total: 440 passed, 4 failed, 0 skipped, 0 suite load errors.
+Root Vitest total: 443 passed, 1 failed, 0 skipped, 0 suite load errors.
 
 - `apps/shell/__tests__/expo-import-guard.test.ts` · move-feature accepts every import Expo supports lets a phone screen import every package in Expo's SDK list and their sub-paths · Error: Could not read Expo's bundledNativeModules.json. https://cdn.jsdelivr.net/npm/expo@58.1.1/bundledNativeModules.json: fetch failed; https://unpkg.com/expo@58.1.1/bundledNativeModules.json: fetch failed
-- `apps/shell/__tests__/required-guides-live.test.ts` · reads the guides once per platform and keeps the how-jenzi-works excerpt, not the whole guide · Error: Test timed out in 60000ms.
-- `apps/shell/__tests__/required-guides-live.test.ts` · loads a guide whose content and version differ from the version Jenzi was written against · Error: Test timed out in 60000ms.
-- `features/preview/__tests__/phone-metro.test.ts` · resolves Expo Go packages to one SDK copy from either importer (faces) · Error: Test timed out in 5000ms.
 
-The Expo CDN failure is environment-blocked. The three unit timeouts are being retested with the browser shards stopped. The five Node-native files reported zero Vitest tests under the root command. They ran independently with Node alongside the CI tool checks, giving 20 passed, 0 failed and 0 skipped, including 9 tests from the five workspace files.
+### Baseline V8 coverage
+
+The root test run used Vitest 2.1.9 with V8 coverage over shell and feature JS/TS source, including unimported files, under the native Vitest instrumentation rules. Node-native suites and the incomplete browser shard runs contribute no coverage to this table.
+
+| Coverage area | Line % | Branch % | Function % |
+| --- | ---: | ---: | ---: |
+| All instrumented files | 17.61 | 73.39 | 49.54 |
+| apps/shell | 7.84 | 67.35 | 34.01 |
+| features/agent-plugins | 64.33 | 80.26 | 79.57 |
+| features/ai-providers | 0.00 | 0.00 | 0.00 |
+| features/app-backend | 0.00 | 8.33 | 8.33 |
+| features/appearance | 0.00 | 15.38 | 15.38 |
+| features/apps | 40.74 | 77.53 | 51.52 |
+| features/chat | 13.37 | 83.88 | 41.03 |
+| features/design | 24.55 | 61.84 | 46.84 |
+| features/integrations | 5.58 | 27.27 | 41.67 |
+| features/observability | 33.06 | 90.77 | 38.46 |
+| features/plugins | 71.74 | 86.56 | 86.87 |
+| features/preview | 36.27 | 76.48 | 53.65 |
+| features/secrets | 49.02 | 84.24 | 76.92 |
+| features/settings | 0.00 | 25.00 | 25.00 |
+| features/shipping | 38.34 | 60.18 | 49.45 |
+| features/sidebar-links | 0.00 | 50.00 | 50.00 |
+| features/skills | 0.00 | 14.29 | 14.29 |
+| features/store-publishing | 39.13 | 58.18 | 52.38 |
+| features/terminal | 0.00 | 20.00 | 20.00 |
+| features/trash | 0.00 | 20.00 | 20.00 |
+| features/voice-input | 0.00 | 33.33 | 33.33 |
+
+### 20 files with the most uncovered lines
+
+- 1339 · `apps/shell/server/api.ts`
+- 766 · `apps/shell/server/project-tools.ts`
+- 666 · `features/chat/src/react/hooks.ts`
+- 607 · `features/chat/src/server/agent.ts`
+- 583 · `apps/shell/server/projects.ts`
+- 406 · `features/design/src/react/hooks.ts`
+- 390 · `apps/shell/e2e/desktop-walk.ci.mjs`
+- 333 · `features/chat/src/react/index.tsx`
+- 326 · `apps/shell/src/features/workspace/hooks.ts`
+- 322 · `features/preview/src/server/linked.ts`
+- 315 · `features/design/src/server/tools.ts`
+- 287 · `apps/shell/desktop.mjs`
+- 283 · `features/appearance/src/server/appearance.ts`
+- 276 · `features/preview/src/server/expo-cache.ts`
+- 269 · `features/appearance/src/react/hooks.ts`
+- 264 · `apps/shell/server/turn-changes.ts`
+- 262 · `features/chat/src/server/chat-history.ts`
+- 253 · `apps/shell/server/project-tool-policy.ts`
+- 242 · `features/preview/src/react/hooks.ts`
+- 233 · `apps/shell/e2e/fixtures/claude.mjs`
+
+The Expo CDN failure is environment-blocked. The first root run had 440 passes and four failures. All three timeouts passed on the repeat with the browser shards stopped. The representative baseline is 443 passed, 0 application failures, 0 skipped and 1 environment-blocked. The five Node-native files reported zero Vitest tests under the root command. They ran independently with Node alongside the CI tool checks, giving 20 passed, 0 failed and 0 skipped, including 9 tests from the five workspace files.
 
 - Standalone plugins command · 0 passed, 0 failed assertions, 0 skipped; suite discovery failed with `No test files found`. The root command registered 43 passing tests for that package.
 - Linked starter · locked install, code checks and core/web/mobile tsrs passed. The installed Expo 58.1.1 catalog matched the checked-in Expo catalog byte for byte. The separate contrast browser test was environment-blocked. Native Electron and real Expo launch checks are reserved for CI under the overnight rules.
 - Oxlint · 14 warnings and zero errors. Boundary check passed with 9 reviewed findings.
-- Baseline V8 line, branch and function coverage and the 20 most uncovered files · collection in progress.
 
 ### Baseline CI harness and browser shard limits
 
