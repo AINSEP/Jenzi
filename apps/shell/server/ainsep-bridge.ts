@@ -10,6 +10,13 @@ type ScopeFor = (input: { runId: string }) => { ainsep?: ReturnType<typeof ainse
 const unknownBrowserTool = () => jsonErrorResponse({ error: {
   code: 'UNKNOWN_TOOL', message: 'This tool is not available in the selected browser. Search for the available browser tools.',
 } });
+// Keep explicit browser requests discoverable even when the two catalogs use different IDF weights.
+const browserSearchAliases = new Map([
+  ['google', 'ainsep.browser_open'],
+  ['web search', 'ainsep.browser_open'],
+  ['open the link', 'ainsep.browser_open'],
+  ['screenshot tab', 'ainsep.browser_snapshot'],
+]);
 const browserId = (id: unknown): id is string => typeof id === 'string' && id.startsWith(browserNamespace);
 
 /** Overlay AINSEP's run-local descriptors on Jini's immutable tool view. The
@@ -38,13 +45,16 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
       const base = await route.handler(args);
       if (!base.ok) return base;
       const { hits } = await base.json() as { hits: ToolCatalogSearchHit[] };
+      const params = new URL(args.request.url).searchParams;
+      const alias = browserSearchAliases.get(params.get('q')?.trim().toLowerCase() ?? '');
       const browserResponse = await search.handler(args);
-      if (browserResponse.ok) {
-        const browser = await browserResponse.json() as { hits: ToolCatalogSearchHit[] };
-        hits.push(...browser.hits);
-      }
-      const limit = Math.min(25, Number(new URL(args.request.url).searchParams.get('limit') ?? 10));
-      return Response.json({ hits: hits.filter(hit => !isBrowserGate(hit.id)).sort((a, b) => b.score - a.score).slice(0, limit) });
+      const browser = browserResponse.ok ? await browserResponse.json() as { hits: ToolCatalogSearchHit[] } : { hits: [] };
+      const preferred = browser.hits.find(hit => hit.id === alias);
+      const ranked = [...hits, ...browser.hits].filter(hit => !isBrowserGate(hit.id) && hit !== preferred)
+        .sort((a, b) => b.score - a.score);
+      if (preferred) ranked.unshift(preferred);
+      const limit = Math.min(25, Number(params.get('limit') ?? 10));
+      return Response.json({ hits: ranked.slice(0, limit) });
     } };
   }
   if (route.path !== '/api/delegated-tool-calls') return route;
