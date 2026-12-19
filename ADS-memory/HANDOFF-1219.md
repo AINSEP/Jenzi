@@ -25,3 +25,8 @@
 3. Fix the bugs.
 4. jini-98 republishes @jini-ai; then bump.
 5. AI tests.
+
+## ~14:40 state
+- Phase 1 done: #32 #35 #36 #37 merged (admin), #26 eval->main merged bae6818f. #38/#39 closed.
+- VF (Sol, thread 6b2702ef, PR #40 -> main): verify numbers then Jenzi-side fixes. Jini-missing reds = report, not copy. 6 Jini-blocked swaps wait for jini-98 publish ping.
+- Savant audit (Astra one-off, owner OK; thread 6b270576): #4 + #8 -> ADS-memory/reports/savant-audit/jenzi.md, draft PR. When it lands: launch Sol fix jobs listed in its "Sol fix jobs" section.
