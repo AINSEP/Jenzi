@@ -14,5 +14,5 @@
     }
   },
   "include": ["src", "server", "composition/desktop", "desktop.mjs"],
-  "exclude": ["server/assets/vue/vue.runtime.esm-browser.prod.js"]
+  "exclude": ["assets/vue"]
 }
