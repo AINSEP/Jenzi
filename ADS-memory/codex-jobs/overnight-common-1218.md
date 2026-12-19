@@ -1,5 +1,5 @@
 # Common rules for the 12-18 overnight Codex jobs (owner via jini-e6)
-- Repo /Users/la/Programming/Jenzi, branch `jenzi/real-ai-evals-1211`. `git pull --ff-only` first. No worktrees, no PRs, never force-push.
+- Repo /Users/la/Programming/Jenzi, branch `jenzi/real-ai-evals-1211`. `git pull --ff-only` first. No worktrees, never force-push. Cloud jobs: work on your own branch, open a **draft** PR into `jenzi/real-ai-evals-1211`, push each unit, run `gh pr ready` when done, merge once CI is green (CI waste rules: docs/ci-waste-rules.md).
 - **NEVER run tsc, `npx tsc`, any typecheck script, `pnpm -r build`, turbo build, or a build that calls tsc. A hook blocks them.** Only `pnpm exec tsrs -p tsconfig.json --noEmit` inside ONE package dir, and scoped `pnpm exec oxlint`.
 - **Run no tests at all locally** (no vitest, node --test, evals). Write the tests; CI runs them after the push.
 - Follow ADS-memory/codex-jobs/RULES-every-job.md. Complexity at most 10 per function. React state lives in the feature's hooks.ts. Reuse Jini first (/Users/la/Programming/Jini/CAPABILITIES.md, installed node_modules/.pnpm/@jini-ai+*). Never write in /Users/la/Programming/Jini.
