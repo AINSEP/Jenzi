@@ -45,6 +45,27 @@ async function probe(tab, url, result) {
   await app.getByText(result, { exact: true }).waitFor({ timeout: 10_000 });
 }
 
+function waitForPreviewTool(tab, id, toolId, matches = () => true) {
+  return tab.waitForResponse(response => {
+    if (!response.ok() || !response.url().endsWith('/api/tools/call')) return false;
+    const { tool, input } = response.request().postDataJSON();
+    return tool === toolId && input.id === id && matches(response, input);
+  }, { timeout: 18_000 });
+}
+
+async function refresh(tab, id) {
+  const refreshed = waitForPreviewTool(tab, id, 'workspace.refresh_preview').then(response => response.json());
+  const offered = waitForPreviewTool(tab, id, 'workspace.preview', async response => {
+    const [build, view] = await Promise.all([refreshed, response.json()]);
+    return Boolean(build.artifact && view.artifact?.key === build.artifact.key);
+  }).then(response => response.json());
+  // Starting or stopping the room also publishes a view, which can be shown
+  // before the forced refresh replaces its iframe.
+  const shown = waitForPreviewTool(tab, id, 'workspace.preview_shown', async (_, input) =>
+    input.visible && input.leaseVersion === (await offered).leaseVersion);
+  await Promise.all([refreshed, offered, shown, tab.getByRole('button', { name: 'Refresh preview', exact: true }).click()]);
+}
+
 for (const platform of ['react', 'linked']) {
   test(platform + ' Preview allows only its active room server and revokes that origin on Stop', { timeout: 140_000 }, async t => {
     useFixturePorts(t, '5760-5769');
@@ -72,22 +93,14 @@ for (const platform of ['react', 'linked']) {
     assert.equal(endpoint.hostname, '127.0.0.1');
     assert.notEqual(endpoint.port, String(otherPort.address().port));
     // Refresh through the real Preview path, without restarting the room.
-    const refresh = () => Promise.all([
-      tab.waitForResponse(response => {
-        if (!response.ok() || !response.url().endsWith('/api/tools/call')) return false;
-        const { tool, input } = response.request().postDataJSON();
-        return tool === 'workspace.preview_shown' && input.id === id && input.visible;
-      }, { timeout: 18_000 }),
-      tab.getByRole('button', { name: 'Refresh preview', exact: true }).click(),
-    ]);
-    await refresh();
+    await refresh(tab, id);
     await probe(tab, opened.url, 'Room joined');
     await probe(tab, trap, 'Blocked by CSP');
     const foreign = await fx.sibling(tab, route(await room(fx, 'react')));
     await probe(foreign, opened.url, 'Blocked by CSP');
     await foreign.close();
     await manage({ action: 'stop', sessionId: opened.sessionId });
-    await refresh();
+    await refresh(tab, id);
     await probe(tab, opened.url, 'Blocked by CSP');
     assert.equal(hits, 0);
   });
