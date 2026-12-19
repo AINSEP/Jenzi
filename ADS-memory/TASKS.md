@@ -729,3 +729,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (12-19) After job R2 finishes on PR #32: a swap job branching from jenzi/cloud-jini-bump-0730-1219 for the parts in 0.7.30: #159 opaque-origin (apps/shell/server/local-access.ts, skipped 12-18), #160 log sink, #183. NOT #158 launchChild or #162 (still open in Jini; jini-98 correction 12-19).
 
 - 12-19 night: 0.7.31 bump job R3 (thread 6b26f429) on PR #32 folds in #18/#27-#31/#33. NEXT after it is green: swaps from Jini #209 (A), #210 (B), #213 (C), #251, plus the 2 audit swaps (dependencies.ts verifyPackageLock, engine-liveness to platform/process listProcessUsage). Then coverage-1219.md and the AI tests in parallel.
+- When PR #32 (0.7.31 bump) merges: update the handoff (TASKS.md + session notes), then send jini-98 "ready to compact" (owner order, to save credits).
