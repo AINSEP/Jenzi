@@ -37,6 +37,14 @@ function verifyTools(item, runs) {
   }
 }
 
+async function verifyOutcome(item, { call, page }) {
+  if (item.appName) assert.equal((await call('apps.list', {}))[0]?.name, item.appName);
+  if (item.heading) {
+    await page.frameLocator('iframe[title="React app preview"]')
+      .getByRole('heading', { name: item.heading, exact: true }).waitFor();
+  }
+}
+
 async function runCase({ profile, browser, item, result, run, seconds, engine }) {
   const page = await browser.browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
   const trace = openTrace(run.trace, run.scenario);
@@ -50,6 +58,7 @@ async function runCase({ profile, browser, item, result, run, seconds, engine })
       exercise({ ...profile, page, item, result, engine, agents, seconds, trace }),
     ]), (item.turns.length * seconds + 480) * 1000, 'Eval case');
     verifyTools(item, trace.since(mark).runs);
+    await verifyOutcome(item, { call: profile.call, page });
   } finally {
     try {
       await bounded(() => page.context().close(), 20_000, 'Case browser context shutdown');
