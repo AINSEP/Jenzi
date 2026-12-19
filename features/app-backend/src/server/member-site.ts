@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes } from 'node:crypto';
 import { parse, serialize } from 'cookie';
 import type { RateLimiter } from '@jini-ai/core/contracts/server';
+import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import { memberAccess } from './auth.ts';
 import { bindEntries } from './entries.ts';
 import type { openAppStore } from './store.ts';
@@ -53,13 +54,12 @@ export async function serveMembers(host: MemberHost, workspaceId: string, store:
     if (method === 'POST' && url === '/signin') {
       if (headers.origin !== appUrl || headers['content-type'] !== 'application/x-www-form-urlencoded') return res.writeHead(403).end();
       if (!(await host.limiter.check({ key: 'member:' + workspaceId })).allowed) return res.writeHead(429).end();
-      const chunks: Buffer[] = [];
-      let bytes = 0;
-      for await (const chunk of req) {
-        if ((bytes += chunk.length) > 8192) return res.writeHead(413).end();
-        chunks.push(chunk);
+      const body = await readBoundedBody({ incoming: req }, { maxBytes: 8192 });
+      if (!body.ok) {
+        if (body.reason === 'too-large') return res.writeHead(413, { Connection: 'close' }).end();
+        return res.destroy();
       }
-      const form = new URLSearchParams(Buffer.concat(chunks).toString());
+      const form = new URLSearchParams(Buffer.from(body.bytes).toString('utf8'));
       const session = await auth.signIn(form.get('email') ?? '', form.get('password') ?? '');
       if (!session) return res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Invalid email or password.');
       return res.writeHead(303, { Location: '/', 'Set-Cookie': serialize(cookie, session.token,
