@@ -562,6 +562,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return result;
     }
     if (tool === 'observability.status') return observability.status();
+    if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
       return inspectChat({ apps, readWorkspace: projects.readWorkspace, recentRuns }, tool, args, () => scope.workspace?.id, signal);
     }
