@@ -8,7 +8,7 @@ import {
   builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
   type AppearanceSettings, type AppearanceState, type ColorMode, type ImportedTheme,
 } from '../shared/appearance.ts';
-import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, defaultThemeFontBytes, themeFontLimitMessage, maxPackageFonts, toBase64 } from '../shared/theme-package.ts';
+import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, defaultThemeFontBytes, themeFontLimitMessage, maxPackageFontBytes, maxPackageFonts, maxPackageTotalFontBytes, toBase64 } from '../shared/theme-package.ts';
 
 const themeFile = ({ id, file }: { id: string; file: string }) => readFile(new URL(`../themes/${id}/${file}`, import.meta.url), 'utf8');
 
@@ -20,7 +20,7 @@ function configuredBudget(value: string | undefined, fallback: number, ceiling: 
 }
 
 export function themeFontBudget(value = process.env.JENZI_THEME_FONT_BYTES) {
-  return configuredBudget(value, defaultThemeFontBytes, 8_000_000);
+  return configuredBudget(value, defaultThemeFontBytes, maxPackageTotalFontBytes);
 }
 const hasCode = ({ error, code }: { error: unknown; code: string }) => (error as NodeJS.ErrnoException)?.code === code;
 const entryInfo = (path: string) => lstat(path).catch((error: unknown) => {
@@ -37,6 +37,7 @@ function decodeThemeFont({ path, data, remaining, fontLimit }: { path: string; d
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   const size = Math.floor((data.length - padding) * 3 / 4);
   if (size > remaining) fail(fontLimit);
+  if (size > maxPackageFontBytes) fail('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
   try { return { data: fromBase64(data), size }; }
   catch { return fail(path + ' is not a readable font file.'); }
 }
@@ -61,7 +62,7 @@ function readImportedThemes(input: Stored['imported'] | undefined): ImportedThem
 
 function cleanStoredFonts(fonts: ImportedTheme['fonts']) {
   if (!Array.isArray(fonts)) return [];
-  return fonts.filter(font => /^\d{1,2}\.woff2$/.test(font?.file) && isThemeFont({ ...font, file: 'fonts/' + font.file }))
+  return fonts.filter(font => /^\d{1,3}\.woff2$/.test(font?.file) && isThemeFont({ ...font, file: 'fonts/' + font.file }))
     .slice(0, maxPackageFonts).map(({ family, weight, style, file }) => ({ family, weight, style, file }));
 }
 
@@ -80,6 +81,7 @@ async function readExpectedFont({ handle, expected, remaining, file, fontLimit }
   const info = await handle.stat();
   if (!info.isFile() || info.ino !== expected.ino || info.dev !== expected.dev) fail('Appearance font storage changed while reading the font.');
   if (info.size > remaining) fail(fontLimit);
+  if (info.size > maxPackageFontBytes) fail('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
   // Read at most one byte past the checked size, so a concurrent edit cannot exceed the cap.
   const data = new Uint8Array(info.size + 1);
   let read = 0;

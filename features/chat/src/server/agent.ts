@@ -295,15 +295,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           return { ...view, release: () => { extensionApprovalsByRun.delete(runId); } };
         },
         reviewFederatedApproval: ({ runId, tool }) => extensionApprovalsByRun.get(runId)?.get(tool.id),
-        catalogFor: ({ runId, scope, registry }) => {
-          const allowed = new Set<string>(scopedTools(scope).map(({ tool }) => tool));
-          if (!scope?.readOnlyLobby) {
-            for (const id of extensionApprovalsByRun.get(runId)?.keys() ?? []) allowed.add(id);
-            for (const id of browserPorts.gateIds) allowed.add(id);
-            if (!scope?.workspace) allowed.add('tool_gaps_list');
-          }
-          return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
-        },
         executorOptions: { failureReporting: tracing && { reporter }, delegate: { onConfirm: async ({ run, tool, input }) => {
           const scope = runScope?.({ runId: run.id });
           const card = scope?.onConfirm && await toolPorts.confirmation(tool.id, input, AbortSignal.timeout(10_000));
@@ -678,10 +669,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
     const registry = createToolRegistry({});
     scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
-    const allowed = new Set(scopedTools(scope).map(({ tool }) => tool));
-    // Same scoped registrations and policy as the CLI bridge. No native CLI or browser capabilities.
     for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
-      if (allowed.has(registration.descriptor.id)) registry.register(registration);
+      registry.register(registration);
     }
     const executor = createToolExecutor({ registry }, {
       failureReporting: tracing && { reporter: {
@@ -699,7 +688,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
       descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
-      admit: (toolId: string) => !signal.aborted && (skillIds.has(toolId) ? installed!.admits(toolId) : registry.has({ toolId })),
       execute: ((toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
         .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal })) satisfies HostedTurn['execute'],
     };

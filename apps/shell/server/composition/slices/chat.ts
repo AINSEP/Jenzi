@@ -10,7 +10,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
-import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from '../../ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
@@ -34,8 +34,9 @@ type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
 
-export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
+export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
+  toolCallJsonMaxBytes: number;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }): Promise<{ agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments }> {
@@ -60,8 +61,8 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
-      { knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
-    browser: { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
+      { toolCallJsonMaxBytes, knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
+    browser: { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations },
     tools: {
       catalogForScope: projects.engineToolCatalog,
       registrations: projects.registrations,
@@ -69,10 +70,9 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,
       finishTurn: projects.finishTurn, appEntriesAvailable: projects.appEntriesAvailable },
-    runHostedTurn: ({ descriptors, admit, execute, ...turn }) => {
-      const caller = { admit, execute };
+    runHostedTurn: ({ descriptors, execute, ...turn }) => {
+      const caller = { execute };
       const surface = bindCommands<typeof caller>(descriptors, {
-        admit: ({ toolId, context }) => context.admit(toolId),
         async dispatch({ toolId, input }, context) {
           const result = await context.execute(toolId, input);
           if (result.status === 'confirmation-denied') {

@@ -20,7 +20,9 @@ import { integrationToolCatalog } from './composition/slices/integrations.ts';
 import { designCapabilities } from './composition/slices/trash.ts';
 import { androidPhoneCapability } from './android-phone.ts';
 
-export class BadRequest extends Error {}
+import { BadRequest } from './bad-request.ts';
+
+export { BadRequest } from './bad-request.ts';
 
 export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new BadRequest('Expected an object.');
@@ -204,7 +206,7 @@ const capabilities = {
       'Import and activate a portable design system package or token-only CSS layer for this Jenzi install.\n' +
       'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
-      'Arguments: package (optional { manifest, css, fonts? } from appearance.export — limits: 16 KB manifest, 32 KB CSS, up to 8 WOFF2 fonts within the host font budget) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
+      'Arguments: package (optional { manifest, css, fonts? } from appearance.export, with WOFF2 font files) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Saves the imported design system in this Jenzi install and activates it; does not edit any app project.\n' +
       'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
@@ -752,11 +754,11 @@ export function domainCatalogEntry({ name, description, inputSchema, inputExampl
     id: name, description, risk: sideEffects === 'none' ? 'read' : 'write', surface: 'server', inputSchema, inputExample, usageNotes,
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
-export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
+export const engineToolCatalog = (_workspace: boolean, _appEntries = false, desktopMemory = false) => [
   ...toolIds.map(agentCatalogEntry),
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
-  ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
+  ...appEntryToolCatalog.map(domainCatalogEntry),
   domainCatalogEntry(incidentTool),
   ...(desktopMemory ? [domainCatalogEntry(memoryToolDefinition)] : []),
 ];

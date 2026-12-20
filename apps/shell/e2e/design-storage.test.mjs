@@ -26,7 +26,9 @@ test('Design storage refuses redirected paths and checkout profiles', async t =>
   const signal = new AbortController().signal;
   const run = (tool, input, appId = id) => dispatch(tool, appId, input, signal);
   const { id: boardId } = await run('design.board.create', { title: 'Storage boundary' });
-  const screen = await run('design.screen.add', { boardId, title: 'Preview', frame: 'phone', html: '<h1>Preview</h1>' });
+  const html = '<h1>Preview</h1><!--' + 'x'.repeat(100_000) + '-->';
+  const screen = await run('design.screen.add', { boardId, title: 'Preview', frame: 'phone', html });
+  assert.equal(screen.html, html);
   await run('design.screen.measure', { boardId, screenId: screen.id, revision: screen.revision, contentHeight: 1200 });
   assert.equal((await run('design.board.open', { boardId })).screens[0].contentHeight, 1200);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSwQAAAAASUVORK5CYII=', 'base64');

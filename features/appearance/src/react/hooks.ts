@@ -4,7 +4,7 @@ import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../shared/appearance';
 import {
-  checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
+  checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
   toBase64, type PackageManifest,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
@@ -142,8 +142,8 @@ async function readPackage(list: FileList, fontBytes: number) {
   if (!manifestFile) throw new Error('A design system package needs a manifest.json. Open “What a design system needs” for the files.');
   const cssFile = find('theme.css');
   if (!cssFile) throw new Error('A design system package needs a theme.css.');
-  if (manifestFile.size > maxManifestBytes) throw new Error('manifest.json can be up to 16 KB.');
-  if (cssFile.size > maxThemeCssBytes) throw new Error('theme.css can be up to 32 KB.');
+  if (manifestFile.size > maxManifestBytes) throw new Error('manifest.json can be up to ' + maxManifestBytes + ' bytes.');
+  if (cssFile.size > maxThemeCssBytes) throw new Error('theme.css can be up to ' + maxThemeCssBytes + ' bytes.');
   const text = (file: File, label: string) => file.arrayBuffer().then(buffer => {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { throw new Error(label + ' must be a UTF-8 text file.'); }
   });
@@ -159,6 +159,7 @@ async function readPackage(list: FileList, fontBytes: number) {
     const file = typeof font?.file === 'string' ? find(font.file) : undefined;
     if (!file || files[font.file]) continue;
     total += file.size;
+    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
     if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
     files[font.file] = new Uint8Array(await file.arrayBuffer());
   }
@@ -211,7 +212,7 @@ export function useAppearance(port: AppearancePort) {
     event.currentTarget.value = '';
     if (!file) return;
     if (file.size > maxThemeCssBytes) {
-      setImportError('Theme CSS can be up to 32 KB.');
+      setImportError('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
       return;
     }
     let text: string;

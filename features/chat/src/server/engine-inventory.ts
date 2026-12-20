@@ -1,10 +1,9 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
-import { promisify } from 'node:util';
+import { isAbsolute } from 'node:path';
 import {
-  AGENT_DEFS, applyAgentLaunchEnv, detectAgentsStream, ensureAgentCapabilities, execAgentFile, probeAgentAuthStatus,
-  runtimeSupportsExternalTools, runtimeSupportsSubagents, spawnEnvForAgent, userToolchainBinDirs,
+  AGENT_DEFS, applyAgentLaunchEnv, detectAgentsStream, spawnEnvForAgent, userToolchainBinDirs,
+  runtimeSupportsExternalTools, runtimeSupportsSubagents,
   type AgentDetectionModelOptions, type DetectedAgent, type NativeAgentRuntime, type ProbedAgentModels,
 } from '@jini-ai/agent-runtime';
 import type { RuntimeAgentDef } from '@jini-ai/core/contracts/agents';
@@ -12,7 +11,6 @@ import { opencodeEngineId, type AgentInventory, type EngineSelection } from '../
 import { openCodeHome } from './engine-admission.ts';
 
 const inventoryTrace = channel('jenzi.inventory.cli');
-const execFileAsync = promisify(execFile);
 type Probe = NonNullable<AgentDetectionModelOptions['probeAgent']>;
 const registryOrder = new Map(AGENT_DEFS.map(({ id }, index) => [id, index]));
 
@@ -52,62 +50,6 @@ export async function resolveEngineSelection(selection: EngineSelection,
   return model ? { ...selection, model } : selection;
 }
 
-function registration(def: RuntimeAgentDef): DetectedAgent {
-  const { id, name, bin, versionArgs, streamFormat } = def;
-  return { id, name, bin, versionArgs, streamFormat, models: [], modelsSource: 'fallback', available: false };
-}
-
-/** Jini 0.7.20's stream hook replaces the whole probe. Reuse its launch resolution, subprocess
- * scheduler and auth/catalog ports. Keep the existing full-CLI adapter's model discovery
- * separate from chat admission, which must never register Jenzi in its global settings. */
-function nativeProbe(runtime: NativeAgentRuntime, scanId: string): Probe {
-  return async ({ def, configuredEnv, amrProfileResolver }, { context, force, deps }) => {
-    const row = registration(def);
-    const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
-    if (!launch.selectedPath || !launch.launchPath) return row;
-    // Claude's default background-task timeout has no role in a discovery probe.
-    const baseEnv = def.id === 'claude' ? runtime.hostEnv : { ...runtime.hostEnv, ...def.env };
-    const env = applyAgentLaunchEnv({ launch, env: spawnEnvForAgent({ agentId: def.id, baseEnv }, { configuredEnv }) },
-      { appendPathDirs: userToolchainBinDirs({}, { state: runtime.state, env: runtime.hostEnv }) });
-    const key = def.id + '\0' + launch.launchPath;
-    runtime.state.cliVersions.delete(key);
-    const version = await execAgentFile({ command: launch.launchPath, args: def.versionArgs },
-      { options: { env, timeout: def.versionProbeTimeoutMs ?? 3000 }, execute: ({ command, args, options }) => {
-        const pending = execFileAsync(command, args, options);
-        // Jini invokes this port inside its scheduler slot. Only trace children that actually spawn.
-        pending.child.once('spawn', () => {
-          const at = performance.now();
-          const event = { scanId, agent: def.id, phase: 'version' };
-          inventoryTrace.publish({ ...event, state: 'start', at });
-          pending.child.once('close', () => {
-            const ended = performance.now();
-            inventoryTrace.publish({ ...event, state: 'end', at: ended, elapsedMs: ended - at });
-          });
-        });
-        return pending;
-      } }).then(
-      result => String(result.stdout).trim().split('\n')[0] || null,
-      (error: NodeJS.ErrnoException) => {
-        // Some invocable CLIs reject --version. A missing or unexecutable wrapper is different.
-        if (['ENOENT', 'ENOTDIR', 'EACCES', '126', '127'].includes(String(error.code))) throw error;
-        return null;
-      });
-    if (version) runtime.state.cliVersions.set(key, version);
-    if (unsupportedReason(def) && !(def.fullCliAccessOnly && def.externalMcpInjection === 'env-passthrough')) {
-      return { ...row, available: true, version };
-    }
-    if (force) {
-      runtime.state.capabilityProbes.delete(key);
-      runtime.state.capabilities.delete(def.id);
-    }
-    await ensureAgentCapabilities({ def, launchPath: launch.launchPath, env }, { state: runtime.state });
-    const auth = await probeAgentAuthStatus({ def, resolvedBin: launch.launchPath, env });
-    const fetched = await runtime.probeAgentModels({ def }, { version, configuredEnv, amrProfileResolver, context, force, deps });
-    return { ...row, available: true, version, authStatus: auth?.status, models: fetched.models,
-      modelsSource: fetched.source, modelCatalog: fetched.catalog, defaultModelResolution: fetched.defaultModelResolution };
-  };
-}
-
 /** Only picker data crosses the loopback boundary, never launch paths, CLI environment or adapter functions. */
 function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null): AgentInventory {
   const { id, name, available, authStatus, models, modelCatalog, defaultModelResolution } = agent;
@@ -134,10 +76,42 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
   }
   const scanId = randomUUID();
-  const probeAgent = probe ?? nativeProbe(runtime, scanId);
+  const processes = new Map<string, number>();
+  const configuredEnvByAgent: Record<string, Record<string, string>> = { [opencodeEngineId]: openCodeEnv ?? await openCodeHome(profile) };
+  const modelContextByAgent: NonNullable<NonNullable<Parameters<typeof detectAgentsStream>[1]>['modelContextByAgent']> = {};
+  const cwd = process.cwd();
+  const appendPathDirs = userToolchainBinDirs({}, { state: runtime.state, env: runtime.hostEnv });
+  // Give Jini the real launch context so an absent executable's cached row cannot
+  // suppress probing when that executable is installed or moves on PATH.
+  for (const def of AGENT_DEFS) {
+    const configuredEnv = configuredEnvByAgent[def.id];
+    const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
+    if (!launch.launchPath || !isAbsolute(launch.launchPath)) continue;
+    const env = spawnEnvForAgent({ agentId: def.id, baseEnv: { ...runtime.hostEnv, ...def.env } }, { configuredEnv });
+    modelContextByAgent[def.id] = { executable: launch.launchPath, cwd, env: applyAgentLaunchEnv({ env, launch }, { appendPathDirs }) };
+  }
   const detected = detect({}, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
-    configuredEnvByAgent: { [opencodeEngineId]: openCodeEnv ?? await openCodeHome(profile) },
-    probeAgent,
+    configuredEnvByAgent, modelContextByAgent,
+    probeAgent: probe,
+    discoveryPolicy: {
+      admitAgent: () => true,
+      allowProbe: ({ def, stage }) => stage === 'version' || !unsupportedReason(def) ||
+        (def.fullCliAccessOnly === true && def.externalMcpInjection === 'env-passthrough'),
+      missingVersion: () => 'allow-invocable',
+      observeProcess({ def, stage, kind, pid }) {
+        const key = String(pid);
+        const at = performance.now();
+        const event = { scanId, agent: def.id, phase: stage, at };
+        if (kind === 'spawn') {
+          processes.set(key, at);
+          inventoryTrace.publish({ ...event, state: 'start' });
+        } else {
+          const started = processes.get(key);
+          processes.delete(key);
+          if (started !== undefined) inventoryTrace.publish({ ...event, state: 'end', elapsedMs: at - started });
+        }
+      },
+    },
   });
   const started = performance.now();
   const outstanding = new Set(AGENT_DEFS.map(def => def.id));

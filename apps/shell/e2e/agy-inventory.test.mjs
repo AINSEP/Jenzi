@@ -9,7 +9,7 @@ test('full-only Antigravity stays discoverable with an explicit reason in Settin
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
   const { call, page, isolated, request } = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await page();
-  const picker = tab.getByRole('button', { name: 'Choose AI runtime' });
+  const picker = tab.getByRole('button', { name: 'Choose agent' });
   await picker.click();
   const agy = tab.getByRole('radio', { name: /^(agy|Antigravity)/i });
   await agy.waitFor({ state: 'visible' });
@@ -110,7 +110,7 @@ test('Settings keeps partial CLI discovery visible and saves the late scoped ada
   assert.equal(hydration.status(), 200);
   exactSelection(await hydration.json());
   const dock = fresh.getByRole('complementary', { name: 'Assistant' });
-  const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
+  const picker = dock.getByRole('button', { name: 'Choose agent' });
   await picker.and(dock.getByTitle(/Codex · Gemini 4 Neon \(High\)$/)).waitFor();
   await dock.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
   assert.equal(await dock.getByRole('button', { name: /^Reasoning:/ }).count(), 0);

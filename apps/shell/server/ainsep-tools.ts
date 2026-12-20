@@ -188,7 +188,7 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
         const row = describe({ id });
         const descriptor = descriptors.get(id);
         // The ranking index retains schemas, but not descriptor examples.
-        return row && descriptor ? { ...row, inputExample: descriptor.inputExample, usageNotes: descriptor.usageNotes } : null;
+        return row && descriptor ? { ...row, inputExample: descriptor.inputExample } : null;
       } };
     },
     async descriptor(id: string) { await refreshWork; return current.get(id); },

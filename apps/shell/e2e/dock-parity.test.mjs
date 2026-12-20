@@ -280,7 +280,7 @@ test('a reloaded workspace uses the owner’s latest engine without changing its
   };
   const a = await workspace(t, { name: 'Engine A', sharedContext, setupPage });
   const b = await workspace(t, { name: 'Engine B', sharedContext, setupPage });
-  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose agent' });
   async function choose(page, name) {
     await picker(page).click();
     await page.getByRole('radio', { name }).click();
@@ -331,7 +331,7 @@ test('a reloaded workspace dock shows the owner’s saved local CLI engine', { t
   const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage });
   const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage });
   await Promise.all([ready.get(a.page), ready.get(b.page)]);
-  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose agent' });
   await picker(a.page).click();
   await visible(a.page.getByRole('radio', { name: /Claude Code/, checked: true }));
   const saveB = executionSettings(b.page, 'codex');

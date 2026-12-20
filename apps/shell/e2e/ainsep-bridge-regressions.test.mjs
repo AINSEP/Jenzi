@@ -136,7 +136,6 @@ test('AINSEP read-only routing follows companion annotations', { timeout: 35_000
   for (const result of authoredExamples) {
     const contract = data(result);
     assert.ok(!result.isError && !contract.unavailableReason && contract.inputExample, JSON.stringify(contract));
-    // Jini 0.7.12 may generate a missing example, so only the authored notes prove ainsep-tools.ts re-attaches them.
     assert.match(contract.usageNotes ?? '', /current shared tab/, JSON.stringify(contract));
   }
   assert.deepEqual(data(authoredExamples[0]).inputExample, { url: 'https://example.org/' });

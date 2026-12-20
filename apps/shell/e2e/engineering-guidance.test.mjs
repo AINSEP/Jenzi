@@ -70,7 +70,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
     assert.equal(envelope.status, 'completed');
     assert.equal(envelope.output.skillName, 'expo-router');
-    assert.equal(envelope.output.pluginVersion, '0.1.1');
+    assert.equal(envelope.output.pluginVersion, '0.1.2');
     proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
   for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
@@ -102,7 +102,7 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.4', react: '0.1.1', 'expo-rn': '0.1.1' }[id] ?? '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.4', react: '0.1.1', 'expo-rn': '0.1.2' }[id] ?? '0.1.0', id);
       if (id === 'react' && badPayload === 'edited') assert.match(envelope.output.guidance, /EDITED-REACT-GUIDE/);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
@@ -191,7 +191,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
         assert.ok(!skillResult.isError);
         const envelope = skillResult.structuredContent ?? JSON.parse(skillResult.content[0].text);
         assert.equal(envelope.status, 'completed');
-        assert.equal(envelope.output.pluginVersion, '0.1.1');
+        assert.equal(envelope.output.pluginVersion, '0.1.2');
         assert.ok(envelope.output.guidance.length > 0);
         return envelope.output;
       });
@@ -222,7 +222,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
     }
-    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.1'], ['software-engineering', '0.4.4']]) {
+    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.2'], ['software-engineering', '0.4.4']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);
