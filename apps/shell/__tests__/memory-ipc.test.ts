@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { appIdPattern } from '../src/shared/contracts.ts';
 import * as preview from '../server/composition/slices/preview.ts';
 import { createExpoPreview } from '@jenzi/preview/server';

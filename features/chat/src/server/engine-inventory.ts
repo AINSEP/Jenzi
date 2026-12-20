@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
+import { promisify } from 'node:util';
 import {
   AGENT_DEFS, applyAgentLaunchEnv, detectAgentsStream, ensureAgentCapabilities, execAgentFile, probeAgentAuthStatus,
   runtimeSupportsExternalTools, runtimeSupportsSubagents, spawnEnvForAgent, userToolchainBinDirs,
@@ -10,6 +12,7 @@ import { opencodeEngineId, type AgentInventory, type EngineSelection } from '../
 import { configuredEnvForAgent, opencodeProfileAdmitted } from './engine-admission.ts';
 
 const inventoryTrace = channel('jenzi.inventory.cli');
+const execFileAsync = promisify(execFile);
 type Probe = NonNullable<AgentDetectionModelOptions['probeAgent']>;
 const registryOrder = new Map(AGENT_DEFS.map(({ id }, index) => [id, index]));
 
@@ -57,7 +60,7 @@ function registration(def: RuntimeAgentDef): DetectedAgent {
 /** Jini 0.7.20's stream hook replaces the whole probe. Reuse its launch resolution, subprocess
  * scheduler and auth/catalog ports. Keep the existing full-CLI adapter's model discovery
  * separate from chat admission, which must never register Jenzi in its global settings. */
-function nativeProbe(runtime: NativeAgentRuntime): Probe {
+function nativeProbe(runtime: NativeAgentRuntime, scanId: string): Probe {
   return async ({ def, configuredEnv, amrProfileResolver }, { context, force, deps }) => {
     const row = registration(def);
     const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
@@ -69,7 +72,20 @@ function nativeProbe(runtime: NativeAgentRuntime): Probe {
     const key = def.id + '\0' + launch.launchPath;
     runtime.state.cliVersions.delete(key);
     const version = await execAgentFile({ command: launch.launchPath, args: def.versionArgs },
-      { options: { env, timeout: def.versionProbeTimeoutMs ?? 3000 } }).then(
+      { options: { env, timeout: def.versionProbeTimeoutMs ?? 3000 }, execute: ({ command, args, options }) => {
+        const pending = execFileAsync(command, args, options);
+        // Jini invokes this port inside its scheduler slot. Only trace children that actually spawn.
+        pending.child.once('spawn', () => {
+          const at = performance.now();
+          const event = { scanId, agent: def.id, phase: 'version' };
+          inventoryTrace.publish({ ...event, state: 'start', at });
+          pending.child.once('close', () => {
+            const ended = performance.now();
+            inventoryTrace.publish({ ...event, state: 'end', at: ended, elapsedMs: ended - at });
+          });
+        });
+        return pending;
+      } }).then(
       result => String(result.stdout).trim().split('\n')[0] || null,
       (error: NodeJS.ErrnoException) => {
         // Some invocable CLIs reject --version. A missing or unexecutable wrapper is different.
@@ -113,7 +129,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
   evalEnv = runtime.hostEnv }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
   onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; evalEnv?: NodeJS.ProcessEnv;
-}, { detect = detectAgentsStream, probe = nativeProbe(runtime) }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
+}, { detect = detectAgentsStream, probe }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
   const admitted = opencodeProfileAdmitted({ profile, env: evalEnv });
   if (admitted && ambientOpenCodeConfig.length) {
     throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
@@ -121,11 +137,12 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
   const allowed = (id: string) => id !== opencodeEngineId || admitted;
   // Filter neither the registry nor the stream request. Block before any version, auth or catalog
   // subprocess, and separately exclude cached gated rows from the response.
+  const scanId = randomUUID();
+  const probeAgent = probe ?? nativeProbe(runtime, scanId);
   const detected = detect({}, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
     configuredEnvByAgent: admitted ? { [opencodeEngineId]: configuredEnvForAgent(opencodeEngineId, evalEnv) } : {},
-    probeAgent: async (input, options) => allowed(input.def.id) ? probe(input, options) : registration(input.def),
+    probeAgent: async (input, options) => allowed(input.def.id) ? probeAgent(input, options) : registration(input.def),
   });
-  const scanId = randomUUID();
   const started = performance.now();
   const outstanding = new Set(AGENT_DEFS.map(def => def.id).filter(allowed));
   const trace = (agent: string, state: 'queued' | 'dispatched' | 'end' | 'cancelled' | 'failed') => {

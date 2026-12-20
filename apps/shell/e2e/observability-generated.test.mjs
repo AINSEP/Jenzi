@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -56,7 +56,7 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
     await writeFile(path, contents);
   }
   // Serve web/ as the exported package.json's `vite web` does. Use the installed pins, with no install scripts or network.
-  const resolve = Object.fromEntries(['react', 'react-dom/client', 'react/jsx-runtime', '@jini-ai/ui'].map(id => [id, fileURLToPath(import.meta.resolve(id))]));
+  const resolve = Object.fromEntries(['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@jini-ai/ui'].map(id => [id, fileURLToPath(import.meta.resolve(id))]));
   const server = await createServer({ root: join(exported, 'web'), configFile: false, cacheDir: join(exported, '.vite'),
     resolve: { alias: Object.entries(resolve).map(([find, replacement]) => ({ find: new RegExp('^' + find + '$'), replacement })) },
     server: { host: '127.0.0.1', port: 5477, strictPort: true, hmr: false, fs: { allow: [exported, ...Object.values(resolve).map(dirname),
@@ -70,7 +70,9 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const exportedRecovers = await exportedRecovery.waitFor({ timeout: 6_000 }).then(() => true, () => false);
   assert.deepEqual({ managedRecovers, exportedRecovers },
     { managedRecovers: true, exportedRecovers: true }, 'The new web scaffold threw, but its managed or exported entry does not recover.');
-  assert.equal(JSON.parse(files['package.json']).dependencies['@jini-ai/ui'], '0.7.23');
+  const shell = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(JSON.parse(files['package.json']).dependencies['@jini-ai/ui'], shell.dependencies['@jini-ai/ui'],
+    'the exported app uses the reviewed shell UI pin');
   assert.doesNotMatch(await exportedRecovery.innerText(), new RegExp(secret + '|ERR-'));
   await tab.screenshot({ path: join(scratch, 'shots', 'jenzi-exported-web-recovery.png'), fullPage: true });
   await tab.evaluate(() => { globalThis.__obsCrash = false; });
