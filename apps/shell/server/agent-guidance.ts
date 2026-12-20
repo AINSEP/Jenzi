@@ -1,4 +1,3 @@
-import { pluginArchiveNetwork } from '@jenzi/agent-plugins';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -10,6 +9,7 @@ import { buildAgentPluginToolRegistrations, createAgentPluginToolGate, loadInsta
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
+import { pluginArchiveNetwork } from './composition/agent-plugin-network.ts';
 
 export const guidanceWorkspaceId = 'jenzi-guidance';
 export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
