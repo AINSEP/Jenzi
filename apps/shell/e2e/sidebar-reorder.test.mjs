@@ -107,6 +107,7 @@ async function desktopFixture(t) {
       await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+  // Electron owns the native window and the disk profile used to check persistence across restarts.
   async function launch() {
     const flags = process.platform === 'linux' && !process.env.DISPLAY ? ['--ozone-platform=headless', '--no-sandbox', '--disable-gpu'] : [];
     const child = spawn(electron, [ownerApp, ...flags], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: {

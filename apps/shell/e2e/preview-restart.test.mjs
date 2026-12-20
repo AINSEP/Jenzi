@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
-import { launchChromium } from './browser.mjs';
+import { newCase } from './browser.mjs';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
@@ -77,21 +77,22 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const builds = [];
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
-  let shell, browser;
+  let shell;
+  const contexts = [];
   const start = async () => { shell = await startShell({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   // A page belongs to one launch. Its routes must never read the next shell's credentials.
   async function browserPage() {
-    browser ??= await launchChromium();
-    const page = await browser.newPage();
+    const context = await newCase();
+    contexts.push(context);
+    const page = await context.newPage();
     await bindShellSession(page.context(), shell);
     return page;
   }
   async function close() {
     try {
       // Native-only cases deliberately start shell shutdown in the same tick as window close.
-      if (browser) await browser.close();
+      await Promise.all(contexts.splice(0).map(context => context.close()));
     } finally {
-      browser = undefined;
       const current = shell;
       shell = undefined;
       await current?.close();

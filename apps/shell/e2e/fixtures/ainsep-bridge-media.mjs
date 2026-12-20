@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { launchChromium } from '../browser.mjs';
+import { newCase } from '../browser.mjs';
 
 /** The private MCP companion can touch only this in-memory, network-disabled tab. */
 export async function mediaTab() {
-  const browser = await launchChromium();
-  const page = await browser.newPage({ viewport: { width: 320, height: 200 }, offline: true });
+  const context = await newCase({ viewport: { width: 320, height: 200 }, offline: true });
+  const page = await context.newPage();
   await page.setContent('<title>Attachment lab</title><input type=file><h1>Before</h1>');
   const cdp = await page.context().newCDPSession(page);
   let recordingId;
@@ -39,5 +39,5 @@ export async function mediaTab() {
     }
     throw new Error('Unsupported media action');
   }
-  return { call, close: () => browser.close() };
+  return { call, close: () => context.close() };
 }

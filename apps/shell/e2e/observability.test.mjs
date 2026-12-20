@@ -1,3 +1,4 @@
+import { newCase } from './browser.mjs';
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
@@ -206,7 +207,6 @@ async function browserFixture(t) {
   const shots = process.env.JENZI_E2E_SCREENSHOTS ?? join(browserScratch, 'shots');
   await mkdir(browserScratch, { recursive: true });
   const { startShell } = await import('../server/start.mjs');
-  const { chromium } = await import('playwright');
   const dataDir = await mkdtemp(join(browserScratch, 'browser-'));
   const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
   const profile = join(dataDir, 'profile');
@@ -218,10 +218,9 @@ async function browserFixture(t) {
     folderPicker: { available: true, pick: async () => { throw new Error(fault); } } });
   t.after(() => shell.close());
   await mkdir(shots, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  t.after(() => browser.close());
-  const context = await browser.newContext({ viewport: { width: 1440, height: 950 },
+  const context = await newCase({ viewport: { width: 1440, height: 950 },
     permissions: ['clipboard-read', 'clipboard-write'] });
+  t.after(() => context.close());
   if (process.env.JENZI_E2E_REPO_LOCAL === '1') {
     await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   }

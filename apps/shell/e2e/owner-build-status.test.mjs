@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 
@@ -12,9 +12,9 @@ import { unseal } from './action-fixture.mjs';
 // The agent is told Mobile code is not compiled until the phone preview starts. The owner must see the same.
 test('Run build tells the owner what a Mobile app build actually checked', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-owner-build-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -36,8 +36,8 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
   await writeFile(join(src, 'App.tsx'), "import { Text } from 'react-native';\nexport default function App() { return <Text>Steps</Text>; }\n");
   await writeFile(join(src, 'hooks.ts'), 'export function useSteps() { return 0; }\n');
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  context = await newCase({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   // A Mobile build has no web artifact (no Expo web export), so build, refresh and render all answer artifact null.

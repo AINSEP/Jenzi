@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { casePage, newCase } from './browser.mjs';
 import { stageSdk } from './fixtures/phone-sdk.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
@@ -18,9 +18,9 @@ const closeLabel = 'Stop phone preview';
 
 test('phone QR shares one linked app over LAN and stops it on close, then opens a standalone Expo app by itself', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-qr-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -31,7 +31,6 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   });
   const sdk = await stageSdk(data);
   shell = await startShell({ defaultDataDir: data });
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const call = async (tool, input) => {
     const response = await fetch(shell.url + '/api/tools/call', {
       method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
@@ -40,7 +39,8 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 900));
     return body;
   };
-  const page = await browser.newPage({ viewport: { width: 1180, height: 1020 } });
+  context = await newCase({ viewport: { width: 1180, height: 1020 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   const screenshots = process.env.JENZI_E2E_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -125,7 +125,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await writeFile(join(src, 'hooks.ts'), 'export const useName = () => "Standalone Expo native proof";');
   await writeFile(join(src, 'App.tsx'),
     "import { Text } from 'react-native'; import { useName } from './hooks'; export default function App() { return <Text>{useName()}</Text>; }");
-  const workspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
+  const workspace = await casePage(t, { viewport: { width: 990, height: 970 } });
   await bindShellSession(workspace.context(), shell);
   await workspace.goto(shell.url + '/workspace?app=' + single.id);
   await workspace.getByRole('tab', { name: 'Preview' }).click();
@@ -142,7 +142,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await approval.getByRole('button', { name: 'Cancel' }).click();
   await workspace.close();
   await rename(parked, sdk);
-  const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
+  const warmWorkspace = await casePage(t, { viewport: { width: 990, height: 970 } });
   await bindShellSession(warmWorkspace.context(), shell);
   await warmWorkspace.goto(shell.url + '/workspace?app=' + single.id);
   await warmWorkspace.getByRole('tab', { name: 'Preview' }).click();

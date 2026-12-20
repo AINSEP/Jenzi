@@ -1,7 +1,35 @@
+// jini-first: glue — Jenzi's Node test lifecycle and Chromium executable override.
+import { after } from 'node:test';
 import { bindShellSession } from '../server/browser-session.mjs';
+// The standalone cloud health probe explicitly owns and closes its Chromium.
 export async function launchChromium({ headless = true } = {}) {
   const { chromium } = await import('playwright');
   return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+}
+
+let browserPromise;
+
+// Register at module load so the hook belongs to the file or batch, even when
+// the first browser case is a nested test. Eval scripts own their own lifecycle.
+if (process.env.NODE_TEST_CONTEXT) {
+  after(async () => {
+    const browser = await browserPromise?.catch(() => undefined);
+    await browser?.close();
+  });
+}
+
+export async function newCase(options) {
+  browserPromise ??= launchChromium().catch(error => {
+    browserPromise = undefined;
+    throw error;
+  });
+  return (await browserPromise).newContext(options);
+}
+
+export async function casePage(t, options) {
+  const context = await newCase(options);
+  t.after(() => context.close());
+  return context.newPage();
 }
 
 export function testBrowser() {
@@ -17,9 +45,7 @@ export function testBrowser() {
   return {
     kind,
     async open(t, url, shell) {
-      const browser = await launchChromium();
-      t.after(() => browser.close());
-      const page = await browser.newPage();
+      const page = await casePage(t);
       await bindShellSession(page.context(), shell);
       await page.goto(url);
       const control = (role, name) => page.getByRole(role, { name, exact: true });

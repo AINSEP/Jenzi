@@ -6,7 +6,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { chromium } from 'playwright';
+import { casePage } from './browser.mjs';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { decodeSseFrames } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
@@ -77,10 +77,8 @@ test('First paint survives a stalled font', timeout, async t => {
     if (start && end) timed(t, 'cold ' + phase, end.at - start.at);
   }
   const launch = performance.now();
-  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  t.after(() => browser.close());
   timed(t, 'Chromium launch', performance.now() - launch);
-  const page = await browser.newPage();
+  const page = await casePage(t);
   await bindShellSession(page.context(), f);
   const font = gate();
   const outside = [];

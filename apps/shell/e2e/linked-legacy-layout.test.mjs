@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 import { stageSdk } from './fixtures/phone-sdk.mjs';
@@ -17,9 +17,9 @@ const legacyFiles = JSON.parse(gunzipSync(await readFile(new URL('./fixtures/lin
 // Spec web-mobile-both: Both apps made before the core/ web/ mobile/ layout keep building unchanged.
 test('a Both app made from the old packages/core layout still builds its web face, takes edits, and shows a phone QR', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-linked-legacy-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -63,8 +63,8 @@ test('a Both app made from the old packages/core layout still builds its web fac
   const rebuilt = await call('workspace.preview', { id });
   assert.ok(rebuilt.artifact?.webUrl && rebuilt.artifact.revision !== ready.artifact.revision, JSON.stringify(rebuilt).slice(0, 900));
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1180, height: 1020 } });
+  context = await newCase({ viewport: { width: 1180, height: 1020 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   await page.goto(shell.url + '/live-preview?app=' + id);
   const web = page.frameLocator('iframe[title="React web preview"]');

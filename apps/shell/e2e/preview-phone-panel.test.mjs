@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -13,9 +13,9 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const isolated = repoLocal ? await sandboxShell(data) : undefined;
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -37,8 +37,8 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   const linked = await createApp('Fieldnotes Preview', 'linked');
   const expo = await createApp('Expo Only', 'expo');
   const webOnly = await createApp('Web Only', 'react');
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  context = await newCase({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   page.setDefaultTimeout(20_000);

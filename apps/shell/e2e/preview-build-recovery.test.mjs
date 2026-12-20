@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 
 test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }, async (t) => {
@@ -12,9 +12,9 @@ test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }
   const previousEnv = { port: process.env.JENZI_PORT, data: process.env.JENZI_SHELL_DATA_DIR };
   process.env.JENZI_PORT = '5417';
   process.env.JENZI_SHELL_DATA_DIR = data;
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); } finally {
+    try { await context?.close(); } finally {
       try { await shell?.close(); } finally {
         for (const [key, value] of Object.entries({ JENZI_PORT: previousEnv.port, JENZI_SHELL_DATA_DIR: previousEnv.data })) {
           if (value === undefined) delete process.env[key];
@@ -36,8 +36,8 @@ test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }
   const app = (label) => `import React from 'react'; import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);`;
   await writeFile(entry, app('Before the break'));
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage();
+  context = await newCase();
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   const preview = page.frameLocator('iframe[title="React app preview"]');
   const oldError = /Unsupported import: \.\/missing-for-recovery/;
