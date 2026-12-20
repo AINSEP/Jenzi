@@ -657,6 +657,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       // or the new app context into the next unscoped request.
       if (!signal.aborted && (workspaceId || !scope.workspace)) completedSessionId = result.sessionRef;
       return result.text;
+    } catch (error) {
+      if (process.env.GITHUB_ACTIONS === 'true' && !timings.length && error instanceof Error) {
+        const locations = error.stack?.split('\n').slice(1, 7).map(frame =>
+          /[\w.-]+\.(?:js|ts|mjs):\d+:\d+/.exec(frame)?.[0]).filter(Boolean);
+        console.info('[Jenzi] Pre-attempt CI failure locations', JSON.stringify(locations));
+      }
+      throw error;
     } finally {
       await captureNativeEdits(scope, startRevision);
       saveNativeSession(binding, replyId, completedSessionId);
