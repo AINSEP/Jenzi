@@ -134,7 +134,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
         if (!registry.has({ toolId: args.toolId })) throw new ToolInputError({ message: 'This skill is no longer enabled or installed.' });
         return inner.execute(args, options);
       } };
-      return { descriptors: [...localExtensions, ...admitted], executor, admits: (toolId: string) => registry.has({ toolId }) };
+      return { descriptors: [...localExtensions, ...admitted], executor };
     },
   };
 }
