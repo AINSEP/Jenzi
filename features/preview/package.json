@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract.ts",
+    "./expo-catalog": "./src/server/assets/expo/bundledNativeModules.json",
     "./react": "./src/react/index.ts",
     "./server": "./src/server/index.ts"
   },

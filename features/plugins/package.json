@@ -22,7 +22,7 @@
     }
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --root ../.. features/plugins/",
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
