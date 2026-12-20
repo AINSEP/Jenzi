@@ -14,8 +14,8 @@
     "react-dom": "19.3.0"
   },
   "dependencies": {
-    "@jini-ai/platform": "0.7.38",
-    "@jini-ai/ui": "0.7.38",
-    "@jini-ai/ui-kit": "0.7.38"
+    "@jini-ai/platform": "0.7.39",
+    "@jini-ai/ui": "0.7.39",
+    "@jini-ai/ui-kit": "0.7.39"
   }
 }

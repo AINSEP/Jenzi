@@ -51,3 +51,22 @@ test('Jini’s test switch enables agent responses and leaves an off card availa
     audit.mockRestore();
   }
 });
+
+test('an agent cannot approve a send card with self-approval off', async () => {
+  const approvals = createWorkspaceApprovals('owner');
+  const answer = vi.fn();
+  await approvals.set('send-card', {
+    windowId: 'viewer', signal, render, card: { title: 'Send message?' }, answer,
+  });
+  try {
+    const agent = mergeApprovalSources([approvals.approvals]);
+    const [send] = await agent.list();
+    expect(send).toMatchObject({ title: 'Send message?', humanOnly: true });
+    expect(await agent.answer({ id: send!.id, decision: 'approve' })).toMatchObject({
+      accepted: false, code: 'ALLOW_AGENT_SELF_APPROVAL_DISABLED',
+    });
+    expect(answer).not.toHaveBeenCalled();
+  } finally {
+    approvals.delete('send-card');
+  }
+});
