@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ToolRegistration } from '@jini-ai/core';
+import { isReadOnlyTool, type ToolRegistration } from '@jini-ai/core';
 import { createAgentPluginLayout, createAgentPluginLifecycle } from '@jini-ai/agent-plugins/lifecycle';
 import { buildAgentPluginToolRegistrations, createAgentPluginToolGate, loadInstalledAgentPluginToolSources,
   type AgentPluginHostToolPorts } from '@jini-ai/agent-plugins/lifecycle/host-tools';
@@ -289,7 +289,8 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
       const registration = byToolId.get(toolIdOf(pluginId));
       const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: 'required-guidance' }, input: { skill }, signal: AbortSignal.timeout(5_000) };
       try {
-        if (!registration || await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
+        if (!registration || !isReadOnlyTool({ descriptor: registration.descriptor })) throw new Error('unavailable');
+        if (await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
         const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
         if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.trim()) throw new Error('empty');
         return { pluginId, skill, text: pluginId === 'how-jenzi-works' ? jenziGuideExcerpt(result.guidance) : result.guidance };
