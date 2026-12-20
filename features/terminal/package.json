@@ -13,10 +13,10 @@
     "react-dom": "19.3.0"
   },
   "dependencies": {
-    "@jini-ai/core": "0.7.34",
-    "@jini-ai/daemon": "0.7.34",
-    "@jini-ai/platform": "0.7.34",
-    "@jini-ai/ui": "0.7.34",
-    "@jini-ai/ui-kit": "0.7.34"
+    "@jini-ai/core": "0.7.35",
+    "@jini-ai/daemon": "0.7.35",
+    "@jini-ai/platform": "0.7.35",
+    "@jini-ai/ui": "0.7.35",
+    "@jini-ai/ui-kit": "0.7.35"
   }
 }

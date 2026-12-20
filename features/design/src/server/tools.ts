@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { bindCanvasDesignCommands, type CanvasScreen, type CanvasSnapshot } from '@jini-ai/canvas';
 import { frames, maxDrawingChars, maxDrawingElements, maxItemScale, minItemScale, referenceSize,
   type BoardPlacementInput, type DesignBoard, type DrawingElement, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
@@ -352,16 +353,44 @@ function frame(value: unknown): Frame {
   if (typeof value !== 'string' || !Object.hasOwn(frames, value)) invalid('Choose phone, tablet or desktop.');
   return value as Frame;
 }
-function patch(input: Record<string, unknown>, previous: Screen): Screen {
-  const device = input.frame === undefined ? previous.frame : frame(input.frame);
-  const html = input.html === undefined ? previous.html : text(input.html, 100_000, 'HTML');
-  return { ...previous,
-    title: input.title === undefined ? previous.title : name(input.title), frame: device, html,
-    x: input.x === undefined ? previous.x : coordinate(input.x),
-    y: input.y === undefined ? previous.y : coordinate(input.y),
-    contentHeight: device !== previous.frame || html !== previous.html ? frames[device].height : previous.contentHeight,
-    revision: previous.revision + 1,
+// jini-first: glue — project the screen fields into Canvas inside the existing board transaction.
+async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens' | 'assets'>, appId: string, input: Record<string, unknown>, signal: AbortSignal, previous?: Screen): Promise<Screen> {
+  const canvasScreen = (screen: Screen): CanvasScreen => ({
+    ...screen, viewportWidth: frames[screen.frame].width, width: frames[screen.frame].width, height: screen.contentHeight,
+  });
+  const snapshot: CanvasSnapshot = {
+    id: board.id, revision: board.revision, screens: board.screens.map(canvasScreen),
+    // Jenzi boards only have standalone screens, and do not store Canvas component links.
+    items: [], drawing: [], hotspots: [], components: [], instances: [], tokens: [],
   };
+  const commands = bindCanvasDesignCommands({
+    store: { read: async () => snapshot, commit: async ({ expectedRevision }) => expectedRevision === board.revision, checkpoints: async () => [], finishTurn: async () => {} },
+    policy: { authorize: () => 'allow' },
+    html: { elements: () => [] },
+  }, {
+    ids: { newId: randomUUID },
+    policy: { startingRevision: 1, bumpRevisionOnNoOpPatch: true },
+    authorize: async () => ({ boardId: board.id, principal: { id: appId }, run: { id: board.id } }),
+  });
+  const { title, frame: device, html, x, y } = input;
+  const patch = {
+    ...(title !== undefined && { title: name(title) }),
+    ...(device !== undefined && { frame: frame(device) }),
+    ...(html !== undefined && { html: html as string }),
+    ...(x !== undefined && { x: x as number }), ...(y !== undefined && { y: y as number }),
+  };
+  const defaultX = () => Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48),
+    ...board.assets.map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48));
+  const mutation = previous
+    ? { command: 'screen.update' as const, screenId: previous.id, revision: input.revision as number, patch }
+    : { command: 'screen.add' as const, title: 'Untitled screen', frame: 'phone' as const, html: '<h1>Untitled screen</h1>',
+      x: x === undefined ? defaultX() : x as number, ...patch };
+  const { value } = await commands.mutate({ appId, boardId: board.id, mutation }, { signal });
+  if (!('html' in value) || !value.frame || !value.title) invalid('Invalid screen.');
+  const { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY } = value;
+  return { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY,
+    ...(previous?.scale !== undefined && { scale: previous.scale }),
+    contentHeight: previous?.frame === nextFrame && previous.html === nextHtml ? previous.contentHeight : frames[nextFrame].height };
 }
 
 export type DesignTurn = {
@@ -451,12 +480,12 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
   }
 
   async function changeScreens<T>(id: string, boardId: unknown, signal: AbortSignal, turn: DesignTurn | undefined,
-    apply: (board: Parameters<Parameters<typeof store.change>[3]>[0]) => T) {
+    apply: (board: Parameters<Parameters<typeof store.change>[3]>[0]) => T | Promise<T>) {
     const key = designId(boardId, 'board');
     let delta: ScreenChange[] = [];
-    const result = await store.change(id, key, signal, board => {
+    const result = await store.change(id, key, signal, async board => {
       const before = new Map(board.screens.map(screen => [screen.id, screen]));
-      const result = apply(board);
+      const result = await apply(board);
       if (turn) {
         const after = new Map(board.screens.map(screen => [screen.id, screen]));
         delta = [...new Set([...before.keys(), ...after.keys()])].flatMap(screenId => {
@@ -539,17 +568,18 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         if (input.prepareCapture === true) await captures.rasterize(id, key, screen, signal);
         return screen;
       }
-      case 'design.screen.add': return changeScreens(id, boardId, signal, turn, (board) => {
-        if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
-        const previous: Screen = { id: randomUUID(), title: 'Untitled screen', frame: 'phone',
-          x: Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48),
-            ...(board.assets ?? []).map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48)),
-          y: 0, html: '<h1>Untitled screen</h1>', contentHeight: frames.phone.height, revision: 0 };
-        const screen = patch(input, previous);
+      case 'design.screen.add': return changeScreens(id, boardId, signal, turn, async board => {
+        const screen = await editScreen(board, id, input, signal);
         board.screens.push(screen);
         return screen;
       });
-      case 'design.screen.update':
+      case 'design.screen.update': return changeScreens(id, boardId, signal, turn, async board => {
+        const screen = pick(board.screens, screenId);
+        if (input.revision !== screen.revision) invalid('Stale screen revision. Read the screen before editing it.');
+        const next = await editScreen(board, id, input, signal, screen);
+        board.screens[board.screens.indexOf(screen)] = next;
+        return next;
+      });
       case 'design.screen.duplicate':
       case 'design.screen.remove': return changeScreens(id, boardId, signal, turn, (board) => {
         const screen = pick(board.screens, screenId);
@@ -561,14 +591,11 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
           (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
           return screen;
         }
-        if (tool === 'design.screen.duplicate') {
-          if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
-          const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
-            x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
-          board.screens.push(copy);
-          return copy;
-        }
-        return board.screens[index] = patch(input, screen);
+        if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
+        const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
+          x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
+        board.screens.push(copy);
+        return copy;
       });
       case 'design.undo_turn': {
         const turnId = designId(input.turnId, 'turn');

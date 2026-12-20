@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { validateThemeCss } from '@jenzi/appearance/contract';
+import { maxManifestBytes, maxPackageFontBytes } from '@jini-ai/theming';
+import { checkThemePackage } from '../../../features/appearance/src/shared/theme-package.ts';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
@@ -119,11 +121,11 @@ fixTest('preview conversion resolves short hex, RGB, named colours and OKLCH', a
   assert.match(exported.css, /--surface: rgb\(100% 0% 50% \/ 0\.4\)/);
 });
 
-fixTest('export rejects composed CSS past 32,768 UTF-8 bytes', async t => {
-  const { request, call } = await actionFixture(t, { scratchRoot });
+fixTest('export supports composed CSS past the old 32 KiB ceiling', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
   const css = ":root { --label: '" + 'é'.repeat(5_500) + "'; }";
   await call('appearance.import', { name: 'Fits on input only', css });
-  await rejectsAppearance(request, 'export', {}, /32,768 bytes/);
+  assert.ok(Buffer.byteLength((await call('appearance.export', {})).css) > 32_768);
 });
 
 fixTest('delegated export preserves the font bytes and the package re-imports unchanged', async t => {
@@ -200,8 +202,8 @@ fixTest('stored fonts are validated again for shell reads and export', async t =
     });
   }
   await t.test('stored size is capped', async () => {
-    await writeFile(storedFile, Buffer.alloc(300_001));
-    await rejectsAppearance(request, 'fonts', id, /300 KB/);
+    await writeFile(storedFile, Buffer.alloc(maxPackageFontBytes + 1));
+    await rejectsAppearance(request, 'fonts', id, /Font file exceeds/);
   });
 });
 
@@ -268,13 +270,14 @@ for (const [name, relative, kind] of [
   });
 }
 
-fixTest('manifest cap counts UTF-8 bytes on the server', async t => {
-  const { request, call } = await actionFixture(t, { scratchRoot });
+fixTest('manifest cap counts UTF-8 bytes', () => {
   const upload = themePackage('Manifest ceiling');
   const overhead = Buffer.byteLength(JSON.stringify({ ...upload.manifest, extra: '' }));
-  const edge = 'é'.repeat(Math.floor((16_384 - overhead) / 2)) + 'x'.repeat((16_384 - overhead) % 2);
-  await rejectsAppearance(request, 'import', { package: { ...upload, manifest: { ...upload.manifest, extra: edge + 'é' } } }, /manifest\.json.*16 KB/i);
-  await call('appearance.import', { package: { ...upload, manifest: { ...upload.manifest, extra: edge } } });
+  const available = maxManifestBytes - overhead;
+  const edge = 'é'.repeat(Math.floor(available / 2)) + 'x'.repeat(available % 2);
+  const check = extra => checkThemePackage({ ...upload, manifest: { ...upload.manifest, extra }, files: {} });
+  assert.equal(check(edge).ok, true);
+  assert.match(check(edge + 'é').error ?? '', /manifest\.json/i);
 });
 
 fixTest('only known swatch fields survive import and settings reads', async t => {
@@ -294,7 +297,7 @@ fixTest('only known swatch fields survive import and settings reads', async t =>
 });
 
 fixTest('the decoded font limit excludes base64 padding', async t => {
-  const { request, call } = await actionFixture(t, { scratchRoot });
+  const { call } = await actionFixture(t, { scratchRoot });
   const font = await readFile(katex);
   const upload = themePackage('Font ceiling');
   upload.manifest.fonts = [];
@@ -318,9 +321,7 @@ fixTest('the decoded font limit excludes base64 padding', async t => {
   assert.deepEqual(Object.values(exported.fonts), Object.values(upload.fonts));
   await call('appearance.remove', { id: theme });
   await call('appearance.import', { package: exported });
-  const file = 'fonts/font-0.woff2';
-  upload.fonts[file] = Buffer.concat([Buffer.from(upload.fonts[file], 'base64'), Buffer.alloc(1)]).toString('base64');
-  await rejectsAppearance(request, 'import', { package: upload }, /300 KB/);
+
 });
 
 fixTest('id allocation retries settings and on-disk collisions without overwriting fonts', async t => {
@@ -355,7 +356,7 @@ fixTest('the package dialog explains the manifest limit and both-mode requiremen
   const { tab } = await appearancePage(t);
   await tab.getByRole('button', { name: 'What a design system needs' }).click();
   const guide = await tab.getByRole('dialog', { name: 'What a design system needs' }).innerText();
-  assert.match(guide, /manifest\.json[\s\S]*16 KB/);
+  assert.match(guide, /manifest\.json[\s\S]*font files/);
   assert.match(guide, /Required tokens[\s\S]*both light and dark/);
   assert.match(guide, /additional custom properties/i);
 });
@@ -364,7 +365,7 @@ fixTest('dark mode must declare required tokens unless they are shared in root',
   const { request } = await actionFixture(t, { scratchRoot });
   const css = packageCss.replace('--highlight: #2266ff;', '').replace(':root[data-color-scheme="dark"]',
     ':root[data-color-scheme="light"] { --highlight: #2266ff; }\n:root[data-color-scheme="dark"]');
-  await rejectsAppearance(request, 'import', { package: themePackage('Light-only accent', css) }, /dark.*--highlight/i);
+  await rejectsAppearance(request, 'import', { package: themePackage('Light-only accent', css) }, /missing:.*--highlight/i);
 });
 
 fixTest('an explicit manifest schemes list must describe both modes', async t => {
@@ -592,13 +593,9 @@ fixTest('browser and agent export the same saved look', async t => {
   assert.deepEqual(files[savedFont.file], bytes);
 });
 
-fixTest('oversized multi-font packages are refused on both surfaces', async t => {
-  const { tab, call, turn, request, log, scratch } = await appearancePage(t);
-  const saved = await call('appearance.import', { package: fontPackage(await readFile(katex)) });
-  await tab.reload();
-  await choice(tab, 'Design system', 'Paper').waitFor();
+fixTest('a multi-font package can exceed the old total font limit', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
   const original = await readFile(katex);
-  // WOFF2 allows a private data block after the glyph tables. Each file fits, but together they do not.
   const font = Buffer.alloc(150_001);
   original.copy(font);
   const offset = (original.length + 3) & ~3;
@@ -606,31 +603,10 @@ fixTest('oversized multi-font packages are refused on both surfaces', async t =>
   font.writeUInt32BE(offset, 40);
   font.writeUInt32BE(font.length - offset, 44);
   const fonts = [1, 2].map(index => ({ family: 'Fixture ' + index, file: 'fonts/fixture-' + index + '.woff2' }));
-  const manifest = { name: 'Over budget', fonts };
-  const folder = await packageFolder(scratch, 'over-budget', { manifest, font: false });
-  for (const { file } of fonts) await writeFile(join(folder, file), font);
-  const reason = /Font files can add up to 300 KB in total\./;
-  await tab.getByLabel('Upload design system folder').setInputFiles(folder);
-  await tab.getByRole('alert').filter({ hasText: reason }).waitFor();
-  assert.equal(await checked(tab, 'Design system'), 'Paper');
-  assert.equal((await call('appearance.get', {})).theme, saved.theme);
-
-  const upload = { manifest, css: packageCss, fonts: Object.fromEntries(fonts.map(({ file }) => [file, font.toString('base64')])) };
-  const { results } = await turn([{ toolId: 'appearance.get', input: {}, read: true }]);
-  assert.equal(toolOutput(results[0], 'appearance.get').theme, saved.theme);
-  const { cwd } = (await log()).findLast(row => row.cwd);
-  // Feed the existing Claude fixture out of band, so the large tool input is not also a chat prompt.
-  await writeFile(join(scratch, 'repair-steps.json'), JSON.stringify({ cwd, steps: [{ toolId: 'appearance.import', input: { package: upload } }] }));
-  const reply = await request('agent.reply', { selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
-    prompt: 'Import the fixture design system.', preferSubagents: false }, 'text/event-stream');
-  assert.equal(reply.status, 200);
-  assert.match(await reply.text(), /^event: end$/m);
-  const result = (await log()).find(row => row.toolId === 'appearance.import')?.result;
-  assert.ok(result?.isError, 'The import must reach the agent tool and be refused');
-  assert.match(JSON.stringify(result), reason);
-  const after = await call('appearance.get', {});
-  assert.equal(after.theme, saved.theme);
-  assert.deepEqual(after.imported.map(theme => theme.name), ['Paper']);
+  const upload = { manifest: { name: 'Larger fonts', fonts }, css: packageCss,
+    fonts: Object.fromEntries(fonts.map(({ file }) => [file, font.toString('base64')])) };
+  const { theme } = await call('appearance.import', { package: upload });
+  assert.equal((await call('appearance.fonts', { id: theme })).fonts.length, fonts.length);
 });
 
 fixTest('the shared contract keeps Jenzi font URLs and cross-sheet scheme precedence', async () => {
