@@ -9,10 +9,10 @@
     "./react": "./src/react/index.tsx"
   },
   "dependencies": {
-    "@jini-ai/agent-door": "0.7.38",
-    "@jini-ai/agent-plugins": "0.7.38",
-    "@jini-ai/platform": "0.7.38",
-    "@jini-ai/ui-kit": "0.7.38",
+    "@jini-ai/agent-door": "0.7.39",
+    "@jini-ai/agent-plugins": "0.7.39",
+    "@jini-ai/platform": "0.7.39",
+    "@jini-ai/ui-kit": "0.7.39",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "zod": "4.6.7"
