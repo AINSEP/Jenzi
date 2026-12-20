@@ -1,6 +1,6 @@
 # Jenzi plugin and tool gate audit
 
-Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 11 unsure.
+Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 12 unsure.
 
 | File:line | What it gates | Allowed gate? | Action |
 | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Locations refer to the `origin/main` revision audited. Counts by table row: 5 re
 | features/agent-plugins/src/jini-store.ts:94 | Installed skill eligibility, bundled digest and version checks | UNSURE | Distinguish duplicate routing and source containment from the Jini eligibility policy. |
 | apps/shell/server/composition/installed-extension-tools.ts:41,71 | Write effects on guide and installed skill tools | UNSURE | Check whether Jini registrations carry the required approval before broadening effects. |
 | features/integrations/src/federation.ts:35,72, apps/shell/server/composition/installed-extension-tools.ts:122 | MCP runtime grants, reload readiness and catalog visibility | UNSURE | Separate user intent and side-effect approval from Jini's admission and connection state. |
+| apps/shell/e2e/dock-parity.test.mjs:669, apps/shell/e2e/agent-launch-safety.test.mjs:264 | Jini disables native Codex plugins, apps and skill MCP dependency installation in bounded launches | UNSURE | Check whether these CLI flags can be decoupled from native permissions and session isolation upstream. |
 | features/chat/src/server/engine-admission.ts:23,100, evals/lib/run-suite.mjs:288 | OpenCode isolation, model lock and eval spend lease | UNSURE | Separate product availability from isolated credentials and spend controls. |
 | features/appearance/src/shared/theme-package.ts:124, features/appearance/src/react/hooks.ts:145 | Small theme package limits | UNSURE | Jini supplies the limits. Review an upstream increase with CSS and font validation intact. |
 | features/app-backend/src/server/member-site.ts:74, apps/shell/server/composition/slices/chat.ts:114 | Member site results and PDF page limit | UNSURE | Check Jini pagination and bounded extraction APIs before adjusting. |
