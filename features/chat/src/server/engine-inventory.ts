@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
-import { isAbsolute } from 'node:path';
 import {
-  AGENT_DEFS, applyAgentLaunchEnv, detectAgentsStream, spawnEnvForAgent, userToolchainBinDirs,
+  AGENT_DEFS, detectAgentsStream,
   runtimeSupportsExternalTools, runtimeSupportsSubagents,
   type AgentDetectionModelOptions, type DetectedAgent, type NativeAgentRuntime, type ProbedAgentModels,
 } from '@jini-ai/agent-runtime';
@@ -78,20 +77,8 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
   const scanId = randomUUID();
   const processes = new Map<string, number>();
   const configuredEnvByAgent: Record<string, Record<string, string>> = { [opencodeEngineId]: openCodeEnv ?? await openCodeHome(profile) };
-  const modelContextByAgent: NonNullable<NonNullable<Parameters<typeof detectAgentsStream>[1]>['modelContextByAgent']> = {};
-  const cwd = process.cwd();
-  const appendPathDirs = userToolchainBinDirs({}, { state: runtime.state, env: runtime.hostEnv });
-  // Give Jini the real launch context so an absent executable's cached row cannot
-  // suppress probing when that executable is installed or moves on PATH.
-  for (const def of AGENT_DEFS) {
-    const configuredEnv = configuredEnvByAgent[def.id];
-    const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
-    if (!launch.launchPath || !isAbsolute(launch.launchPath)) continue;
-    const env = spawnEnvForAgent({ agentId: def.id, baseEnv: { ...runtime.hostEnv, ...def.env } }, { configuredEnv });
-    modelContextByAgent[def.id] = { executable: launch.launchPath, cwd, env: applyAgentLaunchEnv({ env, launch }, { appendPathDirs }) };
-  }
   const detected = detect({}, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
-    configuredEnvByAgent, modelContextByAgent,
+    configuredEnvByAgent,
     probeAgent: probe,
     discoveryPolicy: {
       admitAgent: () => true,

@@ -15,11 +15,11 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@jini-ai/canvas": "0.7.36",
-    "@jini-ai/core": "0.7.36",
-    "@jini-ai/http-kit": "0.7.36",
-    "@jini-ai/platform": "0.7.36",
-    "@jini-ai/ui": "0.7.36",
+    "@jini-ai/canvas": "0.7.37",
+    "@jini-ai/core": "0.7.37",
+    "@jini-ai/http-kit": "0.7.37",
+    "@jini-ai/platform": "0.7.37",
+    "@jini-ai/ui": "0.7.37",
     "html2canvas-pro": "2.4.0",
     "parse5": "7.3.0"
   }

@@ -21,11 +21,11 @@
     "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
     "@fontsource-variable/space-grotesk": "5.3.1",
-    "@jini-ai/admin": "0.7.36",
-    "@jini-ai/core": "0.7.36",
-    "@jini-ai/platform": "0.7.36",
-    "@jini-ai/theming": "0.7.36",
-    "@jini-ai/ui": "0.7.36",
-    "@jini-ai/ui-kit": "0.7.36"
+    "@jini-ai/admin": "0.7.37",
+    "@jini-ai/core": "0.7.37",
+    "@jini-ai/platform": "0.7.37",
+    "@jini-ai/theming": "0.7.37",
+    "@jini-ai/ui": "0.7.37",
+    "@jini-ai/ui-kit": "0.7.37"
   }
 }
