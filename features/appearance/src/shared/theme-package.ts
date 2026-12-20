@@ -5,7 +5,7 @@
  */
 import {
   checkThemePackage as checkJiniPackage, composeThemeCss as composeJiniCss, effectiveTokens as jiniEffectiveTokens, exportPackage as exportJiniPackage,
-  maxPackageTotalFontBytes, previewFromCss as jiniPreviewFromCss,
+  isThemeFontPath, maxPackageTotalFontBytes, previewFromCss as jiniPreviewFromCss,
   type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeFont,
   type ThemePackageUpload as JiniThemePackageUpload,
 } from '@jini-ai/theming';
@@ -114,7 +114,16 @@ export function checkThemePackage({ manifest, css, files }: { manifest: unknown;
   const checked = checkJiniPackage({ manifest, css, files }, {
     ...themeCssOptions, packageLimits: { ...themeCssOptions.packageLimits, maxPackageTotalFontBytes: fontBytes },
   });
-  if (!checked.ok) return checked;
+  if (!checked.ok) {
+    // Jini reports a missing entry generically. Include the manifest path so
+    // the owner can identify which file to add to the package.
+    if (checked.error === 'A font listed in manifest.json is missing from the package.') {
+      const fonts = (manifest as Partial<{ fonts: ThemeFont[] }> | null)?.fonts;
+      const missing = fonts?.find(font => isThemeFontPath(font.file) && !Object.hasOwn(files, font.file));
+      if (missing) return { ok: false, error: 'manifest.json lists ' + missing.file + ', but the package has no such file.' };
+    }
+    return checked;
+  }
   const validated = validateThemeCss(checked.value.css);
   if (!validated.ok) return { ok: false, error: 'theme.css: ' + validated.error };
   const invalidFont = checked.value.fonts.find(font => !isWoff2(font.data));

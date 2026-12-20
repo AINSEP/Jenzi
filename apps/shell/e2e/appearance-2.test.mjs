@@ -6,9 +6,8 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { validateThemeCss } from '@jenzi/appearance/contract';
+import { checkThemePackage, validateThemeCss } from '@jenzi/appearance/contract';
 import { maxManifestBytes, maxPackageFontBytes } from '@jini-ai/theming';
-import { checkThemePackage } from '../../../features/appearance/src/shared/theme-package.ts';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });

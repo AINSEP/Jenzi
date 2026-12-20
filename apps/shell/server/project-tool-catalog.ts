@@ -20,7 +20,9 @@ import { integrationToolCatalog } from './composition/slices/integrations.ts';
 import { designCapabilities } from './composition/slices/trash.ts';
 import { androidPhoneCapability } from './android-phone.ts';
 
-export class BadRequest extends Error {}
+import { BadRequest } from './bad-request.ts';
+
+export { BadRequest } from './bad-request.ts';
 
 export function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new BadRequest('Expected an object.');

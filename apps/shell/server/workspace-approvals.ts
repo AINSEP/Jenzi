@@ -3,7 +3,7 @@ import { createApprovalRegistry, type ApprovalSource, type PendingApproval } fro
 import { createWindowExchangeDelivery, type OwnerSurface } from '@jini-ai/daemon/surface-exchanges';
 import { createWindowExchangeBinding } from '@jini-ai/daemon/surface-exchanges/window-binding';
 import type { WindowEvent } from '../src/shared/contracts.ts';
-import { BadRequest } from './project-tools.ts';
+import { BadRequest } from './bad-request.ts';
 
 type Review = Extract<WindowEvent, { type: 'confirmation' }>;
 type Pending = {
