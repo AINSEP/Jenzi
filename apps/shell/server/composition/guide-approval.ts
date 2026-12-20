@@ -10,7 +10,7 @@ export function withGuideApproval(registration: ToolRegistration, declaredEffect
   const classification = descriptor.metadata?.approval?.class;
   const needsCard = descriptor.requiresConfirmation || descriptor.sideEffects === 'deletes-durable-state'
     || classification === 'publish' || classification === 'delete' || classification === 'trash'
-    || (declaredEffects ? needsApproval(declaredEffects) : !isReadOnlyTool({ descriptor }));
+    || (declaredEffects ? declaredEffects.some(effect => effect !== 'download' && needsApproval([effect])) : !isReadOnlyTool({ descriptor }));
   if (!needsCard) return registration;
 
   return {

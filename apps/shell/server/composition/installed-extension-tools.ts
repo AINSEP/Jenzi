@@ -76,7 +76,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     set refreshInstalledSkills(value: LiveSkillRegistry['refreshInstalledSkills']) { registry.refreshInstalledSkills = value; },
     register(registration: ToolRegistration) {
       registry.register({ ...bindApproval(registration), policy: {
-        authorize: ({ principal }) => principal.id === ownerId ? 'allow' : 'deny',
+        authorize: input => input.principal.id === ownerId ? registration.policy.authorize(input) : 'deny',
       } });
     },
   };
