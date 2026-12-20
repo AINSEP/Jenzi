@@ -566,3 +566,60 @@ test('App Admin preserves a setup conflict and the original status incident', { 
   await failure.waitFor();
   assert.equal((await failure.innerText()).split(reference).length, 2);
 });
+
+test('backend controls recover after a status refresh failure', { timeout: 90_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Backend status recovery');
+  await fx.call('workspace.backend_enable', { id });
+  const tab = await fx.page(appAdmin(id, 'database'), { waitUntil: 'commit' });
+  const open = tab.getByRole('link', { name: 'Open local Admin', exact: true });
+  const stop = tab.getByRole('button', { name: 'Stop local data', exact: true });
+  const ready = tab.getByText('Local data ready', { exact: true });
+  await open.waitFor();
+  let failStatus = true;
+  await tab.route('**/api/tools/call', route => {
+    if (route.request().postDataJSON()?.tool !== 'workspace.backend_status' || !failStatus) return route.fallback();
+    failStatus = false;
+    return route.fulfill({ status: 503, json: { error: 'Status temporarily unavailable.' } });
+  });
+
+  await stop.click();
+  const failure = tab.getByText(/Could not refresh local data status/);
+  await failure.waitFor({ timeout: 5_000 });
+  assert.match(await failure.innerText(), /BACKEND_STATUS_FAILED/);
+  assert.equal(await ready.count(), 0);
+  assert.equal(await open.count(), 0);
+  assert.equal(await stop.count(), 0);
+
+  await tab.getByRole('button', { name: 'Retry', exact: true }).click();
+  await tab.getByText('Local data stopped', { exact: true }).waitFor();
+  await tab.getByRole('button', { name: 'Start local data', exact: true }).waitFor();
+  assert.equal(await failure.count(), 0);
+});
+
+test('backend controls preserve known status when the Admin link fails', { timeout: 90_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Backend Admin recovery');
+  await fx.call('workspace.backend_enable', { id });
+  const tab = await fx.page(appAdmin(id, 'database'), { waitUntil: 'commit' });
+  const open = tab.getByRole('link', { name: 'Open local Admin', exact: true });
+  await open.waitFor();
+  let failLink = true;
+  await tab.route('**/api/tools/call', route => {
+    if (route.request().postDataJSON()?.tool !== 'workspace.backend_admin' || !failLink) return route.fallback();
+    failLink = false;
+    return route.fulfill({ status: 503, json: { error: 'Admin temporarily unavailable.' } });
+  });
+
+  await tab.reload({ waitUntil: 'commit' });
+  const failure = tab.getByText(/Could not get the local Admin link/);
+  await failure.waitFor({ timeout: 5_000 });
+  assert.match(await failure.innerText(), /BACKEND_ADMIN_LINK_FAILED/);
+  await tab.getByText('Local data ready', { exact: true }).waitFor();
+  assert.ok(await tab.getByRole('button', { name: 'Stop local data', exact: true }).isEnabled());
+  assert.equal(await open.count(), 0);
+
+  await tab.getByRole('button', { name: 'Retry', exact: true }).click();
+  await open.waitFor();
+  assert.equal(await failure.count(), 0);
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { formatUserFacingError } from '@jini-ai/core';
 import type { AdminUser } from '@jini-ai/core/contracts/site/user-management-react';
@@ -139,34 +139,69 @@ export type BackendControls = {
   stop: () => Promise<unknown>;
 };
 
-/** Read the local backend once per app section, and let the owner start or stop it. */
+const backendFailures = {
+  status: { message: 'Could not refresh local data status.', step: 'BACKEND_STATUS_FAILED' },
+  link: { message: 'Could not get the local Admin link.', step: 'BACKEND_ADMIN_LINK_FAILED' },
+  ready: { message: 'Could not stop local data.', step: 'BACKEND_STOP_FAILED' },
+  stopped: { message: 'Could not start local data.', step: 'BACKEND_START_FAILED' },
+  disabled: { message: 'Could not enable local data.', step: 'BACKEND_ENABLE_FAILED' },
+} as const;
+
+/** Keep the app's backend actions tied to the last confirmed status. */
 export function useBackendStatus({ appId, section, controls }: {
   appId: string; section: string; controls: BackendControls;
 }) {
   const [status, setStatus] = useState<AppBackendStatus>();
   const [href, setHref] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function update(signal?: AbortSignal) {
-    if (signal?.aborted) return;
-    setFailed(false);
+  const [busy, setBusy] = useState(true);
+  const [failure, setFailure] = useState<ReturnType<typeof formatUserFacingError>>();
+  const scope = useRef<AbortSignal>(null);
+
+  async function update(signal: AbortSignal, change?: AppBackendStatus['state']) {
+    setBusy(true);
+    setFailure(undefined);
+    setHref(undefined);
+    let operation: keyof typeof backendFailures = change ?? 'status';
     try {
+      if (change) {
+        setStatus(undefined);
+        await (change === 'ready' ? controls.stop() : controls.enable());
+      }
+      if (signal.aborted) return;
+      operation = 'status';
       const next = await controls.status(signal);
-      const target = next.state === 'ready' ? await controls.open(signal) : undefined;
-      if (!signal?.aborted) { setStatus(next); setHref(target); }
-    } catch { if (!signal?.aborted) setFailed(true); }
+      if (signal.aborted) return;
+      setStatus(next);
+      if (next.state === 'ready') {
+        operation = 'link';
+        const target = await controls.open(signal);
+        if (!signal.aborted) setHref(target);
+      }
+    } catch (cause) {
+      if (signal.aborted) return;
+      if (operation === 'status') setStatus(undefined);
+      setFailure(formatUserFacingError({
+        ...backendFailures[operation], action: 'Retry to check local data again.', cause,
+      }));
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
   }
+
   useEffect(() => {
     const abort = new AbortController();
+    scope.current = abort.signal;
     void update(abort.signal);
     return () => abort.abort();
   }, [appId, section]);
-  async function change() {
-    if (busy || !status) return;
-    setBusy(true);
-    try { await (status.state === 'ready' ? controls.stop() : controls.enable()); await update(); }
-    catch { setFailed(true); }
-    finally { setBusy(false); }
-  }
-  return { status, href, busy, failed, change };
+
+  return {
+    status, href, busy, failure,
+    retry: () => {
+      if (!busy && scope.current && !scope.current.aborted) void update(scope.current);
+    },
+    change: () => {
+      if (!busy && status && scope.current && !scope.current.aborted) void update(scope.current, status.state);
+    },
+  };
 }
