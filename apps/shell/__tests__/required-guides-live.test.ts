@@ -49,7 +49,7 @@ it('puts the real guide text into an app turn for react and expo', async () => {
     expect(manifest).toMatchObject({ name: id, version: '0.1.0' });
     expect(seed.pinned.get(id)?.version).toBe(manifest.version);
   }
-  expect(seed.pinned.get('software-engineering')?.version).toBe('0.4.3');
+  expect(seed.pinned.get('software-engineering')?.version).toBe('0.4.4');
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   for (const platform of ['react', 'expo']) {
     const prompt = await guidance.requiredGuidance({ platform, runId: 'test-run' });
