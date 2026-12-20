@@ -21,6 +21,8 @@ export function useSourceDownload(download: () => Promise<{ url: string; filenam
   return { busy, error, start };
 }
 
+export type DescribeShippingFailure = (cause: unknown, fallback: string, fallbackCode: string) => string;
+
 type CredentialHookInput = Parameters<typeof import('@jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks').useSourceControlCredentials>[0];
 type JiniConnectionsPort = CredentialHookInput['port'];
 export type ShippingConnectionsPort = JiniConnectionsPort;
@@ -32,10 +34,9 @@ export const githubSlots = [
 type SlotId = typeof githubSlots[number]['providerId'];
 export type ShippingBackupPort = Pick<GitBackupPort, 'plan' | 'push'>;
 export const english = (key: string) => key;
-const describeApiError: CredentialHookInput['describeApiError'] = ({ e, fallback }) => e instanceof Error ? e.message : fallback;
 
 /** Two repository slots, verified against GitHub with the token from Secrets. No token is typed or held here. */
-export function useShippingConnections(port: ShippingConnectionsPort) {
+export function useShippingConnections(port: ShippingConnectionsPort, describeFailure: DescribeShippingFailure) {
   const [load] = useState(() => port);
   const [rows, setRows] = useState<ShippingConnection[]>();
   const [drafts, setDrafts] = useState<Partial<Record<SlotId, string>>>({});
@@ -45,9 +46,9 @@ export function useShippingConnections(port: ShippingConnectionsPort) {
     let current = true;
     load.listCredentials().then(list => {
       if (current) setRows(list.credentials);
-    }).catch(cause => { if (current) setErrors({ load: describeApiError({ e: cause, fallback: 'Could not load the GitHub connections.' }) }); });
+    }).catch(cause => { if (current) setErrors({ load: describeFailure(cause, 'Could not load the GitHub connections.', 'GITHUB_CONNECTION_READ_FAILED') }); });
     return () => { current = false; };
-  }, [load]);
+  }, [load, describeFailure]);
   const saved = (providerId: SlotId) => rows?.find(row => row.providerId === providerId);
   async function save(providerId: SlotId) {
     const repository = (drafts[providerId] ?? '').trim();
@@ -62,7 +63,7 @@ export function useShippingConnections(port: ShippingConnectionsPort) {
       setRows(list => [...(list ?? []).filter(row => row.providerId !== providerId), next]);
       setDrafts(current => ({ ...current, [providerId]: '' }));
     } catch (cause) {
-      setErrors({ [providerId]: describeApiError({ e: cause, fallback: 'GitHub could not verify the repository.' }) });
+      setErrors({ [providerId]: describeFailure(cause, 'GitHub could not verify the repository.', 'GITHUB_CONNECTION_WRITE_FAILED') });
     } finally { setBusy(undefined); }
   }
   return { rows, saved, drafts, setDraft: (providerId: SlotId, value: string) => setDrafts(current => ({ ...current, [providerId]: value })),
@@ -75,18 +76,21 @@ export type CloudflarePort = {
 };
 
 /** Load the Pages connection once, then save a replacement for the same account. */
-export function useCloudflarePages(port: CloudflarePort) {
+export function useCloudflarePages(port: CloudflarePort, describeFailure: DescribeShippingFailure) {
   const [metadata, setMetadata] = useState<Awaited<ReturnType<CloudflarePort['connection']>>>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [load] = useState(() => port.connection);
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal).then(setMetadata, () => {
-      if (!controller.signal.aborted) setError('Cloudflare Pages settings could not be loaded.');
+    load(controller.signal).then(value => {
+      if (!controller.signal.aborted) setMetadata(value);
+    }, cause => {
+      if (!controller.signal.aborted) setError(describeFailure(cause,
+        'Cloudflare Pages settings could not be loaded.', 'CLOUDFLARE_CONNECTION_READ_FAILED'));
     });
     return () => controller.abort();
-  }, [load]);
+  }, [load, describeFailure]);
   async function save(form: HTMLFormElement) {
     if (busy || !metadata) return;
     setBusy(true);
@@ -97,7 +101,7 @@ export function useCloudflarePages(port: CloudflarePort) {
         project: String(fields.get('project')).trim(), revision: metadata.connection?.revision ?? 0 });
       setMetadata({ ...metadata, connection });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not complete the Cloudflare Pages request.');
+      setError(describeFailure(cause, 'Could not save Cloudflare Pages settings.', 'CLOUDFLARE_CONNECTION_WRITE_FAILED'));
     } finally { setBusy(false); }
   }
   return { metadata, error, busy, save };
