@@ -113,7 +113,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await faces.getByRole('tab', { name: 'Web', exact: true }).click();
   await web.getByRole('checkbox', { name: task.title, checked: true }).waitFor();
   await expectStopped(metro(reopened, '/status'));
-  await page.close();
+  await page.context().close();
 
   // The standalone half deliberately starts cold after the linked phone has closed.
   const parked = join(data, 'parked-fixture');
@@ -140,7 +140,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   assert.equal(blocked.status, 400);
   assert.match(blocked.body.error, /approval card/);
   await approval.getByRole('button', { name: 'Cancel' }).click();
-  await workspace.close();
+  await workspace.context().close();
   await rename(parked, sdk);
   const warmWorkspace = await casePage(t, { viewport: { width: 990, height: 970 } });
   await bindShellSession(warmWorkspace.context(), shell);

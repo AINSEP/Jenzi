@@ -216,7 +216,7 @@ test('Two active linked apps regain the same preview pairs when the isolated she
   await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
   const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
   await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
-  await page.close();
+  await page.context().close();
   assert.equal(f.builds.length, before, 'Restore and reconnect must not build');
 });
 
