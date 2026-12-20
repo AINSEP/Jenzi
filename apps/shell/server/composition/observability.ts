@@ -91,6 +91,16 @@ export async function createObservability(dataDir: string) {
     const enter = () => occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
     return tracker ? tracker.run(enter) : enter();
   }
+  // jini-first: glue — Correlate the renderer receipt with the private Jenzi incident log.
+  function recordRendererFault({ requireStored = true } = {}) {
+    const ingressId = randomBytes(16).toString('hex');
+    const spanId = randomBytes(8).toString('hex');
+    const { errorId } = activeTrace.run({ traceId: ingressId, spanId }, () => ingress(() =>
+      reporter.record({ error: new Error('Renderer fault'),
+        step: 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' })));
+    if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
+    return { ingressId, errorId };
+  }
   function read(): readonly IncidentLogEntry[] | null {
     const memory = buffer.entries();
     try {
@@ -114,7 +124,7 @@ export async function createObservability(dataDir: string) {
   }
   const status = () => ({ enabled: false, serviceName: null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, source, status, sqlite,
+  return { reporter, outbound, ingress, recordRendererFault, source, status, sqlite,
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

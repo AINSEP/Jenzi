@@ -15,7 +15,11 @@ const host: DesignHost = {
       const response = await fetch(referencePath(id, boardId, undefined, file.name), {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
       });
-      if (!response.ok) throw new Error((await response.json()).error);
+      if (!response.ok) {
+        // jini-first: glue — Display Jini upload refusals and Jenzi image validation in the same UI.
+        const { error } = await response.json() as { error: string | { message: string } };
+        throw new Error(typeof error === 'string' ? error : error.message);
+      }
     },
     completeCapture(requestId, viewId, body, signal) {
       return fetch('/api/design/capture?' + new URLSearchParams({ request: requestId, view: viewId }), {
