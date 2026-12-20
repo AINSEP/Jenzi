@@ -48,7 +48,7 @@ export function runPluginRegistryContractTests(harness: ContractHarness, label: 
   describe(`PluginRegistry contract: ${label}`, () => {
     it('installs a package, lists it disabled, and serves only declared files', async () => {
       const { registry } = await make();
-      const installed = await registry.install(samplePackage());
+      const installed = await registry.install(samplePackage({ manifest: { metadata: { future: true } } }));
       expect(installed).toMatchObject({ id: 'hello-widget', name: 'Hello widget', version: '1.0.0', enabled: false });
       expect((await registry.list()).map((plugin) => plugin.id)).toEqual(['hello-widget']);
       expect(await registry.readFile('hello-widget', 'ui/app.js')).toBe('window.ready = true;');
