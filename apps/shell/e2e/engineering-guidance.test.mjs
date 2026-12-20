@@ -200,7 +200,10 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     }
     assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
     // Check the instruction actually injected into the CLI. A scripted tool call alone cannot prove the model saw this rule.
-    const approval = overlay.slice(overlay.indexOf('Ask the owner before you download'), overlay.indexOf('Ask the owner before you download') + 1200);
+    const approvalStart = overlay.indexOf('Ask the owner before you download');
+    const approvalEnd = overlay.indexOf('For Jenzi pages and tools, how to offer result links', approvalStart);
+    assert.ok(approvalEnd > approvalStart, `${platform}: expected the Jenzi guide pointer after the approval policy`);
+    const approval = overlay.slice(approvalStart, approvalEnd);
     assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*building without downloads/,
       `${platform}: free local work still needs a preliminary consent prompt`);
     // Owner rule 12-19: every delete asks first, batched on one card; no delete counts as free local work.
