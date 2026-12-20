@@ -1,12 +1,13 @@
 # Jenzi plugin and tool gate audit
 
-Locations refer to the `origin/main` revision audited. Counts by table row: 4 removal candidates, 8 allowed, 10 unsure.
+Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 10 unsure.
 
 | File:line | What it gates | Allowed gate? | Action |
 | --- | --- | --- | --- |
 | features/plugins/src/manifest.ts:18 | Unknown keys in the Jenzi HTML plugin manifest | no | Accept forward-compatible keys and continue validating known fields. |
 | features/plugins/src/sqlite-store.ts:113, features/plugins/src/memory.ts:21 | New HTML plugin activation | no | Install enabled and update the live activation cache. |
 | features/agent-plugins/src/jini-store.ts:73 | New owner-installed agent plugin activation | no | Enable new plugins and retain linked-provider reconciliation. |
+| apps/shell/server/agent-guidance.ts:226 | Bundled Design Taste starts disabled | no | Seed enabled using Jini and respect explicit owner toggles. |
 | ADS-memory/governance/constitution.md:71 | Generic fail-closed example in standing rules | no | Replace with the owner rule and update active plugin guidance. |
 | apps/shell/server/composition/observability-routes.ts:32, features/app-backend/src/server/auth.ts:119 | Owner authentication and local-owner sign-in capability | yes | Keep owner and account isolation. |
 | features/chat/src/server/agent.ts:146 | Credential inheritance in agent child processes | yes | Keep the credential boundary. |

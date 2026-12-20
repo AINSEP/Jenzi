@@ -80,23 +80,23 @@ test('the Agent plugins page lists all seven pinned Jini plugins', { timeout: 12
   assert.ok(scratchRoot, 'Set the repo-local screenshot scratch root');
   const app = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await app.page('/agent-plugins', navigation);
-  const enabled = ['Software Engineering', 'React', 'Expo and React Native', 'Database Engineering', 'Operations', 'AI Engineering'];
+  const enabled = ['Software Engineering', 'React', 'Expo and React Native', 'Database Engineering', 'Operations', 'AI Engineering', 'Design Taste'];
   await tab.getByRole('heading', { name: 'Agent plugins', exact: true }).waitFor();
   await tab.getByRole('listitem', { name: 'How Jenzi works', exact: true }).waitFor();
-  for (const name of [...enabled, 'Design Taste']) {
+  for (const name of enabled) {
     const row = tab.getByRole('listitem', { name, exact: true });
     assert.equal(await row.count(), 1, `${name} must be listed`);
-    assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), String(enabled.includes(name)), name);
+    assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), 'true', name);
   }
   await tab.evaluate(() => document.fonts.ready.then(() => {}));
   await tab.screenshot({ path: join(scratchRoot, 'agent-plugins.png'), fullPage: true, animations: 'disabled' });
 
   const design = tab.getByRole('listitem', { name: 'Design Taste', exact: true });
-  await design.getByRole('switch', { checked: false }).click();
-  await design.getByRole('switch', { checked: true }).waitFor();
+  await design.getByRole('switch', { checked: true }).click();
+  await design.getByRole('switch', { checked: false }).waitFor();
   await app.restartShell();
   const installed = await app.call('agent_plugins.list', {});
-  assert.equal(installed.find(row => row.id === 'design-taste')?.enabled, true, 'The owner’s choice survives boot seeding');
+  assert.equal(installed.find(row => row.id === 'design-taste')?.enabled, false, 'The owner’s choice survives boot seeding');
 });
 
 test('polish 2: Design Taste hot-registers and revokes without a restart', { timeout: 120_000 }, async t => {
@@ -116,6 +116,7 @@ test('polish 2: Design Taste hot-registers and revokes without a restart', { tim
     return Array.isArray(matches) && matches.some(hit => hit.id === toolId);
   };
   const screenshot = () => tab.screenshot({ path: join(scratchRoot, 'shots', `design-taste-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });
+  await design.getByRole('switch', { checked: true }).click();
   await design.getByRole('switch', { checked: false }).waitFor();
   assert.equal(findsDesign((await app.turn([search])).results[0]), false);
   await design.getByRole('switch', { checked: false }).click();

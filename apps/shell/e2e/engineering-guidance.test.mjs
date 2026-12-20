@@ -80,7 +80,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
 });
 
 for (const [name, badPayload] of [
-  ['six pinned tools register by default and Design Taste is installed but off', undefined],
+  ['all seven pinned tools register by default', undefined],
   ['an edited guide payload still loads, since guides are matched by name and version, not digest', 'edited'],
   ['a missing payload refuses only the affected pinned plugin', 'missing'],
 ]) {
@@ -108,8 +108,9 @@ for (const [name, badPayload] of [
       assert.equal(installed.get(id)?.enabled, true, id);
       proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
     }
-    assert.equal(installed.get('design-taste')?.enabled, false, 'Design Taste is installed but disabled');
-    assert.match(JSON.stringify(results.get('design-taste')), /UNKNOWN_TOOL/, 'Design Taste must not register by default');
+    assert.equal(installed.get('design-taste')?.enabled, true, 'Design Taste is enabled at install');
+    const designTaste = results.get('design-taste');
+    assert.ok(designTaste && !designTaste.isError, 'Design Taste runs by default');
   });
 }
 

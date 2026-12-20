@@ -223,7 +223,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
   await install(fileURLToPath(new URL('./guides/cloudflare-pages/', import.meta.url)), cloudflare);
   for (const pin of jiniPins) {
     try {
-      await install(guideDirectory(pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });
+      await install(guideDirectory(pin.pluginId), { ...pin, enabled: true });
     } catch (error) {
       console.error(`[Jenzi] Guidance ${pin.pluginId} v${pin.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check the installed @jini-ai/agent-plugins package.`);
     }
