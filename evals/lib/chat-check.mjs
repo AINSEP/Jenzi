@@ -145,7 +145,7 @@ async function openRuntimePicker(page, engine) {
   const assistant = dock(page);
   await page.getByRole('button', { name: 'Toggle assistant', exact: true }).or(assistant).first().waitFor();
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  const picker = assistant.getByRole('button', { name: 'Choose AI runtime' });
+  const picker = assistant.getByRole('button', { name: 'Choose agent' });
   await picker.click();
   await page.getByRole('radio', { name: new RegExp('^' + engine + '\\b', 'i') }).click();
   if (await picker.getAttribute('aria-expanded') === 'true') await picker.click();

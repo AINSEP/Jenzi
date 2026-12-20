@@ -233,7 +233,7 @@ test('Settings and dock keep the same Local CLI model after restart', { timeout:
     await fresh.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   }
   const dock = fresh.getByRole('complementary', { name: 'Assistant' });
-  await dock.getByRole('button', { name: 'Choose AI runtime' }).and(dock.getByTitle(new RegExp(name))).waitFor(visible);
+  await dock.getByRole('button', { name: 'Choose agent' }).and(dock.getByTitle(new RegExp(name))).waitFor(visible);
   await screenshot(fresh, 'settings-local-cli-dock.png');
 });
 
@@ -250,7 +250,7 @@ test('the dock runtime picker persists both execution modes', { timeout: 90_000 
   await tab.reload();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
+  const picker = dock.getByRole('button', { name: 'Choose agent' });
   for (const [label, mode] of [['Use API · BYOK', 'byok'], ['Use Local CLI', 'local-cli']]) {
     if ((await picker.getAttribute('aria-expanded')) !== 'true') await picker.click(visible);
     const saved = tab.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings')
