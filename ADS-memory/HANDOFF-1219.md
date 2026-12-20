@@ -40,3 +40,4 @@
 - 12-20 08:40: Jini cancelled all PR CI for the forced 0.7.34 publish. WAIT for its ping that 0.7.34 is on npm, then rerun #61 and #62 first, then #44 and #60, and bump Jenzi to 0.7.34 in the same pass (cheap: DeepSeek or inline, not Sol). #62 = dock log race fix; #61 = tool descriptions (I fixed the includeRevision:true wording at 644990c3).
 - 12-20: Jini 0.7.35 will remove the MCP `admit`/CommandAdmission caller filtering completely (Jini job noadmit). When jini-98 pings that 0.7.35 is out, bump Jenzi and delete any leftover admit references.
 - 12-20 11:48: Jini publish cancelled #63 run 50620920916 (head f2b219b8, has the startup-timing fix). Rerun it when the publish finishes. ui stays at 0.7.34 until the owner promotes ui 0.7.35 (staged, E409).
+- 12-20: #60, #64 (ungate complete) and #63 (Jini 0.7.36, ui included) are merged. Open: #41 (docs draft). AI tests are on hold until the owner says.
