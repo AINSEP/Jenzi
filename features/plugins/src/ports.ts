@@ -4,7 +4,7 @@ import type { InstalledPlugin, PluginPackage } from './types.ts';
 export interface PluginRegistry {
   list(): Promise<readonly InstalledPlugin[]>;
   get(id: string): Promise<InstalledPlugin | undefined>;
-  /** Installs disabled. @throws PluginError conflict | invalid-manifest | path-escape | missing-file. */
+  /** Installs enabled. @throws PluginError conflict | invalid-manifest | path-escape | missing-file. */
   install(pkg: PluginPackage): Promise<InstalledPlugin>;
   /** @throws PluginError not-found. */
   setEnabled(id: string, enabled: boolean): Promise<InstalledPlugin>;

@@ -110,7 +110,7 @@ export async function createSqlitePluginRegistry({ dataDir, now = () => new Date
         for (const [path, content] of Object.entries({ ...files, [MANIFEST_FILENAME]: pkg.manifestRaw })) {
           await writeFileAtomicAsync({ filePath: join(dir, path), content }, { createParent: true });
         }
-        const row = { workspaceId, pluginId: manifest.id, version: manifest.version, enabled: false, updatedAt: now().toISOString() };
+        const row = { workspaceId, pluginId: manifest.id, version: manifest.version, enabled: true, updatedAt: now().toISOString() };
         const installed = await load(row);
         await repo.save(row);
         return installed;

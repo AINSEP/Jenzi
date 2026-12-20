@@ -18,7 +18,7 @@ export function createMemoryPluginRegistry(options: { readonly now?: () => Date 
     async install(pkg) {
       const { manifest, files } = validatePackage(pkg);
       if (plugins.has(manifest.id)) throw new PluginError('conflict', `A plugin with id '${manifest.id}' is already installed.`);
-      const record: InstalledPlugin = { ...manifest, enabled: false, installedAt: now().toISOString() };
+      const record: InstalledPlugin = { ...manifest, enabled: true, installedAt: now().toISOString() };
       plugins.set(manifest.id, { record, files });
       return record;
     },

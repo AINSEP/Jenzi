@@ -182,7 +182,7 @@ test('installed Agent plugin rows align the eye, hide unavailable uninstall and 
   });
 });
 
-test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the disabled validated copy', { timeout: 110_000 }, async t => {
+test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the validated copy enabled', { timeout: 110_000 }, async t => {
   const app = await openPluginsApp(t, { outsideRepoAgent: false });
   const tab = await browserTab(app, '/plugins', navigation);
   await tab.getByText('Add a plugin', { exact: true }).click();
@@ -219,8 +219,7 @@ test('a browser owner reviews a selected HTML plugin folder, can cancel, then in
   await dialog.getByRole('button', { name: /^Install/ }).click();
   await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).waitFor();
   assert.deepEqual(uploads, [{ path: false, private: false }]);
-  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', false]]);
-  await app.call('plugins.enable', { id: 'probe-widget' });
+  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', true]]);
   await tab.reload({ waitUntil: 'commit' });
   const scriptResponse = file => tab.waitForResponse(response => {
     const url = new URL(response.url());
@@ -291,6 +290,7 @@ test('regular plugin activation survives restart in the Jini SQLite table', { ti
 test('the regular switch mirrors the agent face and its lock focuses the regular plugin', { timeout: 120_000 }, async t => {
   const app = await openPluginsApp(t);
   await app.call('plugins.install', { path: app.folder });
+  await app.call('plugins.disable', { id: 'probe-widget' });
   await app.call('agent_plugins.install', { path: face });
   const row = async () => (await app.call('agent_plugins.list', {})).find(row => row.id === target);
   assert.equal((await row()).enabled, false);
@@ -482,10 +482,10 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
   const { results } = await app.turn(steps);
   const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   assert.equal(installed.id, id);
-  assert.equal(installed.enabled, false);
-  assert.deepEqual(enabled, { ...installed, enabled: true });
+  assert.equal(installed.enabled, true);
+  assert.deepEqual(enabled, installed);
   assert.deepEqual(list.plugins.find(plugin => plugin.id === id), enabled);
-  assert.deepEqual(disabled, installed);
+  assert.deepEqual(disabled, { ...installed, enabled: false });
   const saved = async () => (await app.call('plugins.list', {})).plugins.find(plugin => plugin.id === id);
   assert.deepEqual(await saved(), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
