@@ -1,3 +1,4 @@
+import { pluginArchiveNetwork } from '@jenzi/agent-plugins';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -156,7 +157,7 @@ export function frontmatterField({ markdown, key }: { markdown: string; key: str
   return block?.split(/\r?\n/).find(line => line.startsWith(`${key}:`))?.slice(key.length + 1).trim().replace(/^['"]|['"]$/g, '');
 }
 
-function unavailable(): never { throw new Error('Jenzi guidance is loaded only from reviewed local assets.'); }
+function unavailable(): never { throw new Error('This host has no Agent plugin MCP provisioning adapter.'); }
 
 type GuidanceLayout = ReturnType<typeof createAgentPluginLayout>;
 export type GuidanceSeed = {
@@ -193,7 +194,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
     formatPluginToolPointer: ({ pluginId, skill, file }) =>
       `execute_readonly_delegated_tool(${JSON.stringify({ toolId: `agent_plugin_${pluginId.replaceAll('-', '_')}`, input: { skill, file } })})`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
-    fetch: unavailable, outboundGuard: { assertAllowed: unavailable },
+    ...pluginArchiveNetwork(),
     mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
   });
   const pinned = new Map<string, { version: string; digest: string }>();

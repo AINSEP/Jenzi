@@ -13,6 +13,7 @@ import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
 import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
 import { withValidatedZip } from './zip.ts';
+import { pluginArchiveNetwork } from './archive-network.ts';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
 
@@ -24,7 +25,7 @@ const installCodes: Record<string, AgentPluginErrorCode> = {
   DECOMPRESSION_BOMB: 'AGENT_PLUGIN_TOO_LARGE', TOTAL_SIZE_EXCEEDED: 'AGENT_PLUGIN_TOO_LARGE', PLUGIN_ID_CONFLICT: 'AGENT_PLUGIN_ID_CONFLICT',
 };
 
-function unavailable(): never { throw new Error('Agent plugins from the owner are skills-only: no network, no MCP servers.'); }
+function unavailable(): never { throw new Error('This host has no Agent plugin MCP provisioning adapter.'); }
 
 function mapError(error: unknown): never {
   if (error instanceof AgentPluginError) throw error;
@@ -51,7 +52,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
-    fetch: unavailable, outboundGuard: { assertAllowed: unavailable },
+    ...pluginArchiveNetwork(),
     mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
   });
 
