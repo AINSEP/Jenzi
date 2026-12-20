@@ -73,7 +73,6 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
     async uninstall(pluginId) {
       const row = await find(pluginId);
       if (row.origin === 'bundled') throw new AgentPluginError('AGENT_PLUGIN_NOT_UNINSTALLABLE', `"${pluginId}" ships with Jenzi and cannot be removed.`);
-      if (row.enabled) throw new AgentPluginError('AGENT_PLUGIN_ENABLED', `Turn "${pluginId}" off before removing it.`);
       await store.remove(pluginId);
     },
     async isLinked(pluginId) {

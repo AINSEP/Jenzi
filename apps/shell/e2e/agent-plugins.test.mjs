@@ -386,9 +386,6 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   const rows = await app.call('agent_plugins.install', { zipBase64: bytes.toString('base64') });
   assert.equal(rows.find(row => row.id === id)?.enabled, true);
   assert.equal((await app.call('agent_plugins.enable', { id })).enabled, true);
-  const refusal = await app.request('agent_plugins.uninstall', { id });
-  assert.equal((await refusal.json()).code, 'AGENT_PLUGIN_ENABLED');
-  assert.equal((await app.call('agent_plugins.disable', { id })).enabled, false);
   const tab = await app.page('/agent-plugins', navigation);
   const row = tab.getByRole('listitem', { name: 'Zip Demo' });
   try { await row.waitFor({ timeout: 12_000 }); }
@@ -490,12 +487,13 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
   assert.deepEqual(await saved(), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
   const toolId = 'plugins.remove';
+  assert.deepEqual(await app.call('plugins.enable', { id }), enabled);
   for (const decision of ['deny', 'approve']) {
     const outcome = await app.turn([{ toolId, input: { id } }], undefined, {
-      onApproval: async () => { assert.deepEqual(await saved(), disabled); return decision; },
+      onApproval: async () => { assert.deepEqual(await saved(), enabled); return decision; },
     });
     assert.equal(outcome.approvals, 1);
-    assert.deepEqual(await saved(), decision === 'deny' ? disabled : undefined);
+    assert.deepEqual(await saved(), decision === 'deny' ? enabled : undefined);
     if (decision === 'approve') assert.deepEqual(toolOutput(outcome.results[0], toolId), { id, removed: true });
   }
   proveTool(t, toolId, 'lobby');

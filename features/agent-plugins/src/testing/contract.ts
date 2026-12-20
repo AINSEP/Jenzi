@@ -60,9 +60,6 @@ export function runAgentPluginsContract({ describe, it, expect }: Runner, label:
       expect((await service.list()).find(item => item.pluginId === 'demo-plugin')!.enabled).toBe(false);
       await service.setEnabled('demo-plugin', true);
       expect((await service.list()).find(item => item.pluginId === 'demo-plugin')!.enabled).toBe(true);
-      expect(await code(service.uninstall('demo-plugin'))).toBe('AGENT_PLUGIN_ENABLED');
-      expect((await service.list()).some(item => item.pluginId === 'demo-plugin')).toBe(true);
-      await service.setEnabled('demo-plugin', false);
       await service.uninstall('demo-plugin');
       expect((await service.list()).some(item => item.pluginId === 'demo-plugin')).toBe(false);
     }));

@@ -49,7 +49,10 @@ export async function createPluginsService(required: { readonly registry: Plugin
     },
     enable: (id) => setEnabled(id, true),
     disable: (id) => setEnabled(id, false),
-    remove: async (id) => { await registry.remove(id); enabled.delete(id); },
+    async remove(id) {
+      await registry.remove(id);
+      if (enabled.delete(id)) await emit({ id, enabled: false });
+    },
     isEnabled: (id) => enabled.has(id),
     enabledIds: () => [...enabled],
     onActivationChange(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

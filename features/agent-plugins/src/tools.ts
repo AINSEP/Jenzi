@@ -25,7 +25,7 @@ export const agentPluginCapabilities = {
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
   'agent_plugins.disable': { description: 'Turn an Agent plugin off. A plugin tied to a regular plugin cannot be switched here: use the Plugins page.',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
-  'agent_plugins.uninstall': { description: 'Ask the owner to approve removing an Agent plugin they added. It must be off first. Bundled plugins cannot be removed.',
+  'agent_plugins.uninstall': { description: 'Ask the owner to approve removing an Agent plugin they added. Bundled plugins cannot be removed.',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
 } as const;
 

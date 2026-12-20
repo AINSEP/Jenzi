@@ -60,12 +60,12 @@ export function runPluginRegistryContractTests(harness: ContractHarness, label: 
       await rejectsWith(expect, registry.install(samplePackage({ manifest: { name: 'Other' } })), 'conflict');
       expect((await registry.get('hello-widget'))?.name).toBe('Hello widget');
     });
-    it('enables and disables, and refuses to remove an enabled plugin', async () => {
+    it('enables and disables, and removes an enabled plugin', async () => {
       const { registry } = await make();
       await registry.install(samplePackage());
       expect((await registry.setEnabled('hello-widget', true)).enabled).toBe(true);
-      await rejectsWith(expect, registry.remove('hello-widget'), 'enabled');
       expect((await registry.setEnabled('hello-widget', false)).enabled).toBe(false);
+      expect((await registry.setEnabled('hello-widget', true)).enabled).toBe(true);
       await registry.remove('hello-widget');
       expect(await registry.list()).toEqual([]);
       expect(await registry.readFile('hello-widget', 'ui/app.js')).toBeUndefined();

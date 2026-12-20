@@ -126,7 +126,7 @@ export async function createSqlitePluginRegistry({ dataDir, now = () => new Date
     },
     async remove(id) {
       await mutate(async () => {
-        if ((await need(id)).enabled) throw new PluginError('enabled', `Turn '${id}' off before removing it.`);
+        await need(id);
         await repo.deleteActivation({ workspaceId, pluginId: id });
         await rm(pluginDir(id), { recursive: true, force: true });
       });

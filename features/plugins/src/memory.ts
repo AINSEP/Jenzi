@@ -28,7 +28,7 @@ export function createMemoryPluginRegistry(options: { readonly now?: () => Date 
       return entry.record;
     },
     async remove(id) {
-      if (need(id).record.enabled) throw new PluginError('enabled', `Turn '${id}' off before removing it.`);
+      need(id);
       plugins.delete(id);
     },
     async readFile(id, path) { return plugins.get(id)?.files[path]; },
