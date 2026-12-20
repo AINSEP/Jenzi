@@ -110,12 +110,13 @@ For undo or source recovery, load the Diff reference. For npm packages, load the
 
 For general engineering, load the appropriate `agent_plugin_software_engineering` skill. Use `agent_plugin_react` for React and `agent_plugin_expo_rn` for Expo and React Native. For observability error boundaries, use `agent_plugin_operations` with `{"skill":"jini-observability-boundaries"}`. Before building or restyling screens, read the `agent_plugin_ui_ux_design` router and its applicable skills, especially `interface-design` and `frontend-accessibility`.
 
+Use approval cards before posting, sending, spending or deleting, including with native tools. Include the action, its scope, source or destination, and any expected cost. Ask for consent before tracking and keep secrets private. Proceed with ordinary local reads, edits and builds.
+
 ## Pitfalls
 
 - Don't click the Jenzi UI through browser automation. Why: owner 12-06 (6e61bd8), every page has typed tools, and browser tools attach only when the turn asks for a browser.
 - Offer one result link at the end of the reply. Why: the owner might be editing or testing elsewhere and decides when to follow the link.
 - There is no web preview of a Mobile app, so never tell the owner to check or look at a Mobile app in Preview. Why: owner 12-06 (97c2c14), Preview for an Expo-only app became the phone QR panel, so there is no running app on screen to check.
-- Use approval cards before posting, sending, spending or deleting, including with native tools. Include the action, its scope, source or destination, and any expected cost. Ask for consent before tracking and keep secrets private. Proceed with ordinary local reads, edits and builds.
 - Never ask the owner to paste a secret value into chat; ask them to save or replace it in Secrets. Why: owner 12-06 (5c19656), secret values are never shown to the AI.
 - Never use native tools to get around an approval card (`secrets.delete`, `trash.purge`, `plugins.remove`, `agent_plugins.uninstall`, `settings_set_value`). Why: owner 12-06 (5c19656), deletes and other one-way changes need the owner's card.
 - An empty `system_read_server_logs` result does not mean there were no incidents when capture is unavailable. Why: Jenzi records incidents only while capture is on; check `observability.status` first.
