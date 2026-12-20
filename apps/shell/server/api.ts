@@ -61,6 +61,15 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
   catch { throw new BadRequest('Invalid JSON.'); }
 }
 
+class ReplyExecutionError extends BadRequest {
+  readonly code: 'JENZI_REPLY_MODE_CHANGED' | 'JENZI_REPLY_PROVIDER_REQUIRED';
+
+  constructor(message: string, code: ReplyExecutionError['code']) {
+    super(message);
+    this.code = code;
+  }
+}
+
 function engineSelection(value: unknown): EngineSelection {
   const { agentId, model, reasoning } = object(value);
   if (typeof agentId !== 'string' || !getAgentDef({ id: agentId })) throw new BadRequest('Unknown agent engine.');
@@ -146,6 +155,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (error instanceof ToolInputError && error.message.startsWith(staleCode + ':')) {
       return { status: 409, body: { error: error.message, code: staleCode } };
     }
+    if (error instanceof ReplyExecutionError) return { status: 400, body: { error: error.message, code: error.code } };
     if (error instanceof FacesManifestError) return { status: 400, body: { error: error.message, code: error.code } };
     const pluginRefusal = describePluginRefusal(error);
     if (pluginRefusal) return { status: 422, body: pluginRefusal };
@@ -633,15 +643,21 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const committed = snapshot ?? await execution.load();
     signal.throwIfAborted();
     if (input.requestedMode !== undefined && input.requestedMode !== committed.mode) {
-      throw new BadRequest('The execution mode changed. Wait for Settings to refresh and try again.');
+      throw new ReplyExecutionError('The execution mode changed. Wait for Settings to refresh and try again.', 'JENZI_REPLY_MODE_CHANGED');
     }
-    const selection = committed.mode === 'local-cli' ? engineSelection(input.selection) : undefined;
-    if (selection) admitLocalExecution({ ...committed, localCli: { agentId: selection.agentId,
-      modelByAgentId: selection.model ? { [selection.agentId]: selection.model } : {},
-      reasoningByAgentId: selection.reasoning ? { [selection.agentId]: selection.reasoning } : {} } });
-    const credential = committed.mode === 'byok' ? await resolveTurnCredential(committed, operator.id, execution.credentials) : null;
-    if (!selection && !credential) throw new BadRequest('Connect a provider and choose its model in AI agent Settings.');
-    return { selection, credential };
+    if (committed.mode === 'local-cli') {
+      const selection = engineSelection(input.selection);
+      const { agentId, model, reasoning } = selection;
+      admitLocalExecution({ ...committed, localCli: { agentId,
+        modelByAgentId: model ? { [agentId]: model } : {},
+        reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} } });
+      return { selection, credential: null };
+    }
+    const credential = await resolveTurnCredential(committed, operator.id, execution.credentials);
+    if (!credential) {
+      throw new ReplyExecutionError('Connect a provider and choose its model in AI agent Settings.', 'JENZI_REPLY_PROVIDER_REQUIRED');
+    }
+    return { selection: undefined, credential };
   }
 
   function checkReplySlot(runKey: string) {
