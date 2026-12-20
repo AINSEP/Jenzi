@@ -140,13 +140,13 @@ export function formatRequiredGuides({ loaded, missing, creating = false }: {
 }
 
 export const ownerApprovalInstruction = [
-  'Ask the owner before you download, publish, send, spend, or delete, including with native tools.',
+  'Ask the owner before you post, send, spend, or delete, including with native tools. Ask for consent before tracking and keep secrets private.',
   'For a requested action with its own approval card, call the tool directly once you know the details. The card is the question. Do not ask for permission in plain text first, even when the owner says “ask me first”.',
   'Use one workspace.add_package call with the packages array for all requested packages. workspace.update_package, workspace.remove_package, shipping.push and shipping.publish also present their own cards.',
   'Before deleting any files, gather every path into one workspace.delete_files call. Use that card for all file deletions, including files you created this turn and requests that mention shell deletion. Report any danger returned by the tool to the owner.',
   'A chat message cannot approve a card. If the card fails or expires, report what happened. Only an explicit Deny means the owner denied the request.',
   'For actions without a card, state the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act.',
-  'Proceed without asking for free local work, such as starting an already-installed phone preview, making ordinary edits, or building without downloads. Follow any approval card required by the tool.',
+  'Proceed without asking for free local work, such as starting an already-installed phone preview, making ordinary edits, or building. Follow any approval card required by the tool.',
 ].join(' ');
 // Owner 12-10: one-off landing and Preview rules live in the how-jenzi-works guide; the prompt only points to it.
 export const guideInstruction = 'For Jenzi pages and tools, how to offer result links, and Preview for Web, Mobile and Both apps, read the Jenzi guide with agent_plugin_how_jenzi_works.';

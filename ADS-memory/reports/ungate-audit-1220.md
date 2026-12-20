@@ -1,6 +1,6 @@
 # Jenzi plugin and tool gate audit
 
-Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 10 unsure.
+Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 11 unsure.
 
 | File:line | What it gates | Allowed gate? | Action |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Locations refer to the `origin/main` revision audited. Counts by table row: 5 re
 | features/app-backend/src/server/member-site.ts:74, apps/shell/server/composition/slices/chat.ts:114 | Member site results and PDF page limit | UNSURE | Check Jini pagination and bounded extraction APIs before adjusting. |
 | development/ci/check-tool-coverage.mjs:28 | CI test evidence exception list | UNSURE | This constrains CI coverage and has no effect on runtime tool availability. |
 | apps/shell/server/chat-edit-policy.ts:15 | Persisted owner choice to disable chat edits | UNSURE | Starts enabled. Preserve the existing owner choice pending clarification. |
+| apps/shell/server/project-tool-policy.ts:125,212 | Operation-specific confirmation for downloads and AI settings | UNSURE | Check which cards protect spend or security-sensitive settings before changing runtime behavior. |
 | features/plugins/src/testing/index.ts:64, features/agent-plugins/src/service.ts:76 | Disabling a running plugin before uninstall | UNSURE | Check lifecycle cleanup and concurrent calls before consolidating removal under approval. |
 
 The pinned Jini agent tool parser (0.7.31) accepts unknown declaration keys and drops fields it does not recognize, including `purpose` and `metadata`. Its capability session also enforces credential redaction and revocation. These findings come from the published package. `ADS-memory/briefs` is absent on the audited revision.
