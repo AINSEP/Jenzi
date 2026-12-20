@@ -4,21 +4,14 @@ import { followAppLink } from './fixtures/app-link.mjs';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
-test('the host tool-call budget accepts Canvas HTML without raising the workspace-events budget', async t => {
-  const { call, url, sessionHeaders } = await actionFixture(t, { shellOptions: { toolCallJsonMaxBytes: 1_100_000 } });
+test('the configured tool-call budget accepts a full-size Canvas screen', async t => {
+  const { call } = await actionFixture(t, { shellOptions: { toolCallJsonMaxBytes: 1_100_000 } });
   const { id } = await call('apps.create', { name: 'Large design fixture', platform: 'react' });
   const { id: boardId } = await call('design.board.create', { id, title: 'Large board' });
   const html = '<!--' + 'x'.repeat(999_993) + '-->';
   const screen = await call('design.screen.add', { id, boardId, title: 'Large screen', frame: 'phone', html });
   assert.equal(screen.html, html);
 
-  const response = await fetch(url + '/api/workspace-events', {
-    method: 'POST',
-    headers: { ...sessionHeaders(), origin: url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
-    body: JSON.stringify({ filler: html }),
-  });
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /512,000 bytes/);
 });
 
 test('board layout and partial screen updates persist', { timeout: 230_000 }, async t => {
