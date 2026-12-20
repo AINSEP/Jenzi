@@ -44,17 +44,18 @@ Choose **one** command. Wait for the report before starting another.
 
 The web, phone, Both, edit, create-and-edit, create-and-add-face, chat-only and picker cases accept `--engine claude` or `--engine antigravity` (alias `agy`). Outside the picker case, Claude requires Sonnet 5.5 at medium effort. Antigravity uses the CLI's concrete ID for a unique Gemini 4 Neon (High) label. To choose a different advertised Antigravity ID explicitly, add `--model <id>`. Missing or ambiguous choices block dispatch. The two-model picker case requires two concrete rows up front and rejects a fixed Antigravity override.
 
-The one OpenCode/Savant case is the checked-in one-turn `react-todo` web React case. It is headed, Mac-only, runs exactly one case, and is launched through the coordinator's canonical SubQ wrapper. The wrapper sources Jini's `ADS-memory/shared-lessons/tools/subq-lock.sh`, holds the steward slot, acquires with the case-bound app string, and exports the helper's own `SUBQ_LOCK_DIR`:
+The one OpenCode/Savant case is the checked-in one-turn `react-todo` web React case. It is headed, Mac-only, runs exactly one case, and is launched through the coordinator's canonical SubQ wrapper. The wrapper sources Jini's `ADS-memory/shared-lessons/tools/subq-lock.sh`, holds the steward slot, acquires with the case-bound app string, and exports the helper's own `SUBQ_LOCK_DIR`. The coordinator must also set `JENZI_SUBQ_LEASE_DIR` from its configured absolute lease location.
 
 ```sh
 # Inside the coordinator's wrapper, after sourcing subq-lock.sh:
 subq_lock_acquire 'jenzi-eval:web-react:react-todo:subq_subq-savant-1.4'
-export SUBQ_LOCK_DIR
+# JENZI_SUBQ_LEASE_DIR is set by the coordinator’s configuration.
+export SUBQ_LOCK_DIR JENZI_SUBQ_LEASE_DIR
 node evals/run.mjs --scenario evals/scenarios/web-react.json \
   --engine opencode --model subq/subq-savant-1.4
 ```
 
-The wrapper must remain this process's parent (no `exec`) and releases the lock only after the whole child tree is gone; Node never releases it. Node verifies the helper's atomic `info` owner PID against the wrapper, the case-bound app string, and a fresh start time, then rechecks at dispatch. Only `SUBQ_API_KEY` is handed to the OpenCode child, and it is never printed or saved. The app data directory plus the isolated OpenCode data and config roots must be the launcher's exact disposable paths, so a normal profile refuses OpenCode. Model proof comes from the trusted OpenCode SQLite metadata read read-only after the child settles, not from the CLI stream.
+The wrapper must remain this process's parent (no `exec`) and releases the lock only after the whole child tree is gone; Node never releases it. Node compares the resolved lease paths and verifies the helper's atomic `info` owner PID against the wrapper, the case-bound app string, and a fresh start time, then rechecks at dispatch. Only `SUBQ_API_KEY` is handed to the OpenCode child, and it is never printed or saved. The app data directory plus the isolated OpenCode data and config roots must be the launcher's exact disposable paths, so a normal profile refuses OpenCode. Model proof comes from the trusted OpenCode SQLite metadata read read-only after the child settles, not from the CLI stream.
 
 For the two new suites, use a headed browser and an interactive terminal with `JENZI_EVAL_HANDSETS=1`. At each phone checkpoint scan the displayed QR in Expo Go, perform the requested action on the named device and type `verified` only after seeing it work. The report ties owner confirmation to the app and revision. Without that confirmation the device check stays **unverified** and the runner exits 2 if there are no failures. The other phone cases check bundles only.
 
@@ -73,6 +74,7 @@ Tracing is always on. Each run writes `trace.sqlite` via `JENZI_TRACE_SQLITE`, `
 These commands are safe without sign-ins. Dry runs read JSON only. The self-test runs the scripted Codex executable in a sandbox and always checks the guidance bridge.
 
 ```sh
+node --test evals/lib/subq-lock.selftest.mjs
 node evals/lib/chat-check.selftest.mjs
 node evals/run.mjs --scenario evals/scenarios/web-react.json --engine codex --dry-run
 node evals/run.mjs --scenario evals/scenarios/web-react.json --engine opencode --model subq/subq-savant-1.4 --dry-run

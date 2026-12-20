@@ -41,7 +41,6 @@ export function nativeJoinOutcome({ exited, remainingPids, censusError }: {
  */
 export function watchdogDisposition(cleanupErrors: readonly string[] = []): { exit: 2 } | { hold: true; reason: string } {
   return cleanupErrors.length
-    ? { hold: true, reason: 'HOLD: native termination is unconfirmed; the coordinator wrapper must keep the lease. '
-      + cleanupErrors.join('; ') }
+    ? { hold: true, reason: 'EVAL_TERMINATION_UNCONFIRMED: Native termination is unconfirmed. The coordinator must keep the lease.' }
     : { exit: 2 };
 }
