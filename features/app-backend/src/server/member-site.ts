@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import { parse, serialize } from 'cookie';
 import type { RateLimiter } from '@jini-ai/core/contracts/server';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
@@ -71,14 +72,26 @@ export async function serveMembers(host: MemberHost, workspaceId: string, store:
     }
     if (url === '/') return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       .end('<!doctype html><title>Member area</title><main><h1>Member area</h1><a href="/api/records">Published records</a></main>');
-    const rows = await deps.entryRepo.listPublishedForDisplay({ workspaceId,
-      query: { type: 'records', where: [], sort: { by: 'published', dir: 'desc' }, limit: 100 } });
-    const records = rows.map(row => {
-      const quantity = (row.fieldsJson as { ext?: { site?: { quantity?: unknown } } } | null)?.ext?.site?.quantity;
-      if (typeof quantity !== 'number' || !Number.isInteger(quantity)) throw new Error('Invalid published quantity.');
-      return { title: row.title, quantity };
-    });
-    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ records }));
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return pipeline(memberRecords(), res);
+  }
+
+  async function* memberRecords() {
+    yield '{"records":[';
+    const pageSize = 100;
+    let separator = '';
+    for (let offset = 0; ; offset += pageSize) {
+      const rows = await deps.entryRepo.listPublishedForDisplay({ workspaceId,
+        query: { type: 'records', where: [], sort: { by: 'published', dir: 'desc' }, limit: pageSize, offset } });
+      for (const row of rows) {
+        const quantity = (row.fieldsJson as { ext?: { site?: { quantity?: unknown } } } | null)?.ext?.site?.quantity;
+        if (typeof quantity !== 'number' || !Number.isInteger(quantity)) throw new Error('Invalid published quantity.');
+        yield separator + JSON.stringify({ title: row.title, quantity });
+        separator = ',';
+      }
+      if (rows.length < pageSize) break;
+    }
+    yield ']}';
   }
   return { appUrl, close: lease.stop };
 }
