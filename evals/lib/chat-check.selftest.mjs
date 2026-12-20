@@ -334,7 +334,7 @@ test('OpenCode runtime isolates its profile without imposing an eval model', asy
     ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile: join(profile, 'missing'), env }), ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile, env: {} }), ['claude', 'codex', 'antigravity']);
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { profile, env: {} }), /isolated profile/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { profile, env: {} }), /isolated eval profile/);
   assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, admission));
   assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other', reasoning: 'high' }, admission));
   assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex' }, admission));

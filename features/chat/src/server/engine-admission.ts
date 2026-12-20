@@ -90,6 +90,6 @@ export function admittedEngineIds(ids: readonly EngineId[], admission: Admission
 /** OpenCode launches require an isolated configuration and data directory. */
 export function assertEngineSelectionAdmitted({ agentId }: { agentId: string }, admission: AdmissionInput): void {
   if (agentId === opencodeEngineId && !opencodeProfileAdmitted(admission)) {
-    throw new Error('OPEN_CODE_PROFILE: OpenCode requires an isolated profile.');
+    throw new Error('OPEN_CODE_PROFILE: OpenCode is available only in the isolated eval profile.');
   }
 }
