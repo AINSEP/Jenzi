@@ -12,20 +12,118 @@ import { SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPus
 
 const targetField = { type: 'string', enum: ['cloudflare-pages'], description: 'Set for Cloudflare Pages. Omit for GitHub Pages.' } as const;
 export const shippingCapabilities = {
-  'shipping.connect': { description: 'Open this app’s secure GitHub or Cloudflare connection form. Only the owner can enter credentials there. Never request a token in chat.', risk: 'write', properties: {} },
-  'shipping.connections': { description: 'List the selected app’s GitHub connections without secret values.', risk: 'read', properties: {} },
-  'shipping.verify': { description: 'Verify a saved connection and its selected repository without changing it.', risk: 'read',
-    properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'] },
-  'shipping.download': { description: 'Make an owner-only link for the saved source ZIP. Both apps include web and mobile source by default. Linked templates require the complete ZIP. Set webOnly for a standalone React web export.',
-    risk: 'read', properties: { webOnly: { type: 'boolean' } } },
-  'shipping.publish_plan': { description: 'Review the saved web build and destination without writing. Cloudflare Pages requires a saved account and project.', risk: 'read', properties: { target: targetField } },
-  'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed Pages build once. Real Cloudflare deployments are disabled pending ownership checks.', risk: 'write',
-    properties: { target: targetField, planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
-  'shipping.publish_status': { description: 'Check Pages deployment proof. Only live=true verifies a live site.', risk: 'read', properties: { target: targetField, requestId: { type: 'string' } } },
-  'shipping.push_plan': { description: 'Review all saved app source, including shared, web and mobile code, for the private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
-    properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } } },
-  'shipping.push': { description: 'Ask the owner to approve this exact plan in the current Jenzi window, then push it once. Never takes credentials or an approval flag.', risk: 'write',
-    properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
+  'shipping.connect': {
+    description:
+      'Open the secure GitHub or Cloudflare Pages connection form for this app so the owner can save tokens and target repositories.\n' +
+      'Use when: the user wants to connect GitHub, GitHub Pages, or Cloudflare Pages for this app, or needs to add or update shipping credentials.\n' +
+      'Don\'t use when: listing existing connections without editing them — use shipping.connections instead; testing a saved GitHub connection — use shipping.verify instead; opening the Secrets page — use apps.open with page "secrets" instead.\n' +
+      'Arguments: None (the app comes from the active workspace; never request a token in chat).\n' +
+      'Returns: { href } with the local path to this app’s secure connection form.\n' +
+      'Side effects: None; returns a link only and does not read, store, or change credentials or remote repositories.\n' +
+      'Fails when: the workspace app cannot be resolved (ToolInputError) or an unsupported target argument is passed (ToolInputError).\n' +
+      'Keywords: connect GitHub source control, connect Cloudflare Pages, shipping credentials. Example requests: "Connect this app to GitHub"; "Set up Cloudflare Pages publishing for my app".',
+    risk: 'write', properties: {},
+  },
+  'shipping.connections': {
+    description:
+      'List the selected app’s saved GitHub source and GitHub Pages connections without exposing secret token values.\n' +
+      'Use when: the user asks which GitHub repositories or shipping connections are configured for this app.\n' +
+      'Don\'t use when: testing whether a saved GitHub token and repository still work remotely — use shipping.verify instead; adding or changing credentials — use shipping.connect instead; listing raw secret names — use secrets.list instead.\n' +
+      'Arguments: None (the app comes from the active workspace).\n' +
+      'Returns: { credentials } where each entry contains { id, providerId, repository, account, savedAt, label, configured, isDefault, createdAt, updatedAt } without secret tokens.\n' +
+      'Side effects: None; read-only and makes no network requests.\n' +
+      'Fails when: the workspace app cannot be resolved (ToolInputError) or an unsupported target argument is passed (ToolInputError).\n' +
+      'Keywords: github connections, shipping setup, connected repos. Example requests: "Which GitHub repos are linked to this app?"; "Show my saved shipping connections".',
+    risk: 'read', properties: {},
+  },
+  'shipping.verify': {
+    description:
+      'Verify a saved GitHub source or GitHub Pages connection and its repository write permissions against GitHub without making changes.\n' +
+      'Use when: the user wants to test whether a saved GitHub or GitHub Pages token and repository still have valid access before pushing or publishing.\n' +
+      'Don\'t use when: listing saved connections offline — use shipping.connections instead; entering or updating tokens — use shipping.connect instead; reviewing files for a push — use shipping.push_plan instead.\n' +
+      'Arguments: providerId (required string: "github" for source backup or "github-pages" for Pages publishing).\n' +
+      'Returns: { verified: true, providerId, account, repository } plus an optional warning string when repository visibility differs from the expected private/public default.\n' +
+      'Side effects: None; performs read-only GitHub API GET requests and changes no local or remote state.\n' +
+      'Fails when: providerId is not "github" or "github-pages" (ToolInputError), no saved connection or GitHub token exists in Secrets (ToolInputError), GitHub cannot verify the token or Contents write permission (ToolInputError), or an unsupported target argument is passed (ToolInputError).\n' +
+      'Keywords: verify github, test repo connection, check github token. Example requests: "Test my GitHub connection"; "Check if my GitHub Pages repo access still works".',
+    risk: 'read',
+    properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'],
+  },
+  'shipping.download': {
+    description:
+      'Package the app’s saved source into a ZIP archive and return an owner-only temporary download link.\n' +
+      'Use when: the user asks to download or export their app’s source code as a ZIP file.\n' +
+      'Don\'t use when: pushing source to a private GitHub repository — use shipping.push_plan and shipping.push instead; publishing a live web build — use shipping.publish_plan and shipping.publish instead.\n' +
+      'Arguments: webOnly (optional boolean; omit or false to include full saved web and mobile source, which linked templates require; set true for a standalone React web export).\n' +
+      'Returns: { url, revision, filename, expiresAt } with an owner-only download link valid for 5 minutes.\n' +
+      'Side effects: Saves a temporary 5-minute in-memory ZIP download record for the owner; does not modify project files or external services.\n' +
+      'Fails when: webOnly is not a boolean (ToolInputError), the app or source cannot be read (ToolInputError), an unsupported target argument is passed (ToolInputError), or the request is aborted.\n' +
+      'Keywords: download zip, export source code, backup archive. Example requests: "Download my app as a ZIP"; "Export just the web version of my app".',
+    risk: 'read', properties: { webOnly: { type: 'boolean' } },
+  },
+  'shipping.publish_plan': {
+    description:
+      'Review the saved web build and Pages destination and create a short-lived publish plan without deploying anything.\n' +
+      'Use when: preparing to publish the app to GitHub Pages or Cloudflare Pages so the owner can review the build digest, revision, and target URL before running shipping.publish.\n' +
+      'Don\'t use when: executing the deployment — use shipping.publish instead; checking whether a site is live — use shipping.publish_status instead; planning a private GitHub source backup — use shipping.push_plan instead.\n' +
+      'Arguments: target (optional string; omit for GitHub Pages, or set "cloudflare-pages" for Cloudflare Pages).\n' +
+      'Returns: For GitHub Pages: { planId, repository, revision, tip, digest, url }. For Cloudflare Pages: { planId, target, accountId, project, url, revision, digest, sourceDigest, dependencyDigest, credentialRevision, branch, projectId, production, latestDeployment, effect, writable }. Pass planId to shipping.publish.\n' +
+      'Side effects: Stores a 5-minute in-memory publish plan bound to the current window and app; performs only read-only provider checks and no remote writes.\n' +
+      'Fails when: target is unsupported (ToolInputError), no verified GitHub Pages or Cloudflare Pages connection is saved in Secrets (ToolInputError), no compiled web build up to 8 MiB exists (ToolInputError), gh-pages is missing or misconfigured (ToolInputError), a prior Cloudflare publish needs reconciliation or project ownership is unverified (ToolInputError), or credentials changed (ToolInputError with SHIP_PLAN_STALE).\n' +
+      'Keywords: plan publish, preview deployment, publish this app at a public URL. Example requests: "Prepare to publish my web app to GitHub Pages"; "Review my Cloudflare Pages deployment plan".',
+    risk: 'read', properties: { target: targetField },
+  },
+  'shipping.publish': {
+    description:
+      'Ask for separate owner approval in the current window and publish the exact reviewed Pages build once.\n' +
+      'Use when: the user confirms deploying a web build after shipping.publish_plan has returned a fresh planId.\n' +
+      'Don\'t use when: reviewing a build before approval — use shipping.publish_plan instead; checking if a deployment is live — use shipping.publish_status instead; pushing full source to a private GitHub repo — use shipping.push instead.\n' +
+      'Arguments: planId (required string UUID from shipping.publish_plan in this same window); target (optional string; omit for GitHub Pages, or set "cloudflare-pages" for Cloudflare Pages).\n' +
+      'Returns: For GitHub Pages: { published, live, revision?, commit?, url? } (or { published: false, live: false } if declined). For Cloudflare Pages: { target, phase, published, live, requestId?, revision?, digest?, deploymentId?, url? } (phase "cancelled" if declined).\n' +
+      'Side effects: Consumes the single-use planId, prompts the owner with a confirmation card, and on approval updates the public gh-pages branch (enabling GitHub Pages if needed) or runs the Cloudflare Pages deployment.\n' +
+      'Fails when: planId is missing, invalid, expired, consumed, or from another window (ToolInputError; SHIP_PLAN_STALE on Cloudflare), no owner confirmation channel exists (ToolInputError), another publish is already running (ToolInputError), source, credentials, or remote branch changed since planning (ToolInputError / SHIP_PLAN_STALE), or the request is aborted.\n' +
+      'Keywords: publish website, deploy pages, go live. Example requests: "Publish my web app to GitHub Pages now"; "Deploy the reviewed site to Cloudflare Pages".',
+    risk: 'write',
+    properties: { target: targetField, planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' },
+  },
+  'shipping.publish_status': {
+    description:
+      'Check Pages deployment proof and verify whether the published site is serving the expected build live.\n' +
+      'Use when: the user asks if their GitHub Pages or Cloudflare Pages deployment is live, still running, or what its verified public URL is.\n' +
+      'Don\'t use when: creating a new publish plan — use shipping.publish_plan instead; starting a deployment — use shipping.publish instead; testing GitHub credentials — use shipping.verify instead.\n' +
+      'Arguments: target (optional string; omit for GitHub Pages, or set "cloudflare-pages" for Cloudflare Pages); requestId (optional string UUID on Cloudflare Pages to inspect a specific planId).\n' +
+      'Returns: For GitHub Pages: { published, live, revision?, commit?, url? } (only live: true proves the live site matches the deployed digest). For Cloudflare Pages: { target, phase, published, live, requestId?, revision?, digest?, deploymentId?, url? } where phase is "none", "running", "uploaded", "live", "probe-failed", or "reconcile".\n' +
+      'Side effects: Makes read-only provider and public page GET probes; may reconcile a pending Cloudflare deployment record and update the app header’s verified live URL cache.\n' +
+      'Fails when: target is unsupported (ToolInputError), requestId is not a valid UUID on Cloudflare (ToolInputError with SHIP_PLAN_STALE), no GitHub Pages connection is saved when checking a recorded GitHub publish (ToolInputError), or the request is aborted.\n' +
+      'Keywords: deployment status, check live site, pages status. Example requests: "Is my published app live yet?"; "Check the status of my Cloudflare Pages deployment".',
+    risk: 'read', properties: { target: targetField, requestId: { type: 'string' } },
+  },
+  'shipping.push_plan': {
+    description:
+      'Review all saved app source (shared, web, and mobile) against the connected private GitHub repository and create a push plan without writing to GitHub.\n' +
+      'Use when: preparing to back up or push the app’s source files to its private GitHub repository before running shipping.push.\n' +
+      'Don\'t use when: executing the push — use shipping.push instead; planning a public Pages deployment — use shipping.publish_plan instead; downloading a local ZIP — use shipping.download instead.\n' +
+      'Arguments: repo (optional string in owner/name form; must match the saved GitHub source connection if supplied); branch (optional string; must match the repository’s existing default branch if supplied).\n' +
+      'Returns: { planned: true, planId, repository, folder, branch, tip, empty, revision, digest, folderExists, fileCount, totalSize, skipped }. Pass planId to shipping.push.\n' +
+      'Side effects: Saves a 5-minute in-memory push plan bound to the current window and app; performs only read-only GitHub inspection GETs and never writes to GitHub.\n' +
+      'Fails when: no verified GitHub source connection or GITHUB_TOKEN is saved in Secrets (ToolInputError), repo or branch does not match the saved repository or default branch (ToolInputError), the repo is missing, not private, or lacks push permission (ToolInputError), the target folder is a file or unrelated folder without a Jenzi manifest (ToolInputError), or an unsupported target argument is passed (ToolInputError).\n' +
+      'Keywords: plan github push, review source backup, prepare repo push. Example requests: "Prepare a source push to my private GitHub repo"; "Review what files will be backed up to GitHub".',
+    risk: 'read',
+    properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } },
+  },
+  'shipping.push': {
+    description:
+      'Ask the owner to approve an exact reviewed source push plan in the current window and commit the app source to the private GitHub repository once.\n' +
+      'Use when: the user confirms pushing the app’s saved source after shipping.push_plan has produced a fresh planId.\n' +
+      'Don\'t use when: reviewing files before approval — use shipping.push_plan instead; publishing a web build publicly — use shipping.publish instead; exporting a local ZIP — use shipping.download instead.\n' +
+      'Arguments: planId (required string UUID from shipping.push_plan in this same window). Never pass credentials or approval flags.\n' +
+      'Returns: The GitHub commit receipt ({ repository, branch, commitSha, commitUrl, ... }), or { pushed: false, message } if the owner declines approval.\n' +
+      'Side effects: Consumes the single-use planId, prompts the owner with an approval card, and on approval commits the reviewed source files into jenzi-<appId> on the default branch (creating an initial README.md first if the repository is empty) without force-pushing or publishing to Pages.\n' +
+      'Fails when: no owner confirmation channel exists (ToolInputError), planId is missing, invalid, expired, consumed, or from another window (ToolInputError), extra arguments are passed (ToolInputError), the connection, source files, dependency pins, or remote branch changed since planning (ToolInputError), GitHub upload/commit fails or times out after 180s (ToolInputError), or the request is aborted.\n' +
+      'Keywords: push to github, backup source code, commit app to repo. Example requests: "Push my app source to GitHub now"; "Back up these files to my private repo".',
+    risk: 'write',
+    properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' },
+  },
 } as const;
 
 export const isShippingTool = (tool: unknown): tool is keyof typeof shippingCapabilities =>

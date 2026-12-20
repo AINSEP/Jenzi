@@ -44,7 +44,15 @@ export function bindStorePublishing(dataDir: string, ownerId: string, fixture: S
 
 export const storeReadiness = {
   name: 'store.fixture_status', sideEffects: 'none' as const,
-  description: 'Read the current mobile app’s synthetic store key readiness. Only the owner can change it in app Secrets.',
+  description:
+    'Check whether synthetic app-store publishing keys are configured for the current mobile app.\n' +
+    'Use when: verifying whether the active mobile app has store fixture credentials ready before store publishing.\n' +
+    'Don\'t use when: listing general global or project secrets — use secrets.list instead; checking an Expo cloud APK build — use expo.dev_build_status instead; checking web publishing connections — use shipping.connections instead.\n' +
+    'Arguments: store (required string matching one of the configured store fixture identifiers).\n' +
+    'Returns: Readiness status metadata from the store vault for this app and store. Never returns key values.\n' +
+    'Side effects: None; read-only. Only the owner can add or change store keys on the app\'s Secrets page.\n' +
+    'Fails when: store is invalid or the active app has no mobile face (Error).\n' +
+    'Keywords: store readiness, app store keys, mobile release status. Example requests: "Are my app store credentials ready for this mobile app?"; "Check whether the store publishing key is set up".',
   inputSchema: { type: 'object' as const, properties: { store: { type: 'string', enum: [...stores] } },
     required: ['store'], additionalProperties: false },
 };
