@@ -204,7 +204,7 @@ const capabilities = {
       'Import and activate a portable design system package or token-only CSS layer for this Jenzi install.\n' +
       'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
-      'Arguments: package (optional { manifest, css, fonts? } from appearance.export — limits: 16 KB manifest, 32 KB CSS, up to 8 WOFF2 fonts totaling 300 KB decoded) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
+      'Arguments: package (optional { manifest, css, fonts? } from appearance.export — limits: 16 KB manifest, 32 KB CSS, up to 8 WOFF2 fonts within the host font budget) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Saves the imported design system in this Jenzi install and activates it; does not edit any app project.\n' +
       'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +

@@ -4,9 +4,16 @@ import crypto from 'node:crypto';
 import fs, { mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { validateThemeCss } from '@jenzi/appearance/contract';
+
+const previousFontBudget = process.env.JENZI_THEME_FONT_BYTES;
+before(() => { process.env.JENZI_THEME_FONT_BYTES = '300000'; });
+after(() => {
+  if (previousFontBudget === undefined) delete process.env.JENZI_THEME_FONT_BYTES;
+  else process.env.JENZI_THEME_FONT_BYTES = previousFontBudget;
+});
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
