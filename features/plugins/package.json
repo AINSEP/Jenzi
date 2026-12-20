@@ -31,7 +31,7 @@
     "@jini-ai/db": "0.7.35",
     "@jini-ai/platform": "0.7.35",
     "@jini-ai/plugins": "0.7.35",
-    "@jini-ai/ui": "0.7.35",
+    "@jini-ai/ui": "0.7.34",
     "@jini-ai/ui-kit": "0.7.35",
     "zod": "4.6.7"
   },

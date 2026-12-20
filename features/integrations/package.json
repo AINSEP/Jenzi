@@ -28,6 +28,6 @@
     "@jini-ai/db": "0.7.35",
     "@jini-ai/mcp": "0.7.35",
     "@jini-ai/platform": "0.7.35",
-    "@jini-ai/ui": "0.7.35"
+    "@jini-ai/ui": "0.7.34"
   }
 }

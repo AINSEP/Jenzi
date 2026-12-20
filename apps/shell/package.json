@@ -59,7 +59,7 @@
     "@jini-ai/server": "0.7.35",
     "@jini-ai/sidecar": "0.7.35",
     "@jini-ai/theming": "0.7.35",
-    "@jini-ai/ui": "0.7.35",
+    "@jini-ai/ui": "0.7.34",
     "@jini-ai/ui-kit": "0.7.35",
     "@jini-ai/vibecoding": "0.7.35",
     "@jini-ai/voice": "0.7.35",
