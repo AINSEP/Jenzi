@@ -12,7 +12,7 @@ export function bindCommands<Caller>(descriptors: readonly ToolDescriptor[], hos
     commands: descriptors.map(descriptor => defineCommand({
       ...descriptor, description: descriptor.description ?? descriptor.id,
       input: descriptor.inputSchema ?? EMPTY_COMMAND_INPUT_SCHEMA, example: descriptor.inputExample,
-      keywords: descriptor.metadata?.search?.keywords?.split(/\s+/),
+      keywords: descriptor.keywords?.split(/\s+/),
       usageNotes: descriptor.usageNotes ?? (descriptor.inputExample
         ? 'Examples are illustrative. Use IDs and values from your current Jenzi view.' : undefined),
     })),

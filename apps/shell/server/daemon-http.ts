@@ -33,11 +33,11 @@ type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3
   trace?: { tracker: OperationTracker }; ownerStopped?: () => boolean;
   workspace?: { id: string; snapshot: { revision: { revisionId: string } } };
 };
-type BridgeOptions = { opencodeAdmitted?: boolean; knownTools?: ReadonlySet<string> };
+type BridgeOptions = { opencodeAdmitted?: boolean; knownTools?: ReadonlySet<string>; toolCallJsonMaxBytes?: number };
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
 export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
-  { reporter, ingress, sqlite, withApp }: ShellObservability, { opencodeAdmitted = false, knownTools }: BridgeOptions = {}): AssistantBridgeAppPort {
+  { reporter, ingress, sqlite, withApp }: ShellObservability, { opencodeAdmitted = false, knownTools, toolCallJsonMaxBytes }: BridgeOptions = {}): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
@@ -46,7 +46,9 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       // authenticated request's scope available to the route's error adapter.
       const active = new AsyncLocalStorage<{ runId: string; scope: BridgeScope }>();
       const base = routeHost(() => boundPort, reporter);
-      const hostRoutes: DaemonRouteHost = { ...base, reportInternalError(input, options) {
+      const hostRoutes: DaemonRouteHost = { ...base,
+        jsonBodyMaxBytes: toolCallJsonMaxBytes ?? base.jsonBodyMaxBytes,
+        reportInternalError(input, options) {
         const { report } = input;
         const request = active.getStore();
         if (!request || !('runId' in report) || report.runId !== request.runId ||
@@ -70,7 +72,14 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       return {
         routeHost: hostRoutes,
         mount: ({ routes }) => {
-          for (const route of routes) dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
+          for (const route of routes) {
+            // Jini also constructs describe-batch with the bridge host. Keep its original budget.
+            if (route.method === 'POST' && route.path === '/api/tools/describe-batch') {
+              dispatcher.server.route({ ...route, maxBodyBytes: base.jsonBodyMaxBytes });
+            } else {
+              dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
+            }
+          }
         },
         async listen({ host }) {
           const { stop } = await portPlan.bind('agent bridge', { async start(port) {
