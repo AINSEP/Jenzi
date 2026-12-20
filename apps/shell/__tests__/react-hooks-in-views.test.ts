@@ -89,7 +89,7 @@ test('React state lives in feature hooks, not .tsx views', () => {
 
 test('the view guard scans nested feature views', (context) => {
   const fixture = mkdtempSync(join(tmpdir(), 'jenzi-view-guard-'));
-  context.after(() => rmSync(fixture, { recursive: true, force: true }));
+  context.onTestFinished(() => rmSync(fixture, { recursive: true, force: true }));
   const view = 'features/example/src/react/nested/view.tsx';
   mkdirSync(join(fixture, 'apps/shell/src'), { recursive: true });
   mkdirSync(join(fixture, 'features/example/src/react/nested'), { recursive: true });
