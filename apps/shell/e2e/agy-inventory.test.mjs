@@ -33,7 +33,7 @@ test('full-only Antigravity stays discoverable with an explicit reason in Settin
   assert.ok(calls.some(args => args[0] === 'models'), JSON.stringify(calls));
   await tab.goto(new URL('/settings?tab=agents', tab.url()).href);
   await tab.getByText(/Antigravity.*full CLI access/i).first().waitFor();
-  assert.equal(await tab.getByTestId('jini-agent-card-opencode').count(), 1);
+  assert.ok(inventory.some(row => row.id === 'opencode'), 'OpenCode remains in discovery without a fixed profile');
 });
 
 test('Settings keeps partial CLI discovery visible and saves the late scoped adapter’s effort as its exact model', { timeout: 60_000 }, async t => {
