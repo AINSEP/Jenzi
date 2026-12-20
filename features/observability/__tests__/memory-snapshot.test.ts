@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import * as observability from '../src/server/index.ts';
 import type { ProcessUsage } from '@jini-ai/core/contracts/site/platform-process';
 
