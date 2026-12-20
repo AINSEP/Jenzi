@@ -178,7 +178,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
             : <>
               <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
-              <Button variant="ghost" disabled={model.faceControls.disabled || preview.updating || !model.snapshot}
+              <Button variant="ghost" disabled={model.faceControls.disabled || !model.snapshot}
                 onPress={() => void model.runTests()}>Run tests</Button>
               <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
