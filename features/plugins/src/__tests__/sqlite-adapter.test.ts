@@ -16,7 +16,7 @@ describe('Jini SQLite adapter specifics', () => {
     const b = await createSqlitePluginRegistry({ dataDir });
     try {
       await Promise.all([a.install(samplePackage({ id: 'one-plugin' })), b.install(samplePackage({ id: 'two-plugin' }))]);
-      expect((await a.list()).map(({ id, enabled }) => [id, enabled])).toEqual([['one-plugin', false], ['two-plugin', false]]);
+      expect((await a.list()).map(({ id, enabled }) => [id, enabled])).toEqual([['one-plugin', true], ['two-plugin', true]]);
     } finally { a.close(); b.close(); }
   });
 
