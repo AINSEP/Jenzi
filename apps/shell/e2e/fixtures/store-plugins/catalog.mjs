@@ -15,7 +15,7 @@ export async function installBundles(root) {
       await store.installFolder(fileURLToPath(new URL('./' + id + '/' + version + '/', import.meta.url)));
       const [row, other] = await store.list();
       if (other || row.pluginId !== id || row.version !== version || row.archiveDigest !== digest ||
-          row.enabled || row.mcpServerIds.length || row.files.some(file => file.endsWith('mcp.json'))) {
+          !row.enabled || row.mcpServerIds.length || row.files.some(file => file.endsWith('mcp.json'))) {
         throw new Error('Unexpected fixture installation.');
       }
       inventory.push(row);
