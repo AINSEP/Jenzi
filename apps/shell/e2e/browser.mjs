@@ -1,22 +1,15 @@
 // jini-first: glue — Jenzi's Node test lifecycle and Chromium executable override.
 import { after } from 'node:test';
 import { bindShellSession } from '../server/browser-session.mjs';
-// The standalone cloud health probe explicitly owns and closes its Chromium.
-export async function launchChromium({ headless = true } = {}) {
-  const { chromium } = await import('playwright');
-  return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
-}
+import { launchChromium } from './chromium.mjs';
 
 let browserPromise;
 
-// Register at module load so the hook belongs to the file or batch, even when
-// the first browser case is a nested test. Eval scripts own their own lifecycle.
-if (process.env.NODE_TEST_CONTEXT) {
-  after(async () => {
-    const browser = await browserPromise?.catch(() => undefined);
-    await browser?.close();
-  });
-}
+// Register before running cases so the browser closes at file or batch teardown.
+after(async () => {
+  const browser = await browserPromise?.catch(() => undefined);
+  await browser?.close();
+});
 
 export async function newCase(options) {
   browserPromise ??= launchChromium().catch(error => {
@@ -56,16 +49,4 @@ export function testBrowser() {
       };
     },
   };
-}
-
-// A separately killable browser for long-running checks with a hard deadline.
-export async function launchBrowserServer({ headless }) {
-  const { chromium } = await import('playwright');
-  const server = await chromium.launchServer({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
-  try {
-    return { server, browser: await chromium.connect(server.wsEndpoint()) };
-  } catch (error) {
-    server.process().kill('SIGKILL');
-    throw error;
-  }
 }

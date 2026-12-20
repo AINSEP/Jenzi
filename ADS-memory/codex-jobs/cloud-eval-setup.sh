@@ -36,7 +36,7 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { launchChromium } from './apps/shell/e2e/browser.mjs';
+import { launchChromium } from './apps/shell/e2e/chromium.mjs';
 import { bindShellSession } from './apps/shell/server/browser-session.mjs';
 import { startShell } from './apps/shell/server/start.mjs';
 

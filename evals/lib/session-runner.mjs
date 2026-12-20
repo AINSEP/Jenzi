@@ -3,7 +3,7 @@ import { mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
-import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
+import { launchBrowserServer } from '../../apps/shell/e2e/chromium.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { startShell } from '../../apps/shell/server/start.mjs';
 import { evalProfilePrefix } from '../../features/chat/src/contract.ts';

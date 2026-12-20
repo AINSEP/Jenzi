@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
+import { launchBrowserServer } from '../../apps/shell/e2e/chromium.mjs';
 import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs';
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { verifyTrace } from './trace.mjs';
