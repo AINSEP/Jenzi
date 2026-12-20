@@ -37,7 +37,7 @@ test('publishing guidance reaches the app chat as read-only skills without conta
   proveTool(t, pages, 'workspace');
 });
 
-test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
+test('the in-app agent reads contained installed skills independently of activation', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set the repo-local scratch root');
   const repoRoot = join(scratchRoot, 'plugin-checkout');
@@ -65,13 +65,12 @@ test('the in-app agent reads an owner-installed plugin skill only while enabled'
   assert.ok(toolOutput(inventory, 'agent_plugins.list').some(plugin => plugin.id === id && plugin.enabled && plugin.skills.includes(id)));
   assert.ok(missing.isError, 'An unknown skill must not fall back');
   assert.ok(escaped.isError, 'The plugin manifest must not be read as skill guidance');
-  assert.ok(bundled.isError, 'Bundled guidance must continue to use its reviewed tools');
+  assert.equal(toolOutput(bundled, toolId).skillName, 'how-jenzi-works');
 
   await row.getByRole('switch', { checked: true }).click();
   await row.getByRole('switch', { checked: false }).waitFor();
-  const refused = (await app.turn([readSkill(id)])).results[0];
-  assert.ok(refused.isError, 'Disabled owner-installed guidance must not reach the in-app agent');
-  assert.doesNotMatch(JSON.stringify(refused), /# Test skill/);
+  const disabled = (await app.turn([readSkill(id)])).results[0];
+  assert.deepEqual(toolOutput(disabled, toolId), loaded);
   proveTool(t, toolId, 'lobby');
 });
 

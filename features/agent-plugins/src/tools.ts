@@ -15,7 +15,7 @@ const pluginId = { type: 'string', description: 'The plugin id from agent_plugin
 export const agentPluginCapabilities = {
   'agent_plugins.list': { description: 'List Agent plugins (skills packages that follow the Agent Plugins Specification): id, name, version, skills, whether each is on, bundled or added by the owner, and the regular plugin it is tied to, if any.',
     risk: 'read', properties: {} },
-  'agent_plugins.read_skill': { description: 'Read guidance from an enabled owner-installed Agent plugin. Find its ID and skill names with agent_plugins.list. Returns local text only and does not run plugin code.',
+  'agent_plugins.read_skill': { description: 'Read guidance from an installed Agent plugin. Find its ID and skill names with agent_plugins.list. Returns local text only and does not run plugin code.',
     risk: 'read', required: ['id'], inputExample: { id: 'ui-ux-design' }, properties: { id: pluginId,
       skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.' },
       file: { type: 'string', description: 'A supporting text file relative to the skill folder. Omit to read SKILL.md.' } } },
