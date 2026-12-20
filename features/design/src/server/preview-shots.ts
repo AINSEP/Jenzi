@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ReferenceImage } from '../contract.ts';
-import type { BodyStream } from './assets.ts';
 import { invalid, type createBoardStore } from './store.ts';
-import { boundedBody, imageHeader } from './assets.ts';
+import { DesignUploadRefused, imageHeader, readDesignBody, type BodyStream } from './assets.ts';
 import { maxReferenceBytes } from '../contract.ts';
 import { Readable } from 'node:stream';
 
@@ -70,7 +69,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       try {
         // A save or cancelled turn during the upload must not attach obsolete pixels to the board.
         const active = AbortSignal.any([signal, job.signal]);
-        const snapshot = await boundedBody(request, maxReferenceBytes);
+        const snapshot = await readDesignBody(request, maxReferenceBytes, active);
         active.throwIfAborted();
         // Resolve the mobile document only from the claimed job, never from browser input.
         if (render && (!job.target || !jobs.has(requestId) || !await job.target.current())) invalid('The preview source changed. Capture again.');
@@ -84,7 +83,11 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
         active.throwIfAborted();
         job.result = await add(job.id, job.boardId, job.name, Readable.from([bytes]), active) ?? 'The board changed before the screenshot was saved.';
       }
-      catch (error) { job.result = (error as Error).message || 'Jenzi could not save the screenshot.'; }
+      catch (error) {
+        // jini-first: glue — Surface inbound refusals after settling the claimed preview job.
+        job.result = (error as Error).message || 'Jenzi could not save the screenshot.';
+        if (error instanceof DesignUploadRefused) throw error;
+      }
     },
     async fail(requestId: string, viewId: string, reason: string) {
       const job = jobs.get(store.designId(requestId, 'capture'));
