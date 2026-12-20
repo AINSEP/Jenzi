@@ -6,7 +6,7 @@ export async function launchChromium({ headless = true } = {}) {
 
 export async function startChromiumServer({ headless }) {
   const { chromium } = await import('playwright');
-  return chromium.launchServer({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+  return chromium.launchServer({ host: '127.0.0.1', headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
 }
 
 // A separately killable browser for long-running checks with a hard deadline.

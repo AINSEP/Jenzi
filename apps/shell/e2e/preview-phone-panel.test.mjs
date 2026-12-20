@@ -1,8 +1,9 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
@@ -246,7 +247,7 @@ async function checkExpoTools(page) {
   const [sample] = await Promise.all([page.waitForEvent('download'),
     development.getByRole('link', { name: 'Download sample eas.json' }).click()]);
   assert.equal(sample.suggestedFilename(), 'eas.json');
-  const { build } = JSON.parse(await readFile(await sample.path(), 'utf8'));
+  const { build } = await json(await sample.createReadStream());
   assert.deepEqual(build.development, { developmentClient: true, distribution: 'internal', android: { buildType: 'apk' } });
   const preview = await choose('Test builds');
   assert.equal(build.preview.distribution, 'internal');

@@ -24,12 +24,13 @@ async function openBrowser() {
   ]);
   async function stop() {
     if (child.connected) child.disconnect();
-    await exited;
+    const [code, signal] = await exited;
+    if (code !== 0) throw new Error(`Chromium launcher failed to close (${signal ?? code})`);
   }
   try {
     return { browser: await chromium.connect(await endpoint), stop };
   } catch (error) {
-    await stop();
+    await stop().catch(() => {});
     throw error;
   }
 }
