@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { prepare, type Plan } from '../server/approval.ts';
 import { nextStep, observed, type Receipt } from '../server/status.ts';
 import { dispatch } from '../server/dispatch.ts';
@@ -38,7 +38,7 @@ test('a single-use card claims a private snapshot only while every bound field m
   now += 90_000;
   assert.throws(() => expired.claim(original, 'confirm'));
   const allowed = prepare(original);
-  const claimed = allowed.claim(structuredClone(original), 'confirm');
+  const claimed: { requestId: string; plan: Plan } = allowed.claim(structuredClone(original), 'confirm');
   assert.notEqual(claimed.plan, original);
   assert.deepEqual(claimed.plan, original);
   assert.throws(() => allowed.claim(original, 'confirm'), /consumed/);
