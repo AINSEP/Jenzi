@@ -450,18 +450,22 @@ test('renderer fault is captured once', { timeout: 90_000 }, async t => {
   const { page, dataDir, open } = await renderWithFault(t);
   const posted = [];
   const payloads = [];
+  const receipts = [];
   page.on('response', response => {
-    if (!response.url().endsWith('/api/admin/v1/telemetry')) return;
+    if (!response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')) return;
     const payload = response.request().postDataJSON();
     if (payload?.type !== 'error') return;
     payloads.push(payload);
     posted.push(response.status());
+    receipts.push(response);
   });
   await open();
-  if (!posted.length) await page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry')
+  if (!posted.length) await page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')
     && response.request().postDataJSON()?.type === 'error', { timeout: 8_000 }).catch(() => undefined);
-  assert.deepEqual(posted, [204], 'The reached renderer fault did not post exactly one error to the local relay.');
-  assert.equal((await incidentRows(dataDir)).length, 1);
+  assert.deepEqual(posted, [202], 'The reached renderer fault did not post exactly one error to the local relay.');
+  const firstRows = await incidentRows(dataDir);
+  assert.equal(firstRows.length, 1);
+  assert.deepEqual(await receipts[0].json(), { ingressId: firstRows[0].traceId, errorId: firstRows[0].errorId });
   await page.evaluate(() => {
     void Promise.reject(new Error('Synthetic rejection token=fixture-observability-token'));
     setTimeout(() => { throw new Error('Synthetic timer failure token=fixture-observability-token'); });
@@ -471,7 +475,7 @@ test('renderer fault is captured once', { timeout: 90_000 }, async t => {
     if (!response.ok) return false;
     return (await response.json()).entries.length >= 3;
   }, undefined, { timeout: 8_000 });
-  assert.deepEqual(posted, [204, 204, 204], 'Expected one relay admission each for the caught fault, rejection and timer error.');
+  assert.deepEqual(posted, [202, 202, 202], 'Expected one relay admission each for the caught fault, rejection and timer error.');
   assert.ok(payloads.every(payload => payload.route === '/admin/settings'));
   assert.doesNotMatch(JSON.stringify(payloads), /fixture-observability-token|incident-owner/);
   const rows = await incidentRows(dataDir);
