@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import {
-  builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, maxImportedThemes, validateThemeCss,
+  builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
   type AppearanceSettings, type AppearanceState, type ColorMode, type ImportedTheme,
 } from '../shared/appearance.ts';
 import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, defaultThemeFontBytes, themeFontLimitMessage, maxPackageFonts, toBase64 } from '../shared/theme-package.ts';
@@ -14,9 +14,13 @@ const themeFile = ({ id, file }: { id: string; file: string }) => readFile(new U
 
 type Stored = Omit<AppearanceSettings, 'mode'> & { mode?: ColorMode; imported: ImportedTheme[] };
 const fail = (message: string): never => { throw new ToolInputError({ message }); };
+function configuredBudget(value: string | undefined, fallback: number, ceiling: number) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= ceiling ? parsed : fallback;
+}
+
 export function themeFontBudget(value = process.env.JENZI_THEME_FONT_BYTES) {
-  const bytes = Number(value);
-  return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 8_000_000 ? bytes : defaultThemeFontBytes;
+  return configuredBudget(value, defaultThemeFontBytes, 8_000_000);
 }
 const hasCode = ({ error, code }: { error: unknown; code: string }) => (error as NodeJS.ErrnoException)?.code === code;
 const entryInfo = (path: string) => lstat(path).catch((error: unknown) => {
@@ -104,6 +108,7 @@ async function readStoredFont({ path, file, remaining, fontLimit }: { path: stri
 /** Per-install look: design system, color mode, font, accent and the owner's imported theme.css files. */
 export function createAppearance(dataDir: string) {
   const fontBytes = themeFontBudget();
+  const themeCount = configuredBudget(process.env.JENZI_THEME_COUNT, 256, 1024);
   const filePath = join(dataDir, 'appearance.json');
   // Package fonts live beside the settings file, one folder per imported design system.
   const fontRoot = join(dataDir, 'appearance-fonts');
@@ -200,7 +205,7 @@ export function createAppearance(dataDir: string) {
     return mutate({ signal, change(stored) { stored.mode ??= mode; } });
   }
   function checkNewTheme({ stored, name }: { stored: Stored; name: string }) {
-    if (stored.imported.length >= maxImportedThemes) fail('Remove an imported theme before adding another.');
+    if (stored.imported.length >= themeCount) fail('Remove an imported theme before adding another.');
     if (stored.imported.some(item => item.name.toLowerCase() === name.toLowerCase())) fail('A theme with that name already exists. Choose another name.');
   }
   function addTheme({ stored, theme }: { stored: Stored; theme: ImportedTheme }) {
