@@ -466,10 +466,13 @@ test('renderer fault is captured once', { timeout: 90_000 }, async t => {
   const firstRows = await incidentRows(dataDir);
   assert.equal(firstRows.length, 1);
   assert.deepEqual(await receipts[0].json(), { ingressId: firstRows[0].traceId, errorId: firstRows[0].errorId });
-  await page.evaluate(() => {
+  const relayResponses = ['Synthetic rejection', 'Synthetic timer failure'].map(message =>
+    page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')
+      && response.request().postDataJSON()?.message?.includes(message), { timeout: 8_000 }));
+  await Promise.all([...relayResponses, page.evaluate(() => {
     void Promise.reject(new Error('Synthetic rejection token=fixture-observability-token'));
     setTimeout(() => { throw new Error('Synthetic timer failure token=fixture-observability-token'); });
-  });
+  })]);
   await page.waitForFunction(async () => {
     const response = await fetch('/api/admin/v1/workspaces/jenzi/system/server-logs');
     if (!response.ok) return false;
