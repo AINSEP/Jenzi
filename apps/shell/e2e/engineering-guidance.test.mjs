@@ -111,6 +111,7 @@ for (const [name, badPayload] of [
     assert.equal(installed.get('design-taste')?.enabled, true, 'Design Taste is enabled at install');
     const designTaste = results.get('design-taste');
     assert.ok(designTaste && !designTaste.isError, 'Design Taste runs by default');
+    proveTool(t, 'agent_plugin_design_taste', 'lobby');
   });
 }
 
