@@ -1,7 +1,7 @@
 import { realpathSync, statSync, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { evalProfilePrefix, opencodeEngineId, opencodeEvalModel, type EngineId, type EngineSelection } from '../contract.ts';
+import { evalProfilePrefix, opencodeEngineId, opencodeEvalModel, type EngineId } from '../contract.ts';
 
 export { opencodeEngineId, opencodeEvalModel };
 
@@ -87,23 +87,9 @@ export function admittedEngineIds(ids: readonly EngineId[], admission: Admission
   return ids.filter(id => id !== opencodeEngineId || admitted);
 }
 
-/**
- * Revalidate a requested engine at the settings and run boundaries.
- * OpenCode requires the isolated profile, the exact Savant model on a run and
- * no effort override.
- *
- * @param {{ agentId: string, model?: string, reasoning?: string }} selection
- * @param {AdmissionInput & { requireModel?: boolean }} admission
- * @throws {Error} when OpenCode is requested without those conditions.
- */
-export function assertEngineSelectionAdmitted({ agentId, model, reasoning }: Pick<EngineSelection, 'model' | 'reasoning'> & { agentId: string },
-  admission: AdmissionInput & { requireModel?: boolean }): void {
-  if (agentId !== opencodeEngineId) return;
-  const { requireModel = true, ...profileAdmission } = admission;
-  if (!opencodeProfileAdmitted(profileAdmission)) throw new Error('OPEN_CODE_PROFILE: OpenCode is available only in the isolated eval profile.');
-  // A picker save is a draft, not a run: it may briefly carry the inventory's
-  // default while the exact model is being chosen. A run always requires the
-  // exact model, and the eval reads the final saved value back before sending.
-  if (requireModel && model !== opencodeEvalModel) throw new Error(`OPEN_CODE_MODEL: OpenCode evals require the exact model ${opencodeEvalModel}.`);
-  if (reasoning) throw new Error('OPEN_CODE_EFFORT: OpenCode evals do not support effort switching.');
+/** OpenCode launches require an isolated configuration and data directory. */
+export function assertEngineSelectionAdmitted({ agentId }: { agentId: string }, admission: AdmissionInput): void {
+  if (agentId === opencodeEngineId && !opencodeProfileAdmitted(admission)) {
+    throw new Error('OPEN_CODE_PROFILE: OpenCode is available only in the isolated eval profile.');
+  }
 }

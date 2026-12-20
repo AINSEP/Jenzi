@@ -5,16 +5,23 @@ import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import {
-  builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, maxImportedThemes, validateThemeCss,
+  builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
   type AppearanceSettings, type AppearanceState, type ColorMode, type ImportedTheme,
 } from '../shared/appearance.ts';
-import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, maxPackageFontBytes, maxPackageFonts, toBase64 } from '../shared/theme-package.ts';
+import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, defaultThemeFontBytes, themeFontLimitMessage, maxPackageFonts, toBase64 } from '../shared/theme-package.ts';
 
 const themeFile = ({ id, file }: { id: string; file: string }) => readFile(new URL(`../themes/${id}/${file}`, import.meta.url), 'utf8');
 
 type Stored = Omit<AppearanceSettings, 'mode'> & { mode?: ColorMode; imported: ImportedTheme[] };
 const fail = (message: string): never => { throw new ToolInputError({ message }); };
-const fontLimit = `Font files can add up to ${Math.round(maxPackageFontBytes / 1000)} KB in total.`;
+function configuredBudget(value: string | undefined, fallback: number, ceiling: number) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= ceiling ? parsed : fallback;
+}
+
+export function themeFontBudget(value = process.env.JENZI_THEME_FONT_BYTES) {
+  return configuredBudget(value, defaultThemeFontBytes, 8_000_000);
+}
 const hasCode = ({ error, code }: { error: unknown; code: string }) => (error as NodeJS.ErrnoException)?.code === code;
 const entryInfo = (path: string) => lstat(path).catch((error: unknown) => {
   if (!hasCode({ error, code: 'ENOENT' })) throw error;
@@ -25,7 +32,7 @@ async function fontDirectoryExists(path: string) {
   return !!info;
 }
 
-function decodeThemeFont({ path, data, remaining }: { path: string; data: unknown; remaining: number }) {
+function decodeThemeFont({ path, data, remaining, fontLimit }: { path: string; data: unknown; remaining: number; fontLimit: string }) {
   if (typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return fail(path + ' is not a readable font file.');
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   const size = Math.floor((data.length - padding) * 3 / 4);
@@ -34,11 +41,11 @@ function decodeThemeFont({ path, data, remaining }: { path: string; data: unknow
   catch { return fail(path + ' is not a readable font file.'); }
 }
 
-function decodeThemeFonts(encoded: Record<string, unknown>) {
+function decodeThemeFonts(encoded: Record<string, unknown>, fontBytes: number) {
   const files: Record<string, Uint8Array> = Object.create(null);
-  let remaining = maxPackageFontBytes;
+  let remaining = fontBytes;
   for (const [path, data] of Object.entries(encoded)) {
-    const decoded = decodeThemeFont({ path, data, remaining });
+    const decoded = decodeThemeFont({ path, data, remaining, fontLimit: themeFontLimitMessage(fontBytes) });
     remaining -= decoded.size;
     files[path] = decoded.data;
   }
@@ -66,9 +73,9 @@ function cleanStoredTheme(theme: ImportedTheme): ImportedTheme {
     ...(preview ? { preview } : {}), ...(fonts.length ? { fonts } : {}) };
 }
 
-async function readExpectedFont({ handle, expected, remaining, file }: {
+async function readExpectedFont({ handle, expected, remaining, file, fontLimit }: {
   handle: Awaited<ReturnType<typeof open>>; expected: Stats;
-  remaining: number; file: string;
+  remaining: number; file: string; fontLimit: string;
 }) {
   const info = await handle.stat();
   if (!info.isFile() || info.ino !== expected.ino || info.dev !== expected.dev) fail('Appearance font storage changed while reading the font.');
@@ -87,19 +94,21 @@ async function readExpectedFont({ handle, expected, remaining, file }: {
   return { encoded: toBase64(contents), size: read };
 }
 
-async function readStoredFont({ path, file, remaining }: { path: string; file: string; remaining: number }) {
+async function readStoredFont({ path, file, remaining, fontLimit }: { path: string; file: string; remaining: number; fontLimit: string }) {
   const expected = await entryInfo(path);
   if (!expected?.isFile()) return fail('Invalid appearance font storage. Expected a regular font file, not a symlink.');
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: unknown) => {
     if (hasCode({ error, code: 'ELOOP' }) || hasCode({ error, code: 'ENOENT' })) return fail('Appearance font storage changed while reading the font.');
     throw error;
   });
-  try { return await readExpectedFont({ handle, expected, remaining, file }); }
+  try { return await readExpectedFont({ handle, expected, remaining, file, fontLimit }); }
   finally { await handle.close(); }
 }
 
 /** Per-install look: design system, color mode, font, accent and the owner's imported theme.css files. */
 export function createAppearance(dataDir: string) {
+  const fontBytes = themeFontBudget();
+  const themeCount = configuredBudget(process.env.JENZI_THEME_COUNT, 256, 1024);
   const filePath = join(dataDir, 'appearance.json');
   // Package fonts live beside the settings file, one folder per imported design system.
   const fontRoot = join(dataDir, 'appearance-fonts');
@@ -122,6 +131,7 @@ export function createAppearance(dataDir: string) {
   }
   const state = (stored: Stored): AppearanceState => ({
     ...stored,
+    themeFontBytes: fontBytes,
     mode: stored.mode ?? defaultAppearance.mode,
     themes: [...builtInThemes.map(({ id, name }) => ({ id, name, builtIn: true })),
       ...stored.imported.map(({ id, name }) => ({ id, name, builtIn: false }))],
@@ -195,7 +205,7 @@ export function createAppearance(dataDir: string) {
     return mutate({ signal, change(stored) { stored.mode ??= mode; } });
   }
   function checkNewTheme({ stored, name }: { stored: Stored; name: string }) {
-    if (stored.imported.length >= maxImportedThemes) fail('Remove an imported theme before adding another.');
+    if (stored.imported.length >= themeCount) fail('Remove an imported theme before adding another.');
     if (stored.imported.some(item => item.name.toLowerCase() === name.toLowerCase())) fail('A theme with that name already exists. Choose another name.');
   }
   function addTheme({ stored, theme }: { stored: Stored; theme: ImportedTheme }) {
@@ -220,8 +230,8 @@ export function createAppearance(dataDir: string) {
   async function importPackage(upload: unknown, signal: AbortSignal) {
     const raw = (upload && typeof upload === 'object' ? upload : {}) as { manifest?: unknown; css?: unknown; fonts?: unknown };
     const encoded = raw.fonts && typeof raw.fonts === 'object' ? raw.fonts as Record<string, unknown> : {};
-    const files = decodeThemeFonts(encoded);
-    const checked = checkThemePackage({ manifest: raw.manifest, css: raw.css, files });
+    const files = decodeThemeFonts(encoded, fontBytes);
+    const checked = checkThemePackage({ manifest: raw.manifest, css: raw.css, files }, fontBytes);
     if (!checked.ok) return fail(checked.error);
     const { name, description, preview, css, fonts } = checked.value;
     const listed = fonts.map(({ family, weight, style }, index) => ({ family, weight, style, file: index + '.woff2' }));
@@ -268,9 +278,9 @@ export function createAppearance(dataDir: string) {
     const dir = fontDir(theme.id);
     if (!await fontDirectoryExists(fontRoot) || !await fontDirectoryExists(dir)) fail('Appearance font storage is missing.');
     const fonts = [];
-    let remaining = maxPackageFontBytes;
+    let remaining = fontBytes;
     for (const font of entries) {
-      const { encoded, size } = await readStoredFont({ path: join(dir, font.file), file: font.file, remaining });
+      const { encoded, size } = await readStoredFont({ path: join(dir, font.file), file: font.file, remaining, fontLimit: themeFontLimitMessage(fontBytes) });
       remaining -= size;
       fonts.push({ ...font, data: encoded });
     }

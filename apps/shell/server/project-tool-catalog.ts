@@ -11,10 +11,10 @@ import { moveFeatureCapability } from './move-feature.ts';
 import { memoryToolDefinition } from './composition/observability.ts';
 import { incidentTool } from './delegated-diagnostics.ts';
 import { executionToolCatalog } from './composition/slices/execution.ts';
-import { isSkillsTool, skillsCapabilities, skillsEffects } from './composition/slices/skills.ts';
-import { isPluginsTool, pluginsCapabilities, pluginsEffects } from './composition/slices/plugins.ts';
-import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from './composition/slices/agent-plugins.ts';
-import { isShippingTool, shippingCapabilities } from './composition/slices/shipping.ts';
+import { skillsCapabilities, skillsEffects } from './composition/slices/skills.ts';
+import { pluginsCapabilities, pluginsEffects } from './composition/slices/plugins.ts';
+import { agentPluginCapabilities, agentPluginEffects } from './composition/slices/agent-plugins.ts';
+import { shippingCapabilities } from './composition/slices/shipping.ts';
 import { appEntryToolCatalog } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog } from './composition/slices/integrations.ts';
 import { designCapabilities } from './composition/slices/trash.ts';
@@ -204,7 +204,7 @@ const capabilities = {
       'Import and activate a portable design system package or token-only CSS layer for this Jenzi install.\n' +
       'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
-      'Arguments: package (optional { manifest, css, fonts? } from appearance.export — limits: 16 KB manifest, 32 KB CSS, up to 8 WOFF2 fonts totaling 300 KB decoded) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
+      'Arguments: package (optional { manifest, css, fonts? } from appearance.export — limits: 16 KB manifest, 32 KB CSS, up to 8 WOFF2 fonts within the host font budget) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Saves the imported design system in this Jenzi install and activates it; does not edit any app project.\n' +
       'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
@@ -727,9 +727,6 @@ export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffe
 };
 
 export const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool === 'apps.move_feature' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
-export const availableIn = (tool: string, workspace: boolean) => Object.hasOwn(inspectionCapabilities, tool) ||
-  tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 export const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 export function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
@@ -756,9 +753,7 @@ export function domainCatalogEntry({ name, description, inputSchema, inputExampl
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
 export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
-  // Jini snapshots descriptors once. Lobby runs must be able to discover tools
-  // they can unlock by creating an app. Policy and dispatch still check live scope.
-  ...toolIds.filter(tool => !workspace || availableIn(tool, workspace)).map(agentCatalogEntry),
+  ...toolIds.map(agentCatalogEntry),
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
   ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),

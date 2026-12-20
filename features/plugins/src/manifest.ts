@@ -23,7 +23,7 @@ const manifestSchema = z.object({
   description: z.string().max(300).optional(),
   agentPlugin: z.string().regex(AGENT_PLUGIN_ID).optional(),
   surfaces: z.array(z.unknown()).min(1).max(16),
-}).strict();
+});
 
 export interface ParsedManifest {
   readonly id: string;

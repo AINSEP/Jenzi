@@ -105,13 +105,14 @@ export async function bindChat({ protectedRelease = false, dataDir, repoRoot, or
     },
   }, agyConfigHome, engineCredentials);
   const pdf = createUnpdfDocumentTextExtractor({});
+  const maxPdfPages = 10_000;
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });
     const host = routeHost(() => Number(new URL(origin).port), reporter);
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: 100 } }, { signal }));
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }));
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);

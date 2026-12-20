@@ -115,7 +115,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     const ids = descriptors.map(row => row.id).filter(id => !isBrowserGate(id)).sort();
     assert.equal(new Set(ids).size, ids.length);
     assert.equal(ids.includes('collections_entry_list'), name === 'opted-in entries');
-    assert.equal(ids.includes('apps.list'), app === undefined);
+    assert.ok(ids.includes('apps.list'), 'Every ordinary chat can list apps');
     const roster = await f.probe('claude', 'Inspect the offline roster.', { appId: app });
     const mcp = Object.values(roster).flat().sort();
     catalog(name, ids, mcp, hidden, await f.call('agent_plugins.list', {}));

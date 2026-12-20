@@ -17,7 +17,8 @@ export { maxManifestBytes, maxPackageFonts, type PackageManifest, type Preview, 
 export type ThemePackageUpload = Required<JiniThemePackageUpload>;
 
 // Jini limits each file. Jenzi limits all the fonts in a package together.
-export const maxPackageFontBytes = 300_000;
+export const defaultThemeFontBytes = 1_000_000;
+export const themeFontLimitMessage = (limit: number) => `Font files can add up to ${Math.round(limit / 1000)} KB in total.`;
 const hex = /^#[0-9a-f]{6}$/i;
 const schemes = ['light', 'dark'] as const;
 const swatchKeys = ['bg', 'surface', 'text', 'accent', 'border'] as const;
@@ -117,7 +118,7 @@ export function isWoff2(bytes: Uint8Array): boolean {
  * theme.css plus a dark block and the required tokens, and every listed font present and real WOFF2.
  * `files` holds font bytes keyed by the manifest's path, such as fonts/brand.woff2.
  */
-export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }):
+export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }, fontBytes = defaultThemeFontBytes):
   { ok: true; value: CheckedPackage } | { ok: false; error: string } {
   const fail = (error: string) => ({ ok: false as const, error });
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return fail('manifest.json must be a JSON object with at least a name.');
@@ -151,7 +152,7 @@ export function checkThemePackage({ manifest, css, files }: { manifest: unknown;
     const { family, weight, style, file } = font;
     fontsOut.push({ family, weight, style, file, data });
   }
-  if (total > maxPackageFontBytes) return fail(`Font files can add up to ${Math.round(maxPackageFontBytes / 1000)} KB in total.`);
+  if (total > fontBytes) return fail(themeFontLimitMessage(fontBytes));
   if (typeof css !== 'string') return fail('A design system needs a theme.css file.');
   const checked = validateThemeCss(css);
   if (!checked.ok) return fail('theme.css: ' + checked.error);

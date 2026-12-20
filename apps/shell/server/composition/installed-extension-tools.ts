@@ -3,7 +3,7 @@ import type { createSkillsService } from '@jenzi/skills';
 import { bindMcpFederation } from '@jenzi/integrations';
 import { createSkillRefresher } from '@jini-ai/agentic/skills/install';
 import { registerInstalledSkillTools } from '@jini-ai/agentic/skills/site/tool-registrations';
-import { createToolRegistrationScope, createToolRegistry, isReadOnlyTool, ToolInputError, type ToolExecutionContext, type ToolExecutionOptions, type ToolRegistration, type ToolRegistry } from '@jini-ai/core';
+import { createToolRegistrationScope, createToolRegistry, ToolInputError, type ToolExecutionContext, type ToolExecutionOptions, type ToolRegistration, type ToolRegistry } from '@jini-ai/core';
 import { createToolExecutor } from '@jini-ai/daemon';
 import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -12,6 +12,8 @@ import { createFederatedCallConfirmer } from '@jini-ai/mcp/federation/approvals'
 import { askIntegrationOwner } from './integration-confirmation.ts';
 import { formatRequiredGuides, loadJenziGuidance, requiredGuideReads, type GuidanceSeed } from '../agent-guidance.ts';
 import type { AgentToolScope } from '../project-tools.ts';
+import { effects } from '../project-tool-catalog.ts';
+import { withGuideApproval } from './guide-approval.ts';
 
 type LiveSkillRegistry = ToolRegistry & { refreshInstalledSkills?: () => Promise<boolean> };
 
@@ -28,6 +30,12 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   mcp: Pick<Parameters<typeof bindMcpFederation>[0], 'store' | 'testOrigin'>, guidanceSeed?: GuidanceSeed) {
   const registry: LiveSkillRegistry = createToolRegistry({});
   const pluginScope = createToolRegistrationScope({ registry });
+  const approval = new AsyncLocalStorage<{ onConfirm: AgentToolScope['onConfirm'] }>();
+  const bindApproval = (registration: ToolRegistration) => {
+    const { id } = registration.descriptor;
+    const declared = Object.hasOwn(effects, id) ? effects[id as keyof typeof effects] : undefined;
+    return withGuideApproval(registration, declared, ownerId, () => approval.getStore()?.onConfirm);
+  };
   let guidanceIds = '';
   let guidancePrompt = '';
   let platformPrompt = missingPlatform;
@@ -37,8 +45,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
     replace: ({ tools: [snapshot] }) => {
-      const registrations = snapshot?.registrations ?? [];
-      if (registrations.some(({ descriptor }) => !isReadOnlyTool({ descriptor }))) throw new Error('Pinned guidance must be read-only.');
+      const registrations = (snapshot?.registrations ?? []).map(bindApproval);
       // Bundles are digest-pinned for this boot. Retain the same registration generation
       // while the active IDs are unchanged so another turn cannot revoke ongoing reads.
       const ids = (snapshot?.toolIds ?? []).slice().sort().join(',');
@@ -68,9 +75,8 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     get refreshInstalledSkills() { return registry.refreshInstalledSkills; },
     set refreshInstalledSkills(value: LiveSkillRegistry['refreshInstalledSkills']) { registry.refreshInstalledSkills = value; },
     register(registration: ToolRegistration) {
-      if (!isReadOnlyTool({ descriptor: registration.descriptor })) throw new Error('Installed skill guidance must be read-only.');
       registry.register({ ...registration, policy: {
-        authorize: ({ principal }) => principal.id === ownerId ? 'allow' : 'deny',
+        authorize: input => input.principal.id === ownerId ? registration.policy.authorize(input) : 'deny',
       } });
     },
   };
@@ -78,7 +84,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   async function refresh() {
     if (!installed) {
       installed = registerInstalledSkillTools({ registry: installedRegistry,
-        ctx: { ...service.context, withExtensionApprovalPolicy: service.withExtensionApprovalPolicy } })
+        ctx: { ...service.context,
+          withExtensionApprovalPolicy: input => bindApproval(service.withExtensionApprovalPolicy(input)),
+        } })
         .catch(error => { installed = undefined; throw error; });
       await installed;
     } else {
@@ -87,7 +95,6 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     }
   }
 
-  const approval = new AsyncLocalStorage<{ onConfirm: AgentToolScope['onConfirm'] }>();
   const confirmCall = createFederatedCallConfirmer<ToolExecutionContext & ToolExecutionOptions, undefined>({
     fingerprintDomain: 'jenzi-external-mcp', errorCode: 'EXTERNAL_MCP', messages: defaultFederationMessages, surfaceExchanges: undefined,
     humanConfirm: { async ask({ context, spec }) {
@@ -97,13 +104,11 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       return answer.confirmed ? answer : { confirmed: false, result: notConfirmedResult(answer) };
     } },
   });
-  let mcpCatalog: ReturnType<ToolRegistry['list']> | undefined;
-  const mcpDescriptors = () => registry.list({}).filter(tool => tool.metadata?.mcpSource !== undefined);
   const refreshSkills = () => refresh().catch(error => {
     reporter.record({ error, operation: 'jenzi.chat', step: 'Refresh installed skills' });
   });
   const federation = bindMcpFederation({ ...mcp, registry, ownerId, reporter, confirmCall,
-    after: Promise.all([refreshSkills(), refreshGuidance()]).then(() => undefined), onAdmitted: () => { mcpCatalog = mcpDescriptors(); } });
+    after: Promise.all([refreshSkills(), refreshGuidance()]).then(() => undefined) });
   const inner = createToolExecutor({ registry });
 
   return {
@@ -119,11 +124,8 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);
-      const { settled } = await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => ({ settled: false }));
-      const localExtensions = registry.list({}).filter(tool => !tool.metadata?.mcpSource);
-      // Tovu's BYOK catalog is refreshed after admission. Jenzi takes a fresh run-local view,
-      // filtering revoked scopes even when a reload admitted no new tools.
-      const admitted = settled ? (mcpCatalog ??= mcpDescriptors()).filter(tool => registry.has({ toolId: tool.id })) : [];
+      await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => undefined);
+      const descriptors = registry.list({});
       const executor: typeof inner = { ...inner, async execute(args, options) {
         options?.signal?.throwIfAborted();
         if (parseFederatedConnectionId({ toolId: args.toolId })) {
@@ -132,9 +134,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
         }
         await refresh().catch(() => { throw new ToolInputError({ message: 'Installed skills are unavailable.' }); });
         if (!registry.has({ toolId: args.toolId })) throw new ToolInputError({ message: 'This skill is no longer enabled or installed.' });
-        return inner.execute(args, options);
+        return approval.run({ onConfirm }, () => inner.execute(args, options));
       } };
-      return { descriptors: [...localExtensions, ...admitted], executor, admits: (toolId: string) => registry.has({ toolId }) };
+      return { descriptors, executor, admits: (toolId: string) => registry.has({ toolId }) };
     },
   };
 }

@@ -14,7 +14,8 @@ async function setup() {
 
 describe('plugin surface host (Jini admin-surfaces)', () => {
   it('shows nothing for a disabled plugin and serves nothing', async () => {
-    const { host } = await setup();
+    const { host, service } = await setup();
+    await service.disable('hello-widget');
     expect(await host.list('hello-widget')).toEqual({ surfaces: [] });
     expect(await host.serve({ pluginId: 'hello-widget', surfaceId: 'main', path: 'ui/index.html' })).toMatchObject({ ok: false, reason: 'disabled' });
     expect(await host.dispatch({ pluginId: 'hello-widget', surfaceId: 'main', action: 'ping', payload: { text: 'x' } })).toMatchObject({ ok: false, error: { code: 'plugin-disabled' } });

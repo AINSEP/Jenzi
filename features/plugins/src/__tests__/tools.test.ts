@@ -15,12 +15,12 @@ describe('plugin tool catalog (UI/AI parity)', () => {
   });
   it('runs install, enable, list, disable, remove end to end', async () => {
     const { tools, service } = await setup();
-    expect(await tools.call('plugins_install', { path: '/plugins/hello' })).toMatchObject({ ok: true, value: { id: 'hello-widget', enabled: false } });
+    expect(await tools.call('plugins_install', { path: '/plugins/hello' })).toMatchObject({ ok: true, value: { id: 'hello-widget', enabled: true } });
     expect(await tools.call('plugins_enable', { id: 'hello-widget' })).toMatchObject({ ok: true, value: { enabled: true } });
     expect(service.isEnabled('hello-widget')).toBe(true);
     expect(await tools.call('plugins_list', {})).toMatchObject({ ok: true, value: { plugins: [{ id: 'hello-widget', enabled: true }] } });
-    expect(await tools.call('plugins_remove', { id: 'hello-widget' })).toMatchObject({ ok: false, error: { code: 'enabled' } });
-    await tools.call('plugins_disable', { id: 'hello-widget' });
+    expect(await tools.call('plugins_disable', { id: 'hello-widget' })).toMatchObject({ ok: true, value: { enabled: false } });
+    await tools.call('plugins_enable', { id: 'hello-widget' });
     expect(await tools.call('plugins_remove', { id: 'hello-widget' })).toMatchObject({ ok: true });
   });
   it('rejects bad input without touching the service', async () => {

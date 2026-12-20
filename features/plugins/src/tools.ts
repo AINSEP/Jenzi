@@ -45,7 +45,7 @@ const definitions = [
       'Use when: the user wants to install a local Jenzi plugin folder into this profile.\n' +
       'Don\'t use when: installing an Agent plugin skill package from a folder or ZIP — use agent_plugins.install instead; for a GitHub standalone skill — use skills_install_github instead; for a remote MCP server — use external_mcp_save instead.\n' +
       'Arguments: path (required string, 1–1024 chars): local folder path containing jenzi.plugin.json.\n' +
-      'Returns: PluginSummary { id, name, version, enabled, surfaces, description?, agentPlugin? } with enabled set to false. Use id with plugins_enable to turn it on.\n' +
+      'Returns: PluginSummary { id, name, version, enabled, surfaces, description?, agentPlugin? } with enabled set to true.\n' +
       'Side effects: Copies validated plugin files into Jenzi\'s plugin store and records the installation without executing plugin code.\n' +
       'Fails when: path is missing/invalid or extra keys are sent (invalid-input), jenzi.plugin.json is invalid (invalid-manifest), files escape or are missing (path-escape, missing-file), a plugin with the same id already exists (conflict), or the folder cannot be read (install-failed).\n' +
       'Keywords: install plugin, add extension, load local plugin. Example requests: "Install the plugin from this folder"; "Add my custom plugin from disk".',
@@ -70,7 +70,7 @@ const definitions = [
     description:
       'Turn an installed Jenzi HTML/JS plugin off without deleting its files.\n' +
       'Use when: the user wants to deactivate a plugin temporarily or disable it before calling plugins_remove.\n' +
-      'Don\'t use when: permanently deleting a plugin\'s installed files — use plugins_remove after disabling instead; for an unlinked Agent plugin — use agent_plugins.disable instead; for a standalone skill — use skills.set_enabled instead.\n' +
+      'Don\'t use when: permanently deleting a plugin\'s installed files — use plugins_remove instead; for an unlinked Agent plugin — use agent_plugins.disable instead; for a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string): installed plugin ID obtained from plugins_list.\n' +
       'Returns: Updated PluginSummary { id, name, version, enabled: false, surfaces, description?, agentPlugin? }.\n' +
       'Side effects: Marks the plugin disabled in SQLite and notifies activation listeners (including any linked Agent plugin face); does not delete installed plugin files.\n' +
@@ -83,12 +83,12 @@ const definitions = [
     name: 'plugins_remove',
     description:
       'Remove an installed Jenzi HTML/JS plugin and delete its files.\n' +
-      'Use when: the user wants to permanently uninstall a switched-off plugin from this profile.\n' +
+      'Use when: the user wants to permanently uninstall an installed plugin from this profile.\n' +
       'Don\'t use when: only turning a plugin off — use plugins_disable instead; for an Agent plugin — use agent_plugins.uninstall instead; for a standalone skill — use skills.remove instead.\n' +
       'Arguments: id (required string): installed plugin ID obtained from plugins_list.\n' +
       'Returns: { id, removed: true }.\n' +
       'Side effects: Deletes the plugin\'s activation record and installed copy from Jenzi\'s store (after owner confirmation in the shell); does not touch the original source folder.\n' +
-      'Fails when: id is missing or malformed (invalid-input), no plugin with that id is installed (not-found), the plugin is still enabled (enabled — call plugins_disable first), or removal fails unexpectedly (install-failed).\n' +
+      'Fails when: id is missing or malformed (invalid-input), no plugin with that id is installed (not-found), or removal fails unexpectedly (install-failed).\n' +
       'Keywords: remove plugin, uninstall add-on, delete plugin. Example requests: "Uninstall this plugin"; "Delete the plugin I turned off".',
     input: idInput,
     inputExample: { id: 'example-plugin' },
@@ -130,6 +130,6 @@ export function createPluginTools(deps: { readonly service: PluginsService; read
     }
   }
   // The browser picker supplies bytes after owner review. Keep the delegated
-  // tool's existing folder-only schema and the same disabled registry install.
+  // tool's existing folder-only schema and the same registry install.
   return { tools, call, installUpload: async (input: unknown) => summarize(await service.install(confirmedPluginUpload(input))) };
 }

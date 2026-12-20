@@ -39,10 +39,20 @@ export async function createPluginsService(required: { readonly registry: Plugin
   return {
     registry,
     list: () => registry.list(),
-    install: (pkg) => registry.install(pkg),
+    async install(pkg) {
+      const plugin = await registry.install(pkg);
+      if (plugin.enabled) {
+        enabled.add(plugin.id);
+        await emit({ id: plugin.id, enabled: true });
+      }
+      return plugin;
+    },
     enable: (id) => setEnabled(id, true),
     disable: (id) => setEnabled(id, false),
-    remove: async (id) => { await registry.remove(id); enabled.delete(id); },
+    async remove(id) {
+      await registry.remove(id);
+      if (enabled.delete(id)) await emit({ id, enabled: false });
+    },
     isEnabled: (id) => enabled.has(id),
     enabledIds: () => [...enabled],
     onActivationChange(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },

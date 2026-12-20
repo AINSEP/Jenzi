@@ -41,6 +41,7 @@ test('the live shell tool catalog and guide cover every mapped control', async (
     ...(await readdir(refs)).map(file => readFile(new URL(file, refs), 'utf8'))])).join('\n');
   const global = engineToolCatalog(false).map(({ tool }) => tool);
   const workspace = engineToolCatalog(true).map(({ tool }) => tool);
+  for (const tool of ['apps.list', 'workspace.read']) assert.ok(global.includes(tool) && workspace.includes(tool), tool);
   const catalog = [...global, ...workspace, 'tool_gaps_list']; // Jini's assistant host adds this in lobby chat.
   const pluginTools = ['plugins.list', 'plugins.install', 'plugins.enable', 'plugins.disable', 'plugins.remove',
     'agent_plugins.list', 'agent_plugins.install', 'agent_plugins.enable', 'agent_plugins.disable', 'agent_plugins.uninstall'];

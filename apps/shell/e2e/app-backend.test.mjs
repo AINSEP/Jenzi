@@ -373,6 +373,21 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   await aAdmin.getByRole('button', { name: 'Publish', exact: true }).click();
   await decide(aAdmin, 'Confirm');
   assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
+  const db = new DatabaseSync(join(fx.profile, 'private', 'app-backend', a, 'app.sqlite'));
+  try {
+    db.exec(`WITH RECURSIVE fixture(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM fixture WHERE n < 100)
+      INSERT INTO entries
+      SELECT 'pagination-' || n, workspace_id, type, 'pagination-' || n, status, 'Pagination ' || n,
+        body_json, fields_json, published_at, created_at, updated_at, version, deleted_at
+      FROM entries CROSS JOIN fixture WHERE status = 'published'`);
+    const listed = await records();
+    assert.equal(listed.length, 101);
+    assert.ok(listed.some(record => record.title === 'Pagination 100'));
+    assert.ok(listed.some(record => record.title === 'Private draft'));
+  } finally {
+    db.exec("DELETE FROM entries WHERE id LIKE 'pagination-%'");
+    db.close();
+  }
   await aAdmin.getByRole('spinbutton', { name: /quantity/i }).fill('9');
   await aAdmin.getByRole('button', { name: 'Save', exact: true }).click();
   await decide(aAdmin, 'Cancel');
