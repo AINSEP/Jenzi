@@ -97,13 +97,11 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       return answer.confirmed ? answer : { confirmed: false, result: notConfirmedResult(answer) };
     } },
   });
-  let mcpCatalog: ReturnType<ToolRegistry['list']> | undefined;
-  const mcpDescriptors = () => registry.list({}).filter(tool => tool.metadata?.mcpSource !== undefined);
   const refreshSkills = () => refresh().catch(error => {
     reporter.record({ error, operation: 'jenzi.chat', step: 'Refresh installed skills' });
   });
   const federation = bindMcpFederation({ ...mcp, registry, ownerId, reporter, confirmCall,
-    after: Promise.all([refreshSkills(), refreshGuidance()]).then(() => undefined), onAdmitted: () => { mcpCatalog = mcpDescriptors(); } });
+    after: Promise.all([refreshSkills(), refreshGuidance()]).then(() => undefined) });
   const inner = createToolExecutor({ registry });
 
   return {
@@ -119,11 +117,8 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);
-      const { settled } = await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => ({ settled: false }));
-      const localExtensions = registry.list({}).filter(tool => !tool.metadata?.mcpSource);
-      // Tovu's BYOK catalog is refreshed after admission. Jenzi takes a fresh run-local view,
-      // filtering revoked scopes even when a reload admitted no new tools.
-      const admitted = settled ? (mcpCatalog ??= mcpDescriptors()).filter(tool => registry.has({ toolId: tool.id })) : [];
+      await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => undefined);
+      const descriptors = registry.list({});
       const executor: typeof inner = { ...inner, async execute(args, options) {
         options?.signal?.throwIfAborted();
         if (parseFederatedConnectionId({ toolId: args.toolId })) {
@@ -134,7 +129,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
         if (!registry.has({ toolId: args.toolId })) throw new ToolInputError({ message: 'This skill is no longer enabled or installed.' });
         return inner.execute(args, options);
       } };
-      return { descriptors: [...localExtensions, ...admitted], executor, admits: (toolId: string) => registry.has({ toolId }) };
+      return { descriptors, executor, admits: (toolId: string) => registry.has({ toolId }) };
     },
   };
 }
