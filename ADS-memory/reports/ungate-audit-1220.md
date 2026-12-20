@@ -1,6 +1,6 @@
 # Jenzi plugin and tool gate audit
 
-Locations refer to the `origin/main` revision audited. Counts by table row: 5 removal candidates, 8 allowed, 12 unsure.
+The first table records the original audit on `82776deb`. The follow-up table records the owner’s decisions against the branch incorporating `ac9263bd`.
 
 | File:line | What it gates | Allowed gate? | Action |
 | --- | --- | --- | --- |
@@ -31,3 +31,38 @@ Locations refer to the `origin/main` revision audited. Counts by table row: 5 re
 | features/plugins/src/testing/index.ts:64, features/agent-plugins/src/service.ts:76 | Disabling a running plugin before uninstall | UNSURE | Check lifecycle cleanup and concurrent calls before consolidating removal under approval. |
 
 The pinned Jini agent tool parser (0.7.31) accepts unknown declaration keys and drops fields it does not recognize, including `purpose` and `metadata`. Its capability session also enforces credential redaction and revocation. These findings come from the published package. `ADS-memory/briefs` is absent on the audited revision.
+
+## Owner follow-up
+
+“Do not restrict anything unless I say, because it's going to cause failures that we don't understand.”
+
+| File | What it gates | Owner decision | Result |
+| --- | --- | --- | --- |
+| features/agent-plugins/src/jini-store.ts, apps/shell/server/agent-guidance.ts | Plugin networking and MCP provisioning | Remove hard disable with SSRF and cards | JINI BUG. Jini exposes lifecycle ports but leaves the guarded network executor, approval classification, and durable federation provisioning to a host adapter. |
+| apps/shell/server/composition/installed-extension-tools.ts | Guide registrations reject non-read effects | Allow writes with cards for spend, post, send and delete | Pending a Jini effect-to-card contract that preserves those approvals. |
+| features/app-backend/src/server/member-site.ts | Published records capped at 100 | Remove | Stream the existing response shape in 100-row database pages with backpressure. No total row ceiling. |
+| apps/shell/server/composition/slices/chat.ts | PDF extraction stops at page 100 | Remove | Jini reads sequentially with a named 10,000-page processing ceiling. Existing attachment text and byte budgets remain. |
+| features/plugins/src/sqlite-store.ts, features/agent-plugins/src/service.ts | Enabled plugins cannot be uninstalled | Remove | Remove enabled owner-installed packages through existing delete approval. Explicitly shipped Agent plugins still have a Jini lifecycle removal restriction. |
+| features/agent-plugins/src/jini-store.ts | Origin, activation, linked provider, and digest eligibility for skill reads | Remove | Reading an installed skill uses Jini’s contained file reader directly. |
+| features/chat/src/server/engine-admission.ts, evals/lib/run-suite.mjs | OpenCode runtime model, profile, and eval lease | Remove product restrictions and queue lease | Runtime model and effort refusals removed. Isolated profile and external coordinator lease remain pending an isolated ordinary profile and a safe queue contract. |
+| features/appearance/src/shared/theme-package.ts, features/appearance/src/react/hooks.ts | Theme CSS, manifest and font bounds | Generous configurable bounds | JINI BUG. The published validator has fixed CSS and manifest bounds. Jenzi’s related local controls still use their current budgets. |
+| apps/shell/server/project-tool-catalog.ts, apps/shell/server/project-tool-policy.ts | Ordinary lobby/workspace catalog and authorization partition | Remove caller filter | Shared catalog and registration dispatch for ordinary owner chats. Context prerequisites and protected release, read-only and repair scopes remain. |
+| features/integrations/src/federation.ts, apps/shell/server/composition/installed-extension-tools.ts | Remote MCP grant revocation and catalog readiness | Keep revocation | The catalog uses currently registered descriptors during reload. Grant and principal rechecks remain. |
+| development/ci/check-tool-coverage.mjs, apps/shell/server/chat-edit-policy.ts | CI test exception list and explicit owner chat-edit setting | Keep | Unchanged. |
+| apps/shell/server/workspace-approvals.ts, apps/shell/server/api.ts | Who answers approval cards | Test-only self-approval off by default and record actor | Pending run-bound test controls and actor attribution. Production cards still require the existing owner action. |
+| apps/shell/server/local-access.ts | Local lock/unlock | Agent may control local access without getting secrets | Agent can lock and invoke unlock today. Owner authorization remains necessary because unlocking switches the local API to unauthenticated access. |
+| apps/shell/server/project-tool-policy.ts | Confirmation on downloads and AI settings | Limit cards to owner policy and retained security | Existing cards remain pending effect classification and flow verification. |
+| apps/shell/e2e/agent-launch-safety.test.mjs | Jini’s bounded native CLI plugin and app flags | Remove product restrictions only | JINI BUG. The published launch policy bundles these flags with sandbox and credential isolation. |
+
+### Recheck of the original eight allowed rows
+
+| Protection | Follow-up result |
+| --- | --- |
+| Owner-route auth | Keep. |
+| Child-process credential isolation | Keep. |
+| Traversal and archive containment | Keep. |
+| SSRF destination validation | Keep. |
+| Receipt redaction and metadata projection | Keep. |
+| Consent-first telemetry | Keep. |
+| Spend, post, send and delete approval | Keep. Enabled-plugin uninstall uses the existing delete approval. |
+| Archive and HTTP resource ceilings | Existing archive expansion and HTTP response budgets remain bound to Jini archive and guarded network processing. Relaxing them remains pending upstream streaming and resource-budget controls. |
