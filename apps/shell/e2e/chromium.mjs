@@ -4,10 +4,15 @@ export async function launchChromium({ headless = true } = {}) {
   return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
 }
 
-// A separately killable browser for long-running checks with a hard deadline.
-export async function launchBrowserServer({ headless }) {
+export async function startChromiumServer({ headless }) {
   const { chromium } = await import('playwright');
-  const server = await chromium.launchServer({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+  return chromium.launchServer({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+}
+
+// A separately killable browser for long-running checks with a hard deadline.
+export async function launchBrowserServer(options) {
+  const { chromium } = await import('playwright');
+  const server = await startChromiumServer(options);
   try {
     return { server, browser: await chromium.connect(server.wsEndpoint()) };
   } catch (error) {

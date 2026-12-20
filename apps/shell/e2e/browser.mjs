@@ -1,22 +1,51 @@
 // jini-first: glue — Jenzi's Node test lifecycle and Chromium executable override.
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { after } from 'node:test';
 import { bindShellSession } from '../server/browser-session.mjs';
-import { launchChromium } from './chromium.mjs';
 
+// Some cases replace TMPDIR and delete it during teardown. Keep Chromium's
+// process profile and artifacts in the batch's original environment.
+const browserEnv = { ...process.env };
 let browserPromise;
+
+async function openBrowser() {
+  const { chromium } = await import('playwright');
+  const child = fork(new URL('./browser-process.mjs', import.meta.url), {
+    env: browserEnv, execArgv: [], stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  const exited = once(child, 'exit');
+  const endpoint = Promise.race([
+    once(child, 'message').then(([message]) => {
+      if (message.error) throw new Error(message.error);
+      return message.endpoint;
+    }),
+    exited.then(([code, signal]) => { throw new Error(`Chromium launcher exited before startup (${signal ?? code})`); }),
+  ]);
+  async function stop() {
+    if (child.connected) child.disconnect();
+    await exited;
+  }
+  try {
+    return { browser: await chromium.connect(await endpoint), stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
 
 // Register before running cases so the browser closes at file or batch teardown.
 after(async () => {
-  const browser = await browserPromise?.catch(() => undefined);
-  await browser?.close();
+  const shared = await browserPromise?.catch(() => undefined);
+  await shared?.stop();
 });
 
 export async function newCase(options) {
-  browserPromise ??= launchChromium().catch(error => {
+  browserPromise ??= openBrowser().catch(error => {
     browserPromise = undefined;
     throw error;
   });
-  return (await browserPromise).newContext(options);
+  return (await browserPromise).browser.newContext(options);
 }
 
 export async function casePage(t, options) {
