@@ -128,10 +128,10 @@ test('Advertised tools are discoverable and scripted calls execute', timeout, as
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
     else {
       const rows = data(agents).agents;
-      const registered = AGENT_DEFS.filter(({ id }) => id !== 'opencode').map(({ id, name }) => ({ id, name }));
+      const registered = AGENT_DEFS.map(({ id, name }) => ({ id, name }));
       assert.deepEqual(rows, registered);
       assert.ok(rows.some(({ id }) => id === 'hermes'));
-      assert.ok(!rows.some(({ id }) => id === 'opencode'));
+      assert.ok(rows.some(({ id }) => id === 'opencode'));
       assert.ok(rows.every(row => Object.keys(row).sort().join() === 'id,name' && typeof row.name === 'string'),
         'list_agents must return only static Jini registration data');
       proveTool(t, 'list_agents', name);

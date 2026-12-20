@@ -4,13 +4,13 @@ import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
-import { assertEngineSelectionAdmitted, createChatAttachments, createAgentRuntime, createChatHistory, opencodeProfileAdmitted, type TurnTrace } from '@jenzi/chat/server';
+import { createChatAttachments, createAgentRuntime, createChatHistory, isOpenCodeEvalProfile, type TurnTrace } from '@jenzi/chat/server';
 import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
-import { ainsepRegistrations, ainsepRun, loadAinsepTools, releaseRead } from '../../ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
@@ -18,7 +18,7 @@ import { BadRequest, object, string, type AgentToolScope, type createProjectTool
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
-export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
+export { isOpenCodeEvalProfile };
 export { maxChatMessageChars } from '@jenzi/chat';
 export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
@@ -34,8 +34,8 @@ type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
 
-export async function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes }: {
-  protectedRelease?: boolean; dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
+export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes }: {
+  dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   toolCallJsonMaxBytes: number;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
@@ -44,8 +44,8 @@ export async function bindChat({ protectedRelease = false, dataDir, repoRoot, or
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
-    launchOptions: protectedRelease ? (_, agentId, _approved, _repair, def) => launchOptions(false, agentId, false, true, def) : launchOptions,
-    installedSkills: !protectedRelease && installedSkills ? {
+    launchOptions,
+    installedSkills: installedSkills ? {
       prepare: installedSkills.prepare,
       guidancePrompt(platform, snapshot, onLoaded, turn) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
@@ -61,19 +61,11 @@ export async function bindChat({ protectedRelease = false, dataDir, repoRoot, or
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
-      { toolCallJsonMaxBytes, opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }),
-        knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
-    // The fixture's watched tabs belong to the owner flow. A chat turn cannot discover an
-    // installed extension, open an unrestricted session or inherit any installed tools.
-    browser: protectedRelease ? {
-      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in app Secrets.' }),
-      openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), registrations: () => [],
-    } : { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations },
+      { toolCallJsonMaxBytes, knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
+    browser: { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations },
     tools: {
-      catalogForScope: protectedRelease ? (...args) => projects.engineToolCatalog(...args).filter(({ tool }) => releaseRead(tool))
-        : projects.engineToolCatalog,
-      registrations: protectedRelease ? (...args) => projects.registrations(...args).filter(({ descriptor }) => releaseRead(descriptor.id))
-        : projects.registrations,
+      catalogForScope: projects.engineToolCatalog,
+      registrations: projects.registrations,
       confirmation: projects.confirmation,
     },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,

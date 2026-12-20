@@ -8,7 +8,7 @@ import {
 } from '@jini-ai/agent-runtime';
 import type { RuntimeAgentDef } from '@jini-ai/core/contracts/agents';
 import { opencodeEngineId, type AgentInventory, type EngineSelection } from '../contract.ts';
-import { configuredEnvForAgent, opencodeProfileAdmitted } from './engine-admission.ts';
+import { openCodeHome } from './engine-admission.ts';
 
 const inventoryTrace = channel('jenzi.inventory.cli');
 type Probe = NonNullable<AgentDetectionModelOptions['probeAgent']>;
@@ -29,7 +29,7 @@ export function canRunBoundedChat(def: RuntimeAgentDef | null) {
 export function unsupportedReason(def: RuntimeAgentDef | null): string | undefined {
   if (!def) return 'This CLI has no registered Jini adapter.';
   if (!runtimeSupportsExternalTools({ def }) && !def.mcpHttp) return 'This CLI cannot connect to the Jenzi tool bridge.';
-  if (def.id === opencodeEngineId) return; // Separately gated disposable evaluation profile.
+  if (def.id === opencodeEngineId) return; // OpenCode uses a separate profile-owned config.
   if (def.fullCliAccessOnly) return 'This adapter requires full CLI access and cannot enforce Jenzi’s app permissions. Choose a scoped CLI or a hosted provider.';
   if (!def.supportsNativeToolAccess) return 'This adapter cannot enforce Jenzi’s native tool permissions.';
   if (!canRunBoundedChat(def)) return 'This adapter has no verified run-scoped Jenzi tool bridge.';
@@ -42,11 +42,11 @@ function defaultModel({ catalog, defaultModelResolution }: Pick<ProbedAgentModel
 
 /** Preserve explicit model/effort and leave an unresolved choice to Jini's selection validation. */
 export async function resolveEngineSelection(selection: EngineSelection,
-  runtime: Pick<NativeAgentRuntime, 'getAgentDef' | 'probeAgentModels'>): Promise<EngineSelection> {
+  runtime: Pick<NativeAgentRuntime, 'getAgentDef' | 'probeAgentModels'>, configuredEnv?: Record<string, string>): Promise<EngineSelection> {
   if (selection.model && selection.model !== 'default') return selection;
   const def = runtime.getAgentDef({ id: selection.agentId });
   if (!def) return selection;
-  const model = defaultModel(await runtime.probeAgentModels({ def }));
+  const model = defaultModel(await runtime.probeAgentModels({ def }, { configuredEnv }));
   return model ? { ...selection, model } : selection;
 }
 
@@ -64,31 +64,26 @@ function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null): AgentInve
 }
 
 export function ambientConfigMessage(names: string[]) {
-  return 'Ambient OpenCode config overrides are not allowed in the eval: ' + names.join(', ') + ' [NATIVE_AMBIENT_CONFIG]';
+  return 'Ambient OpenCode config overrides are not allowed: ' + names.join(', ') + ' [NATIVE_AMBIENT_CONFIG]';
 }
 
 export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [],
-  evalEnv = runtime.hostEnv }: {
+  openCodeEnv }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
-  onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; evalEnv?: NodeJS.ProcessEnv;
+  onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; openCodeEnv?: Awaited<ReturnType<typeof openCodeHome>>;
 }, { detect = detectAgentsStream, probe }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
-  const admitted = opencodeProfileAdmitted({ profile, env: evalEnv });
-  if (admitted && ambientOpenCodeConfig.length) {
+  if (ambientOpenCodeConfig.length) {
     throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
   }
-  const allowed = (id: string) => id !== opencodeEngineId || admitted;
-  // Filter neither the registry nor the stream request. Block before any version, auth or catalog
-  // subprocess, and separately exclude cached gated rows from the response.
   const scanId = randomUUID();
   const processes = new Map<string, number>();
-  const configuredEnvByAgent: Record<string, Record<string, string>> = admitted ? { [opencodeEngineId]: configuredEnvForAgent(opencodeEngineId, evalEnv) } : {};
+  const configuredEnvByAgent: Record<string, Record<string, string>> = { [opencodeEngineId]: openCodeEnv ?? await openCodeHome(profile) };
   const modelContextByAgent: NonNullable<NonNullable<Parameters<typeof detectAgentsStream>[1]>['modelContextByAgent']> = {};
   const cwd = process.cwd();
   const appendPathDirs = userToolchainBinDirs({}, { state: runtime.state, env: runtime.hostEnv });
   // Give Jini the real launch context so an absent executable's cached row cannot
   // suppress probing when that executable is installed or moves on PATH.
   for (const def of AGENT_DEFS) {
-    if (!allowed(def.id)) continue;
     const configuredEnv = configuredEnvByAgent[def.id];
     const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
     if (!launch.launchPath || !isAbsolute(launch.launchPath)) continue;
@@ -99,7 +94,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     configuredEnvByAgent, modelContextByAgent,
     probeAgent: probe,
     discoveryPolicy: {
-      admitAgent: ({ def }) => allowed(def.id),
+      admitAgent: () => true,
       allowProbe: ({ def, stage }) => stage === 'version' || !unsupportedReason(def) ||
         (def.fullCliAccessOnly === true && def.externalMcpInjection === 'env-passthrough'),
       missingVersion: () => 'allow-invocable',
@@ -119,7 +114,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     },
   });
   const started = performance.now();
-  const outstanding = new Set(AGENT_DEFS.map(def => def.id).filter(allowed));
+  const outstanding = new Set(AGENT_DEFS.map(def => def.id));
   const trace = (agent: string, state: 'queued' | 'dispatched' | 'end' | 'cancelled' | 'failed') => {
     const at = performance.now();
     const elapsed = state !== 'queued' && state !== 'dispatched' ? { elapsedMs: at - started } : {};
@@ -131,7 +126,6 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     for (const id of outstanding) trace(id, 'dispatched');
     for await (const agent of detected) {
       signal.throwIfAborted();
-      if (!allowed(agent.id)) continue;
       const row = pickerRow(agent, runtime.getAgentDef({ id: agent.id }));
       rows.push(row);
       onAgent?.(row);

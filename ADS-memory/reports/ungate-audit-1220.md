@@ -66,3 +66,11 @@ The pinned Jini agent tool parser (0.7.31) accepts unknown declaration keys and 
 | Consent-first telemetry | Keep. |
 | Spend, post, send and delete approval | Keep. Enabled-plugin uninstall uses the existing delete approval. |
 | Archive and HTTP resource ceilings | Existing archive expansion and HTTP response budgets remain bound to Jini archive and guarded network processing. Relaxing them remains pending upstream streaming and resource-budget controls. |
+
+## Follow-up from main after PR #60
+
+| Path | Change | Boundary retained |
+| --- | --- | --- |
+| Agent Plugins and Integrations composition | Plugin declarations provision disabled, grant-free anonymous HTTPS roster rows. Existing rows are never adopted or overwritten. Install, activation, and boot reconcile the roster. | The owner enables the endpoint and grants access. Plugin HTTP uses DNS pinning and refuses private addresses and redirects. No manifest leads to process launch or credential forwarding. |
+| Release and Preview repair chat | Ordinary release and repair chat use the same tool catalog and execution policy as other owner chats. | The private release browser still belongs to the release claim. Repair keeps its revision and path validation. Approvals, authentication and explicit owner settings remain. |
+| OpenCode | Replaced the fixed eval directory and coordinator lease refusals with profile-owned XDG roots and Jini’s local-user file-lock queue. | Project configuration is disabled, credentials go only to the selected child, waits remain cancelable, and cleanup is checked before the queue advances. The coordinator’s separate cross-product queue is optional. |

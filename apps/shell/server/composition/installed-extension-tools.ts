@@ -27,7 +27,7 @@ const missingPlatform = (platform: string) => missingGuidance({ platform });
  * pinned agent-plugin guidance and external MCP federation.
  */
 export function attachInstalledSkills(service: Awaited<ReturnType<typeof createSkillsService>>, ownerId: string, reporter: ErrorReporter,
-  mcp: Pick<Parameters<typeof bindMcpFederation>[0], 'store' | 'testOrigin'>, guidanceSeed?: GuidanceSeed) {
+  mcp: Pick<Parameters<typeof bindMcpFederation>[0], 'store' | 'testOrigin' | 'isPluginEnabled'>, guidanceSeed?: GuidanceSeed) {
   const registry: LiveSkillRegistry = createToolRegistry({});
   const pluginScope = createToolRegistrationScope({ registry });
   const approval = new AsyncLocalStorage<{ onConfirm: AgentToolScope['onConfirm'] }>();
