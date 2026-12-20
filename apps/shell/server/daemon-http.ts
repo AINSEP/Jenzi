@@ -10,7 +10,6 @@ import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { agentListRoute, type DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { opencodeEngineId } from '../src/shared/contracts.ts';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
@@ -33,11 +32,11 @@ type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3
   trace?: { tracker: OperationTracker }; ownerStopped?: () => boolean;
   workspace?: { id: string; snapshot: { revision: { revisionId: string } } };
 };
-type BridgeOptions = { opencodeAdmitted?: boolean; knownTools?: ReadonlySet<string> };
+type BridgeOptions = { knownTools?: ReadonlySet<string> };
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
 export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
-  { reporter, ingress, sqlite, withApp }: ShellObservability, { opencodeAdmitted = false, knownTools }: BridgeOptions = {}): AssistantBridgeAppPort {
+  { reporter, ingress, sqlite, withApp }: ShellObservability, { knownTools }: BridgeOptions = {}): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
@@ -64,8 +63,7 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       } };
       // list_agents describes registration only. A roster read must never probe a CLI.
       dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
-        listAgents: () => AGENT_DEFS.filter(({ id }) => id !== opencodeEngineId || opencodeAdmitted)
-          .map(({ id, name }) => ({ id, name })),
+        listAgents: () => AGENT_DEFS.map(({ id, name }) => ({ id, name })),
       } }));
       return {
         routeHost: hostRoutes,

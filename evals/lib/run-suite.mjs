@@ -1,7 +1,6 @@
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
-import { evalProfilePrefix, opencodeEvalCase, opencodeEvalModel } from '../../features/chat/src/contract.ts';
+import { evalProfilePrefix, opencodeEvalModel } from '../../features/chat/src/contract.ts';
 import { watchdogDisposition } from '../../features/chat/src/server/native-cleanup.ts';
-import { canonicalLeaseApp, verifyCanonicalLease } from './subq-lock.mjs';
 import { assertOpenCodePlan } from './opencode-plan.js';
 import { planSelections, preferredModels } from './engine-plan.mjs';
 import { readOpenCodeReceipt, ReceiptError, resolveReceiptSession } from './opencode-receipt.mjs';
@@ -46,10 +45,10 @@ async function saveTurnSelection({ page, engine, result }, selection, repick) {
 }
 
 async function exerciseTurn(context, { turn, selection, delayed, guidance, index, snapshots }) {
-  const { page, seconds, trace, result, admission } = context;
+  const { page, seconds, trace, result } = context;
   if (!delayed) await saveTurnSelection(context, selection, index === 0 || Boolean(turn.model) || snapshots.length > 0);
   if (result.turns !== undefined) result.turns++;
-  const send = () => sendTurn({ page, turn, selection, seconds, trace, admission });
+  const send = () => sendTurn({ page, turn, selection, seconds, trace });
   if (delayed) return pendingPickerRepair(page, selection, send);
   return guidance ? observeGuidance(send) : send();
 }
@@ -173,7 +172,7 @@ export function createCaseFinalizer({ shutdown, failure, ...context }) {
   });
 }
 
-const profileVariables = ['JENZI_EVAL_PROFILE_ROOT', 'JENZI_EVAL_OPENCODE_DATA', 'JENZI_EVAL_OPENCODE_CONFIG'];
+const profileVariables = ['JENZI_EVAL_PROFILE_ROOT'];
 
 function restoreCaseEnvironment(previous) {
   for (const [key, value] of previous) {
@@ -208,11 +207,7 @@ async function shutdownCase(dir, item, state, browser) {
 
 async function configureCaseProfile(profile, { engine, scenario, trace }) {
   if (engine === 'opencode') {
-    const data = join(profile, 'opencode-data');
-    const config = join(profile, 'opencode-config');
-    await Promise.all([mkdir(data, { recursive: true }), mkdir(config, { recursive: true })]);
-    Object.assign(process.env, { JENZI_EVAL_PROFILE_ROOT: profile, JENZI_EVAL_OPENCODE_DATA: data,
-      JENZI_EVAL_OPENCODE_CONFIG: config });
+    process.env.JENZI_EVAL_PROFILE_ROOT = profile;
   }
   Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
     JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: trace, JENZI_TRACE_SCENARIO: scenario });
@@ -228,7 +223,7 @@ async function launchCaseShell(state, options) {
 }
 
 async function executeCase({ state, run, item, options, scenario, result, trace }) {
-  const { engine, model, seconds, admission, engineCredentials } = options;
+  const { engine, model, seconds, engineCredentials } = options;
   state.check.arm(seconds * item.turns.length + 480);
   const scratch = state.scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
   const profile = join(scratch, 'profile');
@@ -240,8 +235,7 @@ async function executeCase({ state, run, item, options, scenario, result, trace 
   const agents = await call('agent.inventory', {});
   const page = await state.check.page();
   await bindShellSession(page.context(), shell);
-  admission?.revalidate();
-  const context = { item, result, engine, agents, requestedModel: model, page, call, request, admission, url: shell.url, trace, profile, scratch, seconds };
+  const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };
   await Promise.race([
     watchApprovals(page, result.approvals, { allowDownloads: item.checks.includes('add-item'), humanRelease: item.seed === 'release' }),
     testApp ? testApp.exercise(context) : exercise(context),
@@ -285,13 +279,10 @@ async function preflightOpenCode(options) {
   assert.equal(options.headless, false, 'OPEN_CODE_HEADED: OpenCode evals run headed only');
   assertOpenCodePlan({ scenario: options.scenario, budget: options.budget, cases: options.cases });
   assert.equal(options.seconds, options.budget.opencode, 'OPEN_CODE_PLAN_BUDGET: Use the reviewed OpenCode turn budget.');
-  const admission = verifyCanonicalLease({ canonicalDir: process.env.JENZI_SUBQ_LEASE_DIR, expectedApp: canonicalLeaseApp({
-    scenario: opencodeEvalCase.scenario, id: opencodeEvalCase.id, model: opencodeEvalModel }) });
   const version = await execFileBuffered(process.env.OPENCODE_BIN || 'opencode', ['--version'], { timeout: 10_000 });
   assert.ok(version.ok, 'OPEN_CODE_CLI: Install the OpenCode CLI on the owner’s Mac before a live OpenCode eval.');
-  admission.revalidate();
   const engineCredentials = options.subqCredential ? { SUBQ_API_KEY: options.subqCredential } : undefined;
-  return { admission, engineCredentials, cliVersion: version.stdout.trim().slice(0, 120) };
+  return { engineCredentials, cliVersion: version.stdout.trim().slice(0, 120) };
 }
 
 async function preflightSuite(options) {
@@ -308,7 +299,7 @@ async function preflightSuite(options) {
 }
 
 export async function run(options) {
-  const { admission, engineCredentials, cliVersion } = await preflightSuite(options);
+  const { engineCredentials, cliVersion } = await preflightSuite(options);
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
@@ -318,9 +309,8 @@ export async function run(options) {
   for (const item of options.cases) {
     if (run.cases.length) {
       await waitForCapacity();
-      admission?.revalidate();
     }
-    const disposition = await runCase(dir, run, item, { ...options, admission, engineCredentials });
+    const disposition = await runCase(dir, run, item, { ...options, engineCredentials });
     if ('hold' in disposition) return disposition;
   }
   return { exit: run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status !== 'pass') ? 2 : 0 };

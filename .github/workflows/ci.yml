@@ -42,7 +42,7 @@ jobs:
         run: bash development/ci/setup.sh
       - name: Engine-free eval harness and discovery
         if: matrix.shard == 0
-        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs
+        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
       - if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0"
         run: bash development/ci/check-source.sh
       - name: Jini-first placement check

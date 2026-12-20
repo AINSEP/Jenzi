@@ -1,7 +1,8 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   AGENT_DEFS, createNativeAgentRuntime, getAgentDef, noopAmrProfileResolver,
   type AgentDetectionModelOptions, type DetectedAgent, type detectAgentsStream,
@@ -14,56 +15,62 @@ const row = (id: string, name: string): DetectedAgent => ({
   models: [], modelsSource: 'fallback', authStatus: 'unknown',
 });
 
-test('inventory passes no ID filter, streams Hermes and a new detected ID, and never probes gated OpenCode', async () => {
+let profile: string;
+beforeEach(() => { profile = mkdtempSync(join(tmpdir(), 'jenzi-engine-inventory-')); });
+afterEach(() => rmSync(profile, { recursive: true, force: true }));
+
+test('inventory streams every detected ID and passes isolated OpenCode configuration', async () => {
   const runtime = createNativeAgentRuntime({ env: {} });
   const published: AgentInventory[] = [];
   const signal = new AbortController().signal;
-  const probe = vi.fn<NonNullable<AgentDetectionModelOptions['probeAgent']>>();
+  const probe = vi.fn<NonNullable<AgentDetectionModelOptions['probeAgent']>>(async ({ def }) => row(def.id, def.name));
   const detect: typeof detectAgentsStream = async function* (required, options) {
     expect(required).toEqual({});
     expect(options?.state).toBe(runtime.state);
     expect(options?.signal).toBe(signal);
     expect(options?.force).toBe(true);
-    expect(options?.configuredEnvByAgent?.[opencodeEngineId]).toBeUndefined();
-    const blocked = await options!.probeAgent!({
-      def: getAgentDef({ id: opencodeEngineId })!, configuredEnv: {}, amrProfileResolver: noopAmrProfileResolver,
+    const configuredEnv = options?.configuredEnvByAgent?.[opencodeEngineId];
+    expect(configuredEnv).toEqual({
+      XDG_CONFIG_HOME: join(profile, 'opencode-config'),
+      XDG_DATA_HOME: join(profile, 'opencode-data'),
+      OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
+    });
+    yield await options!.probeAgent!({
+      def: getAgentDef({ id: opencodeEngineId })!, configuredEnv: configuredEnv!, amrProfileResolver: noopAmrProfileResolver,
     }, {});
-    expect(blocked.available).toBe(false);
-    yield blocked;
     yield row('hermes', 'Hermes');
     yield row('new-adapter', 'New CLI');
-    // The result must remain hidden even if another inventory previously cached an available row.
-    yield row(opencodeEngineId, 'OpenCode');
   };
-  const rows = await scanEngineInventory({ runtime, profile: '/fixture/ordinary', signal, rescan: true,
-    onAgent: item => published.push(item) }, { detect, probe });
-  expect(probe).not.toHaveBeenCalled();
-  expect(rows.map(({ id, name }) => [id, name])).toEqual([['hermes', 'Hermes'], ['new-adapter', 'New CLI']]);
-  expect(published).toEqual(rows);
-  expect(rows.every(item => item.available && item.unsupportedReason)).toBe(true);
-  expect(rows[0]?.unsupportedReason).toMatch(/native|permission/i);
-  expect(rows[1]?.unsupportedReason).toMatch(/registered|adapter/i);
-  await runtime.dispose({});
+  try {
+    const rows = await scanEngineInventory({ runtime, profile, signal, rescan: true,
+      onAgent: item => published.push(item) }, { detect, probe });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(published.map(({ id }) => id)).toEqual([opencodeEngineId, 'hermes', 'new-adapter']);
+    expect(rows.map(({ id }) => id).sort()).toEqual([opencodeEngineId, 'hermes', 'new-adapter'].sort());
+    expect(rows.every(item => item.available)).toBe(true);
+    expect(rows.find(item => item.id === 'hermes')?.unsupportedReason).toMatch(/native|permission/i);
+    expect(rows.find(item => item.id === 'new-adapter')?.unsupportedReason).toMatch(/registered|adapter/i);
+  } finally { await runtime.dispose({}); }
 });
 
-test('Jini’s real iterator never dispatches OpenCode in an ordinary profile, including rescan', async () => {
-  const runtime = createNativeAgentRuntime({ env: { HOME: '/fixture/ordinary', PATH: '' } });
+test('Jini’s iterator includes OpenCode in an ordinary profile and refreshes it on rescan', async () => {
+  const runtime = createNativeAgentRuntime({ env: { HOME: profile, PATH: '' } });
   const seen: string[] = [];
   const probe: NonNullable<AgentDetectionModelOptions['probeAgent']> = async ({ def }) => {
     seen.push(def.id);
     return row(def.id, def.name);
   };
-  const options = { runtime, profile: '/fixture/ordinary', signal: new AbortController().signal, rescan: false };
+  const options = { runtime, profile, signal: new AbortController().signal, rescan: false };
   try {
     const first = await scanEngineInventory(options, { probe });
     expect(seen).toContain('hermes');
-    expect(first.map(item => item.id)).not.toContain(opencodeEngineId);
+    expect(first.map(item => item.id)).toContain(opencodeEngineId);
     const count = seen.length;
     await scanEngineInventory(options, { probe });
     expect(seen).toHaveLength(count);
     await scanEngineInventory({ ...options, rescan: true }, { probe });
     expect(seen).toHaveLength(count * 2);
-    expect(seen).not.toContain(opencodeEngineId);
+    expect(seen.filter(id => id === opencodeEngineId)).toHaveLength(2);
     await expect(scanEngineInventory({ ...options, signal: AbortSignal.abort(new Error('stopped')), rescan: true },
       { probe })).rejects.toThrow('stopped');
     expect(seen).toHaveLength(count * 2);
@@ -79,7 +86,7 @@ test('the first supported registry entry wins a fresh pick regardless of complet
   };
   const streamed: string[] = [];
   try {
-    const rows = await scanEngineInventory({ runtime, profile: '/fixture/ordinary', rescan: false,
+    const rows = await scanEngineInventory({ runtime, profile, rescan: false,
       signal: new AbortController().signal, onAgent: item => streamed.push(item.id) }, { detect });
     expect(streamed).toEqual(['new-adapter', 'codex', 'claude']);
     const expected = AGENT_DEFS.filter(def => streamed.includes(def.id)).map(def => def.id);

@@ -118,7 +118,7 @@ test('Phone marks stale QR, checks both bundles, repairs the saved failure once 
   const overlay = repair.args.join('\n') + '\n' + repair.prompt;
   assert.match(overlay, /renders real native UI from React/);
   assert.match(overlay, /Before picking any UI component, check/);
-  assert.match(overlay, /Use only the three scoped workspace tools/);
+  assert.match(overlay, /Use the registered tools and their normal approvals/);
   assert.doesNotMatch(overlay, /Available Expo skills:/);
   const after = await f.read();
   assert.match(after.files[path], /recovered/);
