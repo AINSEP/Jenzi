@@ -38,7 +38,7 @@ import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
-import { availableIn, BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
+import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
 import { bindProjectToolPolicy, deletionPaths, type Confirmation } from './project-tool-policy.ts';
@@ -546,7 +546,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
-    if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
+    if (scope.previewRepair && !repairTools.has(tool)) throw new BadRequest('Tool unavailable in this chat.');
     const input = (tool === 'workspace.write_files' || tool === 'apps.add_face') && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });

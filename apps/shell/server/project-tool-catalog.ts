@@ -14,7 +14,7 @@ import { executionToolCatalog } from './composition/slices/execution.ts';
 import { isSkillsTool, skillsCapabilities, skillsEffects } from './composition/slices/skills.ts';
 import { isPluginsTool, pluginsCapabilities, pluginsEffects } from './composition/slices/plugins.ts';
 import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from './composition/slices/agent-plugins.ts';
-import { isShippingTool, shippingCapabilities } from './composition/slices/shipping.ts';
+import { shippingCapabilities } from './composition/slices/shipping.ts';
 import { appEntryToolCatalog } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog } from './composition/slices/integrations.ts';
 import { designCapabilities } from './composition/slices/trash.ts';
@@ -192,9 +192,6 @@ export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffe
 };
 
 export const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool === 'apps.move_feature' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
-export const availableIn = (tool: string, workspace: boolean) => Object.hasOwn(inspectionCapabilities, tool) ||
-  tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 export const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 export function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
@@ -221,9 +218,7 @@ export function domainCatalogEntry({ name, description, inputSchema, inputExampl
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
 export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
-  // Jini snapshots descriptors once. Lobby runs must be able to discover tools
-  // they can unlock by creating an app. Policy and dispatch still check live scope.
-  ...toolIds.filter(tool => !workspace || availableIn(tool, workspace)).map(agentCatalogEntry),
+  ...toolIds.map(agentCatalogEntry),
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
   ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
