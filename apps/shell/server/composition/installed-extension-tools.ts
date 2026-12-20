@@ -75,7 +75,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     get refreshInstalledSkills() { return registry.refreshInstalledSkills; },
     set refreshInstalledSkills(value: LiveSkillRegistry['refreshInstalledSkills']) { registry.refreshInstalledSkills = value; },
     register(registration: ToolRegistration) {
-      registry.register({ ...bindApproval(registration), policy: {
+      registry.register({ ...registration, policy: {
         authorize: input => input.principal.id === ownerId ? registration.policy.authorize(input) : 'deny',
       } });
     },
@@ -84,7 +84,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   async function refresh() {
     if (!installed) {
       installed = registerInstalledSkillTools({ registry: installedRegistry,
-        ctx: { ...service.context, withExtensionApprovalPolicy: service.withExtensionApprovalPolicy } })
+        ctx: { ...service.context,
+          withExtensionApprovalPolicy: input => bindApproval(service.withExtensionApprovalPolicy(input)),
+        } })
         .catch(error => { installed = undefined; throw error; });
       await installed;
     } else {
