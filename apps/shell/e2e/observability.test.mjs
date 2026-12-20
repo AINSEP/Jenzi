@@ -156,9 +156,9 @@ test('unexpected engine failure is one safe chat incident', async t => {
 
 test('known refusal has no incident', async t => {
   const { dataDir, client } = await fixture(t);
-  // OpenCode outside the isolated eval profile is a known refusal (it answers 200 with the message in the body).
-  const refused = await client('agent.reply', { prompt: 'Test blocked engine', selection: { agentId: 'opencode' } });
-  assert.match(JSON.stringify(await refused.json()), /isolated eval profile/);
+  // An unregistered engine is a known input refusal (it answers 200 with the message in the body).
+  const refused = await client('agent.reply', { prompt: 'Test blocked engine', selection: { agentId: 'not-registered' } });
+  assert.match(JSON.stringify(await refused.json()), /Unknown agent engine/);
   assert.deepEqual(await incidentRows(dataDir), [], 'A known refusal was recorded as an unexpected incident.');
   const typed = await client('folders.validate', {});
   assert.equal(typed.status, 400);

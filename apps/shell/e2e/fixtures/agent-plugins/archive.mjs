@@ -3,10 +3,13 @@ import { createRequire } from 'node:module';
 const require = createRequire(new URL('../../../../../features/agent-plugins/package.json', import.meta.url));
 const JSZip = require('jszip');
 
-export async function pluginArchive(name, { large = false, symlink = false, escape = false, reference = false } = {}) {
+export async function pluginArchive(name, { large = false, symlink = false, escape = false, reference = false, mcpServers } = {}) {
   const zip = new JSZip();
   zip.file('plugin.json', JSON.stringify({
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version: '1.0.0',
+  }));
+  if (mcpServers) zip.file('mcp.json', JSON.stringify({
+    $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers,
   }));
   zip.file(`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: A local test skill.\n---\n\n# Test skill\n`);
   if (reference) zip.file(`skills/${name}/references/example.md`, '# Supporting example\n');

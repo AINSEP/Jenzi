@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
   from '@jini-ai/agent-plugins/lifecycle';
+import { planAgentPluginMcpFederation, resolveAgentPluginMcpServers, type PlannedAgentPluginMcpUpsert } from '@jini-ai/agent-plugins/connect';
 import { createSetAgentPluginEnabled } from '@jini-ai/agent-plugins/site/set-enabled';
 import { PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/site/provider-plugin-link';
 import { ToolInputError } from '@jini-ai/core';
@@ -25,7 +26,11 @@ const installCodes: Record<string, AgentPluginErrorCode> = {
   DECOMPRESSION_BOMB: 'AGENT_PLUGIN_TOO_LARGE', TOTAL_SIZE_EXCEEDED: 'AGENT_PLUGIN_TOO_LARGE', PLUGIN_ID_CONFLICT: 'AGENT_PLUGIN_ID_CONFLICT',
 };
 
-function unavailable(): never { throw new Error('This host has no Agent plugin MCP provisioning adapter.'); }
+export type PluginMcpRoster = {
+  provision(pluginId: string, servers: readonly PlannedAgentPluginMcpUpsert[]): Promise<void>;
+  refresh(): Promise<void>;
+};
+const detachedRoster: PluginMcpRoster = { async provision() {}, async refresh() {} };
 
 function mapError(error: unknown): never {
   if (error instanceof AgentPluginError) throw error;
@@ -39,10 +44,13 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
+  mcpRoster?: PluginMcpRoster;
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
 }): Promise<AgentPluginStore & {
+  refreshMcp(): Promise<void>;
+  isEnabled(pluginId: string): Promise<boolean>;
   readSkill(input: AgentPluginSkillInput): Promise<AgentPluginSkillContent>;
 }> {
   const layout = createAgentPluginLayout({ root });
@@ -53,8 +61,30 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
     ...pluginArchiveNetwork(),
-    mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
+    mcpProvisioning: {
+      provision: ({ installed }) => provisionMcp(installed.pluginId),
+      setEnabled: ({ pluginId, enabled }) => enabled ? provisionMcp(pluginId) : Promise.resolve(),
+      // Keep owner grants on the saved row. Calls and reloads check the live plugin activation.
+      async remove() {},
+      notifyRosterChanged: () => mcpRoster.refresh(),
+    },
   });
+
+  async function isEnabled(pluginId: string) {
+    // The activation record can outlive a removed package during cleanup.
+    if (!(await listInstalled()).some(plugin => plugin.pluginId === pluginId)) return false;
+    const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot });
+    return lifecycle.isAgentPluginActive({ activations, pluginId });
+  }
+
+  async function provisionMcp(pluginId: string) {
+    const servers = await resolveAgentPluginMcpServers({ agentPluginLayout, lifecycle, workspaceId, pluginId });
+    const plan = planAgentPluginMcpFederation({ servers,
+      classifyTrust: server => lifecycle.classifyAgentPluginMcpServerTrust({ server }),
+      messages: { sseTransportUnsupported: () => 'Use streamable HTTP.', headersUnsupported: () => 'Use a server without embedded headers.' },
+    });
+    await mcpRoster.provision(pluginId, plan.toUpsert);
+  }
 
   async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader']) {
     return lifecycle.installAgentPlugin({ archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId }, { pruneSupersededRevisions: false });
@@ -72,6 +102,8 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
 
   async function recordInstalled(pluginId: string) {
     await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: true, actor: 'owner' }, { origin: 'operator-installed' });
+    await provisionMcp(pluginId);
+    await mcpRoster.refresh();
   }
 
   const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
@@ -91,6 +123,12 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   });
 
   return {
+    isEnabled,
+    async refreshMcp() {
+      const ids = new Set((await listInstalled()).map(plugin => plugin.pluginId));
+      for (const pluginId of ids) if (await isEnabled(pluginId)) await provisionMcp(pluginId);
+      await mcpRoster.refresh();
+    },
     async readSkill({ id, skill, file }) {
       const candidates = (await listInstalled()).filter(plugin => plugin.pluginId === id);
       for (const plugin of candidates) {
@@ -150,14 +188,21 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       } catch (error) { mapError(error); }
     },
     async setEnabled(pluginId, enabled, actor) {
-      try { await setAgentPluginEnabled({ workspaceId, pluginId, enabled, actor, agentPluginLayout }, { lifecycle }); } catch (error) { mapError(error); }
+      try {
+        await setAgentPluginEnabled({ workspaceId, pluginId, enabled, actor, agentPluginLayout }, { lifecycle });
+        if (enabled) await provisionMcp(pluginId);
+        await mcpRoster.refresh();
+      } catch (error) { mapError(error); }
     },
-    reconcileLinked(pluginId, resolveEnabled) {
-      return lifecycle.reconcileAgentPluginActivation({ workspaceRoot, pluginId, actor: PROVIDER_LINK_ACTOR, resolveEnabled },
+    async reconcileLinked(pluginId, resolveEnabled) {
+      const enabled = await lifecycle.reconcileAgentPluginActivation({ workspaceRoot, pluginId, actor: PROVIDER_LINK_ACTOR, resolveEnabled },
         { origin: 'operator-installed' });
+      if (enabled) await provisionMcp(pluginId);
+      await mcpRoster.refresh();
+      return enabled;
     },
     async remove(pluginId) {
-      try { await lifecycle.uninstallAgentPlugin({ layout, workspaceId, pluginId }); await lifecycle.deleteAgentPluginActivation({ workspaceRoot, pluginId }); }
+      try { await lifecycle.uninstallAgentPlugin({ layout, workspaceId, pluginId }); await lifecycle.deleteAgentPluginActivation({ workspaceRoot, pluginId }); await mcpRoster.refresh(); }
       catch (error) { mapError(error); }
     },
   };

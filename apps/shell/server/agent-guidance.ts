@@ -157,7 +157,6 @@ export function frontmatterField({ markdown, key }: { markdown: string; key: str
   return block?.split(/\r?\n/).find(line => line.startsWith(`${key}:`))?.slice(key.length + 1).trim().replace(/^['"]|['"]$/g, '');
 }
 
-function unavailable(): never { throw new Error('This host has no Agent plugin MCP provisioning adapter.'); }
 
 type GuidanceLayout = ReturnType<typeof createAgentPluginLayout>;
 export type GuidanceSeed = {
@@ -195,7 +194,8 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
       `execute_readonly_delegated_tool(${JSON.stringify({ toolId: `agent_plugin_${pluginId.replaceAll('-', '_')}`, input: { skill, file } })})`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
     ...pluginArchiveNetwork(),
-    mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
+    // Boot only seeds packages. The shared plugin store publishes the active MCP roster after seeding.
+    mcpProvisioning: { async provision() {}, async setEnabled() {}, async remove() {}, async notifyRosterChanged() {} },
   });
   const pinned = new Map<string, { version: string; digest: string }>();
 

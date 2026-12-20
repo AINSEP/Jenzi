@@ -4,7 +4,7 @@ export type { AgentPluginRow, AgentPluginsClient, AgentPluginsService, AgentPlug
   AgentPluginSkillInput, AgentPluginSkillContent } from './types.ts';
 export { createAgentPluginsService, PROVIDER_LINK_ACTOR } from './service.ts';
 export { createMemoryAgentPluginStore, createMemoryProviderActivations } from './memory.ts';
-export { createJiniAgentPluginStore } from './jini-store.ts';
+export { createJiniAgentPluginStore, type PluginMcpRoster } from './jini-store.ts';
 export { agentPluginCapabilities, agentPluginEffects, agentPluginToolIds, agentPluginToolRow, createAgentPluginTools, isAgentPluginTool,
   type AgentPluginToolId, type AgentPluginToolRow, type AgentPluginTools } from './tools.ts';
 export { pluginArchiveNetwork } from './archive-network.ts';

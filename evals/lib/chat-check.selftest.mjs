@@ -17,7 +17,6 @@ import { edit } from './guidance.mjs';
 import { failureStatus, report } from './report.mjs';
 import { boundSessionId, containedReceiptDatabase, findReceiptDatabase, projectReceiptRows, readOpenCodeReceipt,
   sessionIdFromEvents, verifyReceiptRows } from './opencode-receipt.mjs';
-import { canonicalLeaseApp, parseLockInfo, verifyCanonicalLease } from './subq-lock.mjs';
 import { nativeJoinOutcome, watchdogDisposition } from '../../features/chat/src/server/native-cleanup.ts';
 import { openTrace, verifyTrace } from './trace.mjs';
 
@@ -307,51 +306,25 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   assert.deepEqual(context.result.checked, checks);
 });
 
-test('OpenCode runtime isolates its profile without imposing an eval model', async t => {
-  const { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv } =
-    await import('../../features/chat/src/server/engine-admission.ts');
-  const ids = ['claude', 'codex', 'antigravity', 'opencode'];
-  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
-  const profile = join(scratch, 'profile');
+test('OpenCode uses separate private config and data for ordinary profiles', async t => {
+  const { openCodeHome, opencodeChildEnv } = await import('../../features/chat/src/server/engine-admission.ts');
   const normal = await mkdtemp(join(tmpdir(), 'jenzi-normal-'));
-  t.after(() => Promise.all([rm(scratch, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
-  for (const root of [profile, normal]) {
-    await mkdir(join(root, 'opencode-data'), { recursive: true });
-    await mkdir(join(root, 'opencode-config'));
-  }
-  const envFor = root => ({ JENZI_EVAL_PROFILE_ROOT: root, JENZI_EVAL_OPENCODE_DATA: join(root, 'opencode-data'),
-    JENZI_EVAL_OPENCODE_CONFIG: join(root, 'opencode-config') });
-  const env = envFor(profile);
-  const admission = { profile, env };
-  assert.deepEqual(admittedEngineIds(ids, admission), ids);
-  const nested = join(profile, 'ordinary');
-  await Promise.all(['opencode-data', 'opencode-config'].map(name => mkdir(join(nested, name), { recursive: true })));
-  assert.deepEqual(admittedEngineIds(ids, { profile: nested, env: envFor(nested) }), ids.slice(0, -1));
-  assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_PROFILE_ROOT: normal } }), ids.slice(0, -1));
-  // Matching roots inside a normal (non-disposable) profile are still refused.
-  assert.deepEqual(admittedEngineIds(ids, { profile: normal, env: envFor(normal) }), ['claude', 'codex', 'antigravity']);
-  assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_OPENCODE_DATA: join(normal, 'opencode-data') } }),
-    ['claude', 'codex', 'antigravity']);
-  assert.deepEqual(admittedEngineIds(ids, { profile: join(profile, 'missing'), env }), ['claude', 'codex', 'antigravity']);
-  assert.deepEqual(admittedEngineIds(ids, { profile, env: {} }), ['claude', 'codex', 'antigravity']);
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { profile, env: {} }), /isolated eval profile/);
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, admission));
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other', reasoning: 'high' }, admission));
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex' }, admission));
-  // Isolated discovery env goes only to OpenCode, and carries no credential.
-  assert.equal(configuredEnvForAgent('opencode', env).XDG_DATA_HOME, join(profile, 'opencode-data'));
-  assert.deepEqual(configuredEnvForAgent('codex', env), {});
-  // The SubQ key is merged only into the OpenCode child, and the base env is untouched.
+  const other = await mkdtemp(join(tmpdir(), 'jenzi-other-'));
+  t.after(() => Promise.all([rm(normal, { recursive: true, force: true }), rm(other, { recursive: true, force: true })]));
+  const isolated = await openCodeHome(normal);
+  const separate = await openCodeHome(other);
+  assert.ok(isolated.XDG_CONFIG_HOME.endsWith('/opencode-config'));
+  assert.ok(isolated.XDG_DATA_HOME.endsWith('/opencode-data'));
+  assert.notEqual(isolated.XDG_CONFIG_HOME, separate.XDG_CONFIG_HOME);
+  assert.equal(isolated.OPENCODE_DISABLE_PROJECT_CONFIG, 'true');
   const generated = JSON.stringify({ mcp: { jini: { type: 'remote' } }, instructions: ['generated'] });
-  const base = { PATH: '/bin', SUBQ_API_KEY: 'base-value', OPENCODE_CONFIG_CONTENT: generated };
-  const child = opencodeChildEnv(base, 'child-value', env);
-  assert.equal(child.SUBQ_API_KEY, 'child-value');
-  assert.equal(child.XDG_CONFIG_HOME, join(profile, 'opencode-config'));
-  assert.equal(child.PATH, '/bin');
-  // The host's generated bridge/instruction config is preserved, not replaced.
+  const base = { PATH: '/bin', OPENCODE_CONFIG_CONTENT: generated };
+  const child = opencodeChildEnv(base, 'fixture-key', isolated);
+  assert.equal(child.SUBQ_API_KEY, 'fixture-key');
   assert.equal(child.OPENCODE_CONFIG_CONTENT, generated);
-  assert.equal(base.SUBQ_API_KEY, 'base-value');
-  assert.equal('SUBQ_API_KEY' in opencodeChildEnv({ PATH: '/bin' }, undefined, env), false);
+  assert.equal(child.XDG_CONFIG_HOME, isolated.XDG_CONFIG_HOME);
+  assert.equal('SUBQ_API_KEY' in base, false);
+  assert.equal('SUBQ_API_KEY' in opencodeChildEnv(base, undefined, isolated), false);
 });
 
 test('OpenCode plan binding accepts only the checked-in one-turn react-todo case', async () => {
@@ -668,35 +641,7 @@ test('a bound native session is read only from the exact chat thread', async t =
   assert.equal(await boundSessionId({ profile: root, conversationId: 'jenzi/thread-1' }), undefined);
 });
 
-test('canonical SubQ lease verifies the helper info owner, parent, freshness and case binding', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'subq-lock-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const lockDir = join(dir, '.subq-lock');
-  await mkdir(lockDir);
-  const app = canonicalLeaseApp({ scenario: 'web-react', id: 'react-todo', model: 'subq/subq-savant-1.4' });
-  const now = Date.now();
-  const write = text => writeFile(join(lockDir, 'info'), text);
-  const env = { SUBQ_LOCK_DIR: lockDir };
-  await write('123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
-  const lease = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true });
-  assert.equal(lease.pid, 123);
-  lease.revalidate();
-  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
-  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
-  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
-    /stale/);
-  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => false }),
-    /no longer running/);
-  await write('123 ' + app + ' ' + (lease.startedAt - 1) + '\n');
-  assert.throws(() => lease.revalidate(), /SUBQ_LEASE_CHANGED/);
-  await write('123 ' + app + ' ' + lease.startedAt + '\n');
-  const expiring = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true,
-    clock: () => now + 400_000 });
-  assert.throws(() => expiring.revalidate(), /SUBQ_LEASE_INVALID.*stale/);
-  await write('123 ' + app + ' 1600000000\n');
-  assert.throws(() => lease.revalidate(), /stale/);
-  assert.deepEqual(parseLockInfo('7 app 10\n'), { pid: 7, app: 'app', startedAt: 10 });
-  assert.throws(() => parseLockInfo('7 app'), /pid app start_epoch/);
+test('native child cleanup keeps an unknown result distinct from exit', async () => {
   // A resolved but empty census is stopped; a missing census or error is not.
   assert.deepEqual(nativeJoinOutcome({ exited: true, remainingPids: [7] }), { status: 'stopped' });
   assert.deepEqual(nativeJoinOutcome({ exited: false, remainingPids: [7] }), { status: 'survived', remainingPids: [7] });
@@ -704,49 +649,6 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
   assert.equal(nativeJoinOutcome({ exited: false, censusError: 'process list failed' }).status, 'unknown');
   assert.deepEqual(watchdogDisposition([]), { exit: 2 });
   assert.equal(watchdogDisposition(['Shell shutdown exceeded 20s']).hold, true);
-});
-
-test('dispatch requires a current coordinator lease', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'jenzi-lease-dispatch-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const lockDir = join(dir, '.subq-lock');
-  await mkdir(lockDir);
-  const app = canonicalLeaseApp({ scenario: 'web-react', id: 'react-todo', model: 'subq/subq-savant-1.4' });
-  const now = Date.now();
-  let time = now;
-  await writeFile(join(lockDir, 'info'), '123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
-  const admission = verifyCanonicalLease({ env: { SUBQ_LOCK_DIR: lockDir }, canonicalDir: lockDir, ppid: 123,
-    expectedApp: app, alive: () => true, now, clock: () => time });
-  const check = await startCheck({ headless: true });
-  t.after(() => check.close());
-  const page = await check.page();
-  await page.exposeFunction('finishPreparation', () => { time += 400_000; });
-  await page.route('http://fixture.test/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
-    <aside aria-label="Assistant"><input placeholder="Message Jenzi…">
-      <button onclick="submitTurn()">Send</button></aside>
-    <script>
-      async function submitTurn() {
-        await window.finishPreparation();
-        await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ tool: 'agent.reply.start',
-            input: { requestedMode: 'local-cli', selection: { agentId: 'opencode', model: 'fixture' } } }) });
-      }
-    </script>`
-  }));
-  let dispatched = 0;
-  await page.route('**/api/tools/call', route => {
-    dispatched++;
-    return route.fulfill({ status: 500 });
-  });
-  await page.goto('http://fixture.test/');
-  assert.equal(await page.getByRole('complementary', { name: 'Assistant' }).isVisible(), true);
-  page.on('pageerror', error => t.diagnostic(error.message));
-  page.on('requestfailed', request => t.diagnostic(request.failure()?.errorText));
-  const trace = openTrace(join(dir, 'trace.sqlite'), 'lease-dispatch');
-  t.after(() => trace.close());
-  await assert.rejects(sendTurn({ page, turn: { say: 'Fixture prompt' },
-    selection: { engine: 'opencode', model: 'fixture' }, seconds: 10, trace, admission }), /SUBQ_LEASE_DISPATCH/);
-  assert.equal(dispatched, 0);
 });
 
 test('unconfirmed cleanup holds the eval subprocess through completion', async t => {

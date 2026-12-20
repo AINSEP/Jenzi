@@ -18,11 +18,13 @@ const messages = defaultFederationMessages;
 const authError = () => new ToolInputError({ message: 'This integration requires sign-in and cannot run in this version.' });
 
 /** Tovu's extension runtime and roster bus, scoped to this local shell/profile. */
-export function bindMcpFederation({ registry, store, ownerId, reporter, testOrigin, after, onAdmitted, confirmCall }: {
+export function bindMcpFederation({ registry, store, ownerId, reporter, testOrigin, after, onAdmitted, confirmCall, isPluginEnabled }: {
   registry: ToolRegistry; store: Store; ownerId: string; reporter: ErrorReporter; testOrigin?: string;
+  isPluginEnabled?: (id: string) => Promise<boolean>;
   after: Promise<void>; onAdmitted?: () => void; confirmCall?: FederationDeps['confirmCall'];
 }) {
   const session = mcpHttpSession(testOrigin);
+  const pluginSession = mcpHttpSession(undefined, { plugin: true });
   // Third-party URLs and response bodies are not needed to diagnose a host error.
   const reportFailure = ({ error }: { error: unknown }) => {
     reporter.record({
@@ -35,7 +37,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   } };
   const bus = createMcpRosterChangeBus({ createLoweringError: () => new ToolAccessLoweringError() }, { onRefreshFailure: reportFailure });
   const workspaceId = integrationsWorkspaceId;
-  const gate = createHostedMcpConnectionGate({ workspaceId, repo: store.repo, isPluginEnabled: async () => false,
+  const gate = createHostedMcpConnectionGate({ workspaceId, repo: store.repo, isPluginEnabled: isPluginEnabled ?? (async () => false),
     reauthRequired: authError,
     revoked: () => new ToolInputError({ message: 'This integration or its tool access changed. Nothing was sent. Do not retry.' }),
     recovery: { accessHint: () => 'Review allowed tools in Add-ons → Integrations.', pluginOff: () => 'This integration is not enabled.' },
@@ -53,13 +55,15 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   const resolveConnections = async () => {
     const loaded = await store.configs();
     configFailures = loaded.failures.map(({ serverId, reason }) => ({ connectionId: serverId, reason }));
-    return toResolvedFederatedConnections({ configs: loaded.configs });
+    const active = await Promise.all(loaded.configs.map(async config =>
+      !config.provisionedByPluginId || await isPluginEnabled?.(config.provisionedByPluginId) ? config : null));
+    return toResolvedFederatedConnections({ configs: active.filter(config => config !== null) });
   };
   const sessions = new Set<McpSessionPort>();
   let closed = false;
   const connect: Parameters<typeof attachFederatedMcpTools>[0]['connect'] = ({ connection }) => {
     if (closed || !('url' in connection.launch)) throw new Error('External MCP requires remote HTTP.');
-    return session({ spec: connection.launch, requestTimeoutMs: connection.config.callTimeoutMs });
+    return (connection.config.provisionedByPluginId ? pluginSession : session)({ spec: connection.launch, requestTimeoutMs: connection.config.callTimeoutMs });
   };
   const attach: typeof attachFederatedMcpTools = async (required, options) => {
     const attached = await attachFederatedMcpTools(required, options);
@@ -92,9 +96,18 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     } finally { if (timer !== undefined) clearTimeout(timer); }
   }
   const readAdmissions = createServerAdmissionsReader({ reportReadFailure: reportFailure });
-  const probeSaved = createExternalMcpProbe({
+  const probeFor = (plugin: boolean) => createExternalMcpProbe({
     host: {
-      readEnabledConfigs: store.configs, connectHttpSession: input => session(input),
+      readEnabledConfigs: async () => {
+        const result = await store.configs();
+        const configs = await Promise.all(result.configs.map(async config => {
+          if (Boolean(config.provisionedByPluginId) !== plugin) return null;
+          if (config.provisionedByPluginId && !await isPluginEnabled?.(config.provisionedByPluginId)) return null;
+          return config;
+        }));
+        return { ...result, configs: configs.filter(config => config !== null) };
+      },
+      connectHttpSession: plugin ? pluginSession : session,
       reauthRequired: () => ({ code: 'MCP_AUTH_REJECTED', settingsLink: settings }),
       reauthResponseText: () => authError().message, settingsDeepLink: () => settings,
       reauthCode: 'MCP_AUTH_REJECTED',
@@ -104,11 +117,15 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   });
   return {
     notify: bus.notify,
+    async refreshPluginRoster() { if (boot) await bus.notify({}); },
     knownToolNames: ({ serverId, admissionRevision }: { serverId: string; admissionRevision: string }) =>
       readFrozenFederationToolNames({ registry, connectionId: serverId, origin: { kind: 'roster', admissionRevision } }),
-    probe: ({ serverId }: { serverId: string }) => probeSaved({ serverId, deps: {
-      workspaceId, clock: integrationsClock, externalMcpServerRepo: store.repo, connect: session,
-    } }),
+    async probe({ serverId }: { serverId: string }) {
+      const row = await store.repo.findByServerId({ workspaceId, serverId });
+      return probeFor(Boolean(row?.provisionedByPluginId))({ serverId, deps: {
+        workspaceId, clock: integrationsClock, externalMcpServerRepo: store.repo,
+      } });
+    },
     admissions: () => readAdmissions({ awaitFederation, readAdmissions: async () => {
       // Work around Jini bug 0854905ea2: reload leaves reports for disabled or removed roster rows.
       const rows = await store.repo.listByWorkspaceId(workspaceId);

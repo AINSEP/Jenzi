@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
+import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
+
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const path = '/api/admin/v1/workspaces/local/mcp-servers';
 const serverId = 'round-b';
@@ -71,6 +73,23 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   const list = async () => (await json(200, 'GET')).servers;
   return { ...app, json, save, list, calls, messages, requests };
 }
+
+test('installing a plugin provisions remote MCP metadata without granting access', timeout, async t => {
+  const { call, list, restartShell } = await fixture(t, { withRemote: false, useLoopback: false });
+  const pluginId = 'fixture-mcp-plugin';
+  const zip = await pluginArchive(pluginId, { mcpServers: {
+    'fixture-plugin-mcp': { type: 'streamable-http', url: 'https://mcp.example.test/' },
+  } });
+  await call('agent_plugins.install', { zipBase64: zip.toString('base64') });
+  const [row] = await list();
+  assert.equal(row.serverId, 'fixture-plugin-mcp');
+  assert.equal(row.provisionedByPluginId, pluginId);
+  assert.equal(row.enabled, false);
+  assert.deepEqual(row.allowedToolNames, []);
+  assert.deepEqual(row.writeAllowedToolNames, []);
+  await restartShell();
+  assert.deepEqual(await list(), [row]);
+});
 
 test('MCP HTTP saves no grants, probes, changes access and survives restart', timeout, async t => {
   const { save, json, list, calls, restartShell } = await fixture(t);
