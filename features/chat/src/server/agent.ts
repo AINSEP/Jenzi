@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { AGENT_DEFS, agentBinEnvKey, createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
@@ -10,7 +11,8 @@ import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
-import { createToolExecutor, selectAgentExecutorHostEnv } from '@jini-ai/daemon';
+import { createToolExecutor, selectAgentExecutorHostEnv, type LiveChatsOptions } from '@jini-ai/daemon';
+import { createSqlitePeerTurnStore } from '@jini-ai/daemon/live-chat/node';
 import { createAssistantHost, type ApprovedAttachments, type AssistantHost, type AssistantHostRequired } from '@jini-ai/daemon/host';
 import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
@@ -219,6 +221,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     } },
   };
   let host: Promise<Host> | undefined;
+  let peerTurnsDb: DatabaseSync | undefined;
   let initialBrowserTools: Awaited<ReturnType<typeof browserPorts.load>>['tools'] = [];
 
   async function startHost(workDir: string) {
@@ -340,7 +343,20 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         },
       },
     };
-    return createAssistantHost(bindings);
+    const db = new DatabaseSync(join(stateDir, 'peer-turns.sqlite'));
+    try {
+      // Jini owns the process hold, mailbox and idle timeout defaults.
+      const liveChats: LiveChatsOptions = { peerTurns: createSqlitePeerTurnStore({ db }) };
+      const daemon = await createAssistantHost({
+        ...bindings,
+        run: { ...bindings.run, executorOptions: { ...bindings.run.executorOptions, liveChats } },
+      });
+      peerTurnsDb = db;
+      return daemon;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
   }
 
   function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void) {
@@ -790,6 +806,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   return { inventory, run, runProvider, agySetup, joinNativeChildren, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
-    finally { await runtime.dispose({}); }
+    finally {
+      try { peerTurnsDb?.close(); }
+      finally { await runtime.dispose({}); }
+    }
   } };
 }

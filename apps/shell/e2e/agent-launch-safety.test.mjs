@@ -105,6 +105,63 @@ function assertWarmGuard(prepare, argv) {
   }
 }
 
+test('two turns in one chat reuse a single native CLI and shutdown reaps it', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const cli = join(fx.scratch, 'bin', 'claude');
+  const source = await readFile(cli, 'utf8');
+  const stdin = "const line = await new Promise(resolve => stdin.once('line', resolve));";
+  assert.ok(source.includes(stdin));
+  await writeFile(cli, source
+    .replace('--add-dir --model --effort --mcp-config', '--add-dir --model --effort --mcp-config --name --replay-user-messages')
+    .replace(stdin, `
+      const warm = args.includes('--replay-user-messages');
+      const session = randomUUID();
+      const record = row => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\\n');
+      const emit = payload => console.log(JSON.stringify(payload));
+      let spawned = false;
+      for await (const line of stdin) {
+        const frame = JSON.parse(line);
+        if (frame.type === 'control_request') {
+          if (!warm) break;
+          emit({ type: 'control_response', response: {
+            subtype: 'success', request_id: frame.request_id, response: { errors: {} },
+          } });
+          continue;
+        }
+        if (frame.type !== 'user') continue;
+        if (!spawned) {
+          record({ reuseFixtureSpawn: process.pid });
+          spawned = true;
+        }
+        if (warm) emit(frame);
+        emit({ type: 'system', subtype: 'init', session_id: session });
+        emit({ type: 'assistant', session_id: session, message: {
+          id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
+          content: [{ type: 'text', text: 'Fixture reply.' }],
+        } });
+        emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'Fixture reply.' });
+        if (!warm) break;
+      }
+      process.exit(0);
+    `.replace("'__LAUNCH_LOG__'", /^const launchLog = (.+);$/m.exec(source)[1])));
+
+  const { id: appId } = await fx.call('apps.create', { name: 'Live CLI', platform: 'react' });
+  const { id: threadId } = await fx.call('chat.create', { appId });
+  const first = randomUUID();
+  for (const previousReplyId of [undefined, first]) {
+    const { events } = await fx.turn([], appId, {
+      threadId, previousReplyId, replyId: previousReplyId ? randomUUID() : first, message: 'Reply to this turn.',
+    });
+    assert.equal(events.find(event => event.kind === 'end')?.data.status, 'succeeded', JSON.stringify(events.slice(-5)));
+  }
+  const spawns = (await fx.log()).filter(row => row.reuseFixtureSpawn);
+  assert.equal(spawns.length, 1, 'Expected one assistant process across both turns');
+  const pid = spawns[0].reuseFixtureSpawn;
+  assert.doesNotThrow(() => process.kill(pid, 0));
+  await fx.restartShell();
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
 test('native discovery keeps session messaging and vault credentials out of version and auth probes', timeout, async t => {
   const { fx } = await fixture(t);
   const path = join(fx.scratch, 'bin', 'claude');
