@@ -188,7 +188,7 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   await version.wait('Cold Settings');
   try {
     assert.equal(await modes.getByRole('tab', { name: /BYOK/ }).isEnabled(), true, 'Settings controls must work during a real pending CLI probe');
-    await t.test('Inventory names a stalled CLI phase', { todo: 'Jini needs to expose native probe phases and scheduler state' }, () => {
+    await t.test('Inventory names a stalled CLI phase', () => {
       assert.ok(events.some(({ agent, phase, state }) => agent === 'claude' && phase === 'version' && state === 'start'),
         'A real Claude --version subprocess is blocked but inventory does not name that phase');
     });

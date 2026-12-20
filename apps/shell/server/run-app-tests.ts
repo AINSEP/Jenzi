@@ -40,7 +40,11 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
   return withAppTaskStage<AppTestOutcome>({ files, signal }, async cwd => {
     const deps = await dependencies(root);
     if (deps) await symlink(deps, join(cwd, 'node_modules'), 'dir');
-    const result = await execFileBuffered(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test', '--ignore-scripts', '--no-update-notifier', '--no-fund', '--no-audit'], {
+    const windows = process.platform === 'win32';
+    const args = ['test', '--ignore-scripts', '--no-update-notifier', '--no-fund', '--no-audit'];
+    // npm resolves sh through PATH, which can omit system bins in a desktop launch.
+    if (!windows) args.push('--script-shell=/bin/sh');
+    const result = await execFileBuffered(windows ? 'npm.cmd' : 'npm', args, {
       cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
     });
     signal.throwIfAborted();
