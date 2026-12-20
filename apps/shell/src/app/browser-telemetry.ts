@@ -1,18 +1,24 @@
 import { createBrowserTelemetry, installBrowserErrorListeners, type BrowserTelemetry } from '@jini-ai/admin/browser';
 import { UNAVAILABLE_ERROR_ID, type ActionFailureReporter } from '@jini-ai/core/errors/reporter';
-import { livePreviewRoute } from '../shared/paths';
+import { createRendererFaultRelay, type IngressReceipt } from '@jini-ai/diagnostics/observability';
+import { livePreviewRoute, rendererFaultPath } from '../shared/paths';
 import { pagePaths } from '../shared/shell-pages';
 
-// Tovu binds the collector to its admin client. Jenzi has only the loopback owner relay.
+// jini-first: glue — Bind the relay to the local Jenzi shell's route and templates.
 const shellPaths = new Set<string>([...Object.values(pagePaths), livePreviewRoute]);
+const relay = createRendererFaultRelay({
+  async send(fault, { traceparent, signal }) {
+    const response = await fetch(rendererFaultPath, {
+      method: 'POST', keepalive: true, signal,
+      headers: { 'Content-Type': 'application/json', ...(traceparent && { traceparent }) },
+      body: JSON.stringify(fault),
+    });
+    if (response.status === 202) return response.json() as Promise<IngressReceipt>;
+  },
+});
 const collector = createBrowserTelemetry({
   async send(payload) {
-    if (payload.type !== 'error') return;
-    // Keep Jini's fingerprint in the renderer. Only fixed fields leave it.
-    await fetch('/api/admin/v1/telemetry', { method: 'POST', keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'error', route: payload.route, message: 'Renderer fault', stack: '' }),
-    });
+    if (payload.type === 'error') await relay.report({ type: payload.type, route: payload.route });
   },
   nowMs: Date.now,
   setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -34,7 +40,7 @@ const reportError: BrowserTelemetry['reportError'] = ({ error }) => {
 export const rendererReporter: ActionFailureReporter = {
   record({ error }) {
     reportError({ error });
-    // The published 204 relay cannot return the durable error ID.
+    // The receipt arrives after this synchronous reporter returns.
     return { errorId: UNAVAILABLE_ERROR_ID };
   },
 };

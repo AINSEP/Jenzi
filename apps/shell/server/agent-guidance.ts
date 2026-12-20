@@ -17,9 +17,9 @@ const workspaceId = guidanceWorkspaceId;
 // and the lockfile already covers a tampered @jini-ai/agent-plugins. Owner 12-14: hand-rolled digest pins broke on every Jini update.
 // CI verifies the installed payload against the matching published @jini-ai/plugin-catalog.
 const jiniPins = [
-  { pluginId: 'software-engineering', version: '0.4.3' },
+  { pluginId: 'software-engineering', version: '0.4.4' },
   { pluginId: 'react', version: '0.1.1' },
-  { pluginId: 'expo-rn', version: '0.1.0' },
+  { pluginId: 'expo-rn', version: '0.1.1' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
   { pluginId: 'operations', version: '0.1.0' },

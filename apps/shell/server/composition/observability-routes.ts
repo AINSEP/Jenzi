@@ -7,9 +7,11 @@ import { serverLogsRoute } from '@jini-ai/cms/admin-http/routes/system/server-lo
 import { hostedJsonRoute, jsonErrorResponse, jsonResponse, ok, recordRouteIncident, type JsonRoutePorts } from '@jini-ai/core/contracts/server';
 import { rejectRoute, RouteRefusalError } from '@jini-ai/core/errors/route-refusal';
 import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/rate-limit';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker, handleRendererFaultV1 } from '@jini-ai/diagnostics/observability';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { parseServerLogFilters, readServerLogs, ServerLogFilterError } from '@jini-ai/diagnostics/server-logs/read-server-logs';
+import { livePreviewRoute, rendererFaultPath } from '../../src/shared/paths.ts';
+import { pagePaths } from '../../src/shared/shell-pages.ts';
 import { routeHost } from '../daemon-http.ts';
 import type { ShellObservability } from './observability.ts';
 
@@ -77,6 +79,24 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
     profile: { windowSeconds: 60, max: 60, burst: 0 }, // Tovu's browser-per-principal profile.
     clock: { nowMs: Date.now }, store: createMemoryCounterStore({}),
   });
+  // jini-first: glue — Apply Jenzi's owner limit and allowed shell route templates to renderer faults.
+  const allowedRoutes = new Set([...Object.values(pagePaths), livePreviewRoute]
+    .map(path => path === '/' ? '/admin' : '/admin' + path));
+  dispatcher.server.route({
+    method: 'POST', path: rendererFaultPath,
+    async handler({ request }) {
+      const limit = await limiter.check({ key: ownerId });
+      if (!limit.allowed) {
+        return jsonResponse({ status: 429, body: { error: 'Too many renderer faults.' } },
+          { headers: { 'Retry-After': String(limit.retryAfterSeconds) } });
+      }
+      return handleRendererFaultV1(request, {
+        admit: () => true, // Node admission below runs before the dispatcher.
+        isAllowedRoute: route => allowedRoutes.has(route),
+        record: async () => observability.recordRendererFault(),
+      });
+    },
+  });
   dispatcher.server.route(hostedJsonRoute({
     // Jini's Node dispatcher checks the declared length and caps decoded request bytes.
     spec: { ...browserTelemetryRoute, maxBodyBytes: MAX_TELEMETRY_BODY_BYTES,
@@ -85,16 +105,14 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
       limiter, credentialKind: ({ context }) => context?.id === ownerId ? 'session' : 'unavailable',
       tracker: {
         capture: createNoopTracker({}).capture,
-        // The browser route owns validation and size limits. Only a fixed headline, not client
-        // text, stack, URL or payload, can reach local storage. This is not an export adapter.
-        error: () => { reporter.record({ error: new Error('Renderer fault'),
-          step: 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' }); },
+        // The legacy telemetry wire still answers 204.
+        error: () => { observability.recordRendererFault({ requireStored: false }); },
       },
     }, host,
   }));
 
   return {
-    matches: (path: string) => path === browserTelemetryRoute.path || /^\/api\/admin\/v1\/workspaces\/[^/]+\/system\/(server-logs|observability-status|tool-gaps)$/.test(path),
+    matches: (path: string) => path === browserTelemetryRoute.path || path === rendererFaultPath || /^\/api\/admin\/v1\/workspaces\/[^/]+\/system\/(server-logs|observability-status|tool-gaps)$/.test(path),
     handle(incoming: IncomingMessage, out: ServerResponse) {
       const headers = incoming.headers;
       if (headers.host !== expectedHost || headers['sec-fetch-site'] !== 'same-origin'

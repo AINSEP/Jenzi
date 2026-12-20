@@ -6,7 +6,8 @@ import { evalProfilePrefix } from '../src/contract.ts';
 import { createAgentRuntime } from '../src/server/agent.ts';
 
 test('runtime construction preserves parent configuration and applies consistent inventory admission', async () => {
-  const profile = await mkdtemp(join(tmpdir(), evalProfilePrefix));
+  const scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
+  const profile = join(scratch, 'profile');
   const data = join(profile, 'opencode-data');
   const config = join(profile, 'opencode-config');
   const connector = { command: process.execPath, args: [], env: {} };
@@ -17,6 +18,7 @@ test('runtime construction preserves parent configuration and applies consistent
   } as Parameters<typeof createAgentRuntime>[2];
   const runtimes: ReturnType<typeof createAgentRuntime>[] = [];
   try {
+    await mkdir(profile);
     await Promise.all([mkdir(data), mkdir(config)]);
     const env = {
       JENZI_EVAL_PROFILE_ROOT: profile,
@@ -35,6 +37,6 @@ test('runtime construction preserves parent configuration and applies consistent
   } finally {
     vi.unstubAllEnvs();
     await Promise.all(runtimes.map(runtime => runtime.dispose()));
-    await rm(profile, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
   }
 });
