@@ -4,7 +4,7 @@ import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +14,7 @@ import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
 import { bounded, pendingPickerRepair, pick, selectionPersisted, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { exercise } from './run-suite.mjs';
 import { edit } from './guidance.mjs';
-import { failureStatus } from './report.mjs';
+import { failureStatus, report } from './report.mjs';
 import { boundSessionId, containedReceiptDatabase, findReceiptDatabase, projectReceiptRows, readOpenCodeReceipt,
   sessionIdFromEvents, verifyReceiptRows } from './opencode-receipt.mjs';
 import { canonicalLeaseApp, parseLockInfo, verifyCanonicalLease } from './subq-lock.mjs';
@@ -311,11 +311,12 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
   const { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv } =
     await import('../../features/chat/src/server/engine-admission.ts');
   const ids = ['claude', 'codex', 'antigravity', 'opencode'];
-  const profile = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+  const profile = join(scratch, 'profile');
   const normal = await mkdtemp(join(tmpdir(), 'jenzi-normal-'));
-  t.after(() => Promise.all([rm(profile, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
+  t.after(() => Promise.all([rm(scratch, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
   for (const root of [profile, normal]) {
-    await mkdir(join(root, 'opencode-data'));
+    await mkdir(join(root, 'opencode-data'), { recursive: true });
     await mkdir(join(root, 'opencode-config'));
   }
   const envFor = root => ({ JENZI_EVAL_PROFILE_ROOT: root, JENZI_EVAL_OPENCODE_DATA: join(root, 'opencode-data'),
@@ -323,6 +324,10 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
   const env = envFor(profile);
   const admission = { profile, env };
   assert.deepEqual(admittedEngineIds(ids, admission), ids);
+  const nested = join(profile, 'ordinary');
+  await Promise.all(['opencode-data', 'opencode-config'].map(name => mkdir(join(nested, name), { recursive: true })));
+  assert.deepEqual(admittedEngineIds(ids, { profile: nested, env: envFor(nested) }), ids.slice(0, -1));
+  assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_PROFILE_ROOT: normal } }), ids.slice(0, -1));
   // Matching roots inside a normal (non-disposable) profile are still refused.
   assert.deepEqual(admittedEngineIds(ids, { profile: normal, env: envFor(normal) }), ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_OPENCODE_DATA: join(normal, 'opencode-data') } }),
@@ -359,14 +364,20 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
 
 test('OpenCode plan binding accepts only the checked-in one-turn react-todo case', async () => {
   const { assertOpenCodePlan } = await import('./opencode-plan.js');
-  const turns = [{}];
-  assert.doesNotThrow(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }] }));
-  assert.throws(() => assertOpenCodePlan({ scenario: 'other', cases: [{ id: 'react-todo', turns }] }), /web-react/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }, { id: 'x', turns }] }),
-    /exactly/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'other', turns }] }), /react-todo/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns: [{}, {}] }] }),
-    /one turn/);
+  const { readFile } = await import('node:fs/promises');
+  const plan = JSON.parse(await readFile(new URL('../scenarios/web-react.json', import.meta.url)));
+  const approved = { ...plan, scenario: 'web-react' };
+  const [item] = approved.cases;
+  const rejects = change => assert.throws(() => assertOpenCodePlan({ ...approved, ...change }), /OPEN_CODE_PLAN_CONTENT/);
+  assert.doesNotThrow(() => assertOpenCodePlan(approved));
+  rejects({ scenario: 'other' });
+  rejects({ cases: [item, { ...item, id: 'other' }] });
+  rejects({ cases: [{ ...item, id: 'other' }] });
+  rejects({ cases: [{ ...item, turns: [...item.turns, ...item.turns] }] });
+  rejects({ cases: [{ ...item, turns: [{ say: 'Unreviewed test text' }] }] });
+  rejects({ cases: [{ ...item, checks: [] }] });
+  rejects({ budget: { ...plan.budget, opencode: 1 } });
+  rejects({ extra: true });
 });
 
 test('OpenCode never falls back to another inventory default', async () => {
@@ -421,7 +432,7 @@ test('a durable picker receipt requires local mode, exact runtime, model and req
   assert.equal(selectionPersisted({ ...saved, localCli: { ...localCli, reasoningByAgentId: {} } }, choice), false);
 });
 
-test('the native OpenCode receipt binds one session, one user parent, interval and exact model', () => {
+test('the native OpenCode receipt binds one session, one user parent, interval and exact model', async t => {
   const interval = { start: 5_000, end: 10_000 };
   const session = 'ses_one';
   const user = { sessionId: session, id: 'u1', role: 'user', parentId: null, providerId: null, modelId: null,
@@ -447,6 +458,27 @@ test('the native OpenCode receipt binds one session, one user parent, interval a
     ...base }), /ambiguous_user_parent/);
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ modelId: 'other' })], ...base }),
     /model_identity_mismatch/);
+  await t.test('receipt diagnostics classify unexpected model identity', async t => {
+    const marker = 'fixture-private-model';
+    const dir = await mkdtemp(join(tmpdir(), 'jenzi-receipt-report-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const log = t.mock.method(console, 'log', () => {});
+    const stderr = t.mock.method(console, 'error', () => {});
+    assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ providerId: marker, modelId: marker })], ...base }),
+      error => {
+        assert.equal(error.code, 'model_identity_mismatch');
+        const result = { id: 'fixture', status: 'fail', ms: 0, runs: [], warnings: [], incidents: [],
+          error: error.message, receiptError: error.message, evidence: ['Model receipt · ' + error.code] };
+        report(dir, { scenario: 'fixture', engine: 'opencode', trace: 'fixture', cases: [result] }, result);
+        return true;
+      });
+    const outputs = [await readFile(join(dir, 'result.json'), 'utf8'), await readFile(join(dir, 'report.md'), 'utf8'),
+      ...[log, stderr].map(fn => fn.mock.calls.flatMap(call => call.arguments).join(' '))];
+    for (const output of outputs) {
+      assert.doesNotMatch(output, /fixture-private-model/);
+      assert.match(output, /model_identity_mismatch/);
+    }
+  });
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ providerId: null })], ...base }),
     /model_identity_mismatch/);
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ outputTokens: 0 })], ...base }), /zero_positive_output/);
@@ -654,15 +686,21 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
   const write = text => writeFile(join(lockDir, 'info'), text);
   const env = { SUBQ_LOCK_DIR: lockDir };
   await write('123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
-  const lease = verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => true });
+  const lease = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true });
   assert.equal(lease.pid, 123);
   lease.revalidate();
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
     /stale/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => false }),
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => false }),
     /no longer running/);
+  await write('123 ' + app + ' ' + (lease.startedAt - 1) + '\n');
+  assert.throws(() => lease.revalidate(), /SUBQ_LEASE_CHANGED/);
+  await write('123 ' + app + ' ' + lease.startedAt + '\n');
+  const expiring = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true,
+    clock: () => now + 400_000 });
+  assert.throws(() => expiring.revalidate(), /SUBQ_LEASE_INVALID.*stale/);
   await write('123 ' + app + ' 1600000000\n');
   assert.throws(() => lease.revalidate(), /stale/);
   assert.deepEqual(parseLockInfo('7 app 10\n'), { pid: 7, app: 'app', startedAt: 10 });
@@ -674,6 +712,86 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
   assert.equal(nativeJoinOutcome({ exited: false, censusError: 'process list failed' }).status, 'unknown');
   assert.deepEqual(watchdogDisposition([]), { exit: 2 });
   assert.equal(watchdogDisposition(['Shell shutdown exceeded 20s']).hold, true);
+});
+
+test('dispatch requires a current coordinator lease', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-lease-dispatch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const lockDir = join(dir, '.subq-lock');
+  await mkdir(lockDir);
+  const app = canonicalLeaseApp({ scenario: 'web-react', id: 'react-todo', model: 'subq/subq-savant-1.4' });
+  const now = Date.now();
+  let time = now;
+  await writeFile(join(lockDir, 'info'), '123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
+  const admission = verifyCanonicalLease({ env: { SUBQ_LOCK_DIR: lockDir }, canonicalDir: lockDir, ppid: 123,
+    expectedApp: app, alive: () => true, now, clock: () => time });
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.exposeFunction('finishPreparation', () => { time += 400_000; });
+  await page.route('http://fixture.test/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <aside aria-label="Assistant"><input placeholder="Message Jenzi…">
+      <button onclick="submitTurn()">Send</button></aside>
+    <script>
+      async function submitTurn() {
+        await window.finishPreparation();
+        await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ tool: 'agent.reply.start',
+            input: { requestedMode: 'local-cli', selection: { agentId: 'opencode', model: 'fixture' } } }) });
+      }
+    </script>`
+  }));
+  let dispatched = 0;
+  await page.route('**/api/tools/call', route => {
+    dispatched++;
+    return route.fulfill({ status: 500 });
+  });
+  await page.goto('http://fixture.test/');
+  assert.equal(await page.getByRole('complementary', { name: 'Assistant' }).isVisible(), true);
+  page.on('pageerror', error => t.diagnostic(error.message));
+  page.on('requestfailed', request => t.diagnostic(request.failure()?.errorText));
+  const trace = openTrace(join(dir, 'trace.sqlite'), 'lease-dispatch');
+  t.after(() => trace.close());
+  await assert.rejects(sendTurn({ page, turn: { say: 'Fixture prompt' },
+    selection: { engine: 'opencode', model: 'fixture' }, seconds: 10, trace, admission }), /SUBQ_LEASE_DISPATCH/);
+  assert.equal(dispatched, 0);
+});
+
+test('unconfirmed cleanup holds the eval subprocess through completion', async t => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const lifetimeUrl = new URL('./eval-lifetime.mjs', import.meta.url).href;
+  const cleanupUrl = new URL('../../features/chat/src/server/native-cleanup.ts', import.meta.url).href;
+  for (const detail of ['Shell shutdown exceeded deadline', 'Native child still running']) {
+    await t.test(detail, async () => {
+      const script = `
+        import { createEvalLifetime } from ${JSON.stringify(lifetimeUrl)};
+        import { watchdogDisposition } from ${JSON.stringify(cleanupUrl)};
+        const lifetime = createEvalLifetime();
+        const outcome = watchdogDisposition([${JSON.stringify(detail)}]);
+        if (process.argv[1] === 'watchdog') {
+          const cleanup = Promise.withResolvers();
+          void lifetime.onWatchdog(() => cleanup.promise);
+          const completion = lifetime.complete({ exit: 0 });
+          cleanup.resolve(outcome);
+          await completion;
+        } else await lifetime.complete(outcome);
+        console.log('completion reached');
+      `;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script,
+        detail.startsWith('Shell') ? 'watchdog' : 'normal'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const exited = once(child, 'exit');
+      try {
+        const [[stdout], [stderr]] = await bounded(() => Promise.all([
+          once(child.stdout, 'data'), once(child.stderr, 'data'),
+        ]), 5000, 'Subprocess disposition');
+        assert.match(stdout.toString(), /completion reached/);
+        assert.match(stderr.toString(), /EVAL_TERMINATION_UNCONFIRMED/);
+        const state = await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('held'), 100))]);
+        assert.equal(state, 'held');
+      } finally { child.kill(); await exited; }
+    });
+  }
 });
 
 test('phone diagnostics report the checked revision and only a current alert', async t => {
@@ -693,7 +811,7 @@ test('phone diagnostics report the checked revision and only a current alert', a
     return true;
   });
   assert.equal(sanitizePhoneDiagnostic('Metro http://192.168.1.5:8081 sk-abcdefgh1234'),
-    'Metro [redacted URL] [redacted]');
+    'Metro [REDACTED:phone_url] [REDACTED:phone_token]');
 });
 
 test('readQr reports a pre-existing alert on timeout but still fails on a new one', async t => {
@@ -701,12 +819,20 @@ test('readQr reports a pre-existing alert on timeout but still fails on a new on
   const check = await startCheck({ headless: true, onWatchdog: () => {} });
   t.after(() => check.close());
   const page = await check.page();
-  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure</p></section>');
-  await assert.rejects(readQr(page, 300), /alert \(pre-existing\): Old failure/);
+  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure https://fixture.invalid sk-abcdefgh1234</p></section>');
+  await assert.rejects(readQr(page, 300), error => {
+    assert.match(error.message, /PHONE_QR_WAIT.*alert \(pre-existing\): Old failure/);
+    assert.doesNotMatch(error.message, /fixture\.invalid|abcdefgh1234/);
+    return true;
+  });
   const pending = readQr(page, 5000);
   await new Promise(resolve => setTimeout(resolve, 150));
-  await page.locator('p').evaluate(node => { node.textContent = 'New failure'; });
-  await assert.rejects(pending, /New failure/);
+  await page.locator('p').evaluate(node => { node.textContent = 'New failure exp://fixture.invalid pk-ijklmnop5678'; });
+  await assert.rejects(pending, error => {
+    assert.match(error.message, /PHONE_QR_ALERT: New failure/);
+    assert.doesNotMatch(error.message, /fixture\.invalid|ijklmnop5678/);
+    return true;
+  });
 });
 
 test('phone creation requires saved screen content in this app, not just metadata or a reply', async () => {
@@ -815,7 +941,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
         return route.fulfill({ json: {} });
       }
       if (request.url() !== url + '/workspace?app=' + id) return route.abort();
-      return route.fulfill({ contentType: 'text/html', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
         <section aria-label="Real phone preview"></section>
         <details class="expo-download-approval" ${platform === 'expo' ? 'open' : ''}><summary>Download</summary>
         <iframe title="Expo download approval" sandbox="allow-scripts" srcdoc="<p>Expo SDK ${expoDependencies.expo}</p>
@@ -852,4 +978,146 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
     assert.doesNotMatch(JSON.stringify(result), /private-value/);
     await page.close();
   });
+});
+
+test('scratch removal waits for confirmed shell drain after a deadline', async t => {
+  const { teardownCase } = await import('./run-suite.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const closing = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  let removals = 0;
+  const pending = teardownCase({
+    check: { async close() { throw new Error('page failed'); } },
+    shell: { async close() { closing.resolve(); await closed.promise; } },
+    async removeScratch() { removals++; },
+  });
+  try {
+    await closing.promise;
+    t.mock.timers.tick(20_000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(removals, 0);
+  } finally { closed.resolve(); await pending; }
+  assert.equal(removals, 1);
+  const errors = await pending;
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /page failed/);
+  assert.match(errors[1], /Shell shutdown exceeded 20s/);
+});
+
+test('receipt evidence resolves a single consistent session', async t => {
+  const receipts = await import('./opencode-receipt.mjs');
+  const { sessionIdFromEvents, resolveReceiptSession } = receipts;
+  const events = (...ids) => ids.map(sessionId => ({ data: { sessionId } }));
+  assert.throws(() => sessionIdFromEvents(events('ses_first', 'ses_second')), /conflicting_session_events/);
+  const profile = await mkdtemp(join(tmpdir(), 'jenzi-receipt-session-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  await mkdir(join(profile, 'agent'));
+  await writeFile(join(profile, 'agent', 'agent-sessions.json'), JSON.stringify([
+    { conversationId: 'fixture/conversation', sessionId: 'ses_bound' },
+  ]));
+  const binding = { profile, conversationId: 'fixture/conversation' };
+  assert.equal(await resolveReceiptSession({ ...binding, events: [] }), 'ses_bound');
+  assert.equal(await resolveReceiptSession({ ...binding, events: events('ses_bound') }), 'ses_bound');
+  await assert.rejects(resolveReceiptSession({ ...binding, events: events('ses_other') }), /session_binding_mismatch/);
+});
+
+test('phone restart distinguishes retained alerts from a recurrence', async t => {
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent(`<section aria-label="Real phone preview" data-checked-revision="one">
+    <p role="alert">Retained
+      Metro failure</p>
+    <button>Restart phone preview</button></section>`);
+  await page.getByRole('button', { name: 'Restart phone preview' }).evaluate(button => {
+    button.onclick = () => setTimeout(() => { button.parentElement.dataset.checkedRevision = 'two'; }, 350);
+  });
+  await checkedPanel(page, 'two', { restart: true, timeoutMs: 2500 });
+  await page.getByRole('button', { name: 'Restart phone preview' }).evaluate(button => {
+    button.onclick = () => {
+      const alert = button.parentElement.querySelector('[role=alert]');
+      const previous = alert.textContent;
+      alert.textContent = '';
+      setTimeout(() => { alert.textContent = previous; }, 150);
+    };
+  });
+  await assert.rejects(checkedPanel(page, 'three', { restart: true, timeoutMs: 2500 }), error => {
+    assert.match(error.message, /PHONE_PANEL_ALERT/);
+    assert.match(error.message, /Retained Metro failure/);
+    assert.doesNotMatch(error.message, /Timeout.*exceeded/);
+    return true;
+  });
+});
+
+test('picker readback requires a concrete saved model', () => {
+  const config = { mode: 'local-cli', localCli: { agentId: 'claude', modelByAgentId: {} } };
+  assert.equal(selectionPersisted(config, { engine: 'claude', model: undefined }), false);
+});
+
+test('picker readback waits for the saved model and effort', async t => {
+  const { waitForPersistedSelection } = await import('./chat-check.mjs');
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  const settings = (modelByAgentId, reasoning) => ({
+    mode: 'local-cli', localCli: { agentId: 'claude', modelByAgentId, reasoningByAgentId: { claude: reasoning } },
+  });
+  const saved = settings({ claude: 'fixture-model' }, 'high');
+  const responses = [settings({}, 'high'), settings({ claude: 'fixture-model' }, 'low'), saved];
+  let reads = 0;
+  await page.route('http://fixture.test/', route => route.fulfill({ contentType: 'text/html', body: '<main>Picker</main>' }));
+  await page.route('**/api/ai-providers/settings', route => route.fulfill({ json: responses[Math.min(reads++, 2)] }));
+  await page.goto('http://fixture.test/');
+  const actual = await waitForPersistedSelection(page, { engine: 'claude', model: 'fixture-model', reasoning: 'high' });
+  assert.deepEqual(actual, saved);
+  assert.equal(reads, 3);
+});
+
+test('suite orchestration meets the complexity ceiling', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-suite-lint-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = join(dir, 'oxlint.json');
+  await writeFile(config, JSON.stringify({ rules: { complexity: ['error', { max: 10 }] } }));
+  const result = spawnSync('node_modules/.bin/oxlint', ['-c', config, '--format', 'json', 'evals/lib/run-suite.mjs'], {
+    cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).number_of_files, 1);
+});
+
+test('overlapping suite completion paths report the case once', async t => {
+  const { createCaseFinalizer } = await import('./run-suite.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-suite-finalize-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const item = { id: 'case', turns: [] };
+  const result = { id: item.id, evidence: [], warnings: [] };
+  const run = { scenario: 'fixture', engine: 'codex', trace: join(dir, 'trace.sqlite'), cases: [result] };
+  const trace = openTrace(run.trace, 'fixture/case');
+  const draining = Promise.withResolvers();
+  const stopStarted = Promise.withResolvers();
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  let stops = 0;
+  let failure;
+  const finalize = createCaseFinalizer({ dir, run, result, trace, item, engine: run.engine, started: Date.now(),
+    failure: () => failure,
+    async shutdown() {
+      stops++;
+      stopStarted.resolve();
+      return draining.promise;
+    },
+  });
+  const normal = finalize();
+  await stopStarted.promise;
+  failure = new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
+  const watchdog = finalize();
+  draining.resolve([]);
+  await Promise.all([normal, watchdog]);
+  assert.equal(stops, 1);
+  assert.equal(log.mock.calls.length, 1);
+  const artifact = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
+  assert.equal(artifact.cases[0].status, 'fail');
+  assert.match(artifact.cases[0].error, /EVAL_WATCHDOG/);
 });

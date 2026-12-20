@@ -1,14 +1,14 @@
 import { Notice } from '@jini-ai/ui-kit/react';
 import type { CloudflareStatus } from '../receipt';
-import { useCloudflarePages, type CloudflarePort } from './hooks.ts';
+import { useCloudflarePages, type CloudflarePort, type DescribeShippingFailure } from './hooks.ts';
 const phases: Record<CloudflareStatus['phase'], string> = {
   none: 'No Cloudflare deployment recorded.', cancelled: 'Publication cancelled.', running: 'Publishing the approved build…',
   reconcile: 'Deployment unconfirmed. Check status before another publish.', uploaded: 'Uploaded, not verified live.',
   'probe-failed': 'Uploaded, but the public app check failed.', live: 'Live on Cloudflare Pages.',
 };
 
-export function CloudflarePages({ port, receipt }: { port: CloudflarePort; receipt?: CloudflareStatus }) {
-  const { metadata, error, busy, save } = useCloudflarePages(port);
+export function CloudflarePages({ port, receipt, describeFailure }: { port: CloudflarePort; receipt?: CloudflareStatus; describeFailure: DescribeShippingFailure }) {
+  const { metadata, error, busy, save } = useCloudflarePages(port, describeFailure);
   const result = receipt;
   const saved = metadata?.connection;
   return <section aria-labelledby="ship-cloudflare" className="site-transfer">
