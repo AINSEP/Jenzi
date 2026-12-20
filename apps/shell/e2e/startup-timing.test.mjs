@@ -212,6 +212,9 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   } finally { version.release(); }
   assert.ok((await cold).ok());
   await page.getByTestId('jini-agent-select-claude').getByText(claudeName, { exact: true }).waitFor();
+  const claudeVersion = events.filter(({ agent, phase }) => agent === 'claude' && phase === 'version');
+  assert.deepEqual(claudeVersion.map(({ state }) => state), ['start', 'end']);
+  assert.equal(claudeVersion[0].scanId, claudeVersion[1].scanId);
   timed(t, 'cold inventory response and rendered rows', performance.now() - started, 2000);
   const warmStart = performance.now();
   const probes = version.calls;
