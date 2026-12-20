@@ -1,23 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { planFeature } from '../server/move-feature.ts';
-import { expoDependencies } from '../server/starter.ts';
+import expoCatalog from '@jenzi/preview/expo-catalog' with { type: 'json' };
 
-// CI guard: Jenzi must never refuse a package Expo's own SDK list supports. Expo, Metro and the app's
-// package.json decide what a phone screen can import; move-feature only checks the split between faces.
-// The list comes from the exact Expo version Jenzi pins, read from the npm CDN, so a new SDK needs no edit here.
-async function expoList(): Promise<Record<string, string>> {
-  const urls = [`https://cdn.jsdelivr.net/npm/expo@${expoDependencies.expo}/bundledNativeModules.json`,
-    `https://unpkg.com/expo@${expoDependencies.expo}/bundledNativeModules.json`];
-  const errors: string[] = [];
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (response.ok) return await response.json() as Record<string, string>;
-      errors.push(`${url}: HTTP ${response.status}`);
-    } catch (error) { errors.push(`${url}: ${(error as Error).message}`); }
-  }
-  throw new Error('Could not read Expo\'s bundledNativeModules.json. ' + errors.join('; '));
-}
+// Jenzi accepts every package in the exact pinned Expo catalog. The linked-starter CI job
+// compares this offline copy byte for byte with the locked Expo dependency.
 
 // Sub-paths of packages Jenzi installs. Exact-name matching refused these on the phone (QA run 49743558407).
 const subPaths = ['@expo/ui/swift-ui', '@expo/ui/swift-ui/modifiers', '@expo/ui/jetpack-compose', 'expo/fetch', 'expo-router/native-tabs'];
@@ -33,7 +19,7 @@ function featureWithPhoneImport(name: string) {
 
 describe('move-feature accepts every import Expo supports', () => {
   it('lets a phone screen import every package in Expo\'s SDK list and their sub-paths', async () => {
-    const names = [...Object.keys(await expoList()), ...subPaths];
+    const names = [...Object.keys(expoCatalog), ...subPaths];
     expect(names.length).toBeGreaterThan(100);
     const refused: string[] = [];
     for (const name of names) {
