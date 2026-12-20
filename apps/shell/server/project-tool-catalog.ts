@@ -194,7 +194,7 @@ export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffe
 export const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool === 'apps.move_feature' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
 export const availableIn = (tool: string, workspace: boolean) => Object.hasOwn(inspectionCapabilities, tool) ||
-  tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
+  tool.startsWith('settings.local_access.') || tool === 'apps.list' || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 export const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 export function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {

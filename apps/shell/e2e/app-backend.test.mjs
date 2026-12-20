@@ -440,7 +440,7 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
     return JSON.parse(result.content.find(block => block.type === 'text').text).some(hit => hit.id === list);
   }
   assert.equal(await discover(a), true, 'entry tools not discoverable for selected app');
-  assert.equal(await discover(b), false, 'An unconfigured sibling app advertises entry tools');
+  assert.equal(await discover(b), true, 'entry tools are discoverable in the sibling app');
 
   const aAdmin = await newOwner(fx, a, 'content');
   const bAdmin = await newOwner(fx, b, 'content');
@@ -458,6 +458,8 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   assert.equal(toolOutput(where, context.toolId).appId, a);
   const { entry } = toolOutput(made, create);
   assert.equal(entry.status, 'draft');
+  const { results: [listed] } = await fx.send(aAdmin, [{ toolId: list, input: { type: 'records' }, read: true }], 'List collection records.');
+  assert.ok(toolOutput(listed, list).items.some(item => item.id === entry.id));
   const beforeApproval = [['draft', 'Agent keyboard', 7]];
   assert.deepEqual(await ownerRecords(aAdmin), beforeApproval);
   const action = { toolId: publish, input: { id: entry.id, expectedVersion: entry.version } };

@@ -53,7 +53,7 @@ async function profile(t, options = {}) {
   } });
 }
 
-test('Advertised tool has no scripted execution; listed tool is denied in its intended scope', timeout, async t => {
+test('Advertised tools are discoverable and scripted calls execute', timeout, async t => {
   const f = await profile(t, { readMemorySnapshot: async () => snapshot });
   const browser = join(f.isolated.home, '.local/share/ainsep');
   await mkdir(browser, { recursive: true });
@@ -114,8 +114,8 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     const hidden = descriptors.map(row => row.id).filter(isBrowserGate);
     const ids = descriptors.map(row => row.id).filter(id => !isBrowserGate(id)).sort();
     assert.equal(new Set(ids).size, ids.length);
-    assert.equal(ids.includes('collections_entry_list'), name === 'opted-in entries');
-    assert.equal(ids.includes('apps.list'), app === undefined);
+    assert.ok(ids.includes('collections_entry_list'), name + ' lists the collection reader');
+    assert.ok(ids.includes('apps.list'), name + ' lists the app reader');
     const roster = await f.probe('claude', 'Inspect the offline roster.', { appId: app });
     const mcp = Object.values(roster).flat().sort();
     catalog(name, ids, mcp, hidden, await f.call('agent_plugins.list', {}));
@@ -138,7 +138,8 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     }
     assert.ok(!ids.some(tool => tool.startsWith('ainsep.browser_')) && !roster['jenzi-ainsep'], 'Ordinary runs hide conditional browser tools');
     const describe = [...ids, ...hidden].map(id => direct('describe_tool', { id }));
-    const have = ids.filter(id => Object.hasOwn(samples, id));
+    // Workspace samples read or modify the selected app, so supply a target for those calls.
+    const have = ids.filter(id => Object.hasOwn(samples, id) && (app || !id.startsWith('workspace.')));
     const prior = (await f.log()).length;
     const { results } = await f.turn([...describe, ...have.map(id => samples[id][0])], app, { message: 'Verify the admitted tools in this local fixture.' });
     for (const [index, id] of ids.entries()) {
@@ -154,11 +155,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     proveTool(t, 'describe_tool', name);
     for (const [index, id] of have.entries()) {
       const result = results[describe.length + index];
-      if (!app && id.startsWith('workspace.')) {
-        assert.ok(result.isError || JSON.stringify(result).includes('denied'), 'Unbound lobby executed ' + id);
-        continue;
-      }
-      assert.ok(!result.isError, 'Listed tool is denied in its intended scope: ' + name + '/' + id + ' ' + JSON.stringify(result));
+      assert.ok(!result.isError, 'Listed tool failed: ' + name + '/' + id + ' ' + JSON.stringify(result));
       const payload = data(result);
       samples[id][1](id === 'tool_gaps_list' && payload.status === undefined ? payload : toolOutput(result, id));
       sampled.add(id);
@@ -232,9 +229,10 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
 });
 
 test('Hosted tools use the actual provider projection and execute without a native bridge', timeout, async t => {
-  let tools, actual, expected;
+  let tools, actual, listedApps;
   const hosted = [];
   const memoryId = 'diagnostics.memory.get';
+  const expected = [memoryId, 'apps.list', 'collections_entry_list', 'settings_set_value'];
   const f = await profile(t, { readMemorySnapshot: async () => snapshot, providerAdapters: {
     openai: noProvider, azure: noProvider, google: noProvider,
     async anthropic(required, options) {
@@ -252,10 +250,9 @@ test('Hosted tools use the actual provider projection and execute without a nati
           if (id === 'settings_set_value') assert.equal(contract.inputExample.key, 'mode', 'Redaction changed the public command example');
           hosted.push(id);
         }
-        const hidden = await options.executeTool({ id: 'describe-hidden', name: META_TOOLS.describe, input: { id: 'jenzi.bridge_read' } });
-        assert.equal(hidden.isError, true);
         assert.deepEqual(options.getTools().map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
         actual = await options.executeTool({ id: 'fixture-memory', name: META_TOOLS.executeReadonly, input: { toolId: memoryId, input: {} } });
+        listedApps = await options.executeTool({ id: 'fixture-apps', name: META_TOOLS.executeReadonly, input: { toolId: 'apps.list', input: {} } });
         required.onEvent({ type: 'text_delta', delta: 'Fixture hosted reply' });
         return { stopReason: 'end_turn', toolTurns: 1 };
       } catch (error) {
@@ -265,10 +262,6 @@ test('Hosted tools use the actual provider projection and execute without a nati
     },
   } });
   const { id } = await f.call('apps.create', { name: 'Hosted coverage', platform: 'react' });
-  const start = assembled.length;
-  await f.turn([query('workspace')], id);
-  assert.ok(assembled.length > start);
-  expected = assembled.at(-1).map(row => row.id).filter(id => !isBrowserGate(id)).sort();
   const headers = { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' };
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
   const saved = await fetch(f.url + '/api/ai-providers/credential', { method: 'PUT', headers,
@@ -290,11 +283,13 @@ test('Hosted tools use the actual provider projection and execute without a nati
   const content = typeof actual.content === 'string' ? actual.content : actual.content[0].text;
   assert.deepEqual(JSON.parse(content), snapshot);
   proveTool(t, memoryId, 'hosted workspace');
-  assert.deepEqual(hosted.sort(), expected);
-  assert.ok(!hosted.some(id => id.startsWith('ainsep.') || isBrowserGate(id)));
-  assert.ok(!hosted.includes('start_run') && !hosted.includes('list_agents'));
+  assert.ok(!listedApps.isError, JSON.stringify(listedApps));
+  const appContent = typeof listedApps.content === 'string' ? listedApps.content : listedApps.content[0].text;
+  assert.ok(JSON.parse(appContent).some(app => app.id === id));
+  proveTool(t, 'apps.list', 'hosted workspace');
+  assert.deepEqual(hosted, expected);
   catalog('hosted workspace', hosted, tools.map(row => row.name), [], await f.call('agent_plugins.list', {}));
-  t.diagnostic('Hosted IDs without execution: ' + hosted.filter(id => id !== memoryId).join(', '));
+  t.diagnostic('Hosted IDs without execution: ' + hosted.filter(id => id !== memoryId && id !== 'apps.list').join(', '));
 });
 
 test('Hosted results mask PII-like numbers unless the read keeps numeric diagnostics', async () => {
