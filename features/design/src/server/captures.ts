@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { captureTileHeight, frames, maxCapturePayload, type Screen } from '../contract.ts';
-import { boundedBody, imageHeader, type BodyStream } from './assets.ts';
+import { DesignUploadRefused, imageHeader, readDesignBody, type BodyStream } from './assets.ts';
 import { type createBoardStore, invalid } from './store.ts';
 
 type Result = { contentHeight: number; tiles: string[] };
@@ -69,10 +69,14 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
       }
       return null;
     },
-    async complete(requestId: string, viewId: string, request: BodyStream) {
+    async complete(requestId: string, viewId: string, request: BodyStream, signal?: AbortSignal) {
       const job = jobs.get(store.designId(requestId, 'capture'));
       if (!job || job.claim !== store.designId(viewId, 'view') || job.result) return;
-      const body = await boundedBody(request, maxCapturePayload);
+      // jini-first: glue — Settle the claimed capture while the HTTP route sends the refusal.
+      const body = await readDesignBody(request, maxCapturePayload, signal).catch((error: unknown) => {
+        if (error instanceof DesignUploadRefused) job.result = error.message;
+        throw error;
+      });
       let result;
       try { result = JSON.parse(body.toString('utf8')); }
       catch { return invalid('Invalid capture result.'); }

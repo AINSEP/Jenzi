@@ -19,7 +19,8 @@ import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors
 import { createSseStream, readBodyBytes } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
 import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
-import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
+import { sendBoundedBodyRefusal, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
+import { DesignUploadRefused } from './composition/slices/trash.ts';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewOperation, type AgentReply, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
@@ -1034,7 +1035,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const { pathname, searchParams: params } = new URL(request.url ?? '/', origin);
         try {
           if (pathname === '/api/design/capture' && request.method === 'POST') {
-            await projects.design.captures.complete(params.get('request') ?? '', params.get('view') ?? '', request);
+            await projects.design.captures.complete(params.get('request') ?? '', params.get('view') ?? '', request, signal);
             if (!response.destroyed) json(response, 200, {});
             return;
           }
@@ -1061,6 +1062,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           } else json(response, 405, { error: 'Unsupported Design request.' });
         } catch (error) {
           if (!signal.aborted && !response.destroyed) {
+            // jini-first: glue — Only refusals from the inbound Design upload own this HTTP response.
+            if (error instanceof DesignUploadRefused) {
+              await sendBoundedBodyRefusal({ res: response, failure: error.failure });
+              return;
+            }
             const refused = refusal(error);
             json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
               'Jenzi could not finish the Design request.', 'Try the action again.'));
