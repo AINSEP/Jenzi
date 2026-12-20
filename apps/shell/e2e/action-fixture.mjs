@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launchChromium } from './browser.mjs';
+import { newCase } from './browser.mjs';
 import { observeReply, parseEvents, shellTools } from './shell-tools.mjs';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
@@ -38,9 +38,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   const previousDataDir = process.env.JENZI_SHELL_DATA_DIR;
   const previousCodexHome = process.env.CODEX_HOME;
   const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
-  let shell, browser;
+  let shell;
+  const contexts = [];
   t.after(async () => {
-    try { await browser?.close(); } finally {
+    try { await Promise.all(contexts.map(context => context.close())); } finally {
       try { await shell?.close(); } finally {
         process.env.PATH = path;
         if (previousDataDir === undefined) delete process.env.JENZI_SHELL_DATA_DIR;
@@ -92,8 +93,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   const session = { url: shell.url, sessionHeaders: () => shell.sessionHeaders() };
   const { request, call } = shellTools(session);
   async function page(route = '/agent-chat', navigationOptions, prepareContext) {
-    browser ??= await launchChromium();
-    const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    const context = await newCase({ viewport: { width: 1440, height: 950 } });
+    contexts.push(context);
     if (repoLocal) await context.route('**/*', route => {
       const request = route.request();
       const url = new URL(request.url());

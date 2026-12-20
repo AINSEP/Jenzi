@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { pageTool } from './shell-tools.mjs';
@@ -39,9 +39,9 @@ test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google F
   const scratch = await mkdtemp(join(scratchRoot, 'offline-font-'));
   const isolated = await sandboxShell(scratch);
   const repoRoot = join(scratch, 'fixture-repo');
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); } finally {
+    try { await context?.close(); } finally {
       try { await shell?.close(); } finally {
         isolated.restore();
         await unseal(scratch);
@@ -51,8 +51,8 @@ test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google F
   });
   await mkdir(repoRoot);
   shell = await startShell({ repoRoot, defaultDataDir: join(scratch, 'profile') });
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const tab = await browser.newPage();
+  context = await newCase();
+  const tab = await context.newPage();
   await bindShellSession(tab.context(), shell);
   // Every frame's requests, including ones the runtime defers until after window load.
   const requests = [];

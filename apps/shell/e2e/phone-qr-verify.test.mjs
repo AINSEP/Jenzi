@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import electron from 'electron';
 import { startShell } from '../server/start.mjs';
 import { stageSdk } from './fixtures/phone-sdk.mjs';
@@ -69,9 +70,9 @@ async function phoneBundle(qr) {
 test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-qr-rule-'));
   process.env.JENZI_PORT = port;
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
+    try { await context?.close(); await shell?.close(); }
     finally { await rm(data, { recursive: true, force: true }); }
   });
   await stageSdk(data);
@@ -81,8 +82,8 @@ test('linked phone preview uses its saved task limit before any web preview publ
   const original = await readFile(source, 'utf8');
   assert.match(original, /maxTitleLength = 100;/);
   await writeFile(source, original.replace('maxTitleLength = 100;', 'maxTitleLength = 12;'));
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage();
+  context = await newCase();
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   // Do not let the desktop web build initialize the board rule before the phone starts. Stub only the web render:
   // the change stream still arrives, so the preview stops "Updating…" and the Phone face starts the QR.

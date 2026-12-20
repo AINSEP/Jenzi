@@ -11,7 +11,7 @@ import { launchOptions } from '../src/shared/engine-policy.ts';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 const out = process.env.JENZI_E2E_SCREENSHOTS;
 const screenshot = (page, name) => out && page.screenshot({ path: join(out, name + '.png') });
 const scratch = await mkdtemp(join(tmpdir(), 'jenzi-dock-e2e-'));
@@ -22,7 +22,7 @@ const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).s
 const longTitle = 'The longest migration title you can imagine';
 const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
-let shell, browser, isolated;
+let shell, isolated;
 before(async () => {
   const port = Number(process.env.JENZI_PORT ?? '5418');
   assert.ok((port >= 5411 && port <= 5419) || (port >= 5421 && port <= 5429), 'Use an isolated test port.');
@@ -41,10 +41,8 @@ before(async () => {
   if (out) await mkdir(out, { recursive: true });
   const host = process.env.JENZI_DOCK_E2E_IPV6 ? '::1' : '127.0.0.1';
   shell = await startShell({ host, repoRoot, folderPicker: { available: true, pick: async () => chosen } });
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
 });
 after(async () => {
-  await browser?.close();
   await shell?.close();
   const profileHash = createHash('sha256').update(join(scratch, 'profile')).digest('hex').slice(0, 24);
   await rm(join(homedir(), '.jenzi-agent-' + profileHash), { recursive: true, force: true });
@@ -79,9 +77,11 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   assert.equal(response.status, 200);
   const { id } = await response.json();
   const legacyId = randomUUID();
-  const context = sharedContext ?? await browser.newContext({ viewport, reducedMotion: 'reduce' });
-  if (!sharedContext) await bindShellSession(context, shell);
-  if (!sharedContext) t.after(() => context.close());
+  const context = sharedContext ?? await newCase({ viewport, reducedMotion: 'reduce' });
+  if (!sharedContext) {
+    t.after(() => context.close());
+    await bindShellSession(context, shell);
+  }
   if (messages) {
     const prep = await context.newPage();
     await prep.goto(shell.url);
@@ -264,7 +264,7 @@ test('a form built on a blank React workspace submits by click and Enter in the 
 
 test('a reloaded workspace uses the owner’s latest engine without changing its chat thread', { timeout: 55_000 }, async t => {
   await preserveExecutionSettings(t);
-  const sharedContext = await browser.newContext();
+  const sharedContext = await newCase();
   await bindShellSession(sharedContext, shell);
   t.after(() => sharedContext.close());
   if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
@@ -317,7 +317,7 @@ test('a reloaded workspace uses the owner’s latest engine without changing its
 
 test('a reloaded workspace dock shows the owner’s saved local CLI engine', { timeout: 60_000 }, async t => {
   await preserveExecutionSettings(t);
-  const context = await browser.newContext();
+  const context = await newCase();
   await bindShellSession(context, shell);
   t.after(() => context.close());
   if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());

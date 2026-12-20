@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { launchChromium } from './browser.mjs';
+import { casePage } from './browser.mjs';
 
 const shellRoot = fileURLToPath(new URL('../', import.meta.url));
 const bundle = await build({
@@ -29,9 +29,7 @@ const bundle = await build({
 });
 
 async function probe(t, run, input) {
-  const browser = await launchChromium();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await casePage(t);
   await page.route('https://jenzi.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto('https://jenzi.test/');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });

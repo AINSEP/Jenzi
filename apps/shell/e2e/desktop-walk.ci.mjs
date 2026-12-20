@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { observeBrowserTool } from './browser-tab.mjs';
-import { launchChromium } from './browser.mjs';
+import { newCase } from './browser.mjs';
 import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { unsealDirs } from './sealed-guidance.mjs';
@@ -318,23 +318,19 @@ async function browserCaptures(t, owner, shots, web, phone) {
   await pageTool(owner, 'settings.local_access.session', {});
   const cookie = (await owner.context().cookies(origin + '/api/tools/call')).find(item => item.name.startsWith('jenzi_session_'));
   assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict' && cookie.path === '/api/');
-  const browser = await launchChromium();
-  try {
-    const context = await browser.newContext({ viewport: { width: 1580, height: 1150 } });
-    await context.addCookies([cookie]);
-    await context.route(/^https?:/, route => new URL(route.request().url()).hostname === '127.0.0.1'
-      ? route.continue() : route.abort('blockedbyclient'));
-    for (const kind of ['web', 'phone', 'linked']) {
-      await t.test('Cookie browser saves the current ' + kind + ' preview to Design', { timeout: 38_000 }, async () => {
-        const tab = await context.newPage();
-        tab.setDefaultTimeout(12_000);
-        try {
-          const target = kind === 'linked' ? await linkedCanvas(owner) : kind === 'phone' ? phone : web;
-          await browserShot(tab, shots, kind, target);
-        } finally { await tab.close(); }
-      });
-    }
-  } finally { await browser.close(); }
+  for (const kind of ['web', 'phone', 'linked']) {
+    await t.test('Cookie browser saves the current ' + kind + ' preview to Design', { timeout: 38_000 }, async subtest => {
+      const context = await newCase({ viewport: { width: 1580, height: 1150 } });
+      subtest.after(() => context.close());
+      await context.addCookies([cookie]);
+      await context.route(/^https?:/, route => new URL(route.request().url()).hostname === '127.0.0.1'
+        ? route.continue() : route.abort('blockedbyclient'));
+      const tab = await context.newPage();
+      tab.setDefaultTimeout(12_000);
+      const target = kind === 'linked' ? await linkedCanvas(owner) : kind === 'phone' ? phone : web;
+      await browserShot(tab, shots, kind, target);
+    });
+  }
 }
 
 async function linkedCanvas(owner) {
