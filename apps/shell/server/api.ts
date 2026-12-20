@@ -1,3 +1,6 @@
+import { mountAgentDoor } from '@jini-ai/agent-door';
+import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import { publishDoor } from '@jini-ai/sidecar';
 import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
@@ -246,7 +249,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const memoryStops = new WeakMap<object, string>();
   const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: approvalTtl });
   const packageChoice = createPackageChoices(approvalTtl);
-  const workspaceApprovals = createWorkspaceApprovals();
+  const workspaceApprovals = createWorkspaceApprovals(operator.id);
   type ChatReview = { scope: ChatScope; replyId?: string };
   function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
     chat?: ChatReview): NonNullable<AgentToolScope['onConfirm']> {
@@ -274,15 +277,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       try {
         const deadline = AbortSignal.timeout(approvalTtl);
         const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), deadline]);
-        return await ownerDecision(waiting, deadline, () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, appId, render, direct: !chat, answer(input) {
+        return await ownerDecision(waiting, deadline, () => new Promise((resolve, reject) => {
+          void workspaceApprovals.set(token, { windowId, appId, signal: waiting, render, direct: !chat,
+            card: { title, runId: chat?.replyId, expiresAt: Date.now() + approvalTtl }, answer(input) {
             if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
             if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
             resolve(input.decision === 'approve' ? { confirmed: true } :
               { confirmed: false, reason: input.decision === 'deny' ? 'declined' : 'abandoned' });
-          } });
-          emit(render(windowId));
+          } }).then(() => emit(render(windowId))).catch(reject);
         }));
       } finally {
         workspaceApprovalTokens.redeem({ token, binding });
@@ -303,15 +306,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         packageChoice: true as const, html: choice.html(recipient) });
       const result: { value?: ReturnType<typeof choice.answer> } = {};
       try {
-        const decision = await ownerDecision(waiting, deadline, () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, appId, render, answer(input) {
+        const decision = await ownerDecision(waiting, deadline, () => new Promise((resolve, reject) => {
+          void workspaceApprovals.set(token, { windowId, appId, signal: waiting, render,
+            card: { title: offer.title, runId: replyId, checkboxIds: offer.packages.map(({ name }) => name), expiresAt: Date.now() + approvalTtl }, answer(input) {
             if (waiting.aborted) throw new BadRequest('This package request is no longer active.');
             result.value = choice.answer(input);
             // The form can confirm sending a note. Only an approve selection can install.
             resolve(result.value.decision === 'deny' ? { confirmed: false, reason: 'declined' } :
               { confirmed: true, choice: result.value.decision });
-          } });
-          emit(render(windowId));
+          } }).then(() => emit(render(windowId))).catch(reject);
         }));
         if (!result.value || (decision === 'deny') !== (result.value.decision === 'deny')) {
           throw new BadRequest('Package approval channel unavailable.');
@@ -1380,7 +1383,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             throw new BadRequest('Choose Allow once or Deny.');
           }
           signal.throwIfAborted();
-          workspaceApprovals.answer(token, input);
+          await workspaceApprovals.answer(token, input);
           return json(response, 200, {});
         }
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
@@ -1512,8 +1515,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
   }
 
+  const agentDoor = await mountAgentDoor({
+    startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
+    dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
+  });
   return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
     shutdown.abort();
+    await agentDoor.close();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
     // Disposal resolving is not proof that the native children exited. Join

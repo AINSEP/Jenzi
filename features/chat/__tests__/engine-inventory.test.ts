@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import {
-  AGENT_DEFS, createNativeAgentRuntime, getAgentDef, noopAmrProfileResolver,
+  AGENT_DEFS, createNativeAgentRuntime, getAgentDef,
   type AgentDetectionModelOptions, type DetectedAgent, type detectAgentsStream,
 } from '@jini-ai/agent-runtime';
 import { opencodeEngineId, type AgentInventory } from '../src/contract.ts';
@@ -25,11 +25,7 @@ test('inventory passes no ID filter, streams Hermes and a new detected ID, and n
     expect(options?.signal).toBe(signal);
     expect(options?.force).toBe(true);
     expect(options?.configuredEnvByAgent?.[opencodeEngineId]).toBeUndefined();
-    const blocked = await options!.probeAgent!({
-      def: getAgentDef({ id: opencodeEngineId })!, configuredEnv: {}, amrProfileResolver: noopAmrProfileResolver,
-    }, {});
-    expect(blocked.available).toBe(false);
-    yield blocked;
+    expect(options?.discoveryPolicy?.admitAgent({ def: getAgentDef({ id: opencodeEngineId })! })).toBe(false);
     yield row('hermes', 'Hermes');
     yield row('new-adapter', 'New CLI');
     // The result must remain hidden even if another inventory previously cached an available row.

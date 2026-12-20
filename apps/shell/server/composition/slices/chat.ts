@@ -10,7 +10,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
-import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools, releaseRead } from '../../ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, loadAinsepTools, releaseRead } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
@@ -66,8 +66,8 @@ export async function bindChat({ protectedRelease = false, dataDir, repoRoot, or
     // installed extension, open an unrestricted session or inherit any installed tools.
     browser: protectedRelease ? {
       load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in app Secrets.' }),
-      openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), gateIds: [], registrations: () => [],
-    } : { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
+      openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), registrations: () => [],
+    } : { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations },
     tools: {
       catalogForScope: protectedRelease ? (...args) => projects.engineToolCatalog(...args).filter(({ tool }) => releaseRead(tool))
         : projects.engineToolCatalog,
@@ -77,10 +77,9 @@ export async function bindChat({ protectedRelease = false, dataDir, repoRoot, or
     },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,
       finishTurn: projects.finishTurn, appEntriesAvailable: projects.appEntriesAvailable },
-    runHostedTurn: ({ descriptors, admit, execute, ...turn }) => {
-      const caller = { admit, execute };
+    runHostedTurn: ({ descriptors, execute, ...turn }) => {
+      const caller = { execute };
       const surface = bindCommands<typeof caller>(descriptors, {
-        admit: ({ toolId, context }) => context.admit(toolId),
         async dispatch({ toolId, input }, context) {
           const result = await context.execute(toolId, input);
           if (result.status === 'confirmation-denied') {
