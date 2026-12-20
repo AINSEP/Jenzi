@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createBrowserViewerClipboard, useCopyToClipboard, useFocusTrap, useI18n, useTabbedDialog,
 } from '@jini-ai/ui';
+import { isErrorCodeToken } from '@jini-ai/core/errors/sentences';
+import { useAsyncAction } from '@jini-ai/ui/panel-kit';
 import { useResourceReadings, type ResourceReadingsPorts } from '@jini-ai/ui/resource-monitor';
 import { useAdminKitValues } from '@jini-ai/admin/react/kit';
 import { createObservabilityApi } from '@jini-ai/admin/screens/observability/api/observability-api';
@@ -90,12 +92,27 @@ export type MemoryReading = { snapshot: MemorySnapshot | null; pollIntervalMs: n
 export type StopPreview = (id: string) => Promise<void>;
 
 /** Jini's trap records the opener first; then focus moves into the dialog. */
-export function useMemoryDialogFocus() {
+export function useMemoryDialog() {
   const containerRef = useRef<HTMLDivElement>(null);
   useFocusTrap({ containerRef });
   const focusClose = useCallback(() => containerRef.current?.querySelector<HTMLButtonElement>('.jini-tabbed-dialog-close')?.focus(), []);
   useEffect(focusClose, [focusClose]);
-  return { containerRef, focusClose };
+  const { error: stopError, run } = useAsyncAction();
+
+  // jini-first: glue — a stop failure belongs to the named preview in this Memory dialog.
+  function stopPreview(stop: StopPreview, id: string, name: string | undefined) {
+    focusClose();
+    void run({
+      action: () => stop(id),
+      describeError(error) {
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        const reference = isErrorCodeToken({ code }) ? code : 'MEMORY_PREVIEW_STOP_FAILED';
+        return `Jenzi could not stop ${name ?? 'that phone preview'}. Try again. (${reference})`;
+      },
+    });
+  }
+
+  return { containerRef, stopError, stopPreview };
 }
 
 /** One pull hook feeds both views. Only the phone preview's normal teardown can mutate state. */
@@ -104,20 +121,17 @@ export function useMemoryChip({ ports, stopPreview }: { ports: ResourceReadingsP
   const [refresh, setRefresh] = useState(0);
   const pending = useRef<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [stopError, setStopError] = useState(false);
   const reading = useResourceReadings({ panelOpen: open, ports }, { refreshKey: String(refresh) });
   async function stop(id: string) {
     if (!stopPreview || pending.current !== null) return;
     pending.current = id;
     setPendingId(id);
-    setStopError(false);
     try { await stopPreview(id); }
-    catch { setStopError(true); }
     finally {
       setRefresh(value => value + 1);
       pending.current = null;
       setPendingId(null);
     }
   }
-  return { open, setOpen, pendingId, stopError, stop, snapshot: reading?.snapshot ?? null };
+  return { open, setOpen, pendingId, stop, snapshot: reading?.snapshot ?? null };
 }

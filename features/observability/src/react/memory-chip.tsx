@@ -3,7 +3,7 @@ import { RemixIcon, TabbedDialog } from '@jini-ai/ui';
 import { createResourceStop, ResourceTable, type ResourceProcessRow, type ResourceReadingsPorts,
   type ResourceTableFormat, type ResourceTableGroup, type ResourceTableLabels } from '@jini-ai/ui/resource-monitor';
 import type { MemorySnapshot } from '../server/memory-snapshot.ts';
-import { useMemoryChip, useMemoryDialogFocus, type MemoryReading, type StopPreview } from './hooks.ts';
+import { useMemoryChip, useMemoryDialog, type MemoryReading, type StopPreview } from './hooks.ts';
 import './memory-chip.css';
 
 type App = { id: string; name: string };
@@ -57,18 +57,20 @@ function memoryGroups(snapshot: MemorySnapshot | null, apps: readonly App[], can
   return groups;
 }
 
-function MemoryDialog({ apps, snapshot, total, pendingId, stopError, onStop, onClose }: {
+function MemoryDialog({ apps, snapshot, total, pendingId, onStop, onClose }: {
   apps: readonly App[]; snapshot: MemorySnapshot | null; total: string | null; pendingId: string | null;
-  stopError: boolean; onStop?: (id: string) => void; onClose: () => void;
+  onStop?: StopPreview; onClose: () => void;
 }) {
-  const { containerRef, focusClose } = useMemoryDialogFocus();
+  const { containerRef, stopError, stopPreview } = useMemoryDialog();
   const groups = memoryGroups(snapshot, apps, !!onStop, pendingId);
   const projects = groups.filter(group => group.stop && !group.stop.disabled).map(({ id }) => ({ id, status: 'running' }));
-  const stop = createResourceStop({ projects, power: { toggle({ id }) { focusClose(); onStop?.(id); } } });
+  const stop = createResourceStop({ projects, power: { toggle({ id }) {
+    if (onStop) stopPreview(onStop, id, apps.find(app => app.id === id)?.name);
+  } } });
   return <div ref={containerRef}><TabbedDialog onClose={onClose} fullscreenEnabled={false} className="jenzi-memory-dialog"
     dialogAriaLabelledBy="jenzi-memory-title" tabs={[{ id: 'memory', label: 'Memory', title: 'Memory', panel: <>
       <p className="jenzi-memory-total">Total memory: {total ?? 'Unavailable'}</p>
-      {stopError && <p className="jenzi-memory-error" role="alert">Jenzi could not stop that preview. Try again.</p>}
+      {stopError && <p className="jenzi-memory-error" role="alert">{stopError}</p>}
       <ResourceTable groups={groups} labels={labels} format={format} classNames={tableClasses} onStop={stop} />
       <p className="jenzi-memory-note">CPU is shown as a percentage of one core.{snapshot?.approximate && ' A ~ marks an estimate.'}</p>
     </> }]} /></div>;
@@ -77,7 +79,7 @@ function MemoryDialog({ apps, snapshot, total, pendingId, stopError, onStop, onC
 export function MemoryChip({ apps, ports, stopPreview }: {
   apps: readonly App[]; ports: ResourceReadingsPorts<MemoryReading>; stopPreview?: StopPreview;
 }) {
-  const { open, setOpen, pendingId, stopError, stop, snapshot } = useMemoryChip({ ports, stopPreview });
+  const { open, setOpen, pendingId, stop, snapshot } = useMemoryChip({ ports, stopPreview });
   const bytes = snapshot?.status === 'available' ? snapshot.total.memoryBytes : null;
   const amount = bytes === null ? null : decimalGB(bytes);
   const total = amount && `${snapshot?.approximate ? '~' : ''}${amount}`;
@@ -94,6 +96,6 @@ export function MemoryChip({ apps, ports, stopPreview }: {
       {warning && <span className="jenzi-memory-warning-dot" aria-hidden="true" />}
     </button>
     {open && createPortal(<MemoryDialog apps={apps} snapshot={snapshot} total={total} pendingId={pendingId}
-      stopError={stopError} onStop={stopPreview ? id => { void stop(id); } : undefined} onClose={() => setOpen(false)} />, document.body)}
+      onStop={stopPreview ? stop : undefined} onClose={() => setOpen(false)} />, document.body)}
   </>;
 }
