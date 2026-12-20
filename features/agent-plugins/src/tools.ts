@@ -27,8 +27,8 @@ export const agentPluginCapabilities = {
   },
   'agent_plugins.read_skill': {
     description:
-      'Read local guidance text from an enabled owner-installed Agent plugin skill.\n' +
-      'Use when: you need the SKILL.md instructions or a supporting text file from an enabled Agent plugin listed by agent_plugins.list.\n' +
+      'Read local guidance text from an installed Agent plugin skill.\n' +
+      'Use when: you need the SKILL.md instructions or a supporting text file from an installed Agent plugin listed by agent_plugins.list.\n' +
       'Don\'t use when: inspecting files of a standalone GitHub skill — use skills.files instead; listing available Agent plugins — use agent_plugins.list instead.\n' +
       'Arguments: id (required string, from agent_plugins.list); skill (optional string, up to 256 chars — declared skill name, omit for default skill); file (optional string, up to 4096 chars — relative path inside the skill folder, omit to read SKILL.md).\n' +
       'Returns: AgentPluginSkillContent containing the requested local text file content and metadata.\n' +
@@ -45,7 +45,7 @@ export const agentPluginCapabilities = {
       'Use when: the user provides a local folder path or .zip file path (or base64 ZIP) for an Agent Plugins Specification package to add to Jenzi.\n' +
       'Don\'t use when: installing a regular HTML/JS plugin — use plugins.install instead; downloading a standalone skill from GitHub — use skills_install_github instead.\n' +
       'Arguments: path (optional string, up to 4096 chars — preferred; path to a folder containing plugin.json or a .zip file); zipBase64 (optional string — base64-encoded .zip up to 512,000 raw bytes, used by the Add button).\n' +
-      'Returns: Updated array of all installed AgentPluginToolRow entries (same shape as agent_plugins.list) with the new plugin switched off.\n' +
+      'Returns: Updated array of all installed AgentPluginToolRow entries (same shape as agent_plugins.list) with the new plugin enabled.\n' +
       'Side effects: Validates plugin.json and archive entries, writes the plugin into the local Agent plugin store and reconciles linked provider faces without executing plugin code.\n' +
       'Fails when: path/zipBase64 is missing or not a folder/.zip or plugin.json is invalid (AGENT_PLUGIN_INVALID_MANIFEST), archive exceeds 512,000 bytes or entry limits (AGENT_PLUGIN_TOO_LARGE), archive contains unsafe paths (AGENT_PLUGIN_UNSAFE_ARCHIVE), ID conflicts (AGENT_PLUGIN_ID_CONFLICT), or store installation fails (AGENT_PLUGIN_INSTALL_FAILED).\n' +
       'Keywords: install agent plugin, import skill zip, add skill pack. Example requests: "Install the agent plugin from this zip file"; "Add the skill package in this folder".',
@@ -66,8 +66,8 @@ export const agentPluginCapabilities = {
   'agent_plugins.disable': {
     description:
       'Turn an installed Agent plugin off without removing its files.\n' +
-      'Use when: the user wants to deactivate an unlinked Agent plugin or turn it off before calling agent_plugins.uninstall.\n' +
-      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall after disabling instead; toggling a plugin linked to a regular plugin (has providerPlugin) — use plugins.disable instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
+      'Use when: the user wants to deactivate an unlinked Agent plugin.\n' +
+      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; toggling a plugin linked to a regular plugin (has providerPlugin) — use plugins.disable instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: Updated AgentPluginToolRow for id with enabled set to false.\n' +
       'Side effects: Updates the plugin\'s enabled flag to false in the Agent plugin store; does not delete plugin files.\n' +
@@ -78,12 +78,12 @@ export const agentPluginCapabilities = {
   'agent_plugins.uninstall': {
     description:
       'Remove an installed Agent plugin after owner approval.\n' +
-      'Use when: the user wants to uninstall an Agent plugin they added (after turning it off with agent_plugins.disable).\n' +
+      'Use when: the user wants to uninstall an Agent plugin they added.\n' +
       'Don\'t use when: only disabling an Agent plugin — use agent_plugins.disable instead; removing a regular HTML/JS plugin — use plugins.remove instead; removing a standalone GitHub skill — use skills.remove instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: { removed: id }.\n' +
       'Side effects: Shows an owner confirmation card and, if approved, deletes the owner-installed Agent plugin from the store; does not remove bundled plugins or touch the original source folder/ZIP.\n' +
-      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), plugin ships bundled with Jenzi (AGENT_PLUGIN_NOT_UNINSTALLABLE), plugin is still enabled (AGENT_PLUGIN_ENABLED — disable it first), or owner declines confirmation.\n' +
+      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), plugin ships bundled with Jenzi (AGENT_PLUGIN_NOT_UNINSTALLABLE), or owner declines confirmation.\n' +
       'Keywords: uninstall agent plugin, remove skill pack, delete agent plugin. Example requests: "Remove the agent plugin I installed"; "Uninstall that skill package".',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },

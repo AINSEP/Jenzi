@@ -44,7 +44,7 @@ export async function preparePluginUpload(files: readonly File[]) {
   return { name: manifest.name, version: manifest.version, upload };
 }
 
-/** Browser input is untrusted. The registry also validates before writing its disabled copy. */
+/** Browser input is untrusted. The registry also validates before writing the plugin. */
 export function confirmedPluginUpload(input: unknown): PluginPackage {
   const parsed = picked.safeParse(input);
   if (!parsed.success) throw new PluginError('invalid-input', 'Review and confirm a plugin folder before uploading.');

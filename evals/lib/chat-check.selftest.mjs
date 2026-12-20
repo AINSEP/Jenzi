@@ -307,7 +307,7 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   assert.deepEqual(context.result.checked, checks);
 });
 
-test('OpenCode admission is isolated to the exact eval profile and exact model', async t => {
+test('OpenCode runtime isolates its profile without imposing an eval model', async t => {
   const { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv } =
     await import('../../features/chat/src/server/engine-admission.ts');
   const ids = ['claude', 'codex', 'antigravity', 'opencode'];
@@ -334,18 +334,10 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
     ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile: join(profile, 'missing'), env }), ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile, env: {} }), ['claude', 'codex', 'antigravity']);
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' },
-    { profile, env: {} }), /isolated eval profile/);
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, admission), /exact model/);
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { ...admission, requireModel: false }));
-  // A draft may carry another default; a run never may.
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other' },
-    { ...admission, requireModel: false }));
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other' }, admission), /exact model/);
-  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4', reasoning: 'high' },
-    admission), /effort switching/);
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' }, admission));
-  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex', model: 'gpt-6.2-sol' }, admission));
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { profile, env: {} }), /isolated eval profile/);
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, admission));
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other', reasoning: 'high' }, admission));
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex' }, admission));
   // Isolated discovery env goes only to OpenCode, and carries no credential.
   assert.equal(configuredEnvForAgent('opencode', env).XDG_DATA_HOME, join(profile, 'opencode-data'));
   assert.deepEqual(configuredEnvForAgent('codex', env), {});

@@ -37,7 +37,7 @@ test('publishing guidance reaches the app chat as read-only skills without conta
   proveTool(t, pages, 'workspace');
 });
 
-test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
+test('the in-app agent reads contained installed skills independently of activation', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set the repo-local scratch root');
   const repoRoot = join(scratchRoot, 'plugin-checkout');
@@ -47,7 +47,6 @@ test('the in-app agent reads an owner-installed plugin skill only while enabled'
   await app.call('agent_plugins.install', { zipBase64: (await pluginArchive(id, { reference: true })).toString('base64') });
   const tab = await app.page('/agent-plugins', navigation);
   const row = tab.getByRole('listitem', { name: 'Zip Demo', exact: true });
-  await row.getByRole('switch', { checked: false }).click();
   await row.getByRole('switch', { checked: true }).waitFor();
 
   const toolId = 'agent_plugins.read_skill';
@@ -66,13 +65,12 @@ test('the in-app agent reads an owner-installed plugin skill only while enabled'
   assert.ok(toolOutput(inventory, 'agent_plugins.list').some(plugin => plugin.id === id && plugin.enabled && plugin.skills.includes(id)));
   assert.ok(missing.isError, 'An unknown skill must not fall back');
   assert.ok(escaped.isError, 'The plugin manifest must not be read as skill guidance');
-  assert.ok(bundled.isError, 'Bundled guidance must continue to use its reviewed tools');
+  assert.equal(toolOutput(bundled, toolId).skillName, 'how-jenzi-works');
 
   await row.getByRole('switch', { checked: true }).click();
   await row.getByRole('switch', { checked: false }).waitFor();
-  const refused = (await app.turn([readSkill(id)])).results[0];
-  assert.ok(refused.isError, 'Disabled owner-installed guidance must not reach the in-app agent');
-  assert.doesNotMatch(JSON.stringify(refused), /# Test skill/);
+  const disabled = (await app.turn([readSkill(id)])).results[0];
+  assert.deepEqual(toolOutput(disabled, toolId), loaded);
   proveTool(t, toolId, 'lobby');
 });
 
@@ -81,23 +79,23 @@ test('the Agent plugins page lists all seven pinned Jini plugins', { timeout: 12
   assert.ok(scratchRoot, 'Set the repo-local screenshot scratch root');
   const app = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await app.page('/agent-plugins', navigation);
-  const enabled = ['Software Engineering', 'React', 'Expo and React Native', 'Database Engineering', 'Operations', 'AI Engineering'];
+  const enabled = ['Software Engineering', 'React', 'Expo and React Native', 'Database Engineering', 'Operations', 'AI Engineering', 'Design Taste'];
   await tab.getByRole('heading', { name: 'Agent plugins', exact: true }).waitFor();
   await tab.getByRole('listitem', { name: 'How Jenzi works', exact: true }).waitFor();
-  for (const name of [...enabled, 'Design Taste']) {
+  for (const name of enabled) {
     const row = tab.getByRole('listitem', { name, exact: true });
     assert.equal(await row.count(), 1, `${name} must be listed`);
-    assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), String(enabled.includes(name)), name);
+    assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), 'true', name);
   }
   await tab.evaluate(() => document.fonts.ready.then(() => {}));
   await tab.screenshot({ path: join(scratchRoot, 'agent-plugins.png'), fullPage: true, animations: 'disabled' });
 
   const design = tab.getByRole('listitem', { name: 'Design Taste', exact: true });
-  await design.getByRole('switch', { checked: false }).click();
-  await design.getByRole('switch', { checked: true }).waitFor();
+  await design.getByRole('switch', { checked: true }).click();
+  await design.getByRole('switch', { checked: false }).waitFor();
   await app.restartShell();
   const installed = await app.call('agent_plugins.list', {});
-  assert.equal(installed.find(row => row.id === 'design-taste')?.enabled, true, 'The owner’s choice survives boot seeding');
+  assert.equal(installed.find(row => row.id === 'design-taste')?.enabled, false, 'The owner’s choice survives boot seeding');
 });
 
 test('polish 2: Design Taste hot-registers and revokes without a restart', { timeout: 120_000 }, async t => {
@@ -117,6 +115,7 @@ test('polish 2: Design Taste hot-registers and revokes without a restart', { tim
     return Array.isArray(matches) && matches.some(hit => hit.id === toolId);
   };
   const screenshot = () => tab.screenshot({ path: join(scratchRoot, 'shots', `design-taste-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });
+  await design.getByRole('switch', { checked: true }).click();
   await design.getByRole('switch', { checked: false }).waitFor();
   assert.equal(findsDesign((await app.turn([search])).results[0]), false);
   await design.getByRole('switch', { checked: false }).click();
@@ -182,7 +181,7 @@ test('installed Agent plugin rows align the eye, hide unavailable uninstall and 
   });
 });
 
-test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the disabled validated copy', { timeout: 110_000 }, async t => {
+test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the validated copy enabled', { timeout: 110_000 }, async t => {
   const app = await openPluginsApp(t, { outsideRepoAgent: false });
   const tab = await browserTab(app, '/plugins', navigation);
   await tab.getByText('Add a plugin', { exact: true }).click();
@@ -219,8 +218,7 @@ test('a browser owner reviews a selected HTML plugin folder, can cancel, then in
   await dialog.getByRole('button', { name: /^Install/ }).click();
   await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).waitFor();
   assert.deepEqual(uploads, [{ path: false, private: false }]);
-  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', false]]);
-  await app.call('plugins.enable', { id: 'probe-widget' });
+  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', true]]);
   await tab.reload({ waitUntil: 'commit' });
   const scriptResponse = file => tab.waitForResponse(response => {
     const url = new URL(response.url());
@@ -291,6 +289,7 @@ test('regular plugin activation survives restart in the Jini SQLite table', { ti
 test('the regular switch mirrors the agent face and its lock focuses the regular plugin', { timeout: 120_000 }, async t => {
   const app = await openPluginsApp(t);
   await app.call('plugins.install', { path: app.folder });
+  await app.call('plugins.disable', { id: 'probe-widget' });
   await app.call('agent_plugins.install', { path: face });
   const row = async () => (await app.call('agent_plugins.list', {})).find(row => row.id === target);
   assert.equal((await row()).enabled, false);
@@ -384,11 +383,8 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   const id = 'zip-demo';
   const bytes = await pluginArchive(id);
   const rows = await app.call('agent_plugins.install', { zipBase64: bytes.toString('base64') });
-  assert.equal(rows.find(row => row.id === id)?.enabled, false);
+  assert.equal(rows.find(row => row.id === id)?.enabled, true);
   assert.equal((await app.call('agent_plugins.enable', { id })).enabled, true);
-  const refusal = await app.request('agent_plugins.uninstall', { id });
-  assert.equal((await refusal.json()).code, 'AGENT_PLUGIN_ENABLED');
-  assert.equal((await app.call('agent_plugins.disable', { id })).enabled, false);
   const tab = await app.page('/agent-plugins', navigation);
   const row = tab.getByRole('listitem', { name: 'Zip Demo' });
   try { await row.waitFor({ timeout: 12_000 }); }
@@ -462,11 +458,11 @@ test('the lobby agent installs and toggles a local skills-only plugin through th
   const { results } = await app.turn(steps);
   const [installed, enabled, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   const row = installed.find(plugin => plugin.id === id);
-  assert.equal(row.enabled, false);
+  assert.equal(row.enabled, true);
   assert.deepEqual(row.skills, [id]);
-  assert.deepEqual(enabled, { ...row, enabled: true });
-  assert.deepEqual(disabled, row);
-  assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), row);
+  assert.deepEqual(enabled, row);
+  assert.deepEqual(disabled, { ...row, enabled: false });
+  assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
 });
 
@@ -482,20 +478,21 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
   const { results } = await app.turn(steps);
   const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   assert.equal(installed.id, id);
-  assert.equal(installed.enabled, false);
-  assert.deepEqual(enabled, { ...installed, enabled: true });
+  assert.equal(installed.enabled, true);
+  assert.deepEqual(enabled, installed);
   assert.deepEqual(list.plugins.find(plugin => plugin.id === id), enabled);
-  assert.deepEqual(disabled, installed);
+  assert.deepEqual(disabled, { ...installed, enabled: false });
   const saved = async () => (await app.call('plugins.list', {})).plugins.find(plugin => plugin.id === id);
   assert.deepEqual(await saved(), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
   const toolId = 'plugins.remove';
+  assert.deepEqual(await app.call('plugins.enable', { id }), enabled);
   for (const decision of ['deny', 'approve']) {
     const outcome = await app.turn([{ toolId, input: { id } }], undefined, {
-      onApproval: async () => { assert.deepEqual(await saved(), disabled); return decision; },
+      onApproval: async () => { assert.deepEqual(await saved(), enabled); return decision; },
     });
     assert.equal(outcome.approvals, 1);
-    assert.deepEqual(await saved(), decision === 'deny' ? disabled : undefined);
+    assert.deepEqual(await saved(), decision === 'deny' ? enabled : undefined);
     if (decision === 'approve') assert.deepEqual(toolOutput(outcome.results[0], toolId), { id, removed: true });
   }
   proveTool(t, toolId, 'lobby');

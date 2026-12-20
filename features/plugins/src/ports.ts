@@ -4,11 +4,11 @@ import type { InstalledPlugin, PluginPackage } from './types.ts';
 export interface PluginRegistry {
   list(): Promise<readonly InstalledPlugin[]>;
   get(id: string): Promise<InstalledPlugin | undefined>;
-  /** Installs disabled. @throws PluginError conflict | invalid-manifest | path-escape | missing-file. */
+  /** Installs enabled. @throws PluginError conflict | invalid-manifest | path-escape | missing-file. */
   install(pkg: PluginPackage): Promise<InstalledPlugin>;
   /** @throws PluginError not-found. */
   setEnabled(id: string, enabled: boolean): Promise<InstalledPlugin>;
-  /** @throws PluginError not-found | enabled (turn it off first). */
+  /** @throws PluginError not-found. */
   remove(id: string): Promise<void>;
   /** A declared file's text, or undefined when the plugin or file is unknown. */
   /** Installed package root for the admin-surface host's serving-time containment check. */

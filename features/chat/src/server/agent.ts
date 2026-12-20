@@ -38,7 +38,7 @@ import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './por
 
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.inspect', 'chat.run_history', 'apps.open', 'shell.page_context', 'shell.open_page',
-  'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get']);
+  'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get', 'settings.local_access.set']);
 const readOnlyInstructions = 'Jenzi-wide app edits are off. Use apps.inspect for files and chat.run_history for runs. apps.open only offers a link. Edit in app chat. Never run commands or write files here.';
 const scopedInstructions = [
   'Use only Jenzi tools. Once an app is selected, stay inside that app. Never use a personal login, global CLI or shell.',
@@ -293,7 +293,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           // A remote server's read-only hint is not a host-reviewed read grant. Jini's federation
           // handler independently applies owner grants and confirmation to the actual invocation.
           extensionApprovalsByRun.set(runId, new Map(view.descriptors.map(tool =>
-            [tool.id, tool.metadata?.mcpSource ? 'edit' : 'read'] as const)));
+            [tool.id, tool.metadata?.mcpSource || tool.readOnly !== true ? 'edit' : 'read'] as const)));
           return { ...view, release: () => { extensionApprovalsByRun.delete(runId); } };
         },
         reviewFederatedApproval: ({ runId, tool }) => extensionApprovalsByRun.get(runId)?.get(tool.id),

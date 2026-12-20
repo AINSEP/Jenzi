@@ -2,13 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ToolRegistration } from '@jini-ai/core';
+import { isReadOnlyTool, type ToolRegistration } from '@jini-ai/core';
 import { createAgentPluginLayout, createAgentPluginLifecycle } from '@jini-ai/agent-plugins/lifecycle';
 import { buildAgentPluginToolRegistrations, createAgentPluginToolGate, loadInstalledAgentPluginToolSources,
   type AgentPluginHostToolPorts } from '@jini-ai/agent-plugins/lifecycle/host-tools';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
+import { pluginArchiveNetwork } from './composition/agent-plugin-network.ts';
 
 export const guidanceWorkspaceId = 'jenzi-guidance';
 export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
@@ -140,13 +141,13 @@ export function formatRequiredGuides({ loaded, missing, creating = false }: {
 }
 
 export const ownerApprovalInstruction = [
-  'Ask the owner before you download, publish, send, spend, or delete, including with native tools.',
+  'Ask the owner before you post, send, spend, or delete, including with native tools. Ask for consent before tracking and keep secrets private.',
   'For a requested action with its own approval card, call the tool directly once you know the details. The card is the question. Do not ask for permission in plain text first, even when the owner says “ask me first”.',
   'Use one workspace.add_package call with the packages array for all requested packages. workspace.update_package, workspace.remove_package, shipping.push and shipping.publish also present their own cards.',
   'Before deleting any files, gather every path into one workspace.delete_files call. Use that card for all file deletions, including files you created this turn and requests that mention shell deletion. Report any danger returned by the tool to the owner.',
   'A chat message cannot approve a card. If the card fails or expires, report what happened. Only an explicit Deny means the owner denied the request.',
   'For actions without a card, state the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act.',
-  'Proceed without asking for free local work, such as starting an already-installed phone preview, making ordinary edits, or building without downloads. Follow any approval card required by the tool.',
+  'Proceed without asking for free local work, such as starting an already-installed phone preview, making ordinary edits, or building. Follow any approval card required by the tool.',
 ].join(' ');
 // Owner 12-10: one-off landing and Preview rules live in the how-jenzi-works guide; the prompt only points to it.
 export const guideInstruction = 'For Jenzi pages and tools, how to offer result links, and Preview for Web, Mobile and Both apps, read the Jenzi guide with agent_plugin_how_jenzi_works.';
@@ -156,7 +157,7 @@ export function frontmatterField({ markdown, key }: { markdown: string; key: str
   return block?.split(/\r?\n/).find(line => line.startsWith(`${key}:`))?.slice(key.length + 1).trim().replace(/^['"]|['"]$/g, '');
 }
 
-function unavailable(): never { throw new Error('Jenzi guidance is loaded only from reviewed local assets.'); }
+function unavailable(): never { throw new Error('This host has no Agent plugin MCP provisioning adapter.'); }
 
 type GuidanceLayout = ReturnType<typeof createAgentPluginLayout>;
 export type GuidanceSeed = {
@@ -193,7 +194,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
     formatPluginToolPointer: ({ pluginId, skill, file }) =>
       `execute_readonly_delegated_tool(${JSON.stringify({ toolId: `agent_plugin_${pluginId.replaceAll('-', '_')}`, input: { skill, file } })})`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
-    fetch: unavailable, outboundGuard: { assertAllowed: unavailable },
+    ...pluginArchiveNetwork(),
     mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
   });
   const pinned = new Map<string, { version: string; digest: string }>();
@@ -223,7 +224,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
   await install(fileURLToPath(new URL('./guides/cloudflare-pages/', import.meta.url)), cloudflare);
   for (const pin of jiniPins) {
     try {
-      await install(guideDirectory(pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });
+      await install(guideDirectory(pin.pluginId), { ...pin, enabled: true });
     } catch (error) {
       console.error(`[Jenzi] Guidance ${pin.pluginId} v${pin.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check the installed @jini-ai/agent-plugins package.`);
     }
@@ -288,7 +289,8 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
       const registration = byToolId.get(toolIdOf(pluginId));
       const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: 'required-guidance' }, input: { skill }, signal: AbortSignal.timeout(5_000) };
       try {
-        if (!registration || await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
+        if (!registration || !isReadOnlyTool({ descriptor: registration.descriptor })) throw new Error('unavailable');
+        if (await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
         const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
         if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.trim()) throw new Error('empty');
         return { pluginId, skill, text: pluginId === 'how-jenzi-works' ? jenziGuideExcerpt(result.guidance) : result.guidance };

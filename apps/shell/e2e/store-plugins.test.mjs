@@ -86,7 +86,7 @@ async function fixture(context) {
 test('Mobile Secrets pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
   const { fx, id, key, catalog, consoles, worker, status, change, review, host } = await fixture(t);
   assert.equal(catalog.inventory.length, 4);
-  assert.ok(catalog.inventory.every(row => !row.enabled && !row.mcpServerIds.length));
+  assert.ok(catalog.inventory.every(row => row.enabled && !row.mcpServerIds.length));
   t.diagnostic('Store fixture: open mobile Secrets');
   const page = await browserTab(fx, '/secrets?app=' + id);
   const panel = page.getByRole('region', { name: 'Google Play' });
@@ -99,7 +99,7 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   assert.equal(await page.getByRole('button', { name: 'Download web ZIP' }).count(), 0);
   assert.equal((await fx.request('shipping.download', { id })).ok, false);
   assert.equal((await status(apple)).version, null);
-  assert.equal((await catalog.installed(pins[apple]['0.1.0']))[0].enabled, false);
+  assert.equal((await catalog.installed(pins[apple]['0.1.0']))[0].enabled, true);
   const google = await status(play);
   assert.match(google.guidance, /Google Play Publishing 0\.1\.0/);
   const googleScope = { appId: id, store: play };

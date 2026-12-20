@@ -7,3 +7,4 @@ export { createMemoryAgentPluginStore, createMemoryProviderActivations } from '.
 export { createJiniAgentPluginStore } from './jini-store.ts';
 export { agentPluginCapabilities, agentPluginEffects, agentPluginToolIds, agentPluginToolRow, createAgentPluginTools, isAgentPluginTool,
   type AgentPluginToolId, type AgentPluginToolRow, type AgentPluginTools } from './tools.ts';
+export { pluginArchiveNetwork } from './archive-network.ts';

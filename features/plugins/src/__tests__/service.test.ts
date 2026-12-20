@@ -3,12 +3,12 @@ import { createMemoryPluginRegistry, createPluginsService } from '../index.ts';
 import { samplePackage } from '../testing/index.ts';
 
 describe('activation surface (source of truth for linked agent plugins)', () => {
-  it('fires on enable and on disable, with the plugin id', async () => {
+  it('fires on enabled install and on disable, with the plugin id', async () => {
     const service = await createPluginsService({ registry: createMemoryPluginRegistry() });
     const events: unknown[] = [];
     service.onActivationChange((event) => events.push(event));
     await service.install(samplePackage());
-    expect(events).toEqual([]);
+    expect(events).toEqual([{ id: 'hello-widget', enabled: true }]);
     await service.enable('hello-widget');
     await service.disable('hello-widget');
     expect(events).toEqual([{ id: 'hello-widget', enabled: true }, { id: 'hello-widget', enabled: false }]);
@@ -23,7 +23,11 @@ describe('activation surface (source of truth for linked agent plugins)', () => 
     await service.enable('hello-widget');
     off();
     await service.disable('hello-widget');
-    expect(events).toEqual([{ id: 'hello-widget', enabled: true }]);
+    expect(events).toEqual([
+      { id: 'hello-widget', enabled: true },
+      { id: 'hello-widget', enabled: false },
+      { id: 'hello-widget', enabled: true },
+    ]);
   });
   it('isEnabled and enabledIds read the registry, including state from before boot', async () => {
     const registry = createMemoryPluginRegistry();

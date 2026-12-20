@@ -26,7 +26,7 @@ export const fonts = [
 export type FontId = typeof fonts[number]['id'];
 export type ImportedTheme = Omit<JiniImportedTheme, 'base'> & { base: BuiltInThemeId };
 export type AppearanceSettings = Omit<JiniSettings, 'font'> & { font: FontId };
-export type AppearanceState = AppearanceSettings & Pick<JiniState, 'themes'> & { imported: ImportedTheme[] };
+export type AppearanceState = AppearanceSettings & Pick<JiniState, 'themes'> & { imported: ImportedTheme[]; themeFontBytes?: number };
 
 /** The default design system is set in one place: themeConfig.defaultTheme in src/themes/config.ts. */
 export const defaultTheme: BuiltInThemeId = themeConfig.defaultTheme;

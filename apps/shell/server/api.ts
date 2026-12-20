@@ -235,12 +235,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { scheduler } = providerHost;
 
   /** Admit a local CLI selection against the actual disposable profile. */
-  function admitLocalExecution(config: ExecutionConfig, { requireModel = true } = {}) {
-    const { agentId, modelByAgentId, reasoningByAgentId } = config.localCli;
+  function admitLocalExecution(config: ExecutionConfig) {
+    const { agentId } = config.localCli;
     if (!agentId) return;
     try {
-      assertEngineSelectionAdmitted({ agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] },
-        { profile: dataDir, requireModel });
+      assertEngineSelectionAdmitted({ agentId }, { profile: dataDir });
       const issue = engineUnsupportedReason(getAgentDef({ id: agentId }));
       if (issue) throw new BadRequest(issue);
     } catch (error) { throw new BadRequest((error as Error).message); }
@@ -1128,7 +1127,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const nextConfig = executionSelection(next);
           // A picker save is a draft and may carry the inventory default, but
           // the profile admission is checked before anything persists.
-          admitLocalExecution(nextConfig, { requireModel: false });
+          admitLocalExecution(nextConfig);
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
           if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,

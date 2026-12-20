@@ -5,7 +5,7 @@
  */
 import {
   checkThemePackage as checkJiniPackage, composeThemeCss as composeJiniCss, effectiveTokens as jiniEffectiveTokens, exportPackage as exportJiniPackage,
-  previewFromCss as jiniPreviewFromCss,
+  maxPackageTotalFontBytes, previewFromCss as jiniPreviewFromCss,
   type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeFont,
   type ThemePackageUpload as JiniThemePackageUpload,
 } from '@jini-ai/theming';
@@ -16,6 +16,8 @@ export { maxManifestBytes, maxPackageFonts, maxPackageFontBytes, maxPackageTotal
 /** The browser sends base64 font bytes keyed by their manifest path. */
 export type ThemePackageUpload = Required<JiniThemePackageUpload>;
 
+export const defaultThemeFontBytes = maxPackageTotalFontBytes;
+export const themeFontLimitMessage = (limit: number) => `Font files can add up to ${Math.round(limit / 1000)} KB in total.`;
 const hex = /^#[0-9a-f]{6}$/i;
 const swatchKeys = ['bg', 'surface', 'text', 'accent', 'border'] as const;
 const familyName = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$/;
@@ -107,9 +109,11 @@ export function isWoff2(bytes: Uint8Array): boolean {
  * theme.css plus a dark block and the required tokens, and every listed font present and real WOFF2.
  * `files` holds font bytes keyed by the manifest's path, such as fonts/brand.woff2.
  */
-export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }):
+export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }, fontBytes = defaultThemeFontBytes):
   { ok: true; value: CheckedPackage } | { ok: false; error: string } {
-  const checked = checkJiniPackage({ manifest, css, files }, themeCssOptions);
+  const checked = checkJiniPackage({ manifest, css, files }, {
+    ...themeCssOptions, packageLimits: { ...themeCssOptions.packageLimits, maxPackageTotalFontBytes: fontBytes },
+  });
   if (!checked.ok) return checked;
   const validated = validateThemeCss(checked.value.css);
   if (!validated.ok) return { ok: false, error: 'theme.css: ' + validated.error };
