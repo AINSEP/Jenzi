@@ -25,13 +25,15 @@ describe('plugins controller (all React state lives in hooks.ts)', () => {
     await controller.install('/plugins/hello');
     expect(controller.getSnapshot().plugins).toEqual([expect.objectContaining({ id: 'hello-widget', enabled: true })]);
     await controller.toggle('hello-widget');
+    expect(controller.getSnapshot().plugins[0]?.enabled).toBe(false);
+    await controller.toggle('hello-widget');
     expect(controller.getSnapshot().plugins[0]?.enabled).toBe(true);
     await controller.remove('hello-widget');
     expect(controller.getSnapshot().error).toBe('Turn it off first');
     await controller.toggle('hello-widget');
     await controller.remove('hello-widget');
     expect(controller.getSnapshot()).toMatchObject({ plugins: [], error: null });
-    expect(calls).toEqual(['install:/plugins/hello', 'enable:hello-widget', 'remove:hello-widget', 'disable:hello-widget', 'remove:hello-widget']);
+    expect(calls).toEqual(['install:/plugins/hello', 'disable:hello-widget', 'enable:hello-widget', 'remove:hello-widget', 'disable:hello-widget', 'remove:hello-widget']);
   });
   it('surfaces an install error and clears it on the next success', async () => {
     const { client } = fakeClient();

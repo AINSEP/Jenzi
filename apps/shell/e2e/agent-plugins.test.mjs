@@ -47,7 +47,6 @@ test('the in-app agent reads an owner-installed plugin skill only while enabled'
   await app.call('agent_plugins.install', { zipBase64: (await pluginArchive(id, { reference: true })).toString('base64') });
   const tab = await app.page('/agent-plugins', navigation);
   const row = tab.getByRole('listitem', { name: 'Zip Demo', exact: true });
-  await row.getByRole('switch', { checked: false }).click();
   await row.getByRole('switch', { checked: true }).waitFor();
 
   const toolId = 'agent_plugins.read_skill';

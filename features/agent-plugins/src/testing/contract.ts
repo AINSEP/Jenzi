@@ -53,9 +53,11 @@ export function runAgentPluginsContract({ describe, it, expect }: Runner, label:
       await service.installZip(await zipOf(pluginFiles('demo-plugin')));
       const row = (await service.list()).find(item => item.pluginId === 'demo-plugin')!;
       expect(row.origin).toBe('operator-installed');
-      expect(row.enabled).toBe(false);
+      expect(row.enabled).toBe(true);
       expect(row.version).toBe('1.0.0');
       expect(row.skills.map(skill => skill.name)).toEqual(['demo-plugin']);
+      await service.setEnabled('demo-plugin', false);
+      expect((await service.list()).find(item => item.pluginId === 'demo-plugin')!.enabled).toBe(false);
       await service.setEnabled('demo-plugin', true);
       expect((await service.list()).find(item => item.pluginId === 'demo-plugin')!.enabled).toBe(true);
       expect(await code(service.uninstall('demo-plugin'))).toBe('AGENT_PLUGIN_ENABLED');
