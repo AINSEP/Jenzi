@@ -6,7 +6,15 @@ import { isProjectModule, type WorkspaceSource } from '../src/shared/contracts.t
 import type { AgentToolScope } from './project-tools.ts';
 
 export const localServerCapability = {
-  description: 'Manage this open app’s temporary stateful HTTP server. Start with a self-contained server/worker.ts exporting default { async fetch(request) { return Response.json(...) } }. No imports, Node, secrets or outgoing network. GET/POST text or JSON up to 64 KiB. Use the returned URL as a private capability. Loopback by default. Request lan only when the owner wants other devices to join. It requires a separate approval card. Use status, or stop with the current sessionId.',
+  description:
+    'Start, inspect, or stop the open app\'s temporary stateful local HTTP server.\n' +
+    'Use when: running a self-contained server/*.ts or server/*.js fetch handler (GET/POST text or JSON up to 64 KiB) for the open app, checking its status/URL, or stopping it.\n' +
+    'Don\'t use when: needing a persistent per-app SQLite data store and Admin UI — use workspace.backend_enable, workspace.backend_status, or workspace.backend_stop instead; saving the handler source code — use workspace.write_files first.\n' +
+    'Arguments: action (required: "start", "status", or "stop"); entry (for "start": saved path matching server/*.ts or server/*.js exporting default { async fetch(request) { ... } } with no imports, Node APIs, secrets, or outbound network); access (optional for "start": "loopback" default or "lan" — request "lan" only when the owner wants other devices on their private LAN to join); sessionId (for "stop": active session ID from start/status).\n' +
+    'Returns: Server session status including its private capability URL and sessionId when running.\n' +
+    'Side effects: "start" compiles the entry in memory and opens a temporary HTTP listener (requesting an owner confirmation card when access is "lan"); "stop" closes the listener; "status" is read-only. Does not edit source files.\n' +
+    'Fails when: entry is missing/not under server/ or has imports/compile errors, access is invalid or "lan" has no private local network or no active app chat for approval, owner denies or interrupts LAN approval, or the app/network changes during approval (ToolInputError).\n' +
+    'Keywords: local server, app api server, mock backend. Example requests: "Start my app\'s temporary local HTTP worker"; "Share my app\'s local server on my home network".',
   risk: 'write', properties: {
     action: { type: 'string', enum: ['start', 'status', 'stop'] }, entry: { type: 'string' },
     access: { type: 'string', enum: ['loopback', 'lan'] }, sessionId: { type: 'string' },

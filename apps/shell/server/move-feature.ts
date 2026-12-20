@@ -8,7 +8,15 @@ import { appFacesFiles, corePorts } from './starter.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
 export const moveFeatureCapability = {
-  description: 'Extract a feature from the current app into a new React app with shared core/ and optional phone face. The source stays unchanged and this chat stays bound to it. Use workspace.read with includeRevision:true for id and revision. Map each exact editable from path to a new path, optionally supplying adapted content. Keep at least one selected file unchanged. Include shared logic in core/, web/src/App.jsx and optionally mobile/src/App.tsx. Each entry must use the same core module. Returns the new id and faces. Re-read on stale revision. No globs or metadata.',
+  description:
+    'Extract a self-contained feature from the current app into a brand-new React app (with shared core/ and optional phone face).\n' +
+    'Use when: spinning off a feature from the open app into its own standalone app while keeping the original app intact.\n' +
+    'Don\'t use when: creating a new app from scratch — use apps.create instead; adding a web or mobile face to the existing app — use apps.add_face instead; editing files in the current app — use workspace.write_files instead.\n' +
+    'Arguments: id (required current app ID from workspace.read with includeRevision: true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of 2–25 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, or mobile/src/, keeping at least one selected file unchanged, including web/src/App.jsx, optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.jsx).\n' +
+    'Returns: { id, name, faces, sourceUnchanged: true, guidance } for the newly created app. Offer a link to it with apps.open.\n' +
+    'Side effects: Creates and initializes a new app directory; leaves the original app completely unchanged and keeps this chat bound to the original app.\n' +
+    'Fails when: name is blank, id or revision does not match the current snapshot or changes during extraction, a creation already started this turn, or selected files violate count/size/path/unchanged-copy/core-import/default-export/unused-file checks (ToolInputError / BadRequest).\n' +
+    'Keywords: extract feature, split app, spin off feature. Example requests: "Pull the timer feature out into its own new app"; "Move this calculator module into a separate app without changing the current one".',
   risk: 'write',
   properties: {
     id: { type: 'string' }, name: { type: 'string' },
