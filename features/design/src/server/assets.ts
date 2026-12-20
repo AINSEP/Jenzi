@@ -14,8 +14,11 @@ export type BodyStream = Readable;
 type BodyFailure = Extract<ByteBodyResult, { ok: false }>;
 
 export class DesignUploadRefused extends Error {
-  constructor(readonly failure: BodyFailure, message: string) {
+  readonly failure: BodyFailure;
+
+  constructor(failure: BodyFailure, message: string) {
     super(message);
+    this.failure = failure;
   }
 }
 
