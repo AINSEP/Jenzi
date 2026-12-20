@@ -172,8 +172,8 @@ importers:
         specifier: 0.7.33
         version: 0.7.33(kysely@0.29.9)(react@19.3.0)
       '@jini-ai/provider-plugins':
-        specifier: 0.7.31
-        version: 0.7.31(@jini-ai/core@0.7.33)(@jini-ai/protocol@0.7.33)
+        specifier: 0.7.33
+        version: 0.7.33(@jini-ai/core@0.7.33)(@jini-ai/protocol@0.7.33)
       '@jini-ai/registry':
         specifier: 0.7.33
         version: 0.7.33
@@ -1824,10 +1824,10 @@ packages:
   '@jini-ai/protocol@0.7.33':
     resolution: {integrity: sha512-gSR5Nv+8Ky42I/zxTNC45qNUKZO5JL2kOmlRaKLw+KNMS+eDvJYxd6w3CmQl5e8AvD/R0Q0bDP+WJWsUpaWi3g==}
 
-  '@jini-ai/provider-plugins@0.7.31':
-    resolution: {integrity: sha512-0xJKzBT3JSkhXOCvxt5UqV6g4hbFqy57LBu/ipdKjEpzFfkudh9sxCifOdwRpEDQbjr+YcokZ/TUFwmLj2DLGg==}
+  '@jini-ai/provider-plugins@0.7.33':
+    resolution: {integrity: sha512-BLg2bR7CVGYzvWiaMEUDXro9rKuewthfAdHys2rBw5IL1a/o5P0h6hELGXnDHTl74du1dJ2egYtUdWkPro3+jw==}
     peerDependencies:
-      '@jini-ai/core': ^0.7.29
+      '@jini-ai/core': ^0.7.33
       '@jini-ai/protocol': 0.7.33
 
   '@jini-ai/registry@0.7.33':
@@ -6161,7 +6161,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@jini-ai/provider-plugins@0.7.31(@jini-ai/core@0.7.33)(@jini-ai/protocol@0.7.33)':
+  '@jini-ai/provider-plugins@0.7.33(@jini-ai/core@0.7.33)(@jini-ai/protocol@0.7.33)':
     dependencies:
       '@jini-ai/core': 0.7.33
       '@jini-ai/protocol': 0.7.33
