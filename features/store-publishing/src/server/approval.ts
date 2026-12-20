@@ -23,7 +23,7 @@ export type Card = { title: string; description: string; binding: { planId: stri
 
 /** Only the card crosses the UI boundary. The corresponding single-use claim stays in the host closure. */
 export function prepare(plan: Plan, now = Date.now) {
-  const claim = prepareDisplayClaim({ plan, ttlMs: 90_000, equals: isDeepStrictEqual }, { newId: randomUUID, now });
+  const claim = prepareDisplayClaim<Plan>({ plan, ttlMs: 90_000, equals: isDeepStrictEqual }, { newId: randomUUID, now });
   const { effect, build, state, target } = plan;
   const card: Card = {
     title: effects[effect] + '?',
