@@ -14,17 +14,17 @@
     "react-dom": "19.3.0"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.36",
-    "@jini-ai/agent-runtime": "0.7.36",
-    "@jini-ai/chat": "0.7.36",
-    "@jini-ai/core": "0.7.36",
-    "@jini-ai/daemon": "0.7.36",
-    "@jini-ai/db": "0.7.36",
-    "@jini-ai/mcp": "0.7.36",
-    "@jini-ai/node-adapters": "0.7.36",
-    "@jini-ai/platform": "0.7.36",
-    "@jini-ai/registry": "0.7.36",
-    "@jini-ai/ui": "0.7.36",
-    "@jini-ai/ui-kit": "0.7.36"
+    "@jini-ai/admin": "0.7.37",
+    "@jini-ai/agent-runtime": "0.7.37",
+    "@jini-ai/chat": "0.7.37",
+    "@jini-ai/core": "0.7.37",
+    "@jini-ai/daemon": "0.7.37",
+    "@jini-ai/db": "0.7.37",
+    "@jini-ai/mcp": "0.7.37",
+    "@jini-ai/node-adapters": "0.7.37",
+    "@jini-ai/platform": "0.7.37",
+    "@jini-ai/registry": "0.7.37",
+    "@jini-ai/ui": "0.7.37",
+    "@jini-ai/ui-kit": "0.7.37"
   }
 }
