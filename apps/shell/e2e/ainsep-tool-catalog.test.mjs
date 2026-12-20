@@ -48,7 +48,8 @@ test('a 300-tool MCP catalog reaches the assistant whole, and the allow-list fil
     assert.deepEqual(discovered.map(row => row.id).sort(), tools.map(tool => 'ainsep.' + tool.name).sort());
     for (const [index, tool] of tools.entries()) {
       const row = discovered.find(candidate => candidate.id === 'ainsep.' + tool.name);
-      assert.equal(row.description, `AINSEP ${tool.name}. ${tool.description}`, tool.name + ' description changed');
+      assert.equal(row.description.split('\n', 1)[0], `AINSEP ${tool.name}. ${tool.description}`, tool.name + ' companion description changed');
+      assert.match(row.description, /\nUse when: .*\nDon't use when: .*\nArguments: .*\nReturns: .*\nSide effects: .*\nFails when: .*\nKeywords: .*$/);
       if (index % 25 === 0) assert.ok(row.description.length > 2_000, tool.name + ' long description was truncated');
     }
 

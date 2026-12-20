@@ -17,7 +17,8 @@ const screenshot = (page, name) => out && page.screenshot({ path: join(out, name
 const scratch = await mkdtemp(join(tmpdir(), 'jenzi-dock-e2e-'));
 const chosen = join(scratch, 'Chosen folder');
 const launches = join(scratch, 'launches.jsonl');
-const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
+// The launcher appends rows while tests poll, so only parse lines that already end in a newline.
+const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).split('\n').slice(0, -1).filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
 const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';

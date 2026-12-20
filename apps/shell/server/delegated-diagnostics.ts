@@ -7,10 +7,15 @@ const logs = serverLogsAgentToolCatalog[0]!;
 const reference = { type: 'string', description: 'The complete ERR reference printed by a failed action.' };
 export const incidentTool = {
   ...logs,
-  description: 'Read redacted incidents. Search by contains (text) or a complete reference (also called errorReference). ' +
-    'Set level for minimum severity (debug, info, warn, error), sinceIso for an ISO-8601 date-time, and limit for the newest matching entries. ' +
-    'If capturing is false, an empty result does not establish that there were no incidents. ' +
-    'In app chat only the active app is visible. Lobby chat can read the whole installation. Read-only.',
+  description:
+    'Read redacted server and app incident log entries, filtered by severity, time, text, or ERR reference.\n' +
+    'Use when: investigating an ERR-... incident reference printed by a failed action, or checking recent local server/app warnings and errors.\n' +
+    'Don\'t use when: checking only whether incident capture is active — use observability.status instead; reading browser Preview console/runtime logs — use workspace.web_logs instead; reading Expo Metro/phone logs — use workspace.phone_logs instead; listing recent chat replies — use chat.run_history instead.\n' +
+    'Arguments: level (optional minimum severity: "debug", "info", "warn", or "error"); sinceIso (optional ISO-8601 date-time lower bound); limit (optional max number of newest matching entries); contains (optional literal text filter); reference or errorReference (optional complete ERR-... reference; do not combine with a different contains value).\n' +
+    'Returns: { capturing, entries } scoped to the active app in app chat or the whole installation in main chat. If capturing is false, an empty entries list does not prove there were no incidents.\n' +
+    'Side effects: None; read-only.\n' +
+    'Fails when: reference/errorReference is not a valid complete ERR ID or conflicts with contains (ToolInputError).\n' +
+    'Keywords: incident logs, error reference, server errors. Example requests: "Look up error ERR-1a2b-3c4d for me"; "Show the latest error logs for this app".',
   inputExample: { level: 'error', limit: 20 },
   inputSchema: { ...logs.inputSchema, properties: { ...logs.inputSchema.properties, reference, errorReference: reference } },
 };
