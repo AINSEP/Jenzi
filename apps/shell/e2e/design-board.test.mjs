@@ -11,7 +11,6 @@ test('the configured tool-call budget accepts a full-size Canvas screen', async 
   const html = '<!--' + 'x'.repeat(999_993) + '-->';
   const screen = await call('design.screen.add', { id, boardId, title: 'Large screen', frame: 'phone', html });
   assert.equal(screen.html, html);
-
 });
 
 test('board layout and partial screen updates persist', { timeout: 230_000 }, async t => {

@@ -49,23 +49,24 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       const hostRoutes: DaemonRouteHost = { ...base,
         jsonBodyMaxBytes: toolCallJsonMaxBytes ?? base.jsonBodyMaxBytes,
         reportInternalError(input, options) {
-        const { report } = input;
-        const request = active.getStore();
-        if (!request || !('runId' in report) || report.runId !== request.runId ||
-          !('source' in report) || report.source !== 'delegated-tool-execute') return base.reportInternalError(input, options);
-        const status = 'status' in report ? report.status : undefined;
-        if (status === 'cancelled' && report.error === 'cancelled' && request.scope.ownerStopped?.()) {
-          return { code: 'CONFLICT', message: 'The owner stopped this reply.' };
-        }
-        const tool = 'toolId' in report && typeof report.toolId === 'string' && knownTools?.has(report.toolId)
-          ? report.toolId : input.logSource;
-        const app = request.scope.workspace;
-        const logSource = status === 'timed-out' ? tool + ' (timeout)' : status === 'cancelled' ? tool + ' (cancelled)' : tool;
-        return withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
-          () => base.reportInternalError({ ...input, logSource }, options));
-      } };
+          const { report } = input;
+          const request = active.getStore();
+          if (!request || !('runId' in report) || report.runId !== request.runId ||
+            !('source' in report) || report.source !== 'delegated-tool-execute') return base.reportInternalError(input, options);
+          const status = 'status' in report ? report.status : undefined;
+          if (status === 'cancelled' && report.error === 'cancelled' && request.scope.ownerStopped?.()) {
+            return { code: 'CONFLICT', message: 'The owner stopped this reply.' };
+          }
+          const tool = 'toolId' in report && typeof report.toolId === 'string' && knownTools?.has(report.toolId)
+            ? report.toolId : input.logSource;
+          const app = request.scope.workspace;
+          const logSource = status === 'timed-out' ? tool + ' (timeout)' : status === 'cancelled' ? tool + ' (cancelled)' : tool;
+          return withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
+            () => base.reportInternalError({ ...input, logSource }, options));
+        },
+      };
       // list_agents describes registration only. A roster read must never probe a CLI.
-      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
+      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: base, deps: {
         listAgents: () => AGENT_DEFS.filter(({ id }) => id !== opencodeEngineId || opencodeAdmitted)
           .map(({ id, name }) => ({ id, name })),
       } }));
