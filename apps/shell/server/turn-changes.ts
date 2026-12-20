@@ -5,8 +5,8 @@ import { join, relative, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeFileAtomicAsync } from '@jini-ai/platform/fs';
+import { planTurnUndo } from '@jini-ai/vibecoding/core';
 import { changedFiles, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
-import { reverseChanges } from '../src/shared/reverse-changes.ts';
 
 type Change = WorkspaceTurn['changes'][number];
 type Receipt = Pick<Change, 'after' | 'unverified'>;
@@ -282,6 +282,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     return { ...source, changes, ...untracked };
   }
 
+  // jini-first: glue — adapt the persisted Jenzi journal, bind owner approval and save through workspace CAS.
   async function undo(id: string, turnId: string, signal: AbortSignal, read: () => Promise<WorkspaceSource>,
     apply: (source: WorkspaceSource, patch: Files) => Promise<WorkspaceSnapshot>,
     approve?: (paths: string[]) => boolean): Promise<WorkspaceUndo> {
@@ -292,17 +293,22 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       if (!record) throw new ToolInputError({ message: 'This AI turn is not available to undo.' });
       if (record.untrackedNativeEdit) throw new ToolInputError({ message: untrackedMessage });
       const source = await read();
-      const inverse = reverseChanges(record.changes, source.files);
-      const conflicts = [...new Set([...inverse.conflicts, ...record.changes.filter(change => change.interleaved).map(change => change.path)])].sort();
-      if (conflicts.length) return { conflicts, needsDelete: [] };
-      const confirmationRequired = record.changes.filter(change => change.unverified).map(change => change.path).sort();
-      if (confirmationRequired.length && !approve?.(confirmationRequired)) {
-        return { conflicts, needsDelete: [], confirmationRequired };
+      const receipt = { turnId, changes: record.changes.map(({ path, ...change }) => ({ id: path, ...change })) };
+      const current = new Map(receipt.changes.map(({ id }) =>
+        [id, Object.hasOwn(source.files, id) ? source.files[id] : null] as const));
+      let plan = planTurnUndo({ receipt, current });
+      if (plan.status === 'confirm') {
+        const paths = [...plan.paths].sort();
+        if (!approve?.(paths)) return { conflicts: [], needsDelete: [], confirmationRequired: paths };
+        plan = planTurnUndo({ receipt, current, approvedUnverifiedPaths: paths });
       }
-      const workspace = Object.keys(inverse.patch).length ? await apply(source, inverse.patch) : undefined;
+      if (plan.status === 'blocked') return { conflicts: [...new Set(plan.conflicts)].sort(), needsDelete: [] };
+      if (plan.status === 'confirm') return { conflicts: [], needsDelete: [], confirmationRequired: [...plan.paths].sort() };
+      const patch = Object.fromEntries(plan.writes.map(({ path, after }) => [path, after]));
+      const workspace = plan.writes.length ? await apply(source, patch) : undefined;
       record.undone = true;
       await persist(id, turns);
-      return { conflicts, needsDelete: inverse.needsDelete, workspace };
+      return { conflicts: [], needsDelete: [...plan.needsDelete], workspace };
     });
   }
   function deletionFacts(id: string, turnId: string | undefined, paths: string[]) {
