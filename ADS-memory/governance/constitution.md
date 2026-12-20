@@ -68,7 +68,7 @@ Copy this file to `ADS-memory/governance/constitution.md`. Fill in each article 
 
 ## Article VI — [PRINCIPLE NAME]
 <!-- Example: Security-by-Default -->
-<!-- Example: Fail-Closed-on-Irreversible — see skills/coding-foundations/SKILL.md, Core Rule 5. -->
+Plugins and tools are unrestricted by product policy, and features default on. Use approval cards for spend, post, send and delete. Ask for consent before tracking. Keep secrets private and preserve owner-route authentication, child-process credential isolation, path containment, SSRF protection and redaction.
 
 [Principle statement]
 
