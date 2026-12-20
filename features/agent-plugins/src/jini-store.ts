@@ -71,7 +71,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   }
 
   async function recordInstalled(pluginId: string) {
-    await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: false, actor: 'owner' }, { origin: 'operator-installed' });
+    await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: true, actor: 'owner' }, { origin: 'operator-installed' });
   }
 
   const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });

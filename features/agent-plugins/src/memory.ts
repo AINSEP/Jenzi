@@ -64,10 +64,10 @@ export async function createMemoryAgentPluginStore({ bundled = [] }: { bundled?:
           ...(link ? { providerPlugin: link } : {}) };
       });
     },
-    installFolder: async path => add(await walk(path), 'operator-installed', false),
+    installFolder: async path => add(await walk(path), 'operator-installed', true),
     async installZip(bytes, validated) {
       const files = validated ? await readZip(validated) : await withValidatedZip(bytes, readZip);
-      await add(files, 'operator-installed', false);
+      await add(files, 'operator-installed', true);
     },
     async setEnabled(pluginId, enabled) {
       const item = installed.get(pluginId);

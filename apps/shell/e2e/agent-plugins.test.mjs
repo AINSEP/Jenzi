@@ -384,7 +384,7 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   const id = 'zip-demo';
   const bytes = await pluginArchive(id);
   const rows = await app.call('agent_plugins.install', { zipBase64: bytes.toString('base64') });
-  assert.equal(rows.find(row => row.id === id)?.enabled, false);
+  assert.equal(rows.find(row => row.id === id)?.enabled, true);
   assert.equal((await app.call('agent_plugins.enable', { id })).enabled, true);
   const refusal = await app.request('agent_plugins.uninstall', { id });
   assert.equal((await refusal.json()).code, 'AGENT_PLUGIN_ENABLED');
@@ -462,11 +462,11 @@ test('the lobby agent installs and toggles a local skills-only plugin through th
   const { results } = await app.turn(steps);
   const [installed, enabled, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   const row = installed.find(plugin => plugin.id === id);
-  assert.equal(row.enabled, false);
+  assert.equal(row.enabled, true);
   assert.deepEqual(row.skills, [id]);
-  assert.deepEqual(enabled, { ...row, enabled: true });
-  assert.deepEqual(disabled, row);
-  assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), row);
+  assert.deepEqual(enabled, row);
+  assert.deepEqual(disabled, { ...row, enabled: false });
+  assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
 });
 

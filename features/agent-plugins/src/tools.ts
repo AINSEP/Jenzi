@@ -19,7 +19,7 @@ export const agentPluginCapabilities = {
     risk: 'read', required: ['id'], inputExample: { id: 'ui-ux-design' }, properties: { id: pluginId,
       skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.' },
       file: { type: 'string', description: 'A supporting text file relative to the skill folder. Omit to read SKILL.md.' } } },
-  'agent_plugins.install': { description: 'Install an Agent plugin from a folder or a .zip file on this computer. Pass its path. It is checked against the Agent Plugins Specification first and installed switched off.',
+  'agent_plugins.install': { description: 'Install an Agent plugin from a folder or a .zip file on this computer. Pass its path. It is checked against the Agent Plugins Specification first and installed enabled by default.',
     risk: 'write', properties: { path: { type: 'string' }, zipBase64: { type: 'string', description: 'The .zip contents, base64. Used by the Add button; prefer path.' } } },
   'agent_plugins.enable': { description: 'Turn an Agent plugin on. A plugin tied to a regular plugin cannot be switched here: use the Plugins page.',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
