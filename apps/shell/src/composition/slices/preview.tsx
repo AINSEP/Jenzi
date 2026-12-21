@@ -55,7 +55,7 @@ export const previewHost: PreviewHost = {
     return reply.body!;
   },
   requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
-  startCloudBuild: (id, signal, acknowledged) => invoke('expo.dev_build', { id, acknowledged }, signal),
+  startCloudBuild: (id, signal, target, acknowledged) => invoke('expo.dev_build', { id, acknowledged, ...target }, signal),
   cloudBuildUsage: (id, signal) => invoke('expo.dev_build_usage', { id }, signal),
   cloudBuildStatus: (id, signal) => invoke('expo.dev_build_status', { id }, signal),
   answerExpoApproval: (id, token, decision, signal) => invoke('workspace.expo_answer', { id, token, decision }, signal),

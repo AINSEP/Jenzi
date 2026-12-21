@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildProfiles } from '../src/expo-readiness.ts';
 import { createEasBuilds, EasBuildInputError, type EasRunner } from '../src/server/eas-build.ts';
 
 const token = 'expo-token-SECRET-1234567890';
@@ -232,5 +233,40 @@ describe('Expo cloud development build', () => {
     const status = await flow.status({ id: 'a1', signal });
     expect(status).toMatchObject({ started: true, buildId: 'b-1', status: 'FINISHED', url: 'https://expo.dev/accounts/octo/projects/demo/builds/b-1', installUrl: 'https://expo.dev/artifacts/eas/x.apk' });
     expect(calls.at(-1)!.args).toEqual(['build:view', 'b-1', '--json']);
+  });
+
+  const ios = { ...mobile, 'mobile/app.json': JSON.stringify({ expo: { ...app.expo, ios: { bundleIdentifier: 'com.example.demo' }, extra: { eas: { projectId: 'p' } } } }) };
+  const targets = (['android', 'ios'] as const).flatMap(platform =>
+    (['development', 'preview', 'production'] as const).map(profile => ({ platform, profile })));
+
+  it.each(targets)('builds $platform with the $profile profile and writes only that profile', async ({ platform, profile }) => {
+    const result = await builds(fake()).start({ id: 'a1', files: ios, signal, platform, profile });
+    expect(result).toMatchObject({ platform, profile });
+    expect(calls.at(-1)!.args).toEqual(['build', '--platform', platform, '--profile', profile, '--non-interactive', '--no-wait', '--json']);
+    expect(JSON.parse(calls.at(-1)!.easJson ?? '{}')).toEqual({ build: { [profile]: buildProfiles[profile] } });
+  });
+
+  it('needs expo-dev-client only for a development build, and a bundle identifier for iOS', async () => {
+    const plain = { ...ios, 'mobile/package.json': JSON.stringify({ dependencies: { expo: '1' } }) };
+    await expect(builds(fake()).start({ id: 'a1', files: plain, signal, profile: 'preview' })).resolves.toMatchObject({ profile: 'preview' });
+    calls.length = 0;
+    await expect(builds(fake()).start({ id: 'a2', files: mobile, signal, platform: 'ios' })).rejects.toThrow('expo.ios.bundleIdentifier');
+    await expect(builds(fake()).start({ id: 'a2', files: ios, signal, platform: 'windows' })).rejects.toThrow(EasBuildInputError);
+    expect(calls).toEqual([]);
+  });
+
+  // eas-cli's own wording when --non-interactive has nothing to sign with.
+  it.each([
+    { platform: 'ios', profile: 'production', stderr: 'Failed to set up credentials.\nCredentials are not set up. Run this command again in interactive mode.' },
+    { platform: 'ios', profile: 'preview', stderr: "You're in non-interactive mode. EAS CLI couldn't find any credentials suitable for internal distribution. Run this command again in interactive mode." },
+    { platform: 'android', profile: 'production', stderr: 'Generating a new Keystore is not supported in --non-interactive mode' },
+  ])('turns missing $platform $profile signing into a next step, and allows a retry', async ({ platform, profile, stderr }) => {
+    const flow = builds(fake(() => ({ ok: false, stderr })));
+    const error = await flow.start({ id: 'a1', files: ios, signal, platform, profile }).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(EasBuildInputError);
+    expect((error as Error).message).toContain(`eas credentials --platform ${platform}`);
+    expect((error as Error).message).toContain('Never give Jenzi your Apple password');
+    // Signing is set up before any upload, so no build is left unaccounted for.
+    expect(await flow.review('a1')).toEqual({ used: 0 });
   });
 });

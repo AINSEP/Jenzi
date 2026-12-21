@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
-import { buildProfiles, expoReadiness } from '../expo-readiness.ts';
+import { buildProfiles, buildTarget, buildTargetChoices, expoReadiness, type BuildTarget } from '../expo-readiness.ts';
 import { easHistory, EasBuildInputError, type EasBuildStarted } from './eas-history.ts';
 
 export { EasBuildInputError, type EasBuildStarted };
@@ -19,6 +19,18 @@ const expoUrl = /^https:\/\/expo\.dev\//;
 const timeoutMs = 150_000;
 const terminalStatuses = new Set(['FINISHED', 'ERRORED', 'CANCELED']);
 const unknownBuild = 'The previous build has no receipt. Check expo.dev for a running build, then confirm in the Expo page before trying again.';
+
+class EasSigningError extends EasBuildInputError {}
+// eas-cli 14.2.0 wording for "--non-interactive has nothing to sign with". Each is raised before any upload.
+const noSigning = new RegExp(['Credentials are not set up', 'credentials suitable for internal distribution',
+  'Provisioning profile is not configured correctly', 'authentication with an ASC API key is required',
+  'API Keys cannot be set up in --non-interactive', 'new Keystore (?:is not supported|cannot be created)',
+  'Failed to set up credentials'].join('|'), 'i');
+const signingStep = ({ platform, profile }: BuildTarget) =>
+  `Expo has no ${platform === 'ios' ? 'Apple signing credentials' : 'Android signing key'} for this ${profile} build, and Jenzi cannot create them. ` +
+  `Set them up once yourself: on expo.dev open this project’s Credentials page, or run “eas credentials --platform ${platform}” in a terminal in the mobile app folder. ` +
+  (platform === 'ios' ? 'Apple requires a paid Apple Developer account. ' : '') +
+  'Then start the build again. Never give Jenzi your Apple password, here or in chat.';
 
 /** The real CLI. EAS reads the token from EXPO_TOKEN, so it never appears in an argument. */
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {
@@ -39,7 +51,7 @@ function json(raw: string): unknown {
 }
 
 /**
- * Starts EAS cloud development builds for an app's mobile face. A temporary copy of the saved source is staged,
+ * Starts EAS cloud builds for an app's mobile face. A temporary copy of the saved source is staged,
  * so nothing is written back to the app, and only the Expo token from Secrets reaches EAS, as EXPO_TOKEN.
  */
 export function createEasBuilds({ dataDir, openToken, run = runEas }: {
@@ -62,8 +74,8 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   };
 
   /** EAS prints its own error text. The token is removed from anything shown, and only the tail is kept. */
-  async function succeed(token: string, args: readonly string[], options: { cwd: string; signal: AbortSignal; stage?: string }, what: string) {
-    const { signal, cwd, stage } = options;
+  async function succeed(token: string, args: readonly string[], options: { cwd: string; signal: AbortSignal; stage?: string; signing?: BuildTarget }, what: string) {
+    const { signal, cwd, stage, signing } = options;
     signal.throwIfAborted();
     // Run EAS from the mobile manifest but archive the shared root containing core/ too.
     const env = { ...environment(token), ...(stage ? { EAS_PROJECT_ROOT: stage } : {}) };
@@ -72,13 +84,17 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     if (result.missing) throw new EasBuildInputError(missingCli);
     if (!result.ok) {
       const detail = (result.stderr || result.stdout).split(token).join('[token]').trim().slice(-400);
+      if (signing && noSigning.test(result.stderr + result.stdout)) {
+        throw new EasSigningError(`${signingStep(signing)}${detail ? ' Expo said: ' + detail : ''}`);
+      }
       throw new EasBuildInputError(`${what}${detail ? ' ' + detail : ''}`);
     }
     return result.stdout;
   }
 
   /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
-  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>> };
+  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
+    platform?: unknown; profile?: unknown };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
     return exclusive(input.id, async () => {
@@ -95,15 +111,19 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     });
   }
 
-  async function submit({ id, files, signal, acknowledged, packages = {} }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
+    const target = buildTarget(wanted);
+    if (!target) throw new EasBuildInputError(buildTargetChoices);
+    const { platform, profile } = target;
+    const appIdField = platform === 'ios' ? 'expo.ios.bundleIdentifier' : 'expo.android.package';
     // An empty planning workspace has no manifest yet, and adding another face requires saved source.
     if (Object.keys(files).length === 0) {
-      throw new EasBuildInputError('Save the mobile app in the workspace first. Then set expo.android.package in mobile/app.json before starting a build.');
+      throw new EasBuildInputError('Save the mobile app in the workspace first. Then set ' + appIdField + ' in mobile/app.json before starting a build.');
     }
     const readiness = expoReadiness(files, packages);
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
-    if (!readiness.androidPackage) throw new EasBuildInputError(`Set expo.android.package in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
-    if (!readiness.development) throw new EasBuildInputError('Add expo-dev-client to the mobile app’s package.json dependencies, save it, then start the build. A development build needs it.');
+    if (platform === 'ios' ? !readiness.iosBundleIdentifier : !readiness.androidPackage) throw new EasBuildInputError(`Set ${appIdField} in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
+    if (profile === 'development' && !readiness.development) throw new EasBuildInputError('Add expo-dev-client to the mobile app’s package.json dependencies, save it, then start the build. A development build needs it.');
     const token = await tokenOrRefuse(id);
     const prefix = readiness.root === 'project root' ? '' : readiness.root;
     const saved = (await read())[id] ?? {};
@@ -122,9 +142,9 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
         await writeFile(join(stage, path), content);
       }
       const cwd = prefix ? join(stage, prefix.slice(0, -1)) : stage;
-      // The owner's eas.json is never opened. Only when there is none does the staged copy get a minimal development profile.
+      // The owner's eas.json is never opened. Only when there is none does the staged copy get a minimal file with the chosen profile.
       if (!Object.hasOwn(files, prefix + 'eas.json')) {
-        await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { development: buildProfiles.development } }, null, 2));
+        await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { [profile]: buildProfiles[profile] } }, null, 2));
       }
       if (Object.keys(packages).length) {
         const manifestPath = join(cwd, 'package.json');
@@ -153,14 +173,20 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       // Upload can succeed even if the CLI times out or this shell exits before saving the
       // receipt. Only a matching owner acknowledgement may replace an unresolved launch.
       await save(id, { pending: randomUUID() });
-      const out = await succeed(token, ['build', '--platform', 'android', '--profile', 'development', '--non-interactive', '--no-wait', '--json'],
-        { cwd, signal, stage }, 'Expo could not start the build.');
+      // The Android development build reports EAS errors unchanged.
+      const signing = platform === 'android' && profile === 'development' ? undefined : target;
+      const out = await succeed(token, ['build', '--platform', platform, '--profile', profile, '--non-interactive', '--no-wait', '--json'],
+        { cwd, signal, stage, signing }, 'Expo could not start the build.').catch(async (error: unknown) => {
+        // Signing is resolved before the upload, so no unknown build needs an owner check.
+        if (error instanceof EasSigningError) await save(id, { pending: undefined });
+        throw error;
+      });
       const parsed = json(out);
       const first = Array.isArray(parsed) ? parsed[0] : parsed;
       const buildId = object(first) ? text(first.id, 100) : undefined;
       const url = object(first) ? buildLink(first) : undefined;
       if (!object(first) || !buildId || !url) throw new EasBuildInputError('Expo did not report a build. Open expo.dev to check whether it started.');
-      const started: EasBuildStarted = { buildId, url, startedAt: new Date().toISOString(), platform: 'android', profile: 'development' };
+      const started: EasBuildStarted = { buildId, url, startedAt: new Date().toISOString(), ...target };
       await save(id, { last: started });
       return started;
     } finally { await rm(stage, { recursive: true, force: true }); }

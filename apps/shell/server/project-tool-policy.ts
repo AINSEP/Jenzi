@@ -5,6 +5,7 @@ import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } fr
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
+import { buildName, buildTarget, buildTargetChoices, platformNames } from '@jenzi/preview/server';
 import { FacesManifestError, summaryFaces } from '../src/shared/contracts.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -155,9 +156,11 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
         details: [{ label: 'Action', value: action }] };
     }
     if (tool === 'expo.dev_build') {
+      const target = buildTarget(object(args));
+      if (!target) throw new ToolInputError({ message: buildTargetChoices });
       return { title: 'Start an Expo cloud build?',
         description: 'Expo builds this app’s mobile face in the cloud with your Expo access token. It uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.',
-        details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' },
+        details: [{ label: 'Platform', value: platformNames[target.platform] }, { label: 'Build', value: buildName(target) },
           { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }

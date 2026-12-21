@@ -1,6 +1,6 @@
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, Dialog, Switch } from '@jini-ai/ui-kit/react';
-import { buildProfiles, type ExpoProfile } from '../expo-readiness.ts';
+import { Button, Dialog, Select, Switch } from '@jini-ai/ui-kit/react';
+import { buildName, buildProfiles, platformNames, profileNames, type ExpoPlatform, type ExpoProfile } from '../expo-readiness.ts';
 import { useExpoChecks, useProfileReview } from './expo-readiness.hooks';
 import { ExpoDownloadApproval } from './expo-approval';
 import type { PreviewApp, PreviewHost } from './host.ts';
@@ -120,23 +120,30 @@ function AppChecks({ app, host, section, draft }: ExpoProps & { section: string 
 
 const profiles = JSON.stringify({ build: buildProfiles }, null, 2);
 
-/** One button starts the Expo cloud development build with the Expo token saved on the Secrets page. */
+/** One button starts the chosen Expo cloud build with the Expo token saved on the Secrets page. */
 function CloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
-  const { build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel, start, refresh } = useCloudBuild({ app, host });
+  const { target, setTarget, build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel, start, refresh } = useCloudBuild({ app, host });
   return <div className="expo-cloud-build">
     <h3>Start a cloud build</h3>
-    <p>Expo builds an Android development app in the cloud using the Expo access token saved on the Secrets page. No terminal needed.</p>
+    <p>Expo builds your phone app in the cloud using the Expo access token saved on the Secrets page. iPhone and store builds also need signing credentials set up in your Expo account.</p>
+    <Select label="Platform" value={target.platform} disabled={busy}
+      options={Object.entries(platformNames).map(([value, label]) => ({ value, label }))}
+      onValueChange={({ value }) => setTarget({ ...target, platform: value as ExpoPlatform })} />
+    <Select label="Build type" value={target.profile} disabled={busy}
+      options={Object.entries(profileNames).map(([value, label]) => ({ value, label }))}
+      onValueChange={({ value }) => setTarget({ ...target, profile: value as ExpoProfile })} />
     <div className="jini-page-actions">
       <Button variant="primary" onPress={() => void ask()} disabled={busy}>Start cloud build</Button>
       {build && <Button variant="secondary" onPress={() => void refresh()} disabled={busy}>Check status</Button>}
     </div>
     {error && <p role="alert">{error}</p>}
-    {build && <p role="status">{`Build ${build.status ?? 'started'}. `}
+    {build && <p role="status">{`${platformNames[build.platform ?? 'android']} build ${build.status ?? 'started'}. `}
       <a className="text-link" href={build.url} target="_blank" rel="noopener noreferrer">Open the build on Expo</a>
-      {build.installUrl && <> · <a className="text-link" href={build.installUrl} target="_blank" rel="noopener noreferrer">Install on your phone</a></>}
+      {build.installUrl && <> · <a className="text-link" href={build.installUrl} target="_blank" rel="noopener noreferrer">{build.profile === 'production' ? 'Download the build file' : 'Install on your phone'}</a></>}
     </p>}
     <Dialog open={usage !== undefined} title="Start an Expo cloud build?" closeLabel="Cancel" onClose={cancel}>
-      <p>Expo will build the Android development app for {app.name} in the cloud.</p>
+      <p>Expo will build {app.name} in the cloud.</p>
+      <p>Platform: {platformNames[target.platform]}. Build: {buildName(target)}.</p>
       {suggestTests && <p>Want tests before you build? (unit, integration, e2e)</p>}
       <p>Builds used this month · {usage?.used} in this Jenzi profile (UTC). Other devices and tools are excluded.</p>
       <p>This uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.</p>

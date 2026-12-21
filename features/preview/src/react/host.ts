@@ -1,3 +1,4 @@
+import type { BuildTarget } from '../expo-readiness.ts';
 import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: PreviewPlatform; faces?: { web: boolean; mobile: boolean }; facesError?: string };
@@ -14,8 +15,8 @@ export type DesktopPreview = {
   onClosed: (callback: (appId: string) => void) => () => void;
 };
 
-/** An Expo cloud development build that was started for an app. */
-export type CloudBuild = { buildId: string; url: string; startedAt: string; status?: string; installUrl?: string };
+/** An Expo cloud build that was started for an app. */
+export type CloudBuild = { buildId: string; url: string; startedAt: string; status?: string; installUrl?: string } & Partial<BuildTarget>;
 
 export type PreviewHost = {
   subscribeChanges: (id: string, viewId: string, onChange: () => void) => () => void;
@@ -39,7 +40,7 @@ export type PreviewHost = {
   androidPhone: (input: AndroidPhoneInput, signal: AbortSignal) => Promise<AndroidPhoneResult>;
   stopPhone: (id: string, sessionId: string, signal: AbortSignal) => Promise<unknown>;
   requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string; update?: boolean }>;
-  startCloudBuild: (id: string, signal: AbortSignal, acknowledged?: string) => Promise<CloudBuild>;
+  startCloudBuild: (id: string, signal: AbortSignal, target: BuildTarget, acknowledged?: string) => Promise<CloudBuild>;
   cloudBuildUsage: (id: string, signal: AbortSignal) => Promise<{ used: number; pending?: string; hasTests: boolean }>;
   cloudBuildStatus: (id: string, signal: AbortSignal) => Promise<{ started: false } | (CloudBuild & { started: true })>;
   answerExpoApproval: (id: string, token: string, decision: 'download' | 'cancel', signal: AbortSignal) => Promise<unknown>;

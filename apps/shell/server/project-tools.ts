@@ -379,6 +379,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         // Expo receipt. The delegated handler always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
         return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged,
+          platform: input.platform, profile: input.profile,
           packages: await dependencyPins(join(apps.location(id), 'deps')) });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
@@ -764,6 +765,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'expo.dev_build') {
       return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
+        platform: object(args).platform, profile: object(args).profile,
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
