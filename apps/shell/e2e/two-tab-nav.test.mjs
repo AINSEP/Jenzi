@@ -225,9 +225,7 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   ];
   for (const [label, id] of sections) {
     const row = sectionRow(panel, label);
-    assert.equal(await row.getAttribute('data-soon'), 'Soon');
-    assert.equal(await panel.getByRole('link', { name: label, exact: true }).count(), 1,
-      `The Soon badge must leave the ${label} link's accessible name unchanged`);
+    assert.equal(await row.getAttribute('data-soon'), null, label + ' works for a React app, so it has no Soon tag');
     await row.click();
     await tab.waitForURL(url + '/app-admin?app=' + apps.react.slug + '&section=' + id);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
@@ -243,6 +241,11 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   await main.getByRole('heading', { name: 'App settings', exact: true }).waitFor(visible);
   await main.getByText('Being built', { exact: true }).waitFor(visible);
   assert.equal(await sectionRow(panel, 'App settings').getAttribute('aria-current'), 'page');
+  for (const [label] of sections) {
+    assert.equal(await sectionRow(panel, label).getAttribute('data-soon'), 'Soon');
+    assert.equal(await panel.getByRole('link', { name: label, exact: true }).count(), 1,
+      `The Soon badge must leave the ${label} link's accessible name unchanged`);
+  }
 });
 
 test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows Soon', { timeout: 120_000 }, async t => {

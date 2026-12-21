@@ -6,8 +6,17 @@ const app = (platform: AppSummary['platform']) => ({ id: 'a1', name: 'Chore Boar
 const adminRows = (summary: AppSummary) => appSections(summary, '/workspace', new URLSearchParams())
   .filter(section => section.admin).map(({ label, soon }) => [label, soon]);
 
-it.each(['react', 'expo', 'linked'] as const)('marks every app admin row Soon for a %s app', platform => {
-  expect(adminRows(app(platform))).toEqual([['People', true], ['Content', true], ['Database', true], ['App settings', true]]);
+const rowsMarked = (soon: boolean) => ['People', 'Content', 'Database', 'App settings'].map(label => [label, soon]);
+
+it.each([
+  ['React', app('react')],
+  ['Web and Mobile', { ...app('expo'), faces: { web: true, mobile: true } }],
+] as const)('leaves the working app admin rows untagged for a %s app', (_kind, summary) => {
+  expect(adminRows(summary)).toEqual(rowsMarked(false));
+});
+
+it.each(['vue', 'linked', 'expo'] as const)('marks every app admin row Soon for a %s app', platform => {
+  expect(adminRows(app(platform))).toEqual(rowsMarked(true));
 });
 
 it('keeps the non-admin rows free of the Soon tag', () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { appByRoute, appDisplayName } from '../../../composition/app-catalog';
-import { appKind, appKindLabels, platformFaces, type AppSummary } from '../../shared/contracts';
+import { appKind, appKindLabels, hasReactWeb, platformFaces, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
 import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, shippingPath, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
@@ -37,12 +37,12 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
     sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(ref, section, localAdmin), icon,
-      active: adminSection === section, admin: true, soon: true });
+      active: adminSection === section, admin: true, soon: !hasReactWeb(app) });
   }
   return sections;
 }
 
-/** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. None is ready, so every row is Soon. */
+/** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. These work for apps with a React web side; others show Soon. */
 const adminRows: readonly (readonly [AppAdminSection, string, string])[] = [
   ['people', 'People', 'team-line'], ['content', 'Content', 'article-line'],
   ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'settings-3-line'],
