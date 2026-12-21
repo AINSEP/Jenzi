@@ -1,5 +1,5 @@
 import { ShippingConnections, SourceDownload, type ShippingConnectionsPort } from '@jenzi/shipping/react';
-import { invoke } from '../../shared/api';
+import { invoke, toolActionNotice } from '../../shared/api';
 import { usePublishedUrls, useSourcePushReceipt } from './shipping.hooks';
 
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort } from '@jenzi/shipping/react';
@@ -28,7 +28,7 @@ export function PublishingDestinations({ id, web }: { id: string; web: boolean }
       id, credentialId, providerId: connection?.providerId, repository: connection?.repository,
     }),
   };
-  return <ShippingConnections web={web} port={connectionPort} receipt={receipt} pagesReceipt={pagesReceipt}
+  return <ShippingConnections describeFailure={toolActionNotice} web={web} port={connectionPort} receipt={receipt} pagesReceipt={pagesReceipt}
     cloudflare={{ connection: signal => invoke('shipping.cloudflare_connection', { id }, signal),
       save: input => invoke('shipping.cloudflare_save', { id, ...input }) }} />;
 }

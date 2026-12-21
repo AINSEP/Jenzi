@@ -7,8 +7,7 @@ test('an enabled plugin runs in the Jini sandbox and only declared actions work'
   const tab = await app.page('/plugins', { waitUntil: 'commit' });
   await tab.getByRole('navigation', { name: 'Jenzi navigation' }).waitFor();
   const installed = await app.call('plugins.install', { path: app.folder });
-  assert.equal(installed.enabled, false);
-  await app.call('plugins.enable', { id: 'probe-widget' });
+  assert.equal(installed.enabled, true);
   await tab.reload({ waitUntil: 'commit' });
   try { await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).click({ timeout: 12_000 }); }
   catch (error) {

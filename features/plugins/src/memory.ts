@@ -18,7 +18,7 @@ export function createMemoryPluginRegistry(options: { readonly now?: () => Date 
     async install(pkg) {
       const { manifest, files } = validatePackage(pkg);
       if (plugins.has(manifest.id)) throw new PluginError('conflict', `A plugin with id '${manifest.id}' is already installed.`);
-      const record: InstalledPlugin = { ...manifest, enabled: false, installedAt: now().toISOString() };
+      const record: InstalledPlugin = { ...manifest, enabled: true, installedAt: now().toISOString() };
       plugins.set(manifest.id, { record, files });
       return record;
     },
@@ -28,7 +28,7 @@ export function createMemoryPluginRegistry(options: { readonly now?: () => Date 
       return entry.record;
     },
     async remove(id) {
-      if (need(id).record.enabled) throw new PluginError('enabled', `Turn '${id}' off before removing it.`);
+      need(id);
       plugins.delete(id);
     },
     async readFile(id, path) { return plugins.get(id)?.files[path]; },

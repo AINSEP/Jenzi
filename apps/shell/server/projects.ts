@@ -564,7 +564,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
-          turns.committed(id, previous, source, turnId);
+          turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);
           if (!next.web && present.web) preview.evict(id);
@@ -624,7 +624,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         } finally { committing.delete(id); }
       }));
       // Undoing a source turn must not separately undo the dependency metadata.
-      if (saved) turns.committed(id, files, saved);
+      if (saved) turns.committed(id, { files, generation: revision.generation }, saved);
       changed = pinned.some(pin => !pin.shared);
       if (changed) {
         preview.invalidate(id);

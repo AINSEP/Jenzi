@@ -10,7 +10,6 @@ import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { agentListRoute, type DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { opencodeEngineId } from '../src/shared/contracts.ts';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
@@ -33,11 +32,11 @@ type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3
   trace?: { tracker: OperationTracker }; ownerStopped?: () => boolean;
   workspace?: { id: string; snapshot: { revision: { revisionId: string } } };
 };
-type BridgeOptions = { opencodeAdmitted?: boolean; knownTools?: ReadonlySet<string> };
+type BridgeOptions = { knownTools?: ReadonlySet<string>; toolCallJsonMaxBytes?: number };
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
 export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
-  { reporter, ingress, sqlite, withApp }: ShellObservability, { opencodeAdmitted = false, knownTools }: BridgeOptions = {}): AssistantBridgeAppPort {
+  { reporter, ingress, sqlite, withApp }: ShellObservability, { knownTools, toolCallJsonMaxBytes }: BridgeOptions = {}): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
@@ -46,31 +45,40 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       // authenticated request's scope available to the route's error adapter.
       const active = new AsyncLocalStorage<{ runId: string; scope: BridgeScope }>();
       const base = routeHost(() => boundPort, reporter);
-      const hostRoutes: DaemonRouteHost = { ...base, reportInternalError(input, options) {
-        const { report } = input;
-        const request = active.getStore();
-        if (!request || !('runId' in report) || report.runId !== request.runId ||
-          !('source' in report) || report.source !== 'delegated-tool-execute') return base.reportInternalError(input, options);
-        const status = 'status' in report ? report.status : undefined;
-        if (status === 'cancelled' && report.error === 'cancelled' && request.scope.ownerStopped?.()) {
-          return { code: 'CONFLICT', message: 'The owner stopped this reply.' };
-        }
-        const tool = 'toolId' in report && typeof report.toolId === 'string' && knownTools?.has(report.toolId)
-          ? report.toolId : input.logSource;
-        const app = request.scope.workspace;
-        const logSource = status === 'timed-out' ? tool + ' (timeout)' : status === 'cancelled' ? tool + ' (cancelled)' : tool;
-        return withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
-          () => base.reportInternalError({ ...input, logSource }, options));
-      } };
+      const hostRoutes: DaemonRouteHost = { ...base,
+        jsonBodyMaxBytes: toolCallJsonMaxBytes ?? base.jsonBodyMaxBytes,
+        reportInternalError(input, options) {
+          const { report } = input;
+          const request = active.getStore();
+          if (!request || !('runId' in report) || report.runId !== request.runId ||
+            !('source' in report) || report.source !== 'delegated-tool-execute') return base.reportInternalError(input, options);
+          const status = 'status' in report ? report.status : undefined;
+          if (status === 'cancelled' && report.error === 'cancelled' && request.scope.ownerStopped?.()) {
+            return { code: 'CONFLICT', message: 'The owner stopped this reply.' };
+          }
+          const tool = 'toolId' in report && typeof report.toolId === 'string' && knownTools?.has(report.toolId)
+            ? report.toolId : input.logSource;
+          const app = request.scope.workspace;
+          const logSource = status === 'timed-out' ? tool + ' (timeout)' : status === 'cancelled' ? tool + ' (cancelled)' : tool;
+          return withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
+            () => base.reportInternalError({ ...input, logSource }, options));
+        },
+      };
       // list_agents describes registration only. A roster read must never probe a CLI.
-      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
-        listAgents: () => AGENT_DEFS.filter(({ id }) => id !== opencodeEngineId || opencodeAdmitted)
-          .map(({ id, name }) => ({ id, name })),
+      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: base, deps: {
+        listAgents: () => AGENT_DEFS.map(({ id, name }) => ({ id, name })),
       } }));
       return {
         routeHost: hostRoutes,
         mount: ({ routes }) => {
-          for (const route of routes) dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
+          for (const route of routes) {
+            // Jini also constructs describe-batch with the bridge host. Keep its original budget.
+            if (route.method === 'POST' && route.path === '/api/tools/describe-batch') {
+              dispatcher.server.route({ ...route, maxBodyBytes: base.jsonBodyMaxBytes });
+            } else {
+              dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
+            }
+          }
         },
         async listen({ host }) {
           const { stop } = await portPlan.bind('agent bridge', { async start(port) {

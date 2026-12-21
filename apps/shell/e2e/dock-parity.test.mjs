@@ -17,7 +17,8 @@ const screenshot = (page, name) => out && page.screenshot({ path: join(out, name
 const scratch = await mkdtemp(join(tmpdir(), 'jenzi-dock-e2e-'));
 const chosen = join(scratch, 'Chosen folder');
 const launches = join(scratch, 'launches.jsonl');
-const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
+// The launcher appends rows while tests poll, so only parse lines that already end in a newline.
+const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).split('\n').slice(0, -1).filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
 const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
@@ -279,7 +280,7 @@ test('a reloaded workspace uses the owner’s latest engine without changing its
   };
   const a = await workspace(t, { name: 'Engine A', sharedContext, setupPage });
   const b = await workspace(t, { name: 'Engine B', sharedContext, setupPage });
-  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose agent' });
   async function choose(page, name) {
     await picker(page).click();
     await page.getByRole('radio', { name }).click();
@@ -330,7 +331,7 @@ test('a reloaded workspace dock shows the owner’s saved local CLI engine', { t
   const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage });
   const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage });
   await Promise.all([ready.get(a.page), ready.get(b.page)]);
-  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose agent' });
   await picker(a.page).click();
   await visible(a.page.getByRole('radio', { name: /Claude Code/, checked: true }));
   const saveB = executionSettings(b.page, 'codex');

@@ -317,6 +317,54 @@ async function openMemory(page) {
   return dialog(page);
 }
 
+async function memoryStopFailure(t) {
+  const fixture = await actionFixture(t, options);
+  const { id } = await fixture.call('apps.create', { name: phoneTitle, platform: 'react' });
+  const page = await browserTab(fixture, '/workspace?app=' + id);
+  const preview = { ...snapshot.groups[0], appId: id, canStop: true };
+  await page.context().addInitScript(reading => {
+    window.jenziMemory = {
+      async getSnapshot() { return reading; },
+      stopPhonePreview() {
+        return new Promise((_, reject) => {
+          window.finishMemoryStop = code => reject(Object.assign(new Error('Fixture stop failed.'), { code }));
+        });
+      },
+    };
+  }, { ...snapshot, groups: [...snapshot.groups, preview] });
+  await page.reload();
+  const modal = await openMemory(page);
+  const stop = modal.getByRole('row').filter({ hasText: phoneTitle }).getByRole('button', { name: 'Stop', exact: true });
+  await stop.click(uiTimeout);
+  await page.waitForFunction(() => typeof window.finishMemoryStop === 'function', null, uiTimeout);
+  return { page, modal, stop,
+    close: () => modal.getByRole('button', { name: 'Close', exact: true }).click(uiTimeout),
+    fail: code => page.evaluate(code => window.finishMemoryStop(code), code) };
+}
+
+test('Memory shows a targeted stop error only until dismissal', { timeout: 45_000 }, async t => {
+  const { page, modal, close, fail } = await memoryStopFailure(t);
+  const alert = modal.getByRole('alert');
+  await fail('PREVIEW_STOP_FAILED');
+  await alert.waitFor(uiTimeout);
+  const message = await alert.innerText();
+  await close();
+  await openMemory(page);
+  assert.deepEqual({ message, reopenedAlerts: await alert.count() }, {
+    message: 'Jenzi could not stop Phone preview fixture. Try again. (PREVIEW_STOP_FAILED)',
+    reopenedAlerts: 0,
+  });
+});
+
+test('Memory ignores stop errors from an earlier dialog', { timeout: 45_000 }, async t => {
+  const { page, modal, close, stop, fail } = await memoryStopFailure(t);
+  await close();
+  await openMemory(page);
+  await fail();
+  await stop.waitFor(uiTimeout);
+  assert.equal(await modal.getByRole('alert').count(), 0);
+});
+
 test('desktop renders Memory by Settings', { timeout: 75_000 }, async t => {
   const { page } = await memoryDesktop(t);
   await chip(page).filter({ hasText: '~0.7 GB' }).waitFor(uiTimeout);

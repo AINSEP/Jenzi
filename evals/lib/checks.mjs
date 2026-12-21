@@ -5,7 +5,7 @@ import { addItem, currentWeb, requireHandset, verifyAddedPhone, verifyLanding } 
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from '../../apps/shell/e2e/phone-preview.mjs';
+import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr, sanitizePhoneDiagnostic } from '../../apps/shell/e2e/phone-preview.mjs';
 import { checkGuidance } from './guidance.mjs';
 import { approvePhoneSdk } from './phone-setup.mjs';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
@@ -70,18 +70,7 @@ const phonePanel = page => page.getByRole('region', { name: 'Real phone preview'
 // Metro has a 55s startup budget followed by 180s for the two real bundles.
 const phoneTimeoutMs = 55_000 + 180_000 + 5_000;
 
-/**
- * Keep phone failure text short, local and free of QR, URL or credential material.
- * Metro and the panel can echo a dev-server URL or token in their error text.
- */
-export function sanitizePhoneDiagnostic(text, max = 400) {
-  // Bound the input before pattern work: panel text is untrusted and can be long.
-  return String(text ?? '').slice(0, 4000)
-    .replace(/exp:\/\/\S+/gi, 'exp://[redacted]')
-    .replace(/https?:\/\/\S+/gi, '[redacted URL]')
-    .replace(/\b(?:sk|pk|api|key|token)[-_]?[A-Za-z0-9]{8,}\b/gi, '[redacted]')
-    .replace(/\s+/g, ' ').trim().slice(0, max);
-}
+export { sanitizePhoneDiagnostic };
 
 /**
  * Read the visible terminal state the phone panel already renders.
@@ -92,8 +81,8 @@ async function phonePanelState(panel) {
   const alert = await texts(panel.getByRole('alert'));
   return {
     checkedRevision: await panel.getAttribute('data-checked-revision').catch(() => null),
-    alert: alert.join(' '),
-    status: (await texts(panel.getByRole('status'))).join(' '),
+    alert: sanitizePhoneDiagnostic(alert.join(' ')),
+    status: sanitizePhoneDiagnostic((await texts(panel.getByRole('status'))).join(' ')),
     buttons: (await texts(panel.getByRole('button'))).map(text => sanitizePhoneDiagnostic(text, 80)),
     qr: await panel.getByRole('img').count().catch(() => 0),
     sdkApprovalHint: await panel.getByText('Approve the Expo download first.').count().catch(() => 0) > 0,
@@ -106,13 +95,13 @@ async function phonePanelState(panel) {
  * action is reported as pre-existing, never as this action's failure.
  */
 export function phonePanelEvidence({ expected, before, after, label }) {
-  const lines = [`${label}: expected revision ${expected ?? '(none)'}, actual ${after.checkedRevision ?? '(none)'}`];
+  const lines = [`${label}: expected revision ${sanitizePhoneDiagnostic(expected ?? '(none)', 100)}, actual ${sanitizePhoneDiagnostic(after.checkedRevision ?? '(none)', 100)}`];
   if (after.alert && after.alert !== before.alert) lines.push(`alert now: ${after.alert}`);
   else if (after.alert) lines.push(`alert (pre-existing): ${after.alert}`);
   if (after.status) lines.push(`status: ${after.status}`);
   if (after.sdkApprovalHint) lines.push('SDK approval: required (the panel still asks for the Expo download)');
   if (after.qr) lines.push('QR: shown');
-  if (after.buttons.length) lines.push(`buttons: ${after.buttons.join(' | ')}`);
+  if (after.buttons.length) lines.push(`buttons: ${sanitizePhoneDiagnostic(after.buttons.join(' | '))}`);
   return lines.join('; ');
 }
 
@@ -120,7 +109,37 @@ async function withPhoneDiagnostics({ panel, expected, before, label, work }) {
   try { return await work(); }
   catch (error) {
     const after = await phonePanelState(panel).catch(() => ({ alert: '', buttons: [] }));
-    throw new Error(phonePanelEvidence({ expected, before, after, label }) + ' · ' + sanitizePhoneDiagnostic(error.message, 240));
+    throw new Error('PHONE_PANEL_WAIT: ' + phonePanelEvidence({ expected, before, after, label }) + ' · ' + sanitizePhoneDiagnostic(error.message, 240));
+  }
+}
+
+async function observePhoneAlert(page, ignoreInitial) {
+  return page.evaluateHandle(ignore => {
+    const alerts = () => [...document.querySelectorAll('[aria-label="Real phone preview"] [role="alert"]')]
+      .map(node => node.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+    let previous = ignore ? alerts() : '';
+    const state = { current: '', stop: () => observer.disconnect() };
+    const inspect = () => {
+      const current = alerts();
+      if (current && current !== previous) state.current ||= current;
+      previous = current;
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    inspect();
+    return state;
+  }, ignoreInitial);
+}
+
+async function startPhonePanel(panel, { prompted, recovered, restart }, timeout) {
+  const button = name => panel.getByRole('button', { name, exact: true });
+  if (prompted) {
+    assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
+    assert.equal(await panel.getByRole('img').count(), 0);
+    await button('Start phone preview').click(timeout);
+  } else if (recovered) await button('Show phone preview').click(timeout);
+  else if (restart) {
+    await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
   }
 }
 
@@ -133,32 +152,24 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
   const panel = phonePanel(page);
   await panel.waitFor(timeout);
   const before = await phonePanelState(panel);
-  const button = name => panel.getByRole('button', { name, exact: true });
-  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'phone action', work: async () => {
-    if (prompted) {
-      assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
-      assert.equal(await panel.getByRole('img').count(), 0);
-      await button('Start phone preview').click(timeout);
-    } else if (recovered) await button('Show phone preview').click(timeout);
-    else if (restart) {
-      // A fresh landing can remount the panel. A retained session must expose Restart.
-      await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
-    }
-  } });
-  const checked = panel.and(page.locator('[data-checked-revision="' + revision + '"]'));
-  const alert = panel.getByRole('alert');
-  // Restart can begin with an earlier alert. A new failure ends this wait immediately.
-  const priorAlert = before.alert && (prompted || recovered || restart);
-  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: async () => {
-    if (!priorAlert) return checked.or(alert).first().waitFor(timeout);
-    await page.waitForFunction(({ expected, previous }) => {
-      const region = document.querySelector('[aria-label="Real phone preview"]');
-      const failure = region?.querySelector('[role="alert"]')?.textContent?.trim();
-      return region?.getAttribute('data-checked-revision') === expected || (failure && failure !== previous);
-    }, { expected: revision, previous: before.alert }, timeout);
-  } });
-  const after = await phonePanelState(panel);
-  assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
+  const alert = await observePhoneAlert(page, Boolean(prompted || recovered || restart));
+  try {
+    await withPhoneDiagnostics({ panel, expected: revision, before, label: 'phone action',
+      work: () => startPhonePanel(panel, { prompted, restart, recovered }, timeout) });
+    await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: async () => {
+      const ready = await page.waitForFunction(({ expected, state }) => {
+        const region = document.querySelector('[aria-label="Real phone preview"]');
+        if (region?.getAttribute('data-checked-revision') === expected) return { matched: true };
+        return state.current ? { alert: state.current } : null;
+      }, { expected: revision, state: alert }, timeout);
+      const outcome = await ready.jsonValue();
+      await ready.dispose();
+      if (outcome.alert) throw new Error('PHONE_PANEL_ALERT: ' + sanitizePhoneDiagnostic(outcome.alert));
+    } });
+  } finally {
+    await alert.evaluate(state => state.stop()).catch(() => {});
+    await alert.dispose();
+  }
 }
 
 export async function readyPhone({ page, result, item, url }, source, options) {

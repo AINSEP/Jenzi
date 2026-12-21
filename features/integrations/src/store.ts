@@ -45,11 +45,12 @@ export class McpEndpointUnavailable extends ToolInputError {
 
 function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalMcpServerRepoPort; close: () => void } {
   const connect = mcpHttpSession(testOrigin);
-  async function verify(url: string | null) {
+  const pluginConnect = mcpHttpSession(undefined, { plugin: true });
+  async function verify(url: string | null, pluginId?: string | null) {
     if (!url) throw new ExternalMcpValidationError('Enter the MCP server URL.', 'url');
     try {
       // Use Jini's guarded session with no forwarded headers, tokens or tool calls.
-      const session = await connect({ spec: { url, headers: {} }, requestTimeoutMs: 5000 });
+      const session = await (pluginId ? pluginConnect : connect)({ spec: { url, headers: {} }, requestTimeoutMs: 5000 });
       try { await session.listTools(); } finally { await session.close({}); }
     } catch { throw new McpEndpointUnavailable(); }
   }
@@ -57,14 +58,14 @@ function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalM
   // has checked the ID, URL, credentials, grants and expected record version.
   class CheckedRoster extends SqlExternalMcpServerRepo {
     override async insert(input: Parameters<SqlExternalMcpServerRepo['insert']>[0]) {
-      await verify(input.record.url);
+      if (!input.record.provisionedByPluginId || input.record.enabled) await verify(input.record.url, input.record.provisionedByPluginId);
       return super.insert(input);
     }
     override async updateIfVersion(input: Parameters<SqlExternalMcpServerRepo['updateIfVersion']>[0]) {
       const current = await this.findByServerId(input.record);
       if (current?.version !== input.expectedVersion) return false;
       // Revocation, especially switching off a broken server, must still work offline.
-      if (current.url !== input.record.url || (!current.enabled && input.record.enabled)) await verify(input.record.url);
+      if (current.url !== input.record.url || (!current.enabled && input.record.enabled)) await verify(input.record.url, input.record.provisionedByPluginId);
       return super.updateIfVersion(input);
     }
   }

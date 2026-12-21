@@ -32,8 +32,8 @@ async function dockFixture(t, inventory) {
     return route.fallback();
   });
   const dock = page.getByRole('complementary', { name: 'Assistant' });
-  const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
-  const menu = page.getByRole('dialog', { name: 'Choose AI runtime' });
+  const picker = dock.getByRole('button', { name: 'Choose agent' });
+  const menu = page.getByRole('dialog', { name: 'Choose agent' });
   const endpoint = fixture.url + '/api/ai-providers/settings';
   const open = () => page.goto(fixture.url + '/agent-chat');
   return { page, picker, menu, dock, endpoint, open, launches };

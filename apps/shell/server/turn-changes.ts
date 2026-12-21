@@ -5,21 +5,23 @@ import { join, relative, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeFileAtomicAsync } from '@jini-ai/platform/fs';
+import { createNativeTurnCapture, planTurnUndo, type NativeEvidence, type TurnTreeRevision } from '@jini-ai/vibecoding/core';
 import { changedFiles, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
-import { reverseChanges } from '../src/shared/reverse-changes.ts';
 
 type Change = WorkspaceTurn['changes'][number];
-type Receipt = Pick<Change, 'after' | 'unverified'>;
 type Pending = { kind: 'shell' } | { kind: 'edit'; name: string; fields: Record<string, unknown>; paths: unknown[] };
 type NativeToolEvent =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; toolUseId: string; isError?: boolean };
 type ActiveTurn = {
-  turnId: string; at: string; last: Files; generation: number;
-  previewRepair?: true;
-  initial: Files; observed: Files; recorded: Map<string, Change>; foreign: Set<string>;
-  nativeWrites: Map<string, Receipt>; pendingShells: number; untrackedNativeEdit?: true;
+  turnId: string; at: string; previewRepair?: true;
+  capture: ReturnType<typeof createNativeTurnCapture>;
+  observed: Files;
+  pending: Map<string, Pending>;
 };
+
+const tree = ({ files, revision }: WorkspaceSource): TurnTreeRevision => ({ files, generation: revision.generation });
+const pendingShell = (turn: ActiveTurn) => [...turn.pending.values()].some(operation => operation.kind === 'shell');
 
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const untrackedMessage = "Can't undo: edited outside Jenzi's tracking";
@@ -78,18 +80,6 @@ function declaredEdit(edit: Extract<Pending, { kind: 'edit' }>, before: string |
   return text;
 }
 
-function noteReceipt(turn: ActiveTurn, path: string, after: string | null, unverified: boolean) {
-  turn.nativeWrites.set(path, { after, ...(unverified || turn.nativeWrites.get(path)?.unverified ? { unverified: true } : {}) });
-  if (after === null) delete turn.observed[path];
-  else turn.observed[path] = after;
-}
-
-function noteUnverifiedChanges(turn: ActiveTurn, files: Files) {
-  const changes = changedFiles(turn.observed, files);
-  for (const { path, after } of changes) noteReceipt(turn, path, after, true);
-  return changes.length;
-}
-
 export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
@@ -111,61 +101,35 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
 
   function begin(id: string, source: WorkspaceSource, cwd: string, listSource: () => string[],
     sourceLimit: (path: string) => number | undefined, previewRepair?: true) {
-    const turn: ActiveTurn = { turnId: randomUUID(), at: new Date().toISOString(), last: source.files,
-      previewRepair,
-      initial: source.files, observed: { ...source.files }, generation: source.revision.generation,
-      recorded: new Map(), foreign: new Set(), nativeWrites: new Map(), pendingShells: 0 };
+    const turnId = randomUUID();
+    const turn: ActiveTurn = { turnId, at: new Date().toISOString(), previewRepair,
+      capture: createNativeTurnCapture({ turnId, initial: tree(source) }), observed: { ...source.files }, pending: new Map() };
     let group = active.get(id);
     if (!group) active.set(id, group = new Set());
     group.add(turn);
-    const pending = new Map<string, Pending>();
-    function snapshotReceipt() {
-      // A completion-only adapter may emit tool_use after the command ran.
-      // Compare with the last source/receipt checkpoint, never claim authorship.
+    function snapshotEvidence(): NativeEvidence[] {
       const files: Files = {};
       let remaining = maxTreeBytes;
       try {
         for (const key of listSource()) {
           const limit = sourceLimit(key);
           const content = limit ? fileAtReceipt(cwd, key, Math.min(limit, remaining)) : undefined;
-          if (content === undefined) throw new Error('Incomplete shell source snapshot');
+          if (content === undefined) return [{ kind: 'untracked' }];
           remaining -= Buffer.byteLength(content);
           files[key] = content;
         }
       } catch {
-        turn.untrackedNativeEdit = true;
-        return;
+        return [{ kind: 'untracked' }];
       }
-      return noteUnverifiedChanges(turn, files);
+      return changedFiles(turn.observed, files).map(({ path, after }) => ({ kind: 'unverified', path, after }));
     }
-    return { turnId: turn.turnId, observeNativeTool(event: NativeToolEvent) {
-      if (event.type === 'tool_use') {
-        const operation = nativeOperation(event);
-        if (operation && !pending.has(event.id)) {
-          pending.set(event.id, operation);
-          if (operation.kind === 'shell') turn.pendingShells++;
-        }
-        return;
-      }
-      const edit = pending.get(event.toolUseId);
-      pending.delete(event.toolUseId);
-      if (!edit) return;
-      // A command that exits nonzero can still have changed source.
-      if (edit.kind === 'shell') {
-        turn.pendingShells--;
-        snapshotReceipt();
-        return;
-      }
-      if (event.isError !== false) return;
+    function namedEvidence(edit: Extract<Pending, { kind: 'edit' }>): NativeEvidence[] {
       if (!edit.paths.length) {
-        // Capture a pathless patch now so reconciliation can distinguish these unverified
-        // bytes from a later save. Malformed paths or no observed change remain untracked.
-        const malformed = edit.fields.paths !== undefined && !Array.isArray(edit.fields.paths);
-        if (malformed || !snapshotReceipt()) turn.untrackedNativeEdit = true;
-        return;
+        const evidence = Array.isArray(edit.fields.paths) || edit.fields.paths === undefined ? snapshotEvidence() : [];
+        return evidence.length ? evidence : [{ kind: 'untracked' }];
       }
       const root = resolve(cwd);
-      for (const rawPath of edit.paths) {
+      return edit.paths.map(rawPath => {
         const target = typeof rawPath === 'string' && rawPath ? resolve(root, rawPath) : root;
         const path = relative(root, target);
         const key = path.split(sep).join('/');
@@ -173,64 +137,37 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
         const limit = inside ? sourceLimit(key) : undefined;
         const content = limit ? fileAtReceipt(cwd, path, limit) : undefined;
         const expected = declaredEdit(edit, turn.observed[key]);
-        if (content === undefined || (expected !== undefined && expected !== content)) {
-          turn.nativeWrites.delete(key);
-          turn.untrackedNativeEdit = true;
-        } else {
-          noteReceipt(turn, key, content, expected === undefined);
-        }
+        if (content === undefined) return { kind: 'untracked' };
+        return { kind: expected === content ? 'verified' : 'unverified', path: key, after: content };
+      });
+    }
+    return { turnId, observeNativeTool(event: NativeToolEvent) {
+      if (!active.get(id)?.has(turn)) return;
+      if (event.type === 'tool_use') {
+        const operation = nativeOperation(event);
+        if (operation && !turn.pending.has(event.id)) turn.pending.set(event.id, operation);
+        return;
+      }
+      const operation = turn.pending.get(event.toolUseId);
+      turn.pending.delete(event.toolUseId);
+      if (!operation) return;
+      const evidence = operation.kind === 'shell' ? snapshotEvidence() : event.isError === false ? namedEvidence(operation) : [];
+      turn.capture.observe({ toolUseId: event.toolUseId, evidence });
+      for (const entry of evidence) {
+        if (entry.kind === 'untracked') continue;
+        if (entry.after === null) delete turn.observed[entry.path];
+        else turn.observed[entry.path] = entry.after;
       }
     } };
   }
 
-  function observe(turn: ActiveTurn, change: Change, attributed: boolean) {
-    if (!attributed) {
-      turn.foreign.add(change.path);
-      return;
-    }
-    const first = turn.recorded.get(change.path);
-    const unverified = change.unverified || first?.unverified;
-    turn.recorded.set(change.path, { ...change, ...(unverified ? {
-      unverified, before: turn.initial[change.path] ?? null,
-    } : { before: first ? first.before : change.before }) });
-  }
-
-  function reconcileDisk(turn: ActiveTurn, files: Files, canAttribute: boolean) {
-    // Verify the latest receipt against the disk at this transaction boundary.
-    // A receipt must never be reused to claim bytes from a later owner save.
-    if (!canAttribute && turn.nativeWrites.size) turn.untrackedNativeEdit = true;
-    for (const change of changedFiles(turn.last, files)) {
-      const reported = turn.nativeWrites.get(change.path);
-      observe(turn, { ...change, ...(reported?.unverified ? { unverified: true } : {}) },
-        canAttribute && reported !== undefined && reported.after === change.after);
-    }
-    for (const [path, { after, unverified }] of turn.nativeWrites) {
-      const before = Object.hasOwn(turn.last, path) ? turn.last[path] : null;
-      const current = Object.hasOwn(files, path) ? files[path] : null;
-      if (canAttribute && current !== after) {
-        // Keep the known AI intent, never the foreign bytes, and block every
-        // inverse if the reported write and the observed disk state disagree.
-        observe(turn, { path, before, after, ...(unverified ? { unverified } : {}) }, true);
-        turn.foreign.add(path);
-      }
-    }
-    turn.nativeWrites.clear();
-  }
-
-  function committed(id: string, before: Files, result: WorkspaceSource, actor?: string) {
+  function committed(id: string, before: TurnTreeRevision, result: WorkspaceSource, actor?: string) {
     const group = active.get(id);
     if (!group) return;
     for (const turn of group) {
-      // Reconcile native edits up to the transaction boundary, then attribute the
-      // saved batch only to its author. Other turns and the owner are foreign.
-      // An unfinished command can have changed files before this save. Capture
-      // those bytes separately so advancing the checkpoint doesn't lose them.
-      if (turn.pendingShells) noteUnverifiedChanges(turn, before);
-      reconcileDisk(turn, before, group.size === 1);
-      for (const change of result.changes) observe(turn, change, turn.turnId === actor);
-      turn.last = result.files;
+      turn.capture.committed({ before, source: tree(result), authorTurnId: actor,
+        canAttribute: group.size === 1, pendingShell: pendingShell(turn) });
       turn.observed = { ...result.files };
-      turn.generation = result.revision.generation;
     }
   }
 
@@ -238,50 +175,38 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     const group = active.get(id);
     const turn = [...(group ?? [])].find(item => item.turnId === turnId);
     if (!group || !turn) return;
+    const persistReceipt = async (receipt: ReturnType<typeof turn.capture.finish>) => {
+      const changes: Change[] = receipt.changes.map(({ id: path, ...change }) => ({ path, ...change }))
+        .filter(change => change.before !== change.after || change.interleaved);
+      const untracked = receipt.untrackedChanges ? { untrackedNativeEdit: true as const } : {};
+      if (changes.length || receipt.untrackedChanges) {
+        await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, previewRepair: turn.previewRepair, ...untracked }, ...await list(id)]));
+      }
+      return { changes, ...untracked };
+    };
     let source: WorkspaceSource;
-    let changes: Change[];
+    let receipt: ReturnType<typeof turn.capture.finish>;
     try {
       source = await read();
+      const revision = tree(source);
+      const canAttribute = group.size === 1;
       for (const running of group) {
-        if (source.revision.generation < running.generation) continue;
-        if (running.pendingShells) noteUnverifiedChanges(running, source.files);
-        reconcileDisk(running, source.files, group.size === 1);
-        running.last = source.files;
-        running.observed = { ...source.files };
-        running.generation = source.revision.generation;
+        if (running !== turn) running.capture.checkpoint({
+          source: revision, canAttribute, pendingShell: pendingShell(running),
+        });
       }
-      changes = [...turn.recorded.values()].sort((a, b) => a.path.localeCompare(b.path)).flatMap(change =>
-        turn.foreign.has(change.path) ? [{ ...change, interleaved: true as const }] :
-          change.before === change.after ? [] : [change]);
-      if (turn.untrackedNativeEdit) {
-        // An engine wrote files without a usable receipt (blind shell, path-less patch, oversize
-        // snapshot). Rebuild the revision from the real bytes: turn start versus turn end. They are
-        // unverified (no receipt vouches for authorship), so Undo asks first, and any path the owner
-        // or another turn also saved stays interleaved and conflicts instead of being clobbered.
-        const known = new Set(changes.map(change => change.path));
-        const actual = changedFiles(turn.initial, source.files).filter(change => !known.has(change.path)).map(change =>
-          ({ ...change, unverified: true as const, ...(turn.foreign.has(change.path) ? { interleaved: true as const } : {}) }));
-        if (actual.length) {
-          changes = [...changes, ...actual].sort((a, b) => a.path.localeCompare(b.path));
-          delete turn.untrackedNativeEdit;
-        }
-      }
+      receipt = turn.capture.finish({ source: revision, canAttribute, pendingShell: turn.pending.size > 0 });
     } catch (error) {
-      if (turn.untrackedNativeEdit || turn.nativeWrites.size || turn.pendingShells) {
-        await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes: [], untrackedNativeEdit: true }, ...await list(id)]));
-      }
+      await persistReceipt(turn.capture.finish({ source: undefined }));
       throw error;
     } finally {
       group.delete(turn);
       if (!group.size) active.delete(id);
     }
-    const untracked = turn.untrackedNativeEdit ? { untrackedNativeEdit: true as const } : {};
-    if (changes.length || turn.untrackedNativeEdit) {
-      await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, previewRepair: turn.previewRepair, ...untracked }, ...await list(id)]));
-    }
-    return { ...source, changes, ...untracked };
+    return { ...source, ...await persistReceipt(receipt) };
   }
 
+  // jini-first: glue — adapt the persisted Jenzi journal, bind owner approval and save through workspace CAS.
   async function undo(id: string, turnId: string, signal: AbortSignal, read: () => Promise<WorkspaceSource>,
     apply: (source: WorkspaceSource, patch: Files) => Promise<WorkspaceSnapshot>,
     approve?: (paths: string[]) => boolean): Promise<WorkspaceUndo> {
@@ -290,32 +215,34 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       const turns = await list(id);
       const record = turns.find(turn => turn.turnId === turnId && !turn.undone);
       if (!record) throw new ToolInputError({ message: 'This AI turn is not available to undo.' });
-      if (record.untrackedNativeEdit) throw new ToolInputError({ message: untrackedMessage });
       const source = await read();
-      const inverse = reverseChanges(record.changes, source.files);
-      const conflicts = [...new Set([...inverse.conflicts, ...record.changes.filter(change => change.interleaved).map(change => change.path)])].sort();
-      if (conflicts.length) return { conflicts, needsDelete: [] };
-      const confirmationRequired = record.changes.filter(change => change.unverified).map(change => change.path).sort();
-      if (confirmationRequired.length && !approve?.(confirmationRequired)) {
-        return { conflicts, needsDelete: [], confirmationRequired };
+      const receipt = { turnId, changes: record.changes.map(({ path, ...change }) => ({ id: path, ...change })),
+        ...(record.untrackedNativeEdit ? { untrackedChanges: true as const } : {}) };
+      const current = new Map(receipt.changes.map(({ id }) =>
+        [id, Object.hasOwn(source.files, id) ? source.files[id] : null] as const));
+      let plan = planTurnUndo({ receipt, current });
+      if (plan.status === 'confirm') {
+        const paths = [...plan.paths].sort();
+        if (!approve?.(paths)) return { conflicts: [], needsDelete: [], confirmationRequired: paths };
+        plan = planTurnUndo({ receipt, current, approvedUnverifiedPaths: paths });
       }
-      const workspace = Object.keys(inverse.patch).length ? await apply(source, inverse.patch) : undefined;
+      if (plan.status === 'blocked' && plan.untracked) throw new ToolInputError({ message: untrackedMessage });
+      if (plan.status === 'blocked') return { conflicts: [...new Set(plan.conflicts)].sort(), needsDelete: [] };
+      if (plan.status === 'confirm') return { conflicts: [], needsDelete: [], confirmationRequired: [...plan.paths].sort() };
+      const patch = Object.fromEntries(plan.writes.map(({ path, after }) => [path, after]));
+      const workspace = plan.writes.length ? await apply(source, patch) : undefined;
       record.undone = true;
       await persist(id, turns);
-      return { conflicts, needsDelete: inverse.needsDelete, workspace };
+      return { conflicts: [], needsDelete: [...plan.needsDelete], workspace };
     });
   }
   function deletionFacts(id: string, turnId: string | undefined, paths: string[]) {
     const turn = [...(active.get(id) ?? [])].find(item => item.turnId === turnId);
+    const preview = turn?.capture.preview();
     return {
-      // Undo restores the state before the turn. A file created and deleted
-      // in the same turn has no earlier contents to restore.
-      undoAvailable: !!turn && !turn.untrackedNativeEdit && !turn.pendingShells
-        && [...turn.recorded.keys(), ...paths].every(path => !turn.foreign.has(path)),
-      createdThisTurn: !!turn && paths.every(path => {
-        const change = turn.recorded.get(path);
-        return change?.before === null && change.after !== null && !change.unverified && !turn.foreign.has(path);
-      }),
+      undoAvailable: !!turn && !pendingShell(turn) && Boolean(preview?.undoAvailable),
+      createdThisTurn: Boolean(preview && paths.every(path => preview.createdPaths.includes(path) &&
+        preview.receipt.changes.some(change => change.id === path && !change.unverified && !change.interleaved))),
     };
   }
 

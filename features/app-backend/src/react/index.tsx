@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
-import { useI18n } from '@jini-ai/ui';
+import { KitErrorBoundary, useI18n } from '@jini-ai/ui';
 import { Login } from '@jini-ai/admin/screens/auth/Login';
 import { secretToggleLabels } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import type { AuthErrorNoticeProps, AuthSecretInputProps } from '@jini-ai/admin/screens/auth/auth-host-slots';
@@ -57,9 +57,9 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
     useAdminLocaleHook={() => locale} useLoginHook={({ onLogin }) => useOwnerLogin(request, onLogin)} loadCurrentUser={owner.me}
     SecretInput={PrivatePassword} ErrorNotice={ErrorNotice} PasskeySignIn={noUnsupportedSignIn} OwnerRecoverySignIn={noUnsupportedSignIn} />;
   const signOut = <Button variant="secondary" disabled={owner.busy} agentHandle={false} onPress={() => void owner.signOut()}>Sign out</Button>;
-  if (section === 'content') return <Suspense fallback={<Notice>Opening records…</Notice>}>
+  if (section === 'content') return <KitErrorBoundary recoverLoad appName="Jenzi"><Suspense fallback={<Notice>Opening records…</Notice>}>
     <RecordAdminPane appId={app.id} record={entry} signOut={signOut} {...records} request={request} Header={Header} />
-  </Suspense>;
+  </Suspense></KitErrorBoundary>;
   return <section className="jini-page">
     <Header kicker={app.name} title={sectionTitle} description="Signed in as this app’s owner."
       actions={signOut} />
@@ -73,15 +73,18 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
 function BackendStatus({ app, section, sectionTitle, controls, Header }: {
   app: App; section: string; sectionTitle: string; controls: BackendControls; Header: Header;
 }) {
-  const { status, href, busy, failed, change } = useBackendStatus({ appId: app.id, section, controls });
+  const { status, href, busy, failure, retry, change } = useBackendStatus({ appId: app.id, section, controls });
   return <section className="jini-page owner-backend">
     <Header kicker={app.name} title={sectionTitle} description="This app uses its own credentials and private local data." />
-    {failed && <Notice tone="danger">The local backend status could not be updated.</Notice>}
-    {!status && !failed && <p role="status">Checking local data…</p>}
+    {failure && <Notice tone="danger">
+      {failure.message} <code>{failure.step}</code>{failure.errorId && <> <code>{failure.errorId}</code></>}
+    </Notice>}
+    {failure && <Button variant="secondary" disabled={busy} onPress={retry}>Retry</Button>}
+    {!status && !failure && <p role="status">Checking local data…</p>}
     {status && <div className="jini-page-actions">
       <Badge tone={status.state === 'ready' ? 'success' : 'info'}>{({ ready: 'Local data ready', disabled: 'Local data off', stopped: 'Local data stopped' })[status.state]}</Badge>
       {href && <a href={href} className="jini-btn-primary">Open local Admin</a>}
-      {section === 'database' && <Button variant="secondary" disabled={busy} onPress={() => void change()}>{
+      {section === 'database' && <Button variant="secondary" disabled={busy} onPress={change}>{
         ({ ready: 'Stop local data', disabled: 'Enable local data', stopped: 'Start local data' })[status.state]}</Button>}
     </div>}
   </section>;

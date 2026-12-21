@@ -23,7 +23,7 @@ import type { bindStorePublishing } from './composition/slices/store-publishing.
 import { designCapabilities, type bindTrash } from './composition/slices/trash.ts';
 import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
-import { agentCatalogEntry, availableIn, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
+import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
   normalizeWriteBatch, object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
 import type { AgentToolScope } from './project-tools.ts';
 import { isSourcePath } from './projects.ts';
@@ -259,10 +259,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       // Shipping plans and package selection own their own review inside callFromAgent.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
         (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
-      const scoped = (runId: string) => {
-        const scope = scopeOf({ runId });
-        return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
-      };
+      const scoped = (runId: string) => scopeOf({ runId });
       return {
         descriptor: { id: tool, description: capability.description,
           // The handler normalizes legacy path maps, but the model gateway validates before it runs.

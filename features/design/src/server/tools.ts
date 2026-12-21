@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { bindCanvasDesignCommands, type CanvasScreen, type CanvasSnapshot } from '@jini-ai/canvas';
 import { frames, maxDrawingChars, maxDrawingElements, maxItemScale, minItemScale, referenceSize,
   type BoardPlacementInput, type DesignBoard, type DrawingElement, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
@@ -17,31 +18,218 @@ const boardRequired = ['boardId'] as const;
 const screenRequired = ['boardId', 'screenId'] as const;
 const versionRequired = [...screenRequired, 'revision'] as const;
 export const designCapabilities = {
-  'design.board.list': { description: 'List Design boards for this workspace.', risk: 'read', properties: {} },
-  'design.board.create': { description: 'Create an empty Design board for this workspace.', risk: 'write', properties: title, required: ['title'] },
-  'design.board.add_sample': { description: 'Create a new Design board with twelve editable black-and-white mobile screens in three styles. Returns the board ID and route. Does not open or replace any board.', risk: 'write', properties: {} },
-  'design.board.remove': { description: 'Move a Design board, including its screens, to Trash.', risk: 'write', properties: board, required: boardRequired, inputExample: { boardId: 'board-example' } },
-  'design.board.open': { description: 'Read a Design board and return its contents and route without moving the window. Use apps.open to open the board or select a screen.', risk: 'read',
-    properties: { ...board, navigate: { type: 'boolean', description: 'Legacy input, ignored.' } }, required: boardRequired, inputExample: { boardId: 'board-example' } },
-  'design.screen.add': { description: 'Add an editable HTML screen at canvas coordinates. Frames are phone, tablet or desktop.', risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'], inputExample: { boardId: 'board-example', title: 'Example screen', frame: 'phone', html: '<main>Example</main>' } },
-  'design.screen.update': { description: 'Patch a screen using its current revision. Only supplied fields change.', risk: 'write', properties: { ...version, ...fields }, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1, title: 'Updated screen' } },
-  'design.screen.duplicate': { description: 'Duplicate a screen using its current revision.', risk: 'write', properties: version, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1 } },
-  'design.screen.remove': { description: 'Remove a screen from this board without deleting its stored data.', risk: 'write', properties: version, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1 } },
-  'design.screen.read': { description: 'Read the editable HTML, frame, position and current revision. Includes an image capture when Design is open or Build in app prepared one.', risk: 'read', properties: target, required: screenRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example' } },
-  'design.image.read': { description: 'Read a board reference PNG or JPEG as image content. Find asset IDs in design.board.open.', risk: 'read', properties: { ...board, assetId: { type: 'string' } }, required: ['assetId'], inputExample: { boardId: 'board-example', assetId: 'asset-example' } },
-  'design.image.add': { description: 'Put a picture on a Design board as a reference image, the same as the owner dropping it in. path is a file inside this app, a PNG or JPEG or a source module that exports a base64 image data URI, for example core/stillwave/assets/lunar.js. Never send image bytes or base64 in the tool call. Returns the image with its asset ID; position it with design.board.arrange.', risk: 'write',
+  'design.board.list': {
+    description:
+      'List all active Design boards for the current app workspace.\n' +
+      'Use when: finding existing Design board IDs, titles, screen counts, or checking whether a board already exists before creating one.\n' +
+      'Don\'t use when: reading the screens, images, or notes inside a specific board — use design.board.open instead; listing trashed boards — use trash.list instead.\n' +
+      'Arguments: None.\n' +
+      'Returns: Array of board summaries { id, title, revision, updatedAt, screenCount } sorted by title. Pass id as boardId to other design.* tools.\n' +
+      'Side effects: None; read-only.\n' +
+      'Fails when: the active app is missing or its Design folder path is invalid (ToolInputError).\n' +
+      'Keywords: design boards, mockups list, wireframes. Example requests: "Show me the design boards in this app"; "Which design boards do we already have?".',
+    risk: 'read', properties: {},
+  },
+  'design.board.create': {
+    description:
+      'Create a new empty Design board in the current app workspace.\n' +
+      'Use when: starting a fresh blank canvas for mockups, reference images, or sketches.\n' +
+      'Don\'t use when: wanting a starter board prefilled with sample screens — use design.board.add_sample instead; adding a screen to an existing board — use design.screen.add instead.\n' +
+      'Arguments: title (required string, 1–100 chars after trimming): display title for the new board.\n' +
+      'Returns: Newly created board { id, title, revision, screens, sketch, assets, turns }. Use id as boardId in subsequent design.* calls.\n' +
+      'Side effects: Writes a new board JSON file in the app\'s design/boards directory; does not navigate the shell window (use apps.open with tab Design to show it).\n' +
+      'Fails when: title is empty/non-string/over 100 chars, or the app or Design storage path is invalid (ToolInputError).\n' +
+      'Keywords: new design board, blank canvas, create mockup board. Example requests: "Create a new design board called Onboarding"; "Make an empty board for my UI ideas".',
+    risk: 'write', properties: title, required: ['title'],
+  },
+  'design.board.add_sample': {
+    description:
+      'Create a new Design board prefilled with twelve editable monochrome mobile screens in three styles.\n' +
+      'Use when: the user wants example/template wireframe screens to explore or customize on a new board.\n' +
+      'Don\'t use when: creating an empty board — use design.board.create instead; adding one custom HTML screen to an existing board — use design.screen.add instead.\n' +
+      'Arguments: None.\n' +
+      'Returns: { id, title, revision, route } for the newly created sample board. Use id with design.board.open or apps.open.\n' +
+      'Side effects: Creates a new board JSON file containing the sample screens and sketch marks; does not open, navigate to, or replace any existing board.\n' +
+      'Fails when: sample board data cannot be loaded, the request is aborted, or app/Design storage is invalid (ToolInputError).\n' +
+      'Keywords: sample board, starter mockups, template screens. Example requests: "Add a sample design board so I can see how it works"; "Create a starter board with example mobile screens".',
+    risk: 'write', properties: {},
+  },
+  'design.board.remove': {
+    description:
+      'Move a Design board and its screens to Trash so it can be restored later.\n' +
+      'Use when: the user asks to delete or trash an entire Design board.\n' +
+      'Don\'t use when: removing only one screen from a board — use design.screen.remove instead; permanently deleting trashed items — use trash.purge instead; trashing an entire app — use apps.trash instead.\n' +
+      'Arguments: boardId (required string UUID): board ID obtained from design.board.list.\n' +
+      'Returns: {}.\n' +
+      'Side effects: Marks the board (including its screens) as trashed on disk so it appears in trash.list and can be restored via trash.restore; does not permanently erase stored files.\n' +
+      'Fails when: boardId is invalid, the board is not found, or the board is already in Trash (ToolInputError).\n' +
+      'Keywords: delete board, trash design board, remove mockup board. Example requests: "Delete this design board"; "Move the old wireframe board to Trash".',
+    risk: 'write', properties: board, required: boardRequired, inputExample: { boardId: 'board-example' },
+  },
+  'design.board.open': {
+    description:
+      'Read a Design board\'s screens, reference images, sketch marks, recent AI turns, and route without navigating the window.\n' +
+      'Use when: inspecting what is on a Design board, obtaining screenIds, revisions, assetIds, or turnIds, or getting the board\'s route.\n' +
+      'Don\'t use when: navigating the user\'s window to the Design board — use apps.open with page "design" and boardId instead; reading a screen\'s visual PNG capture — use design.screen.read or design.screen.capture instead; listing all boards — use design.board.list instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); navigate (optional boolean, legacy and ignored).\n' +
+      'Returns: { id, title, revision, screens, sketch, assets, turns, route, drawingSummary? } where drawingSummary summarizes freehand text/element counts instead of raw stroke arrays.\n' +
+      'Side effects: None; read-only and never moves the shell window.\n' +
+      'Fails when: boardId is invalid or the board is missing or in Trash (ToolInputError).\n' +
+      'Keywords: read design board, inspect mockups, board contents. Example requests: "What screens are on my design board?"; "Check the layout and notes on the Onboarding board".',
+    risk: 'read',
+    properties: { ...board, navigate: { type: 'boolean', description: 'Legacy input, ignored.' } }, required: boardRequired, inputExample: { boardId: 'board-example' },
+  },
+  'design.screen.add': {
+    description:
+      'Add a new editable HTML/CSS screen card to a Design board.\n' +
+      'Use when: creating a new phone, tablet, or desktop mockup screen on an existing Design board.\n' +
+      'Don\'t use when: editing an existing screen — use design.screen.update instead; copying an existing screen — use design.screen.duplicate instead; adding a PNG/JPEG image — use design.image.add instead; writing real app source code — use workspace.write_files instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); title (required string, 1–100 chars); frame (required: "phone", "tablet", or "desktop"); html (required string up to 100,000 chars of plain HTML and <style> CSS, no scripts or remote resources); x and y (optional canvas pixel numbers within ±100,000; default places the card to the right of existing items at y=0).\n' +
+      'Returns: Created Screen { id, title, frame, x, y, html, contentHeight, revision }. Use id and revision for later edits.\n' +
+      'Side effects: Appends the screen to the board JSON, increments board revision, and records the change in the active AI design turn for design.undo_turn; does not modify app source files.\n' +
+      'Fails when: board is missing/trashed, board already has 50 screens, or boardId/title/frame/html/x/y is invalid (ToolInputError).\n' +
+      'Keywords: add screen, create mockup, design screen. Example requests: "Add a login phone screen to my design board"; "Mock up a desktop dashboard screen on this board".',
+    risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'], inputExample: { boardId: 'board-example', title: 'Example screen', frame: 'phone', html: '<main>Example</main>' },
+  },
+  'design.screen.update': {
+    description:
+      'Patch one or more fields of an existing Design screen using its current revision.\n' +
+      'Use when: updating a screen\'s title, HTML/CSS, frame size, or canvas position on a Design board.\n' +
+      'Don\'t use when: adding a brand-new screen — use design.screen.add instead; moving or scaling multiple items at once — use design.board.arrange instead; editing live app source code — use workspace.write_files instead.\n' +
+      'Arguments: boardId (required string UUID); screenId (required string UUID, from design.board.open); revision (required integer matching the screen\'s current revision); plus any optional fields to change: title (1–100 chars), frame ("phone" | "tablet" | "desktop"), html (plain HTML/CSS up to 100,000 chars), x, y (within ±100,000).\n' +
+      'Returns: Updated Screen with revision incremented by 1.\n' +
+      'Side effects: Updates only the supplied fields in the board JSON, increments screen and board revisions, and records the edit for design.undo_turn; does not modify app code.\n' +
+      'Fails when: board or screen is missing, revision does not match the current screen revision (ToolInputError: stale revision — call design.screen.read first), or any field fails validation (ToolInputError).\n' +
+      'Keywords: edit screen, update mockup, revise design. Example requests: "Change the header color on my signup mockup"; "Update the copy on the home screen card".',
+    risk: 'write', properties: { ...version, ...fields }, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1, title: 'Updated screen' },
+  },
+  'design.screen.duplicate': {
+    description:
+      'Duplicate an existing Design screen onto the same board beside the original.\n' +
+      'Use when: creating a variant or copy of an existing mockup screen to iterate on.\n' +
+      'Don\'t use when: creating a screen from scratch — use design.screen.add instead; modifying the original screen in place — use design.screen.update instead.\n' +
+      'Arguments: boardId (required string UUID); screenId (required string UUID, from design.board.open); revision (required integer matching the screen\'s current revision).\n' +
+      'Returns: New Screen copy (title suffixed with " (copy)", placed 48 px to the right, revision 1).\n' +
+      'Side effects: Appends the copied screen to the board JSON and records it in the active AI design turn; leaves the original screen untouched.\n' +
+      'Fails when: board or screen is missing, revision is stale, or the board already has 50 screens (ToolInputError).\n' +
+      'Keywords: duplicate screen, copy mockup, clone design. Example requests: "Make a copy of the checkout screen so we can try another layout"; "Duplicate this mockup card".',
+    risk: 'write', properties: version, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1 },
+  },
+  'design.screen.remove': {
+    description:
+      'Remove a screen from a Design board and move it to Trash without deleting its stored data.\n' +
+      'Use when: taking an unwanted screen off a Design board while keeping it recoverable via Trash or undo.\n' +
+      'Don\'t use when: trashing the entire board — use design.board.remove instead; permanently deleting trashed screens — use trash.purge instead.\n' +
+      'Arguments: boardId (required string UUID); screenId (required string UUID, from design.board.open); revision (required integer matching the screen\'s current revision).\n' +
+      'Returns: The removed Screen object.\n' +
+      'Side effects: Moves the screen from active screens into board Trash and records the change in the active AI design turn; can be restored via design.undo_turn or trash.restore.\n' +
+      'Fails when: board or screen is missing or revision is stale (ToolInputError).\n' +
+      'Keywords: remove screen, delete mockup, trash screen. Example requests: "Remove the old settings screen from this board"; "Delete that mockup card".',
+    risk: 'write', properties: version, required: versionRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example', revision: 1 },
+  },
+  'design.screen.read': {
+    description:
+      'Read a Design screen\'s editable HTML, frame, position, current revision, and PNG capture when available.\n' +
+      'Use when: inspecting a screen\'s exact HTML and revision before editing it, or viewing a screen\'s rendered image if Design is open or already cached.\n' +
+      'Don\'t use when: listing all screens on a board — use design.board.open instead; forcing a live PNG screenshot capture (which fails clearly if Design is closed) — use design.screen.capture instead; reading a reference PNG/JPEG image — use design.image.read instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); screenId (required string UUID, from design.board.open).\n' +
+      'Returns: structuredContent with Screen { id, title, frame, x, y, html, contentHeight, revision }, JSON text, plus PNG image tile blocks if a cached or live capture is available.\n' +
+      'Side effects: May rasterize and cache PNG tiles (updating measured contentHeight) when the board is open in Design; does not edit HTML or increment screen revision.\n' +
+      'Fails when: boardId or screenId is invalid or the board/screen is not found (ToolInputError).\n' +
+      'Keywords: read screen, inspect mockup html, view design screen. Example requests: "Read the HTML for my onboarding mockup"; "Inspect the home screen card and its latest revision".',
+    risk: 'read', properties: target, required: screenRequired, inputExample: { boardId: 'board-example', screenId: 'screen-example' },
+  },
+  'design.image.read': {
+    description:
+      'Read a Design board reference PNG or JPEG image so the assistant can inspect it visually.\n' +
+      'Use when: viewing a reference screenshot or image asset already attached to a Design board.\n' +
+      'Don\'t use when: reading an editable HTML screen — use design.screen.read instead; adding a new reference image to a board — use design.image.add instead; capturing the live app Preview — use design.preview.capture instead.\n' +
+      'Arguments: assetId (required string UUID, obtained from design.board.open assets[]); boardId (optional string UUID — narrows lookup to one board; searches all boards if omitted).\n' +
+      'Returns: Text label "<name> · <width> × <height> px" and an inline base64 PNG or JPEG image block.\n' +
+      'Side effects: None; read-only.\n' +
+      'Fails when: assetId or boardId is invalid or the reference image is not found on the app\'s boards (ToolInputError).\n' +
+      'Keywords: view reference image, read board picture, inspect screenshot. Example requests: "Look at the reference image I dropped on the board"; "Inspect that screenshot asset on my design board".',
+    risk: 'read', properties: { ...board, assetId: { type: 'string' } }, required: ['assetId'], inputExample: { boardId: 'board-example', assetId: 'asset-example' },
+  },
+  'design.image.add': {
+    description:
+      'Attach a PNG or JPEG from this app\'s files onto a Design board as a reference image.\n' +
+      'Use when: placing an app image file (PNG/JPEG) or a source module exporting a base64 image data URI onto a Design board as a reference.\n' +
+      'Don\'t use when: capturing a screenshot of the live app Preview — use design.preview.capture instead; adding an editable HTML screen — use design.screen.add instead; reading an existing board image — use design.image.read instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); path (required relative file path inside this app, up to 300 chars, e.g. core/assets/hero.png — never pass raw image bytes or base64); name (optional label up to 120 chars; defaults to filename).\n' +
+      'Returns: ReferenceImage { id, name, mimeType, width, height, x, y }. Reposition or resize it with design.board.arrange.\n' +
+      'Side effects: Copies the validated PNG/JPEG bytes into the board\'s .assets folder and appends the reference image to the board JSON; does not edit app source files.\n' +
+      'Fails when: path is invalid/missing/escapes app files/too large/neither PNG/JPEG nor contains a base64 image data URI, image exceeds 8000 px per side, board already has 20 reference images, or boardId/name is invalid (ToolInputError).\n' +
+      'Keywords: add reference image, place picture on board, import app image. Example requests: "Put my app\'s hero PNG onto the design board"; "Add this local image file to my mockup board".',
+    risk: 'write',
     properties: { ...board, path: { type: 'string', description: 'File path inside this app.' }, name: { type: 'string', description: 'Optional label. Defaults to the file name.' } },
-    required: ['boardId', 'path'], inputExample: { boardId: 'board-example', path: 'core/assets/hero.png' } },
-  'design.preview.capture': { description: 'Save the current app to a Design board as a reference PNG. Jenzi opens Preview in the active app window. Use face web (default) or phone for the Expo web build at 390x844, never a native device. Optional screen targets an app-defined hash route with a matching data-jenzi-screen marker. No URLs. Retry after rebuilding if the app changed.', risk: 'write',
+    required: ['boardId', 'path'], inputExample: { boardId: 'board-example', path: 'core/assets/hero.png' },
+  },
+  'design.preview.capture': {
+    description:
+      'Capture a PNG screenshot of the running app Preview and save it onto a Design board as a reference image.\n' +
+      'Use when: saving a visual snapshot of the app\'s web Preview or Expo web mobile build (390×844) onto a Design board for review or comparison.\n' +
+      'Don\'t use when: capturing an editable Design HTML screen — use design.screen.capture instead; taking a screenshot of a real Android device — use workspace.android_phone with action "screenshot" instead; capturing a real iPhone via Expo bridge — use workspace.phone_control with action "capture" instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); name (optional label up to 120 chars); face (optional: "web" default or "phone" for the 390×844 Expo web build — never a native device); screen (optional app-defined screen/sheet ID matching ^[a-zA-Z0-9_-]{1,64}$ with a data-jenzi-screen marker — never a URL).\n' +
+      'Returns: Text confirmation noting the saved reference image\'s name and pixel dimensions.\n' +
+      'Side effects: Uses the active app window\'s Preview to render a screenshot and saves it into the board\'s .assets directory and JSON; does not modify app source files.\n' +
+      'Fails when: there is no active window, owner asked to stay on another tab, face/screen/name/boardId is invalid, the app lacks that face, Expo web build is unavailable, source changed since last workspace.read, Preview is closed or times out after 15 s, 4 captures are already running, or board already has 20 reference images (ToolInputError / BadRequest).\n' +
+      'Keywords: screenshot preview, capture running app, save preview to board. Example requests: "Take a screenshot of my app preview and put it on the design board"; "Capture the phone web preview of the player screen onto the board".',
+    risk: 'write',
     properties: { ...board, name: { type: 'string', description: 'Optional label, for example the screen name.' },
       face: { type: 'string', enum: ['web', 'phone'] }, screen: { type: 'string', description: 'A screen or sheet id, for example player. Letters, digits, underscores and dashes only.' } },
-    required: ['boardId'], inputExample: { boardId: 'board-example', name: 'Home screen' } },
-  'design.screen.capture': { description: 'Capture a screen’s current revision as PNG tiles while its Design board is open. It returns the size and revision.', risk: 'read', properties: target, required: ['screenId'], inputExample: { screenId: 'screen-example' } },
-  'design.undo_turn': { description: 'Undo one recent AI turn on a Design board. Edits from outside that turn on any affected screen report conflicts without changing anything.', risk: 'write', properties: { ...board, turnId: { type: 'string' } }, required: ['boardId', 'turnId'], inputExample: { boardId: 'board-example', turnId: 'turn-example' } },
-  'design.sketch.add': { description: 'Add a note, arrow or box to a Design board.', risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 } },
-  'design.board.arrange': { description: 'Move or resize screens, reference images and sketch marks on a Design board, the same as the owner dragging them. x and y are canvas pixels for the top-left corner. scale resizes a screen or image on the board only (1 is natural size, 0.2 to 4); leave it out to keep the size.', risk: 'write',
+    required: ['boardId'], inputExample: { boardId: 'board-example', name: 'Home screen' },
+  },
+  'design.screen.capture': {
+    description:
+      'Render and capture a Design screen\'s current revision as PNG tiles while its board is open in Design.\n' +
+      'Use when: you specifically need fresh rendered PNG tiles and measured pixel height for an editable Design screen.\n' +
+      'Don\'t use when: you also need the screen\'s HTML or want to succeed even if Design is closed — use design.screen.read instead; capturing the live app Preview — use design.preview.capture instead.\n' +
+      'Arguments: screenId (required string UUID, from design.board.open); boardId (optional string UUID — searches all boards if omitted).\n' +
+      'Returns: Text summary ("<title> · revision <n> · <width> × <contentHeight> CSS px (top to bottom)") followed by top-to-bottom PNG image tile blocks.\n' +
+      'Side effects: Caches rendered PNG tiles in memory and may persist the screen\'s measured contentHeight without changing board updatedAt or screen revision.\n' +
+      'Fails when: screen/board is not found, the board is not open in Design, the capture renderer is busy (8+ jobs), the screen changes mid-capture, rendering fails, or capture times out after 13 s (ToolInputError).\n' +
+      'Keywords: capture mockup, render design screen, screen screenshot. Example requests: "Take a picture of my mockup screen so we can check spacing"; "Render the current design screen as an image".',
+    risk: 'read', properties: target, required: ['screenId'], inputExample: { screenId: 'screen-example' },
+  },
+  'design.undo_turn': {
+    description:
+      'Undo all screen changes made during one recent AI turn on a Design board.\n' +
+      'Use when: the user asks to revert the assistant\'s recent Design board edits.\n' +
+      'Don\'t use when: undoing source code edits to the app — use workspace.undo_turn instead; restoring a single trashed board or screen from Trash — use trash.restore instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); turnId (required string UUID, from turns[].turnId returned by design.board.open).\n' +
+      'Returns: { revision, conflicts: string[] }. When conflicts is non-empty, no screens were changed.\n' +
+      'Side effects: When conflict-free, restores previous screen versions, moves turn-created screens to Trash, increments board revision, and marks the turn undone; does not alter app source files or sketch marks.\n' +
+      'Fails when: boardId or turnId is invalid, the board is missing/trashed, or the turn is unknown or already undone (ToolInputError).\n' +
+      'Keywords: undo design, revert mockup edits, roll back board. Example requests: "Undo the changes you just made to my design board"; "Revert the last AI turn on this board".',
+    risk: 'write', properties: { ...board, turnId: { type: 'string' } }, required: ['boardId', 'turnId'], inputExample: { boardId: 'board-example', turnId: 'turn-example' },
+  },
+  'design.sketch.add': {
+    description:
+      'Add a sticky note, arrow, or box annotation onto a Design board.\n' +
+      'Use when: placing callout notes, arrows, or grouping boxes on a Design board alongside mockups.\n' +
+      'Don\'t use when: adding an editable HTML screen — use design.screen.add instead; moving existing notes or screens — use design.board.arrange instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); kind (required: "note", "arrow", or "box"); x and y (required finite canvas pixel numbers within ±100,000); text (optional string, up to 240 chars).\n' +
+      'Returns: Created SketchMark { id, kind, x, y, text? }. Use id with design.board.arrange to reposition it later.\n' +
+      'Side effects: Appends the sketch mark to the board JSON and increments board revision; does not modify screens or app source code.\n' +
+      'Fails when: boardId/kind/x/y/text is invalid, the board is missing/trashed, or the board already has 250 sketch marks (ToolInputError).\n' +
+      'Keywords: sticky note, board annotation, sketch arrow. Example requests: "Put a sticky note next to the login mockup"; "Add a callout box explaining the checkout flow".',
+    risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 },
+  },
+  'design.board.arrange': {
+    description:
+      'Move or proportionally resize screens, reference images, and sketch marks on a Design board.\n' +
+      'Use when: organizing layout, spacing cards cleanly, or resizing screens/reference images on a Design board.\n' +
+      'Don\'t use when: editing a screen\'s HTML, title, or device frame — use design.screen.update instead; adding a new annotation — use design.sketch.add instead.\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); items (required array of 1–100 objects { id, x, y, scale? } where id comes from design.board.open, x/y are top-left canvas pixels within ±100,000, and optional scale resizes screens/images proportionally between 0.2 and 4; omit scale to keep current size).\n' +
+      'Returns: { revision, moved: string[] } with the updated board revision and the IDs whose position or scale actually changed.\n' +
+      'Side effects: Updates coordinates/scales on matching screens (incrementing their revision), assets, and sketch marks in one board revision, recorded in the active AI design turn; does not change screen HTML.\n' +
+      'Fails when: boardId is invalid, board is missing/trashed, items is empty or over 100 entries, coordinates or scale are invalid, or any item id is not found on the board (ToolInputError).\n' +
+      'Keywords: arrange board, move mockups, organize canvas. Example requests: "Line up all my design screens neatly in a row"; "Move the reference screenshot next to the home mockup and scale it down".',
+    risk: 'write',
     properties: { ...board, items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { id: { type: 'string' }, ...position, scale: { type: 'number' } }, required: ['id', 'x', 'y'] } } },
-    required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] as { id: string; x: number; y: number }[] } },
+    required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] as { id: string; x: number; y: number }[] },
+  },
 } as const;
 
 function text(value: unknown, max: number, field: string) {
@@ -165,16 +353,44 @@ function frame(value: unknown): Frame {
   if (typeof value !== 'string' || !Object.hasOwn(frames, value)) invalid('Choose phone, tablet or desktop.');
   return value as Frame;
 }
-function patch(input: Record<string, unknown>, previous: Screen): Screen {
-  const device = input.frame === undefined ? previous.frame : frame(input.frame);
-  const html = input.html === undefined ? previous.html : text(input.html, 100_000, 'HTML');
-  return { ...previous,
-    title: input.title === undefined ? previous.title : name(input.title), frame: device, html,
-    x: input.x === undefined ? previous.x : coordinate(input.x),
-    y: input.y === undefined ? previous.y : coordinate(input.y),
-    contentHeight: device !== previous.frame || html !== previous.html ? frames[device].height : previous.contentHeight,
-    revision: previous.revision + 1,
+// jini-first: glue — project the screen fields into Canvas inside the existing board transaction.
+async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens' | 'assets'>, appId: string, input: Record<string, unknown>, signal: AbortSignal, previous?: Screen): Promise<Screen> {
+  const canvasScreen = (screen: Screen): CanvasScreen => ({
+    ...screen, viewportWidth: frames[screen.frame].width, width: frames[screen.frame].width, height: screen.contentHeight,
+  });
+  const snapshot: CanvasSnapshot = {
+    id: board.id, revision: board.revision, screens: board.screens.map(canvasScreen),
+    // Jenzi boards only have standalone screens, and do not store Canvas component links.
+    items: [], drawing: [], hotspots: [], components: [], instances: [], tokens: [],
   };
+  const commands = bindCanvasDesignCommands({
+    store: { read: async () => snapshot, commit: async ({ expectedRevision }) => expectedRevision === board.revision, checkpoints: async () => [], finishTurn: async () => {} },
+    policy: { authorize: () => 'allow' },
+    html: { elements: () => [] },
+  }, {
+    ids: { newId: randomUUID },
+    policy: { startingRevision: 1, bumpRevisionOnNoOpPatch: true },
+    authorize: async () => ({ boardId: board.id, principal: { id: appId }, run: { id: board.id } }),
+  });
+  const { title, frame: device, html, x, y } = input;
+  const patch = {
+    ...(title !== undefined && { title: name(title) }),
+    ...(device !== undefined && { frame: frame(device) }),
+    ...(html !== undefined && { html: html as string }),
+    ...(x !== undefined && { x: x as number }), ...(y !== undefined && { y: y as number }),
+  };
+  const defaultX = () => Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48),
+    ...board.assets.map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48));
+  const mutation = previous
+    ? { command: 'screen.update' as const, screenId: previous.id, revision: input.revision as number, patch }
+    : { command: 'screen.add' as const, title: 'Untitled screen', frame: 'phone' as const, html: '<h1>Untitled screen</h1>',
+      x: x === undefined ? defaultX() : x as number, ...patch };
+  const { value } = await commands.mutate({ appId, boardId: board.id, mutation }, { signal });
+  if (!('html' in value) || !value.frame || !value.title) invalid('Invalid screen.');
+  const { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY } = value;
+  return { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY,
+    ...(previous?.scale !== undefined && { scale: previous.scale }),
+    contentHeight: previous?.frame === nextFrame && previous.html === nextHtml ? previous.contentHeight : frames[nextFrame].height };
 }
 
 export type DesignTurn = {
@@ -264,12 +480,12 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
   }
 
   async function changeScreens<T>(id: string, boardId: unknown, signal: AbortSignal, turn: DesignTurn | undefined,
-    apply: (board: Parameters<Parameters<typeof store.change>[3]>[0]) => T) {
+    apply: (board: Parameters<Parameters<typeof store.change>[3]>[0]) => T | Promise<T>) {
     const key = designId(boardId, 'board');
     let delta: ScreenChange[] = [];
-    const result = await store.change(id, key, signal, board => {
+    const result = await store.change(id, key, signal, async board => {
       const before = new Map(board.screens.map(screen => [screen.id, screen]));
-      const result = apply(board);
+      const result = await apply(board);
       if (turn) {
         const after = new Map(board.screens.map(screen => [screen.id, screen]));
         delta = [...new Set([...before.keys(), ...after.keys()])].flatMap(screenId => {
@@ -352,17 +568,18 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         if (input.prepareCapture === true) await captures.rasterize(id, key, screen, signal);
         return screen;
       }
-      case 'design.screen.add': return changeScreens(id, boardId, signal, turn, (board) => {
-        if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
-        const previous: Screen = { id: randomUUID(), title: 'Untitled screen', frame: 'phone',
-          x: Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48),
-            ...(board.assets ?? []).map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48)),
-          y: 0, html: '<h1>Untitled screen</h1>', contentHeight: frames.phone.height, revision: 0 };
-        const screen = patch(input, previous);
+      case 'design.screen.add': return changeScreens(id, boardId, signal, turn, async board => {
+        const screen = await editScreen(board, id, input, signal);
         board.screens.push(screen);
         return screen;
       });
-      case 'design.screen.update':
+      case 'design.screen.update': return changeScreens(id, boardId, signal, turn, async board => {
+        const screen = pick(board.screens, screenId);
+        if (input.revision !== screen.revision) invalid('Stale screen revision. Read the screen before editing it.');
+        const next = await editScreen(board, id, input, signal, screen);
+        board.screens[board.screens.indexOf(screen)] = next;
+        return next;
+      });
       case 'design.screen.duplicate':
       case 'design.screen.remove': return changeScreens(id, boardId, signal, turn, (board) => {
         const screen = pick(board.screens, screenId);
@@ -374,14 +591,11 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
           (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
           return screen;
         }
-        if (tool === 'design.screen.duplicate') {
-          if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
-          const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
-            x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
-          board.screens.push(copy);
-          return copy;
-        }
-        return board.screens[index] = patch(input, screen);
+        if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
+        const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
+          x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
+        board.screens.push(copy);
+        return copy;
       });
       case 'design.undo_turn': {
         const turnId = designId(input.turnId, 'turn');

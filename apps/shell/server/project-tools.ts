@@ -38,7 +38,7 @@ import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
-import { availableIn, BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
+import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
 import { bindProjectToolPolicy, deletionPaths, type Confirmation } from './project-tool-policy.ts';
@@ -47,7 +47,6 @@ import { bindProjectPhone } from './project-tool-phone.ts';
 export { BadRequest, engineToolCatalog, isLocalModelSelection, object, serverLogsToolId, string } from './project-tool-catalog.ts';
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
-const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
@@ -546,7 +545,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
-    if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
     const input = (tool === 'workspace.write_files' || tool === 'apps.add_face') && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
@@ -562,6 +560,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return result;
     }
     if (tool === 'observability.status') return observability.status();
+    if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
       return inspectChat({ apps, readWorkspace: projects.readWorkspace, recentRuns }, tool, args, () => scope.workspace?.id, signal);
     }
@@ -853,9 +852,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     checkedPhoneRevision: expo.phone.checkedRevision, assistantPhoneSession: expo.phone.assistantSession, liveMetro: expo.phone.liveMetro,
     phoneRuntime: expo.phone.runtime, phoneSessionId: expo.phone.sessionId, phoneConflict, androidPhone,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
-    engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
+    engineToolCatalog: (workspace: boolean, appEntries?: boolean) =>
       [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
-        ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])].filter(({ tool }) => !repair || repairTools.has(tool)),
+        ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])],
     appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>

@@ -7,10 +7,10 @@ const messages = defaultFederationMessages;
 // Tovu's pinned outbound policy, connected to Jini's fetch projection and MCP exchange. Private and loopback
 // addresses are allowed (owner 2026-12-16): Jenzi runs on the owner's computer, the owner confirms every saved
 // server, and Jini's save rule still requires https off loopback. No redirects, size and time limits stay.
-export function mcpHttpSession(testOrigin?: string): ExternalMcpProbeSessionFactory {
+export function mcpHttpSession(testOrigin?: string, { plugin = false } = {}): ExternalMcpProbeSessionFactory {
   const makeClient = (devHostAllowlist: string[]) => createHttpClient({
     ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/0.1.0',
-    policy: { allowedSchemes: ['https', 'http'], denyPrivateAddresses: false, devHostAllowlist,
+    policy: { allowedSchemes: plugin ? ['https'] : ['https', 'http'], denyPrivateAddresses: plugin, devHostAllowlist,
       maxRedirects: 0, connectTimeoutMs: 5000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 },
   });
   if (testOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(testOrigin)) throw new Error('Invalid MCP test origin.');

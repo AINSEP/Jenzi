@@ -4,7 +4,7 @@ import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../shared/appearance';
 import {
-  checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, previewFromCss, templatePackage,
+  checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
   toBase64, type PackageManifest,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
@@ -131,7 +131,7 @@ const packageFiles = (manifest: PackageManifest, css: string, fonts: PackageFile
 ];
 
 /** Read a picked folder or set of files into a package: manifest.json, theme.css and the fonts the manifest lists. */
-async function readPackage(list: FileList) {
+async function readPackage(list: FileList, fontBytes: number) {
   const all = Array.from(list);
   const paths = all.map(file => file.webkitRelativePath || file.name);
   // A picked folder arrives as folder/manifest.json; drop that shared top folder.
@@ -142,8 +142,8 @@ async function readPackage(list: FileList) {
   if (!manifestFile) throw new Error('A design system package needs a manifest.json. Open “What a design system needs” for the files.');
   const cssFile = find('theme.css');
   if (!cssFile) throw new Error('A design system package needs a theme.css.');
-  if (manifestFile.size > maxManifestBytes) throw new Error('manifest.json can be up to 16 KB.');
-  if (cssFile.size > maxThemeCssBytes) throw new Error('theme.css can be up to 32 KB.');
+  if (manifestFile.size > maxManifestBytes) throw new Error('manifest.json can be up to ' + maxManifestBytes + ' bytes.');
+  if (cssFile.size > maxThemeCssBytes) throw new Error('theme.css can be up to ' + maxThemeCssBytes + ' bytes.');
   const text = (file: File, label: string) => file.arrayBuffer().then(buffer => {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch { throw new Error(label + ' must be a UTF-8 text file.'); }
   });
@@ -159,7 +159,8 @@ async function readPackage(list: FileList) {
     const file = typeof font?.file === 'string' ? find(font.file) : undefined;
     if (!file || files[font.file]) continue;
     total += file.size;
-    if (total > maxPackageFontBytes) throw new Error(`Font files can add up to ${Math.round(maxPackageFontBytes / 1000)} KB in total.`);
+    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
+    if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
     files[font.file] = new Uint8Array(await file.arrayBuffer());
   }
   const used = new Set([manifestFile, cssFile, ...listed.map(font => typeof font?.file === 'string' ? find(font.file) : undefined)]);
@@ -211,7 +212,7 @@ export function useAppearance(port: AppearancePort) {
     event.currentTarget.value = '';
     if (!file) return;
     if (file.size > maxThemeCssBytes) {
-      setImportError('Theme CSS can be up to 32 KB.');
+      setImportError('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
       return;
     }
     let text: string;
@@ -249,8 +250,9 @@ export function useAppearance(port: AppearancePort) {
     setBusy(true);
     setPackageNote('');
     try {
-      const read = await readPackage(list);
-      const checked = checkThemePackage(read);
+      const fontBytes = look.themeFontBytes ?? defaultThemeFontBytes;
+      const read = await readPackage(list, fontBytes);
+      const checked = checkThemePackage(read, fontBytes);
       if (!checked.ok) throw new Error(checked.error);
       const fonts = Object.fromEntries(Object.entries(read.files).map(([path, data]) => [path, toBase64(data)]));
       await updateAppearance(() => port.importTheme({ package: { manifest: read.manifest, css: read.css, fonts } }));

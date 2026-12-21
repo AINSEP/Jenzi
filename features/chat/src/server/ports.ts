@@ -61,7 +61,6 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   browser: {
     load: () => Promise<{ tools: ToolDescriptor[]; guidance: string }>;
     openRun: (tools: ToolDescriptor[], onError: (error: unknown) => void) => B;
-    gateIds: readonly string[];
     registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
   };
   tools: {
@@ -80,14 +79,13 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
     /** Guidance navigation for the system prompt; `platform` adds that app platform's structure skills. */
     guidancePrompt: (platform?: string, snapshot?: S, onLoaded?: (ids: readonly string[]) => void,
       turn?: { repair: boolean; userMessage?: string }) => Promise<string>;
-    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'> & { admits: (toolId: string) => boolean }>;
+    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'>>;
   };
   runHostedTurn: (input: {
     credential: ResolvedProviderCredential;
     messages: readonly ProviderChatMessage[];
     system: string;
     descriptors: readonly ToolDescriptor[];
-    admit: (toolId: string) => boolean;
     execute: (toolId: string, input: unknown) => Promise<ToolExecutionResult>;
     onEvent: (event: ProviderTurnEvent) => void;
     signal: AbortSignal;

@@ -7,7 +7,10 @@ export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typ
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
 type Scope = { entries: OwnerEntriesAccess; onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
 
-export const appEntryToolCatalog = entriesAgentToolCatalog.map(tool => {
+// Jenzi has separate publish and unpublish handlers with owner confirmation.
+const ownerEntryTools = entriesAgentToolCatalog.filter(tool => tool.name !== 'collection_entry_set_visibility');
+
+export const appEntryToolCatalog = ownerEntryTools.map(tool => {
   if (tool.name === 'collections_entry_update') return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1, title: 'Updated example' } };
   if (tool.name === 'collections_entry_publish' || tool.name === 'collections_entry_unpublish') {
     return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1 } };

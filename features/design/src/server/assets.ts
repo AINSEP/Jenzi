@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
+import { IncomingMessage } from 'node:http';
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
-import { readBodyBytes } from '@jini-ai/core/contracts/server';
+import { readBoundedBytes, type ByteBodyResult } from '@jini-ai/http-kit/node-bridge';
 import { hasJpegSignature, hasPngSignature } from '@jini-ai/core/primitives';
 import { writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { maxReferenceBytes, maxReferenceSide, referenceSize, type ImageMime, type ReferenceImage } from '../contract.ts';
@@ -10,14 +11,26 @@ import { type createBoardStore, invalid } from './store.ts';
 
 export type BodyStream = Readable;
 
-export async function boundedBody(request: BodyStream, max: number) {
-  // Uploaded and in-memory images share this path. Core reads the bytes while the caller owns the transport.
-  // Node and DOM declarations differ for the same Web stream at runtime.
-  const body = Readable.toWeb(request, { strategy: { highWaterMark: 0 } }) as unknown as ReadableStream<Uint8Array>;
-  const init = { method: 'POST', body, duplex: 'half' };
-  const result = await readBodyBytes({ request: new Request('http://localhost', init) }, { maxBytes: max });
-  if (!result.ok) invalid('The payload is too large.');
-  return Buffer.from(result.value.buffer, result.value.byteOffset, result.value.byteLength);
+type BodyFailure = Extract<ByteBodyResult, { ok: false }>;
+
+export class DesignUploadRefused extends Error {
+  readonly failure: BodyFailure;
+
+  constructor(failure: BodyFailure, message: string) {
+    super(message);
+    this.failure = failure;
+  }
+}
+
+// jini-first: glue — Select the Design transport and map upload failures for the capture job and API.
+export async function readDesignBody(request: BodyStream, maxBytes: number, signal?: AbortSignal, leaveOpenOnOverflow = false) {
+  const source = request instanceof IncomingMessage ? { kind: 'http' as const, incoming: request }
+    : { kind: 'local' as const, stream: request };
+  const result = await readBoundedBytes({ source }, { maxBytes, timeoutMs: 10_000, signal, leaveOpenOnOverflow });
+  if (result.ok) return Buffer.from(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
+  const message = result.reason === 'too-large' ? 'The payload is too large.' : 'The Design upload could not be read.';
+  if (source.kind === 'http') throw new DesignUploadRefused(result, message);
+  return invalid(message);
 }
 
 export function imageHeader(bytes: Buffer): { mimeType: ImageMime; width: number; height: number } {
@@ -56,7 +69,7 @@ export function designAssets(store: ReturnType<typeof createBoardStore>) {
   }
   return {
     async add(id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) {
-      const bytes = await boundedBody(request, maxReferenceBytes);
+      const bytes = await readDesignBody(request, maxReferenceBytes, signal, true);
       const header = imageHeader(bytes);
       return store.change(id, boardId, signal, async board => {
         const assets = board.assets ??= [];

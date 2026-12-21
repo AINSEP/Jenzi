@@ -2,11 +2,11 @@
 import {
   splitThemeCss as splitJiniCss, validateThemeCss as validateJiniCss,
   type AppearanceSettings as JiniSettings, type AppearanceState as JiniState, type ImportedTheme as JiniImportedTheme,
-  type ThemeCssOptions, type Validation,
+  type ThemeCssOptions, type ThemePackageLimits, type Validation,
 } from '@jini-ai/theming';
 import { themeConfig } from '../themes/config.ts';
 
-export { accentInk, isAccent, isMode, maxImportedThemes, maxThemeCssBytes, modes, type ColorMode } from '@jini-ai/theming';
+export { accentInk, isAccent, isMode, maxImportedThemes, modes, type ColorMode } from '@jini-ai/theming';
 
 export const builtInThemes = [
   { id: 'glide', name: 'Glide' },
@@ -26,7 +26,7 @@ export const fonts = [
 export type FontId = typeof fonts[number]['id'];
 export type ImportedTheme = Omit<JiniImportedTheme, 'base'> & { base: BuiltInThemeId };
 export type AppearanceSettings = Omit<JiniSettings, 'font'> & { font: FontId };
-export type AppearanceState = AppearanceSettings & Pick<JiniState, 'themes'> & { imported: ImportedTheme[] };
+export type AppearanceState = AppearanceSettings & Pick<JiniState, 'themes'> & { imported: ImportedTheme[]; themeFontBytes?: number };
 
 /** The default design system is set in one place: themeConfig.defaultTheme in src/themes/config.ts. */
 export const defaultTheme: BuiltInThemeId = themeConfig.defaultTheme;
@@ -34,7 +34,11 @@ export const defaultAppearance: AppearanceSettings = { theme: defaultTheme, mode
 export const isBuiltInTheme = (id: unknown): id is BuiltInThemeId => builtInThemes.some(theme => theme.id === id);
 export const isFont = (id: unknown): id is FontId => fonts.some(font => font.id === id);
 
+export const packageLimits = { maxThemeCssBytes: 2 * 1024 * 1024 } satisfies Partial<ThemePackageLimits>;
+export const { maxThemeCssBytes } = packageLimits;
+
 export const themeCssOptions = {
+  packageLimits,
   allowedFontImports: ['https://fonts.googleapis.com/css2'],
 } as const satisfies ThemeCssOptions;
 

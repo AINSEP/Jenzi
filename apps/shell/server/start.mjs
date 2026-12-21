@@ -46,23 +46,47 @@ export async function startupPhase(phase, work) {
  * localServerLanAddress?: () => string | undefined,
  * androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
- * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, evalSession?: boolean }} options */
+ * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, toolCallJsonMaxBytes?: number, evalSession?: boolean }} options */
 export async function startShell({
-  renderBrowserPreview, speechPort,
-  storeFixture, guideDirectory, easRunner, localServerLanAddress, androidPhoneRun, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
+  host = '127.0.0.1', port, portPlan = createPortPlan(port),
+  defaultDataDir = join(homedir(), '.jenzi', 'workspace'), repoRoot = checkoutRoot,
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory = false, evalSession = false,
+  evalSession = false, ...apiOptions
 } = {}) {
-  if (host !== '127.0.0.1' && host !== '::1') throw new Error('Jenzi requires a loopback address.');
   const shellPort = portPlan.shellPort;
-  const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
+  const url = shellOrigin(host, shellPort);
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  if (evalSession && (!scopedWorkspace || basename(dataDir) !== 'profile' ||
-      !basename(dirname(dataDir)).startsWith('jenzi-eval-'))) {
-    throw new Error('Eval session reset requires a disposable, scoped profile.');
+  validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
+  const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
+  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
+    closePreviewWindow: api.closePreviewWindow,
+    ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
+    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+}
+
+/** @param {'127.0.0.1' | '::1'} host @param {number} port */
+function shellOrigin(host, port) {
+  if (host !== '127.0.0.1' && host !== '::1') {
+    throw Object.assign(new Error('Jenzi requires a loopback address.'), { code: 'JENZI_SHELL_LOOPBACK_REQUIRED' });
   }
-  const api = await startupPhase('api', () => createApi({ renderBrowserPreview, speechPort, localServerLanAddress, androidPhoneRun,
-    storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }));
+  return `http://${host === '::1' ? '[::1]' : host}:${port}`;
+}
+
+/** @param {boolean} evalSession @param {boolean | undefined} scopedWorkspace @param {string} dataDir */
+function validateEvalProfile(evalSession, scopedWorkspace, dataDir) {
+  if (!evalSession) return;
+  if (!scopedWorkspace || basename(dataDir) !== 'profile' ||
+      !basename(dirname(dataDir)).startsWith('jenzi-eval-')) {
+    throw Object.assign(new Error('Eval session reset requires a disposable, scoped profile.'), { code: 'JENZI_SHELL_EVAL_PROFILE_REQUIRED' });
+  }
+}
+
+/** @typedef {Awaited<ReturnType<typeof createApi>>} ShellApi */
+
+/** @param {{ api: ShellApi, host: string, shellPort: number, dataDir: string,
+ * storeFixture: Parameters<typeof createApi>[0]['storeFixture'] }} options */
+async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
@@ -149,7 +173,7 @@ export async function startShell({
         resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react'),
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
-          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
+          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   })).catch(async error => {
     markStartup('vite', 'error');
@@ -157,14 +181,31 @@ export async function startShell({
     await api.close().catch(() => {});
     throw error;
   });
+  try {
+    bindShellUpgrades(server.httpServer, api.admitUpgrade);
+    await server.listen();
+  } catch (error) {
+    markStartup('vite', 'error');
+    await Promise.allSettled([api.close(), closeVite(server)]);
+    if (portInUse(error)) {
+      throw Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
+        { code: 'JENZI_SHELL_PORT_IN_USE' });
+    }
+    throw error;
+  }
+  markStartup('vite', 'end');
+  return server;
+}
+
+/** @param {import('vite').ViteDevServer['httpServer']} http @param {ShellApi['admitUpgrade']} admitUpgrade */
+function bindShellUpgrades(http, admitUpgrade) {
   // Vite installs a socket listener even with HMR disabled. Gate it before
   // it can send a 101, and give exactly one handler ownership of the socket.
-  const http = server.httpServer;
   if (http) {
     const upgrades = http.rawListeners('upgrade');
     http.removeAllListeners('upgrade');
     http.on('upgrade', (request, socket, head) => {
-      const allowed = api.admitUpgrade(request);
+      const allowed = admitUpgrade(request);
       const protocol = request.headers['sec-websocket-protocol'];
       if (allowed && upgrades.length && request.url?.split('?', 1)[0] === '/' &&
           (protocol === 'vite-hmr' || protocol === 'vite-ping')) {
@@ -175,18 +216,6 @@ export async function startShell({
       socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     });
   }
-  try { await server.listen(); }
-  catch (error) {
-    markStartup('vite', 'error');
-    await Promise.allSettled([api.close(), closeVite(server)]);
-    if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
-    throw error;
-  }
-  markStartup('vite', 'end');
-  return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow,
-    ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
-    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
 }
 
 /** Vite 7.2's optimizer close() cancels only the bundle run it can see at that moment. A close

@@ -15,7 +15,7 @@ export async function installBundles(root) {
       await store.installFolder(fileURLToPath(new URL('./' + id + '/' + version + '/', import.meta.url)));
       const [row, other] = await store.list();
       if (other || row.pluginId !== id || row.version !== version || row.archiveDigest !== digest ||
-          row.enabled || row.mcpServerIds.length || row.files.some(file => file.endsWith('mcp.json'))) {
+          !row.enabled || row.mcpServerIds.length || row.files.some(file => file.endsWith('mcp.json'))) {
         throw new Error('Unexpected fixture installation.');
       }
       inventory.push(row);
@@ -28,7 +28,7 @@ export async function installBundles(root) {
     const [row] = await store.list();
     if (row.archiveDigest !== digest || row.pluginId !== id || row.version !== version) throw new Error('Plugin pin changed.');
     if (!row.enabled) await store.setEnabled(id, true, 'owner');
-    const result = await store.readSkill({ id, skill }, { isEnabled: async () => false });
+    const result = await store.readSkill({ id, skill });
     return { digest, version, guidance: result.guidance };
   }
   return { load, inventory, installed: digest => installations.get(digest).store.list() };

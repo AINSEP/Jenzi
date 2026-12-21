@@ -4,22 +4,21 @@
  * (import validation, appearance.export), so both apply exactly the same rules.
  */
 import {
-  composeThemeCss as composeJiniCss, effectiveTokens as jiniEffectiveTokens, exportPackage as exportJiniPackage,
-  maxManifestBytes, maxPackageFonts, previewFromCss as jiniPreviewFromCss, readThemeTokens,
+  checkThemePackage as checkJiniPackage, composeThemeCss as composeJiniCss, effectiveTokens as jiniEffectiveTokens, exportPackage as exportJiniPackage,
+  isThemeFontPath, maxPackageTotalFontBytes, previewFromCss as jiniPreviewFromCss,
   type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeFont,
   type ThemePackageUpload as JiniThemePackageUpload,
 } from '@jini-ai/theming';
-import { requiredTokens, themeTokens } from '@jini-ai/theming';
+import { themeTokens } from '@jini-ai/theming';
 import { fonts, splitThemeCss, themeCssOptions, validateThemeCss, type AppearanceSettings } from './appearance.ts';
 
-export { maxManifestBytes, maxPackageFonts, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
+export { maxManifestBytes, maxPackageFonts, maxPackageFontBytes, maxPackageTotalFontBytes, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
 /** The browser sends base64 font bytes keyed by their manifest path. */
 export type ThemePackageUpload = Required<JiniThemePackageUpload>;
 
-// Jini limits each file. Jenzi limits all the fonts in a package together.
-export const maxPackageFontBytes = 300_000;
+export const defaultThemeFontBytes = maxPackageTotalFontBytes;
+export const themeFontLimitMessage = (limit: number) => `Font files can add up to ${Math.round(limit / 1000)} KB in total.`;
 const hex = /^#[0-9a-f]{6}$/i;
-const schemes = ['light', 'dark'] as const;
 const swatchKeys = ['bg', 'surface', 'text', 'accent', 'border'] as const;
 const familyName = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$/;
 const fontPath = /^fonts\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.woff2$/;
@@ -43,14 +42,7 @@ export const composeThemeCss = (sheets: readonly string[], look: Pick<Appearance
   composeJiniCss([mergeSheets(sheets)], look, lookOptions);
 
 export function exportPackage(input: Parameters<typeof exportJiniPackage>[0]) {
-  try {
-    return exportJiniPackage({ ...input, sheets: [mergeSheets(input.sheets)] }, lookOptions);
-  } catch (error) {
-    if (error instanceof RangeError && error.message === 'Theme CSS can be up to 32 KB.') {
-      throw new RangeError('The exported theme.css exceeds 32,768 bytes. Shorten the theme CSS before exporting.');
-    }
-    throw error;
-  }
+  return exportJiniPackage({ ...input, sheets: [mergeSheets(input.sheets)] }, lookOptions);
 }
 
 /** A starting point for a new design system: every token in the contract, explained, with the given theme's values. */
@@ -117,51 +109,26 @@ export function isWoff2(bytes: Uint8Array): boolean {
  * theme.css plus a dark block and the required tokens, and every listed font present and real WOFF2.
  * `files` holds font bytes keyed by the manifest's path, such as fonts/brand.woff2.
  */
-export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }):
+export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }, fontBytes = defaultThemeFontBytes):
   { ok: true; value: CheckedPackage } | { ok: false; error: string } {
-  const fail = (error: string) => ({ ok: false as const, error });
-  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return fail('manifest.json must be a JSON object with at least a name.');
-  if (new TextEncoder().encode(JSON.stringify(manifest)).length > maxManifestBytes)
-    return fail('manifest.json can be up to 16 KB (16,384 bytes).');
-  const raw = manifest as Record<string, unknown>;
-  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
-  if (!name || name.length > 60) return fail('manifest.json needs a name of 1 to 60 characters.');
-  if (raw.description !== undefined && (typeof raw.description !== 'string' || raw.description.length > 200))
-    return fail('manifest.json description must be text of up to 200 characters.');
-  const preview = cleanPreview(raw.preview);
-  if (raw.preview !== undefined && !preview)
-    return fail('manifest.json preview needs light and dark colours (bg, surface, text, accent, border) as #rrggbb.');
-  const listedSchemes = raw.schemes;
-  if (listedSchemes !== undefined && (!Array.isArray(listedSchemes) || listedSchemes.length !== schemes.length
-    || !schemes.every(scheme => listedSchemes.includes(scheme))))
-    return fail('manifest.json schemes must list both light and dark.');
-  const listed = raw.fonts === undefined ? [] : raw.fonts;
-  if (!Array.isArray(listed)) return fail('manifest.json fonts must be a list.');
-  if (listed.length > maxPackageFonts) return fail(`A design system can bring up to ${maxPackageFonts} font files.`);
-  const fontsOut: CheckedPackage['fonts'] = [];
-  let total = 0;
-  for (const entry of listed) {
-    const font = { style: 'normal', ...(entry as object), weight: String((entry as ThemeFont)?.weight ?? '400') } as ThemeFont;
-    if (!isThemeFont(font))
-      return fail('Each font in manifest.json needs a family (letters, digits, spaces), a file such as fonts/brand.woff2, a weight such as 400 or "100 900", and a style of normal or italic.');
-    const data = files[font.file];
-    if (!data) return fail(`manifest.json lists ${font.file}, but the package has no such file.`);
-    if (!isWoff2(data)) return fail(`${font.file} is not a WOFF2 font file.`);
-    total += data.length;
-    const { family, weight, style, file } = font;
-    fontsOut.push({ family, weight, style, file, data });
+  const checked = checkJiniPackage({ manifest, css, files }, {
+    ...themeCssOptions, packageLimits: { ...themeCssOptions.packageLimits, maxPackageTotalFontBytes: fontBytes },
+  });
+  if (!checked.ok) {
+    // Jini reports a missing entry generically. Include the manifest path so
+    // the owner can identify which file to add to the package.
+    if (checked.error === 'A font listed in manifest.json is missing from the package.') {
+      const fonts = (manifest as Partial<{ fonts: ThemeFont[] }> | null)?.fonts;
+      const missing = fonts?.find(font => isThemeFontPath(font.file) && !Object.hasOwn(files, font.file));
+      if (missing) return { ok: false, error: 'manifest.json lists ' + missing.file + ', but the package has no such file.' };
+    }
+    return checked;
   }
-  if (total > maxPackageFontBytes) return fail(`Font files can add up to ${Math.round(maxPackageFontBytes / 1000)} KB in total.`);
-  if (typeof css !== 'string') return fail('A design system needs a theme.css file.');
-  const checked = validateThemeCss(css);
-  if (!checked.ok) return fail('theme.css: ' + checked.error);
-  const blocks = readThemeTokens(css, themeCssOptions);
-  if (!blocks.dark.size) return fail('theme.css needs a :root[data-color-scheme="dark"] block, so the design system also works in dark mode.');
-  for (const scheme of schemes) {
-    const missing = requiredTokens.filter(name => !blocks.root.has(name) && !blocks[scheme].has(name));
-    if (missing.length) return fail('theme.css is missing required tokens in ' + scheme + ' mode: ' + missing.join(', ') + '. Open “What a design system needs” for the full list.');
-  }
-  return { ok: true, value: { name, description: (raw.description as string | undefined)?.trim() ?? '', preview, css, fonts: fontsOut } };
+  const validated = validateThemeCss(checked.value.css);
+  if (!validated.ok) return { ok: false, error: 'theme.css: ' + validated.error };
+  const invalidFont = checked.value.fonts.find(font => !isWoff2(font.data));
+  if (invalidFont) return { ok: false, error: invalidFont.file + ' is not a WOFF2 font file.' };
+  return { ok: true, value: { ...checked.value, preview: cleanPreview(checked.value.preview) } };
 }
 
 /** Base64 that works the same in the browser and in Node, for font bytes inside a JSON tool call. */

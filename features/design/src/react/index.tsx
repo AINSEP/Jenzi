@@ -34,7 +34,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
       <Field label="X"><input className="jini-input" name="x" type="number" step="any" defaultValue={previous?.x ?? Math.max(0, ...(board?.screens ?? []).map(item => item.x + frames[item.frame].width * (item.scale ?? 1) + 48), ...(board?.assets ?? []).map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48))} /></Field>
       <Field label="Y"><input className="jini-input" name="y" type="number" step="any" defaultValue={previous?.y ?? 0} /></Field>
     </div>
-    <Field label="HTML"><textarea className="jini-input" name="html" rows={5} maxLength={100_000} defaultValue={previous?.html ?? '<h1>Untitled screen</h1>'} /></Field>
+    <Field label="HTML"><textarea className="jini-input" name="html" rows={5} defaultValue={previous?.html ?? '<h1>Untitled screen</h1>'} /></Field>
     <button className={primary} type="submit">{previous ? 'Save screen' : 'Add screen'}</button>
   </fieldset>;
 

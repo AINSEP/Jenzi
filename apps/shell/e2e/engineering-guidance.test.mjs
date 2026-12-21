@@ -70,7 +70,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
     assert.equal(envelope.status, 'completed');
     assert.equal(envelope.output.skillName, 'expo-router');
-    assert.equal(envelope.output.pluginVersion, '0.1.0');
+    assert.equal(envelope.output.pluginVersion, '0.1.3');
     proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
   for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
@@ -80,7 +80,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
 });
 
 for (const [name, badPayload] of [
-  ['six pinned tools register by default and Design Taste is installed but off', undefined],
+  ['all seven pinned tools register by default', undefined],
   ['an edited guide payload still loads, since guides are matched by name and version, not digest', 'edited'],
   ['a missing payload refuses only the affected pinned plugin', 'missing'],
 ]) {
@@ -102,14 +102,16 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.3', react: '0.1.1' }[id] ?? '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.4', react: '0.1.1', 'expo-rn': '0.1.3' }[id] ?? '0.1.0', id);
       if (id === 'react' && badPayload === 'edited') assert.match(envelope.output.guidance, /EDITED-REACT-GUIDE/);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
       proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
     }
-    assert.equal(installed.get('design-taste')?.enabled, false, 'Design Taste is installed but disabled');
-    assert.match(JSON.stringify(results.get('design-taste')), /UNKNOWN_TOOL/, 'Design Taste must not register by default');
+    assert.equal(installed.get('design-taste')?.enabled, true, 'Design Taste is enabled at install');
+    const designTaste = results.get('design-taste');
+    assert.ok(designTaste && !designTaste.isError, 'Design Taste runs by default');
+    proveTool(t, 'agent_plugin_design_taste', 'lobby');
   });
 }
 
@@ -189,7 +191,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
         assert.ok(!skillResult.isError);
         const envelope = skillResult.structuredContent ?? JSON.parse(skillResult.content[0].text);
         assert.equal(envelope.status, 'completed');
-        assert.equal(envelope.output.pluginVersion, '0.1.0');
+        assert.equal(envelope.output.pluginVersion, '0.1.3');
         assert.ok(envelope.output.guidance.length > 0);
         return envelope.output;
       });
@@ -198,13 +200,13 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
       ]);
       assert.deepEqual([delivered[0].skillName, ...delivered[0].availableSkills].sort(), pinned);
     }
-    assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
+    assert.match(overlay, /Ask the owner before you post, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
     // Check the instruction actually injected into the CLI. A scripted tool call alone cannot prove the model saw this rule.
-    const approvalStart = overlay.indexOf('Ask the owner before you download');
+    const approvalStart = overlay.indexOf('Ask the owner before you post');
     const approvalEnd = overlay.indexOf('For Jenzi pages and tools, how to offer result links', approvalStart);
     assert.ok(approvalEnd > approvalStart, `${platform}: expected the Jenzi guide pointer after the approval policy`);
     const approval = overlay.slice(approvalStart, approvalEnd);
-    assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*building without downloads/,
+    assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*building/,
       `${platform}: free local work still needs a preliminary consent prompt`);
     // Owner rule 12-19: every delete asks first, batched on one card; no delete counts as free local work.
     assert.doesNotMatch(approval, /Proceed without asking[^.]*(?:remov|delet)/i, `${platform}: deletes must not be listed as free local work`);
@@ -220,7 +222,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
     }
-    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.3']]) {
+    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.3'], ['software-engineering', '0.4.4']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);

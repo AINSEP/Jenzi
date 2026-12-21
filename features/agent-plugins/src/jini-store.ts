@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
   from '@jini-ai/agent-plugins/lifecycle';
-import { createAgentPluginToolGate, loadInstalledAgentPluginToolSources, type AgentPluginHostToolPorts } from '@jini-ai/agent-plugins/lifecycle/host-tools';
+import { planAgentPluginMcpFederation, resolveAgentPluginMcpServers, type PlannedAgentPluginMcpUpsert } from '@jini-ai/agent-plugins/connect';
 import { createSetAgentPluginEnabled } from '@jini-ai/agent-plugins/site/set-enabled';
 import { PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/site/provider-plugin-link';
 import { ToolInputError } from '@jini-ai/core';
@@ -12,8 +12,9 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
+import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
 import { withValidatedZip } from './zip.ts';
+import { pluginArchiveNetwork } from './archive-network.ts';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
 
@@ -25,7 +26,11 @@ const installCodes: Record<string, AgentPluginErrorCode> = {
   DECOMPRESSION_BOMB: 'AGENT_PLUGIN_TOO_LARGE', TOTAL_SIZE_EXCEEDED: 'AGENT_PLUGIN_TOO_LARGE', PLUGIN_ID_CONFLICT: 'AGENT_PLUGIN_ID_CONFLICT',
 };
 
-function unavailable(): never { throw new Error('Agent plugins from the owner are skills-only: no network, no MCP servers.'); }
+export type PluginMcpRoster = {
+  provision(pluginId: string, servers: readonly PlannedAgentPluginMcpUpsert[]): Promise<void>;
+  refresh(): Promise<void>;
+};
+const detachedRoster: PluginMcpRoster = { async provision() {}, async refresh() {} };
 
 function mapError(error: unknown): never {
   if (error instanceof AgentPluginError) throw error;
@@ -39,11 +44,14 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
+  mcpRoster?: PluginMcpRoster;
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
 }): Promise<AgentPluginStore & {
-  readSkill(input: AgentPluginSkillInput, providers: ProviderActivationPort): Promise<AgentPluginSkillContent>;
+  refreshMcp(): Promise<void>;
+  isEnabled(pluginId: string): Promise<boolean>;
+  readSkill(input: AgentPluginSkillInput): Promise<AgentPluginSkillContent>;
 }> {
   const layout = createAgentPluginLayout({ root });
   const workspaceRoot = layout.forWorkspace({ workspaceId }).root;
@@ -52,9 +60,31 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
-    fetch: unavailable, outboundGuard: { assertAllowed: unavailable },
-    mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
+    ...pluginArchiveNetwork(),
+    mcpProvisioning: {
+      provision: ({ installed }) => provisionMcp(installed.pluginId),
+      setEnabled: ({ pluginId, enabled }) => enabled ? provisionMcp(pluginId) : Promise.resolve(),
+      // Keep owner grants on the saved row. Calls and reloads check the live plugin activation.
+      async remove() {},
+      notifyRosterChanged: () => mcpRoster.refresh(),
+    },
   });
+
+  async function isEnabled(pluginId: string) {
+    // The activation record can outlive a removed package during cleanup.
+    if (!(await listInstalled()).some(plugin => plugin.pluginId === pluginId)) return false;
+    const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot });
+    return lifecycle.isAgentPluginActive({ activations, pluginId });
+  }
+
+  async function provisionMcp(pluginId: string) {
+    const servers = await resolveAgentPluginMcpServers({ agentPluginLayout, lifecycle, workspaceId, pluginId });
+    const plan = planAgentPluginMcpFederation({ servers,
+      classifyTrust: server => lifecycle.classifyAgentPluginMcpServerTrust({ server }),
+      messages: { sseTransportUnsupported: () => 'Use streamable HTTP.', headersUnsupported: () => 'Use a server without embedded headers.' },
+    });
+    await mcpRoster.provision(pluginId, plan.toUpsert);
+  }
 
   async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader']) {
     return lifecycle.installAgentPlugin({ archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId }, { pruneSupersededRevisions: false });
@@ -71,7 +101,9 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   }
 
   async function recordInstalled(pluginId: string) {
-    await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: false, actor: 'owner' }, { origin: 'operator-installed' });
+    await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: true, actor: 'owner' }, { origin: 'operator-installed' });
+    await provisionMcp(pluginId);
+    await mcpRoster.refresh();
   }
 
   const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
@@ -91,40 +123,25 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   });
 
   return {
-    async readSkill({ id, skill, file }, providers) {
-      const refused = () => new ToolInputError({ message: 'Choose an enabled owner-installed plugin with one installed version from agent_plugins.list.' });
-      const ownerEnabled = async () => {
-        const { plugins } = await lifecycle.readAgentPluginActivations({ workspaceRoot });
-        const record = Object.hasOwn(plugins, id) ? plugins[id] : undefined;
-        return record?.origin === 'operator-installed' && record.enabled;
-      };
-      if (!(await ownerEnabled())) throw refused();
-      const bundledDigests = await lifecycle.readBundledAgentPluginDigests({ workspaceRoot });
-      if (bundledDigests.has(id)) throw refused();
+    isEnabled,
+    async refreshMcp() {
+      const ids = new Set((await listInstalled()).map(plugin => plugin.pluginId));
+      for (const pluginId of ids) if (await isEnabled(pluginId)) await provisionMcp(pluginId);
+      await mcpRoster.refresh();
+    },
+    async readSkill({ id, skill, file }) {
       const candidates = (await listInstalled()).filter(plugin => plugin.pluginId === id);
-      const ports: AgentPluginHostToolPorts = {
-        layout, activations: lifecycle,
-        lifecycle: { ...lifecycle, listInstalledPlugins: async () => candidates, readBundledAgentPluginDigests: async () => bundledDigests },
-        permissions: { use: 'jenzi.guidance.read', enable: 'jenzi.guidance.manage' },
-        readFrontmatterField: readSkillSummary ?? (() => undefined),
-        memory: { pluginMemory: lifecycle.pluginMemory, appendNotes: async ({ guidance }) => guidance },
-      };
-      // Tovu's Jini loader refuses ambiguous digests. The stable Jenzi tool binds only one ID
-      // and looks it up at call time, so installing or disabling never needs a chat-host restart.
-      const [source] = await loadInstalledAgentPluginToolSources({ workspaceId, ports });
-      const installed = candidates.find(candidate => candidate.archiveDigest === source?.archiveDigest);
-      if (!source || !installed) throw refused();
-      const manifest = await readManifest(installed.packageRoot).catch(() => { throw refused(); });
-      const provider = readProviderPlugin(manifest);
-      const gate = createAgentPluginToolGate({ workspaceId, ports });
-      const admitted = async () => (await ownerEnabled()) && (!provider || await providers.isEnabled(provider)) && await gate.isCallable(source);
-      if (!(await admitted())) throw refused();
-      const selected = source.skills.find(entry => entry.name === (skill ?? source.defaultSkillName));
-      if (!selected?.readFile) throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
-      const { text, files, note } = await selected.readFile({}, file === undefined ? {} : { file });
-      if (!(await admitted())) throw refused();
-      if (!text && note) throw new ToolInputError({ message: note });
-      return { pluginId: id, skillName: selected.name, guidance: text, files, ...(note ? { note } : {}) };
+      for (const plugin of candidates) {
+        const selected = skill === undefined
+          ? plugin.skills.find(entry => entry.name === id) ?? plugin.skills[0]
+          : plugin.skills.find(entry => entry.name === skill);
+        if (!selected) continue;
+        const { text, files, note } = await lifecycle.readInstalledSkillFile(
+          { packageRoot: plugin.packageRoot, skillPath: selected.skillPath }, file === undefined ? {} : { file });
+        if (!text && note) throw new ToolInputError({ message: note });
+        return { pluginId: id, skillName: selected.name, guidance: text, files, ...(note ? { note } : {}) };
+      }
+      throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
     async list() {
       const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
@@ -171,14 +188,21 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       } catch (error) { mapError(error); }
     },
     async setEnabled(pluginId, enabled, actor) {
-      try { await setAgentPluginEnabled({ workspaceId, pluginId, enabled, actor, agentPluginLayout }, { lifecycle }); } catch (error) { mapError(error); }
+      try {
+        await setAgentPluginEnabled({ workspaceId, pluginId, enabled, actor, agentPluginLayout }, { lifecycle });
+        if (enabled) await provisionMcp(pluginId);
+        await mcpRoster.refresh();
+      } catch (error) { mapError(error); }
     },
-    reconcileLinked(pluginId, resolveEnabled) {
-      return lifecycle.reconcileAgentPluginActivation({ workspaceRoot, pluginId, actor: PROVIDER_LINK_ACTOR, resolveEnabled },
+    async reconcileLinked(pluginId, resolveEnabled) {
+      const enabled = await lifecycle.reconcileAgentPluginActivation({ workspaceRoot, pluginId, actor: PROVIDER_LINK_ACTOR, resolveEnabled },
         { origin: 'operator-installed' });
+      if (enabled) await provisionMcp(pluginId);
+      await mcpRoster.refresh();
+      return enabled;
     },
     async remove(pluginId) {
-      try { await lifecycle.uninstallAgentPlugin({ layout, workspaceId, pluginId }); await lifecycle.deleteAgentPluginActivation({ workspaceRoot, pluginId }); }
+      try { await lifecycle.uninstallAgentPlugin({ layout, workspaceId, pluginId }); await lifecycle.deleteAgentPluginActivation({ workspaceRoot, pluginId }); await mcpRoster.refresh(); }
       catch (error) { mapError(error); }
     },
   };

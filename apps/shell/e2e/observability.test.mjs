@@ -156,9 +156,9 @@ test('unexpected engine failure is one safe chat incident', async t => {
 
 test('known refusal has no incident', async t => {
   const { dataDir, client } = await fixture(t);
-  // OpenCode outside the isolated eval profile is a known refusal (it answers 200 with the message in the body).
-  const refused = await client('agent.reply', { prompt: 'Test blocked engine', selection: { agentId: 'opencode' } });
-  assert.match(JSON.stringify(await refused.json()), /isolated eval profile/);
+  // An unregistered engine is a known input refusal (it answers 200 with the message in the body).
+  const refused = await client('agent.reply', { prompt: 'Test blocked engine', selection: { agentId: 'not-registered' } });
+  assert.match(JSON.stringify(await refused.json()), /Unknown agent engine/);
   assert.deepEqual(await incidentRows(dataDir), [], 'A known refusal was recorded as an unexpected incident.');
   const typed = await client('folders.validate', {});
   assert.equal(typed.status, 400);
@@ -185,8 +185,38 @@ test('system logs reject non-owner and wrong workspace', async t => {
     if (route === 'server-logs') {
       assert.ok(result.capturing);
       assert.deepEqual(result.entries.map(row => row.errorId), [failure.errorId]);
-    } else assert.equal(result.enabled, false);
+    } else {
+      assert.equal(result.enabled, true);
+      assert.equal(result.serviceName, 'jenzi');
+      assert.equal(result.exportEnabled, false);
+    }
   }
+});
+
+test('personal CLI settings default to inherit and survive a shell restart', async t => {
+  const { origin, restart } = await fixture(t);
+  const url = origin + '/api/settings/personal-cli-tools';
+  const headers = { ...ownerHeaders, origin, 'content-type': 'application/json' };
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: true });
+  const saved = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ enabled: false }) });
+  assert.equal(saved.status, 200);
+  await restart();
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false });
+});
+
+test('browser observability accepts an authenticated batch', async t => {
+  const { origin } = await fixture(t);
+  const body = JSON.stringify([{
+    type: 'request', input: { method: 'POST', path: '/api/tools/call' },
+    outcome: { statusCode: 200, routePattern: '/api/tools/call' },
+  }]);
+  const request = headers => fetch(origin + '/api/admin/v1/telemetry/observability', {
+    method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json', ...headers }, body,
+  });
+  assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
+  const accepted = await request({ origin });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: 1 });
 });
 
 test('system logs reject invalid filters', async t => {
@@ -429,6 +459,22 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   assertStyledRetry('Page', style);
 });
 
+test('a stale Skills chunk reloads once then offers Reload', { timeout: 90_000 }, async t => {
+  const { page, origin } = await browserFixture(t);
+  let failedLoads = 0;
+  await page.route(url => url.origin === origin && url.pathname === '/src/composition/slices/skills.tsx', route => {
+    failedLoads++;
+    return route.abort();
+  });
+  await page.goto(origin + '/skills', { waitUntil: 'commit' });
+  const reload = page.getByTestId('kit-error-boundary').getByRole('button', { name: 'Reload', exact: true });
+  await reload.waitFor();
+  await page.waitForFunction(() => document.readyState === 'complete' &&
+    performance.getEntriesByType('navigation')[0]?.type === 'reload');
+  await reload.waitFor();
+  assert.equal(failedLoads, 2);
+});
+
 test('root crash has a provider-independent fallback', { timeout: 90_000 }, async t => {
   const { page, shot, open } = await renderWithFault(t, true);
   await open();
@@ -450,28 +496,36 @@ test('renderer fault is captured once', { timeout: 90_000 }, async t => {
   const { page, dataDir, open } = await renderWithFault(t);
   const posted = [];
   const payloads = [];
+  const receipts = [];
   page.on('response', response => {
-    if (!response.url().endsWith('/api/admin/v1/telemetry')) return;
+    if (!response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')) return;
     const payload = response.request().postDataJSON();
     if (payload?.type !== 'error') return;
     payloads.push(payload);
     posted.push(response.status());
+    receipts.push(response);
   });
   await open();
-  if (!posted.length) await page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry')
+  if (!posted.length) await page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')
     && response.request().postDataJSON()?.type === 'error', { timeout: 8_000 }).catch(() => undefined);
-  assert.deepEqual(posted, [204], 'The reached renderer fault did not post exactly one error to the local relay.');
-  assert.equal((await incidentRows(dataDir)).length, 1);
-  await page.evaluate(() => {
+  assert.deepEqual(posted, [202], 'The reached renderer fault did not post exactly one error to the local relay.');
+  const firstRows = await incidentRows(dataDir);
+  assert.equal(firstRows.length, 1);
+  assert.deepEqual(await receipts[0].json(), { ingressId: firstRows[0].traceId, errorId: firstRows[0].errorId });
+  let additionalResponses = 0;
+  const bothRelayResponses = page.waitForResponse(response =>
+    response.url().endsWith('/api/admin/v1/telemetry/renderer-fault')
+      && response.request().postDataJSON()?.type === 'error' && ++additionalResponses === 2, { timeout: 8_000 });
+  await Promise.all([bothRelayResponses, page.evaluate(() => {
     void Promise.reject(new Error('Synthetic rejection token=fixture-observability-token'));
     setTimeout(() => { throw new Error('Synthetic timer failure token=fixture-observability-token'); });
-  });
+  })]);
   await page.waitForFunction(async () => {
     const response = await fetch('/api/admin/v1/workspaces/jenzi/system/server-logs');
     if (!response.ok) return false;
     return (await response.json()).entries.length >= 3;
   }, undefined, { timeout: 8_000 });
-  assert.deepEqual(posted, [204, 204, 204], 'Expected one relay admission each for the caught fault, rejection and timer error.');
+  assert.deepEqual(posted, [202, 202, 202], 'Expected one relay admission each for the caught fault, rejection and timer error.');
   assert.ok(payloads.every(payload => payload.route === '/admin/settings'));
   assert.doesNotMatch(JSON.stringify(payloads), /fixture-observability-token|incident-owner/);
   const rows = await incidentRows(dataDir);

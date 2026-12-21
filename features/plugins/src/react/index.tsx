@@ -46,7 +46,7 @@ export function PluginsPage(options: PluginsPanelOptions) {
             expanded={view.expanded === plugin.id} focused={view.tab === 'installed' && view.focusedId === plugin.id}
             onToggleExpanded={() => view.toggleExpanded(plugin.id)} onInspect={() => view.inspect(plugin.id)}
             action={view.tab === 'downloaded'
-              ? <IconButton label={`${t('Remove')} ${plugin.name}`} variant="ghost" disabled={plugin.enabled || view.busyId !== null}
+              ? <IconButton label={`${t('Remove')} ${plugin.name}`} variant="ghost" disabled={view.busyId !== null}
                   className="jenzi-plugin-remove" onPress={() => view.requestRemove(plugin)}><RemixIcon name="delete-bin-line" size={16} /></IconButton>
               : <Button variant="primary" disabled={view.busyId !== null} onPress={() => { void view.toggle(plugin.id); }}>
                   {plugin.enabled ? t('Disable') : t('Enable')}

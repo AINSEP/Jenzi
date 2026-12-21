@@ -110,7 +110,14 @@ function descriptors(tools: RemoteToolDescriptor[]): ToolDescriptor[] {
   return [...new Map(tools.filter(tool => /^[a-zA-Z0-9_-]+$/.test(tool.name)
     && browserObject(tool.inputSchema) && tool.inputSchema.type === 'object')
     .map(tool => [tool.name, {
-      id: browserNamespace + tool.name, description: `AINSEP ${tool.name}. ${tool.description ?? ''}`,
+      id: browserNamespace + tool.name, description: `AINSEP ${tool.name}. ${tool.description ?? ''}\n` +
+        `Use when: running the remote AINSEP browser companion tool ${tool.name} in a user-shared Chrome or Firefox tab during a general Jenzi run (use ainsep.browser_handoff when the user must log in or enter sensitive details).\n` +
+        'Don\'t use when: checking Jenzi\'s built-in app Preview, browser console, or phone preview — use workspace.preview_status, workspace.web_logs, workspace.phone_logs, workspace.phone_control, or workspace.android_phone instead; navigating Jenzi shell pages or app tabs — use shell.open_page or apps.open instead.\n' +
+        `Arguments: JSON object matching the live inputSchema advertised by AINSEP for ${tool.name}; always pass current shared tabId, snapshot ref, and attachment fileIds instead of example values.\n` +
+        'Returns: RemoteToolResult from the AINSEP MCP companion (or { content: [{ type: "text", text }], structuredContent: { status: "waiting_for_user", tabId } } if browser_handoff with action "wait" reaches its 120 s wait limit).\n' +
+        `Side effects: ${tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true ? 'None; read-only inspection of the shared browser tab without modifying pages or local files.' : 'Interacts with the connected browser via the AINSEP companion (ask first before posting, sending, buying, or deleting); successful select_browser or switch_browser calls refresh this run\'s available browser tools.'}\n` +
+        'Fails when: the browser session is closed, arguments are not an object, the tool is unavailable in the selected browser, a read-only call targets a non-read-only tool, AINSEP is not installed, or the 150 s tool deadline expires (ToolInputError); bridged requests for an unknown or non-read-only tool fail with UNKNOWN_TOOL or TOOL_OPERATION_DENIED; or discovery times out after 5 s or the call is aborted (Error).\n' +
+        'Keywords: browser tab, web page, browser companion. Example requests: "Open this link in my shared browser tab"; "Read or capture the webpage I shared in Chrome".',
       inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true,
       ...(Object.hasOwn(browserExamples, tool.name) ? { inputExample: browserExamples[tool.name],
         usageNotes: 'Use the current shared tab, snapshot reference, and attachment IDs instead of example values.' } : {}),
@@ -181,7 +188,7 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
         const row = describe({ id });
         const descriptor = descriptors.get(id);
         // The ranking index retains schemas, but not descriptor examples.
-        return row && descriptor ? { ...row, inputExample: descriptor.inputExample, usageNotes: descriptor.usageNotes } : null;
+        return row && descriptor ? { ...row, inputExample: descriptor.inputExample } : null;
       } };
     },
     async descriptor(id: string) { await refreshWork; return current.get(id); },
@@ -222,7 +229,29 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
         required: ['id', 'arguments'], additionalProperties: false },
       inputExample: { id: readOnly ? 'ainsep.browser_snapshot' : 'ainsep.browser_open',
-        arguments: browserExamples[readOnly ? 'browser_snapshot' : 'browser_open']! } },
+        arguments: browserExamples[readOnly ? 'browser_snapshot' : 'browser_open']! },
+      description: readOnly
+        ? 'Forward a read-only ainsep.* browser tool call through Jini\'s executor and read-only gate to the run\'s AINSEP companion session.\n' +
+          'Use when: internally executing a read-only AINSEP browser tool (such as ainsep.browser_snapshot, ainsep.browser_screenshot, or ainsep.browser_extract) routed by Jenzi\'s AINSEP bridge during a run with an active AINSEP session.\n' +
+          'Don\'t use when: running a mutating or interactive browser tool (such as ainsep.browser_open or ainsep.browser_upload) — use jenzi.bridge_action instead; calling directly over /api/delegated-tool-calls — search for and invoke the target ainsep.* tool ID instead (direct calls to jenzi.bridge_read are rejected with UNKNOWN_TOOL).\n' +
+          'Arguments: id (required string: target ainsep.<tool> identifier from the run\'s live AINSEP catalog, e.g. "ainsep.browser_snapshot"); arguments (required object matching that target browser tool\'s live inputSchema).\n' +
+          'Returns: RemoteToolResult returned by ainsep.call from the AINSEP MCP companion.\n' +
+          'Side effects: None; enforces readOnly: true and updates run tool-activity tracking without modifying browser pages, tabs, or local files (may lazily start the local AINSEP stdio companion on first call).\n' +
+          'Fails when: input, id, or arguments are invalid, the browser session is closed, id is unavailable in the selected browser, the target tool is not read-only, AINSEP is not installed, or the 150 s deadline expires (ToolInputError); direct bridged calls fail with UNKNOWN_TOOL (NOT_FOUND on /api/tools/:id); or the call is aborted (Error).\n' +
+          'Keywords: browser read bridge, inspect shared tab, read browser page. Example requests: "Read the contents of my shared browser tab"; "Take a snapshot of the webpage open in Chrome".'
+        : 'Forward a mutating or interactive ainsep.* browser tool call through Jini\'s executor and audit gate to the run\'s AINSEP companion session.\n' +
+          'Use when: internally executing a non-read-only AINSEP browser tool (such as ainsep.browser_open, ainsep.browser_handoff, or ainsep.browser_upload) routed by Jenzi\'s AINSEP bridge during a run with an active AINSEP session.\n' +
+          'Don\'t use when: running a strictly read-only browser inspection tool — use jenzi.bridge_read instead; calling directly over /api/delegated-tool-calls — search for and invoke the target ainsep.* tool ID instead (direct calls to jenzi.bridge_action are rejected with UNKNOWN_TOOL).\n' +
+          'Arguments: id (required string: target ainsep.<tool> identifier from the run\'s live AINSEP catalog, e.g. "ainsep.browser_open"); arguments (required object matching that target browser tool\'s live inputSchema).\n' +
+          'Returns: RemoteToolResult returned by ainsep.call from the AINSEP MCP companion (or { content: [{ type: "text", text }], structuredContent: { status: "waiting_for_user", tabId } } if browser_handoff with action "wait" reaches its 120 s wait limit).\n' +
+          'Side effects: Runs the requested browser action in the connected Chrome/Firefox session via the local AINSEP stdio companion (lazily started on first call), refreshes the run\'s browser tool list after a successful select_browser or switch_browser, and updates run tool-activity tracking; does not modify Jenzi app source files.\n' +
+          'Fails when: input, id, or arguments are invalid, the browser session is closed, id is unavailable in the selected browser, AINSEP is not installed, or the 150 s deadline expires (ToolInputError); direct bridged calls fail with UNKNOWN_TOOL (NOT_FOUND on /api/tools/:id); or the call is aborted (Error).\n' +
+          'Keywords: browser action bridge, open webpage, control shared browser. Example requests: "Open this link in my shared Chrome browser"; "Interact with the page I shared in my browser".',
+      metadata: { search: readOnly
+        ? { keywords: 'browser read bridge inspect shared tab read browser page',
+          queries: ['Read the contents of my shared browser tab', 'Take a snapshot of the webpage open in Chrome'] }
+        : { keywords: 'browser action bridge open webpage control shared browser',
+          queries: ['Open this link in my shared Chrome browser', 'Interact with the page I shared in my browser'] } } },
     policy: { async authorize({ principal, run }) {
       return principal.id === principalId && scopeOf({ runId: run.id })?.ainsep ? 'allow' : 'deny';
     } },

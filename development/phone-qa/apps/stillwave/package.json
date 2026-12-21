@@ -11,7 +11,7 @@
   "dependencies": {
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "@jini-ai/ui": "0.7.31",
+    "@jini-ai/ui": "0.7.43",
     "expo": "58.1.1",
     "@expo/metro-runtime": "58.0.18",
     "react-native": "0.88.1",
