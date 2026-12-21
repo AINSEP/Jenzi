@@ -233,6 +233,7 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
     await main.getByText('Local data off', { exact: true }).waitFor(visible);
     assert.equal(await main.getByRole('button', { name: 'Enable local data', exact: true }).count(), Number(id === 'database'));
+    assert.equal(await main.getByRole('button', { name: 'Chore Board', exact: true }).count(), Number(id === 'settings'));
     assert.equal(await row.getAttribute('aria-current'), 'page');
     assert.equal(await selectedTab(tabs), 'Chore Board', 'App admin pages keep the app tab');
   }

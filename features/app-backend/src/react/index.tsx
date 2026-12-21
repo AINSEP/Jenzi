@@ -38,8 +38,8 @@ function People({ request }: { request: AdminRequest }) {
   </>;
 }
 
-function OwnerSession({ app, section, sectionTitle, entry, records, request, Header }: {
-  app: App; section: string; sectionTitle: string; entry?: string; records: RecordsNavigation; request: AdminRequest; Header: Header;
+function OwnerSession({ app, section, sectionTitle, settings, entry, records, request, Header }: {
+  app: App; section: string; sectionTitle: string; settings: ReactNode; entry?: string; records: RecordsNavigation; request: AdminRequest; Header: Header;
 }) {
   const owner = useOwnerAdmin(app.id, request);
   const { locale } = useI18n();
@@ -65,13 +65,13 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
       actions={signOut} />
     {owner.error && <Notice tone="danger">{owner.error}</Notice>}
     {section === 'people' && <People request={request} />}
-    {section !== 'people' && section !== 'database' && <Notice>This Admin section does not have live actions yet.</Notice>}
+    {section === 'settings' && settings}
     {section === 'database' && <Notice>Local data is private to this app.</Notice>}
   </section>;
 }
 
-function BackendStatus({ app, section, sectionTitle, controls, Header }: {
-  app: App; section: string; sectionTitle: string; controls: BackendControls; Header: Header;
+function BackendStatus({ app, section, sectionTitle, settings, controls, Header }: {
+  app: App; section: string; sectionTitle: string; settings: ReactNode; controls: BackendControls; Header: Header;
 }) {
   const { status, href, busy, failure, retry, change } = useBackendStatus({ appId: app.id, section, controls });
   return <section className="jini-page owner-backend">
@@ -87,15 +87,17 @@ function BackendStatus({ app, section, sectionTitle, controls, Header }: {
       {section === 'database' && <Button variant="secondary" disabled={busy} onPress={change}>{
         ({ ready: 'Stop local data', disabled: 'Enable local data', stopped: 'Start local data' })[status.state]}</Button>}
     </div>}
+    {section === 'settings' && settings}
   </section>;
 }
 
-/** Uses the existing App Admin route and sidebar rather than mounting another Admin shell. */
-export function AppAdminPage({ app, section, sectionTitle, local, entry, records, controls, request, Header }: {
-  app: App; section: string; sectionTitle: string; local: boolean; entry?: string; records: RecordsNavigation;
+/** Uses the existing App Admin route and sidebar rather than mounting another Admin shell.
+ * The host supplies `settings`, because an app's name belongs to its project, not its local data. */
+export function AppAdminPage({ app, section, sectionTitle, settings, local, entry, records, controls, request, Header }: {
+  app: App; section: string; sectionTitle: string; settings: ReactNode; local: boolean; entry?: string; records: RecordsNavigation;
   controls: BackendControls; request: AdminRequest; Header: Header;
 }) {
-  return local ? <OwnerSession key={app.id} app={app} section={section} sectionTitle={sectionTitle}
+  return local ? <OwnerSession key={app.id} app={app} section={section} sectionTitle={sectionTitle} settings={settings}
     entry={entry} records={records} request={request} Header={Header} />
-    : <BackendStatus key={`${app.id}:${section}`} app={app} section={section} sectionTitle={sectionTitle} controls={controls} Header={Header} />;
+    : <BackendStatus key={`${app.id}:${section}`} app={app} section={section} sectionTitle={sectionTitle} settings={settings} controls={controls} Header={Header} />;
 }

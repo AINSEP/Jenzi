@@ -124,12 +124,14 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
     {changes.map(change => <FileComparison key={change.path} {...change} />)}</div>;
 }
 
-function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, name: string) => Promise<void> }) {
+export function AppName({ app, renameApp, as: Name = 'h1' }: {
+  app: AppSummary; renameApp: (id: string, name: string) => Promise<void>; as?: 'h1' | 'div';
+}) {
   const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
 
-  return draft === null ? <h1>
+  return draft === null ? <Name>
     <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
-  </h1> : <form className="workspace-rename" onSubmit={(event) => {
+  </Name> : <form className="workspace-rename" onSubmit={(event) => {
     event.preventDefault();
     void save();
   }} onKeyDown={(event) => {
