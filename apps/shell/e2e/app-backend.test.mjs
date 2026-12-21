@@ -314,6 +314,31 @@ test('owner saves a typed record that survives restart', { timeout: 210_000 }, a
   await shot(admin, 'records-list');
 });
 
+// The layout the guide teaches: one thin read in core/, and a screen that gets its client from the web face.
+const memberApp = {
+  'core/records/load.ts': `import type { HttpClient } from '../ports';
+export async function loadRecords(http: HttpClient) {
+  const reply = await http('/api/records', { method: 'GET' });
+  if (!reply.ok) throw new Error('Not signed in');
+  return ((await reply.json()) as { records: { title: string; quantity: number }[] }).records;
+}`,
+  'web/src/main.css': 'h1 { color: rgb(1, 2, 3); }',
+  'web/src/main.jsx': `import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { loadRecords } from '../../core/records/load';
+import './main.css';
+function App() {
+  const [records, setRecords] = useState();
+  useEffect(() => { loadRecords((url, options) => fetch(url, options)).then(setRecords, () => setRecords(null)); }, []);
+  if (records === undefined) return <p>Loading</p>;
+  if (records === null) return <p>Open the app to sign in</p>;
+  return <><h1>Member records</h1>
+    {records.length ? <ul>{records.map(({ title, quantity }) => <li key={title}>{title + ': ' + quantity}</li>)}</ul> : <p>No records yet</p>}
+    <form method="post" action="/signout"><button>Sign out</button></form></>;
+}
+createRoot(document.getElementById('root')).render(<App />);`,
+};
+
 async function recordsEndpoint(fx, id) {
   const backend = await fx.call('workspace.backend_status', { id });
   assert.ok(backend.appUrl, 'generated app has no data endpoint');
@@ -344,7 +369,7 @@ async function memberOn(fx, id, admin, url) {
   return visitor;
 }
 
-test('member sees only their app’s published records', { timeout: 120_000 }, async t => {
+test('member sees only their app’s published records', { timeout: 180_000 }, async t => {
   const fx = await fixture(t);
   const a = await makeApp(fx.call, 'Members A');
   await fx.call('workspace.backend_enable', { id: a });
@@ -361,6 +386,12 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   });
   assert.equal(refused.status(), 401, 'Only signed-in owners may provision members');
   await anonymous.close();
+  await fx.call('workspace.write_files', { id: a, revision: (await fx.call('workspace.read_source', { id: a })).revision, files: memberApp });
+  const preview = await fx.page('/workspace?app=' + a + '&tab=preview');
+  await preview.frameLocator('iframe[title="React app preview"]').getByText('Open the app to sign in').waitFor();
+  await preview.goto(new URL(appAdmin(a, 'people'), fx.url).href);
+  assert.equal(await preview.getByRole('link', { name: 'Open app', exact: true }).getAttribute('href'), new URL(aRecords).origin);
+  await preview.close();
   const alice = await memberOn(fx, a, aAdmin, aRecords);
   const bob = await memberOn(fx, b, bAdmin, bRecords);
   assert.equal(new URL(aRecords).origin === new URL(aAdmin.url()).origin, false, 'Generated JS shares the Admin origin');
@@ -382,6 +413,23 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   await aAdmin.getByRole('button', { name: 'Publish', exact: true }).click();
   await decide(aAdmin, 'Confirm');
   assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
+  await aAdmin.getByRole('link', { name: '← Records', exact: true }).click();
+  await createDraft(aAdmin, 'Second draft', 6);
+  await alice.reload();
+  // The heading's computed color proves that the app's own stylesheet passes the page policy.
+  const heading = alice.getByRole('heading', { name: 'Member records', exact: true });
+  await alice.getByRole('listitem').waitFor();
+  assert.deepEqual(await alice.getByRole('listitem').allTextContents(), ['Private draft: 5']);
+  assert.equal(await heading.evaluate(el => getComputedStyle(el).color), 'rgb(1, 2, 3)');
+  await shot(alice, 'member-app');
+  const severed = await alice.evaluate(async () => {
+    const opened = window.open('/signin');
+    for (let i = 0; i < 100 && !opened.closed; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    return opened.closed;
+  });
+  assert.equal(severed, true, 'Generated code kept a handle on the sign-in page');
+  await aAdmin.getByRole('link', { name: '← Records', exact: true }).click();
+  await aAdmin.getByRole('link', { name: 'Private draft', exact: true }).click();
   const db = new DatabaseSync(join(fx.profile, 'private', 'app-backend', a, 'app.sqlite'));
   try {
     db.exec(`WITH RECURSIVE fixture(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM fixture WHERE n < 100)
@@ -404,6 +452,16 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   await aAdmin.getByRole('button', { name: 'Unpublish', exact: true }).click();
   await decide(aAdmin, 'Confirm');
   assert.deepEqual(await records(), []);
+  await alice.reload();
+  await alice.getByText('No records yet', { exact: true }).waitFor();
+  assert.equal(await alice.getByRole('listitem').count(), 0, 'The app still shows an unpublished record');
+  const session = (await alice.context().cookies(aRecords)).map(c => c.name + '=' + c.value).join('; ');
+  const signOut = new URL('/signout', aRecords).href;
+  assert.equal((await alice.request.post(signOut, { form: {}, headers: { origin: fx.url } })).status(), 403, 'Another origin ended the session');
+  await alice.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await alice.waitForURL(new URL('/signin', aRecords).href);
+  assert.equal((await alice.request.get(aRecords)).status(), 401);
+  assert.equal((await alice.request.get(aRecords, { headers: { cookie: session } })).status(), 401, 'Sign-out left the session live on the server');
 });
 
 async function decide(tab, decision) {

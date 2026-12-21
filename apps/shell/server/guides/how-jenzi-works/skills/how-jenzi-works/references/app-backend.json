@@ -1,8 +1,8 @@
 {
   "page": "app-admin",
-  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. Members, generated-app sign-in and member reads are unavailable.",
+  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. The owner adds members in People. A member signs in at the app's own address and sees its published records, never drafts.",
   "tools": {
-    "workspace.backend_status": "Read this app's local store state without provisioning it.",
+    "workspace.backend_status": "Read this app's local store state without provisioning it. When ready, appUrl is the address where members sign in and use the built web app. App Admin shows the same address as Open app.",
     "workspace.backend_enable": "Opt this React app into private local data. Does not write source or set an owner password.",
     "workspace.backend_stop": "Stop this app's local data without deleting it.",
     "workspace.backend_admin": "Open local Admin. Use section content for the list, entry an empty string for the new editor, or entry the saved slug to show one record. Ask the owner to enter passwords in Admin, never in chat.",
@@ -11,6 +11,15 @@
     "collections_entry_update": "Pass entry id and expectedVersion from the list plus the changed title or full fieldsJson. Saving a published record requires owner approval.",
     "collections_entry_publish": "Publish the saved entry with its id and expectedVersion. Wait for the owner to approve the exact action.",
     "collections_entry_unpublish": "Unpublish a saved entry with its id and expectedVersion. Wait for the owner to approve the exact action."
+  },
+  "memberApp": {
+    "scope": "React web only, on this computer, read only. Phone screens, Vue apps and member writes have no member access yet.",
+    "read": "GET /api/records on the app's own address returns { records: [{ title, quantity }] }, published records only. Always use the relative path. Never write appUrl, a password or a token into source.",
+    "structure": "Put one thin function in core/<feature>/, for example loadRecords(http), and make it the only code that knows the path. http is the HttpClient from core/ports.ts, so follow the signature declared there. The web face passes a wrapper around fetch. Rules, state and the feature hook stay in core/<feature>/ and web/src/features/<feature>/ holds only the screen. The source can then change in one place.",
+    "example": "export async function loadRecords(http: HttpClient) { const reply = await http('/api/records', { method: 'GET' }); if (reply.status === 401) return { state: 'signed-out' } as const; if (!reply.ok) throw new Error('Could not load records.'); return { state: 'ready', records: ((await reply.json()) as { records: { title: string; quantity: number }[] }).records } as const; }",
+    "preview": "Preview has no member session and blocks the request, so fetch rejects there. Treat a rejected request like signed-out: show a plain 'Open the app to sign in' message, not an error or sample records presented as real. To check real records, ask the owner to choose Open app in App Admin.",
+    "signOut": "Use a plain form: <form method=\"post\" action=\"/signout\"><button>Sign out</button></form>. Link to /signin when signed out. Do not build a sign-in form or ask for a member password in the app.",
+    "styles": "The app's address loads only its own built script and styles, and has no inline styles. Use CSS files and the style prop. A package that inserts its own <style> element is not styled there, and images must be imported SVG files or data: URLs."
   },
   "approval": "Entry actions use the app selected at send time and require its own owner session. Do not retarget another app or enter credentials. Denial leaves the record unchanged. On a stale version, reread the entry before proposing another write."
 }
