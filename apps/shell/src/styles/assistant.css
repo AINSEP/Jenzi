@@ -291,3 +291,14 @@
 /* Unlike a chip, a notice is text and should wrap instead of horizontally scrolling out of view. */
 .admin-chat-dock .jini-composer-leading:has(> .jini-folder-drop-notice):not(:empty) { max-height: none; }
 .admin-chat-dock .jini-chat-pane .jini-composer-leading > .jini-folder-drop-notice { flex: 1 0 100%; min-width: 0; }
+
+/* Why a hold produced no text. The composer footer clips its children, so anchor above the composer as its menus do. */
+.admin-chat-dock .jini-chat-pane .voice-failure {
+  position: absolute; inset-inline: 0; bottom: calc(100% + 6px); z-index: 1;
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; white-space: normal; overflow-wrap: anywhere;
+  border: 1px solid var(--border); border-radius: var(--r-sm); font-size: 12px; color: var(--danger); background: var(--surface);
+}
+.voice-failure button {
+  flex: none; margin-inline-start: auto; min-height: 30px; padding: 0 8px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); background: var(--surface-2); color: var(--fg); font: inherit; cursor: pointer;
+}
