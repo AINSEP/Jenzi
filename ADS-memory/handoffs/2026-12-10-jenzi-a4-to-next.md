@@ -7,7 +7,7 @@ Branch `jenzi/backlog-1210`, pushed to ec7446e. Dev shell runs at http://127.0.0
   - The home-made secret-prefix gateway is gone. Fix ec7446e, tests 0e98776.
   - It now runs plain `expo start --go --lan`. The QR code is `exp://<lan-ip>:<port>` and shows by itself. The Board for linked apps is on a small plain `/board` server.
   - Earlier patches (ff3197f, a72b427) were superseded by that rewrite.
-  - Mistake log: ADS-memory/knowledge/mistakes/2026-12-10-homemade-phone-gateway-broke-expo-go.md.
+  - Mistake log: the private lessons tracker (JPL); see CLAUDE.local.md.
   - Memory: never wrap standard tools in home-made security.
 - Small fixes along the way:
   - The app menu row "Expo preview" is now "Expo".
@@ -43,7 +43,7 @@ Branch `jenzi/backlog-1210`, pushed to ec7446e. Dev shell runs at http://127.0.0
   - async StoragePort, intent-level navigation
   - a Metro native-bundle check before the QR is shown, since mobile can no longer be screenshotted in the browser
   - Biggest risks: weak model knowledge of Expo UI (needs a cheat sheet and starter); UI drift in Both apps.
-  - Already in TASKS.md "From the AI Dev Shop handover": the shared-core Orc-BASH skill, not started.
+  - The shared-core Orc-BASH skill from the AI Dev Shop handover is recorded in the private lessons tracker (JPL). It had not started at this handoff.
 
 - Codex second opinion (2026-12-10, read-only) also agrees with option A. It adds:
   - Work out Web/Mobile/Both from which faces exist (a versioned workspace manifest), rather than storing a separate kind field.

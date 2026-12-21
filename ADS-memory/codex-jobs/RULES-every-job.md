@@ -7,6 +7,9 @@ For every bug you fix (AI behaviour, end-to-end, UI or server):
 3. Then fix it. 4. Then show the same test passes. Put the fail→pass evidence in your report.
 No reproducing test means the bug is not fixed: report it as open.
 
+## Private lessons tracker
+Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL). Include the symptom, evidence, root cause and layer, suggested fix, cross-app check, and any verification.
+
 ## Where tests run
 Only in GitHub Actions or on the cloud machine, never on the owner's Mac. Run the specific test files you need while iterating, then let CI run the suite.
 

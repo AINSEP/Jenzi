@@ -5,7 +5,7 @@ The owner wants this answered: "Can a user ask Jenzi's chat for an app and get a
 ## The journey to check
 Walk each step in the code (apps/shell, features/*, the bundled how-jenzi-works guide, the evals under `evals/`) and mark it **works** (with evidence: a test, or eval run that passed), **partly** or **missing**:
 1. From the home (lobby) chat: "make me a web app / a phone app / both" creates the app **and fills it in the same turn**. Codex just landed 58d1865 for this, so check that it's complete for web, phone (Expo) and both.
-2. The app uses the planned folder layout (core/ mobile/ web/, see ADS-memory/TASKS.md slice 2b), not the old `src/`.
+2. The app uses the planned folder layout (core/ mobile/ web/, slice 2b of the approved backlog), not the old `src/`.
 3. Web preview shows it. Phone preview gives an Expo QR that opens on a real phone, after a bundle check.
 4. Follow-up edits in the app chat work (passed live today: edit/title-and-colour).
 5. Errors: the preview error shows **Fix it**, and the fix works. 0f6e198 fixes picker-then-repair, so check the rest of repair.
@@ -16,7 +16,7 @@ Walk each step in the code (apps/shell, features/*, the bundled how-jenzi-works 
 
 ## Inputs
 - Live eval results 2026-12-11 (Codex, headed): passed chat-only, edit, picker, guidance; failed web-react, phone-expo and both/new-app (lobby had no workspace tools), repair (engine changed after picker), and phone browser shutdown. The fixes are in commits b20429f..b0f3495 on this branch. The brief they came from is `ADS-memory/codex-jobs/real-ai-fixes-1211.md`.
-- `ADS-memory/TASKS.md`, `evals/README.md`, `evals/scenarios/*.json`.
+- The Coordinator’s approved backlog, `evals/README.md`, and `evals/scenarios/*.json`.
 - Jini's capabilities: `/Users/la/Programming/Jini/CAPABILITIES.md`. Check whether Jini already provides something before proposing to build it.
 - App modules design (payments, notifications etc., not built): `ADS-memory/reports/plans/app-modules-design.md`. Mention it only where a step needs it.
 
@@ -26,3 +26,5 @@ Walk each step in the code (apps/shell, features/*, the bundled how-jenzi-works 
 3. The **eval scenarios that are missing**, so that a green run would prove "makes an app fully": name, prompt and checks, in the same JSON shape as `evals/scenarios/*.json`. Describe them only; don't create the files.
 4. An ordered build list: the fewest steps to "a user can make, preview, fix and share a web app and a phone app", then everything else.
 5. Anything in the newest commits (b20429f..b0f3495) that looks wrong or incomplete.
+
+Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).

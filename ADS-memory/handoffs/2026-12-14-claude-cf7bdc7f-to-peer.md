@@ -3,7 +3,7 @@
 ## Running
 - **Codex job**, thread `01a268d5-c731-76f1-98ef-27a0af78d038`, turn `01a27755-…`, started through the app-server.
   - Brief: `ADS-memory/codex-jobs/jenzi-fast-apps-1214.md`, owner-approved, items 1–13 plus a scope checklist.
-  - Talk to it with `Jini/ADS-memory/shared-lessons/tools/codex-thread/cxws.py`: `turn/steer` while it is in progress, `turn/start` with gpt-6.3-astra high when it is idle.
+  - Talk to it with the private `codex-thread/cxws.py` helper (see CLAUDE.local.md): `turn/steer` while it is in progress, `turn/start` with gpt-6.3-astra high when it is idle.
   - Codex writes status to `ADS-memory/.local-artifacts/handoff/codex-to-claude-jenzi.md`.
   - Codex may push work branches. If its sandbox refuses, push `jenzi/real-ai-evals-1211` yourself. I pushed through 1139bb9, CI 49441660300.
   - "No real GitHub push" means only the app-publish feature test.
@@ -23,7 +23,7 @@
 - GitHub and Expo tokens, for the one real push and the one real paid build. Nothing real happens without the owner's word.
 
 ## Next for the peer
-- When Codex reports done, the **peer** (not me) runs a live demo of the per-app checks (tests, style, oxlint, tsrs, complexity, cycles) on an app. The owner wants this soon. It's in TASKS.md.
+- When Codex reports done, the **peer** (not me) runs a live demo of the per-app checks (tests, style, oxlint, tsrs, complexity, cycles) on an app. The owner wants this soon. It's in the historical Jenzi backlog (current in JPL).
 - Then do the Codex cross-check and verify pass ([[codex-cross-checks-claude]]). Report to the owner only what needs them.
 
 ## Rules

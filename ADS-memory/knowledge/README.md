@@ -1,9 +1,3 @@
 # Knowledge
 
-Project-owned knowledge files live here.
-
-- `project_memory.md`: stable project conventions, constraints, and gotchas
-- `learnings.md`: lessons learned, postmortems, and repeated failure patterns
-- `project_notes.md`: temporary notes, open questions, and parking lot items
-- `memory-store.md`: structured memory entries when a workflow needs tagged retrieval
-- `mistakes/`: one file per mistake an agent made and noticed; see its own README
+For bugs, to-dos, notes, agent mistakes and learnings, use the private lessons tracker (JPL); see CLAUDE.local.md. This directory retains historical material and reference artifacts pending owner review.

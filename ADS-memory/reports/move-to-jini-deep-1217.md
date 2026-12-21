@@ -42,7 +42,7 @@ Not ranked as separate candidates because Jini already has them and Jenzi mostly
 | N4 | `features/design/src/server/store.ts` (214) trash tombstone (`TrashRecord`) and `features/trash` | Soft delete with restore | `@jini-ai/cms/trash` `createTrashService` (Tovu website uses it). Covered partly by R14, but the design store defines its own tombstone type. | low-med |
 | N5 | `features/design/src/server/{captures,preview-shots}.ts` (95+95) | Browser capture of pages to PNG | `@jini-ai/canvas/adapters/browser-capture` `createBrowserCapture` | low (Jenzi captures Expo web, needs a check) |
 | N6 | `features/design/src/*` (about 2,000 lines: board, screens, undo per turn, drawing marks) | A design canvas with revisions, restore, flow, tokens | `@jini-ai/canvas` `createDesignCanvas` (CAPABILITIES says "host app" is the user, and Jenzi design does not import it: `rg createDesignCanvas features/design` found nothing). Big possible swap; needs a spike first. | low-med |
-| N7 | `apps/shell/server/package-confirmation.ts` (79) + `tool-approval.ts` (47) | Wrappers that protect against Jini ticket behaviour | Comments say Jini consumes a ticket on any redemption and treats thrown errors as internal. These are Jini-gap workarounds, not duplicates. Log in `ignored-errors.md`. | med |
+| N7 | `apps/shell/server/package-confirmation.ts` (79) + `tool-approval.ts` (47) | Wrappers that protect against Jini ticket behaviour | Comments say Jini consumes a ticket on any redemption and treats thrown errors as internal. These are Jini-gap workarounds, not duplicates. Record these workarounds in JPL. | med |
 | N8 | 6 raw `new DatabaseSync` + PRAGMA sites | Already noted in R's "checked and fine" list | `@jini-ai/db/sqlite` `openSqliteConnection` | high, but low value |
 
 **Duplicates beyond R: 8 rows** (N1 and N2 are thin wrappers, N7 is a gap workaround, so the clear-cut ones are N3-N6 and N8).
@@ -98,7 +98,7 @@ Answers jini-e6's placement-proposal.md (stress-test-2026-12-17/). "Agree" means
 | N4 trash tombstones | swap to @jini-ai/cms/trash | swap | (not in proposal) | Tovu already uses it |
 | N5 design captures | swap to @jini-ai/canvas browser-capture | swap | (not in proposal) | needs a check that it handles Expo web |
 | N6 design board | spike against @jini-ai/canvas createDesignCanvas | hold | (not in proposal) | big; spike before deciding |
-| N7 package-confirmation / tool-approval wrappers | Jini fix: ticket consumption semantics and thrown errors | library fix | (not in proposal) | these are workarounds; log in ignored-errors.md |
+| N7 package-confirmation / tool-approval wrappers | Jini fix: ticket consumption semantics and thrown errors | library fix | (not in proposal) | these are workarounds; record them in JPL |
 | N8 raw DatabaseSync openers | @jini-ai/db/sqlite openSqliteConnection (jini-e6 confirmed 12-17: no @jini-ai/sqlite package; proposal corrected) | swap | agree | low value |
 | J33-J35 (swap round) | fix platform/fs and core pathContains; add stopProcesses `{ timeoutMs }` | library fix | (not in proposal) | blocks swaps A and B |
 

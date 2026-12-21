@@ -546,7 +546,7 @@ Main Agent chat questions, two app runs at once, and Dead Signal (task 3 is wait
 - Severity: PASS. It also confirms that the earlier "Web Preview is dead in every app" blocker was caused by the version skew and is fixed by the restart. Two product gaps from that entry still stand, because I could not re-trigger them: a preview 400 is shown as "Build an app to see a preview", and nothing warns that the client and server versions differ.
 
 # Drive 8 (free models)
-The full report, including the 25-row tool-gap table, is in /Users/la/Programming/Jini/ADS-memory/.local-artifacts/handoff/stress-test-2026-12-17/jenzi.md. The main findings are mirrored here.
+The full cross-app stress-test report is available from the Coordinator. The main Jenzi findings are mirrored here.
 
 ## Normal Jenzi chat can't select either free model (blocker for Drive 8 Phase 2)
 - App/step: Assistant pane, "Choose AI runtime", then the Model menu.

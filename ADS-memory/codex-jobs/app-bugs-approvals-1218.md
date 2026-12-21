@@ -13,7 +13,7 @@ So, briefly: no tsc or typecheck or builds (tsrs and scoped oxlint only); no loc
 Before fixing an item, check whether its code is listed in ADS-memory/reports/jini-extraction-specs-1218.md (items 1-8 and "Jini gaps found during swaps") or in ADS-memory/reports/jini-capabilities-check-1218.md section 1 (swaps still to do, including row 7 api.ts router and row 10 chat runs), or in the Do NOT touch list. If so, don't fix it: write "retest after swap: <which spec or swap item>" in the report and go on. For example: turn-changes.ts, reverse-changes.ts, android-driver.ts, phone-usb.ts, preview-errors.mjs, design assets.ts image parsing, credentials.ts, the store-publishing approval, the apps trash registry, local-access.ts and workspace-approvals.ts. For #35: if the hang is in the chat-runs code that the row-10 swap replaces, mark it "retest after swap" too.
 
 ## Source
-ADS-memory/bugs-open-1216.md, items 22, 23 and 31.
+Use the Coordinator’s checklist for the browser approval panel, package approval card and free local work (items 22, 23 and 31). Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).
 
 ## Do, in this order
 1. **#22(a)** When a browser tab approves and only the desktop window may approve, the assistant must be told "approval must come from the Jenzi desktop window", never "denied" (project-tools.ts:711, local-access.ts:112). The card should say so before anyone clicks. Do NOT decide #22(b) (whether the browser may approve): the owner decides that. Don't edit local-access.ts beyond the message text; it's waiting for Jini PR #159. If the fix needs more than the text, stop and report.
@@ -21,4 +21,4 @@ ADS-memory/bugs-open-1216.md, items 22, 23 and 31.
 3. **#31** The assistant asks permission for free, local steps (start the phone preview, delete its own duplicate generated files). The owner's rule: cards only for spend, post, send, delete user data and downloads. Fix the guidance wording. Keep every real gate in code.
 
 ## Report
-Append an "Approvals (gpt-6.3-astra)" section to ADS-memory/reports/app-bugs-1218-report.md: fixed (sha), stale (where) or stopped (why) for each item, plus tsrs/oxlint results. Commit and push.
+Give the Coordinator a PR-body summary of what was fixed with its SHA, what was already resolved with evidence, and what remains blocked with the reason. Include tsrs and oxlint results. The Coordinator records the findings in the PR body and JPL.

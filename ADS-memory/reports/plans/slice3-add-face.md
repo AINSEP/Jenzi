@@ -1,6 +1,6 @@
 # Slice 3 plan: "+ Add web face" / "+ Add phone face" and the faces manifest
 
-Spec: `ADS-memory/specs/web-mobile-both/spec.md` (slice 3, "What the owner will see" item 5, and "How the kind is stored"). TASKS lines 17–19. Author: slice2-starter, 2026-12-10. Status: **waiting for team-lead OK. Nothing is built yet.** Gemini Neon agreed with route B. Its six findings are folded in at the end.
+Spec: `ADS-memory/specs/web-mobile-both/spec.md` (slice 3, "What the owner will see" item 5, and "How the kind is stored"). The earlier Add-face work and verification are recorded in the private lessons tracker (JPL). Author: slice2-starter, 2026-12-10. Status: **waiting for team-lead OK. Nothing is built yet.** Gemini Neon agreed with route B. Its six findings are folded in at the end.
 
 ## The choice behind everything else
 A Web or Mobile app that gets its missing face has two possible routes:

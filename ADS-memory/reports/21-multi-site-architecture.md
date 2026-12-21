@@ -31,7 +31,7 @@ Jini `packages/sandbox/src/core/ports.ts:215-245`.
 (125–165); Zana `apps/server/src/sandbox/local-session.ts` (export/structure grep); Zana
 `apps/studio/src/data/sandboxClient.ts` (route-path grep); report `20-tovu-runner-app-registry-prior-art.md`
 (§1, §6.4–6.7); `.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`
-(§7.2, Stages 4–6); `ADS-memory/TASKS.md`.
+(§7.2, Stages 4–6); the historical Jenzi backlog (current in JPL).
 
 **Not read:** Tovu's `init-site.ts` / `read-site-dir.ts` / `boot-site-dir.ts` internals (their
 contract is quoted by their callers, which was enough); Tovu's admin `Sites.tsx` rendering; Zana's
@@ -717,7 +717,7 @@ two browser tabs can hold two sites without fighting over one stored value.
    If it never collides the fix is still correct but not urgent; if it does, it is a Stage-M4
    blocker.
 5. **`apps/desktop/` was not read.** It constructs the sandbox runtime
-   (`apps/desktop/src/sandbox-runtime.ts` per TASKS.md) and therefore probably also decides a data
+   (`apps/desktop/src/sandbox-runtime.ts` per the historical Jenzi backlog (current in JPL)) and therefore probably also decides a data
    directory. If it hardcodes a path under the app bundle, `ZANA_SITES_DIR` needs a desktop answer
    that this report does not give. *Cheapest check:* grep that package for `ZANA_DATA_DIR`.
 
@@ -732,7 +732,7 @@ two browser tabs can hold two sites without fighting over one stored value.
 `apps/admin/src/{lib/api.ts,panels.tsx,entity-registry.ts,features/sites/rules.ts,dummy-recipes-app/entity-ports.ts}`,
 `apps/studio/src/data/sandboxClient.ts`; Jini `packages/sandbox/src/core/ports.ts`,
 `packages/sandbox/src/e2b/provider.ts`; reports `20-tovu-runner-app-registry-prior-art.md`,
-`.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`; `ADS-memory/TASKS.md`.
+`.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`; the historical Jenzi backlog (current in JPL).
 
 **Output summary:** `sites/<id>/{site.json,app/,data/,logs/}` at the repo root, gitignored, with each
 `app/` its own git repo. One admin shell, never one per site. Site selection moves from the process

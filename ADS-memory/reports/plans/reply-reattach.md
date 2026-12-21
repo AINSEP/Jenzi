@@ -1,6 +1,6 @@
 # Reply reattachment plan
 
-**Kept red:** “The reply stream cannot reattach after client timeout.” The [inbox draft](../bug-inbox-drafts.md#jenzi-the-reply-stream-cannot-reattach-after-client-timeout-2026-12-08) records prompt SSE headers but no durable run ID while `apps.list({})` is held. Tovu gotchas were unavailable.
+**Kept red:** “The reply stream cannot reattach after client timeout.” The reported failure had prompt SSE headers but no durable run ID while `apps.list({})` is held. The cloud checkout could not reach JPL.
 
 ## Contract
 

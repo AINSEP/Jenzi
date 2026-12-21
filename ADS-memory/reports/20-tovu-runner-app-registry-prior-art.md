@@ -14,7 +14,7 @@
 **Files read in full:** `src/contracts/project.ts`, `src/main/project-registry.ts`,
 `src/main/project-provisioner.ts` (all 884 lines), `src/main/child-process`-equivalent surfaces,
 `src/main/tovu-cli.ts` (lines 1–200 and 349–370), `src/main/main.ts` (lines 210–340, 525–603),
-`TODO.md` (lines 1–45), `package.json`,
+Tovu-Runner’s historical backlog (see JPL for current work), `package.json`,
 `node_modules/@jini-ai/desktop-host/dist/sidecar.d.ts`.
 
 **Zana files read for contrast:** `apps/server/src/sandbox/local-provider.ts`,
@@ -704,7 +704,7 @@ Note also that the health predicate is deliberately shared with the launch path
 down and relaunch a sidecar the launch path is perfectly happy with — and then do it again on the
 next click, forever."*
 
-**(d) In prose, in `TODO.md:24-31`** — where they wrote the conclusion down as a known gap:
+**(d) In prose, in Tovu-Runner’s historical backlog** — where they wrote the conclusion down as a known gap:
 
 > **A process outliving its Runner is unreachable.** `runningSidecars` is in-memory, so a
 > `tovu serve` still alive from a PREVIOUS app run cannot be stopped or deleted by the next

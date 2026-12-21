@@ -6,6 +6,6 @@ For each item, check npm (`npm view @jini-ai/<pkg> version` and the installed pa
 3. Trace parentTrace.
 4. @jini-ai/ui browser tracing.
 5. Plugin-skill alwaysLoaded.
-6. Replayed agent plugins (the ignored-errors.md:40 pin in /Users/la/Programming/Jini/ADS-memory/shared-lessons/ignored-errors.md): if a newer @jini-ai/agent-plugins removes the need, drop Jenzi's pin. Don't edit the Jini file; write in the report what Jini can remove.
-See ADS-memory/TASKS.md ("Adopt from Jini when jini-release-queue.md lists them published") and /Users/la/Programming/Jini/ADS-memory/jini-release-queue.md, if it exists, for detail.
+6. Replayed agent plugins: if a published @jini-ai/agent-plugins release retires the replay workaround, identify the pin and the release evidence. Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).
+Use the published Jini releases to verify adoption candidates. Ask the Coordinator for any private queue details needed for the decision.
 7. Models (owner 12-18): Jini's agent-runtime detects which runtimes and models are available, and Jenzi uses that list. Do NOT build a Jenzi-side free-model plan or picker. Find any Jenzi code that keeps its own model or runtime list or detection (rg "models|runtime" in apps/shell/server and the agent settings UI) and replace it with the agent-runtime detection exports. If agent-runtime lacks something Jenzi shows today, keep the current behaviour for it and write the exact gap in the report as a Jini gap.

@@ -150,7 +150,7 @@ Check the provider request and sanitized turn trace for exactly the four Jini me
    `bindCommands` now accepts the host's `resultScope`. That is the seam the eventual mount needs.
 2. **A dead-tool fix.** Native runs advertised `start_run`/`get_run`/`cancel_run`, which POST `/api/runs`, but the Jenzi bridge mounts no run routes (`daemon-http.ts`, `host/bridge.js:44–58`). `agent.ts` now passes `runManagement: false`. `ai-tool-coverage.test.mjs` asserts the three are absent. **Root:** the host defaults run management on (`host/index.js:22`), and Jenzi never opted out of routes it does not serve. **Layer:** app.
 
-**Jini gap (filed in the shared-lessons inbox):** `createAssistantHost` needs a host-owned four-tool command-surface mount. It must:
+**Jini gap (see JPL for current status):** `createAssistantHost` needs a host-owned four-tool command-surface mount. It must:
 - serve HTTP for `mcpHttp` CLIs and a matching stdio mode for Antigravity;
 - dispatch through the run's `toolViews`;
 - bind `resultScope` to principal + run;

@@ -12,25 +12,12 @@ Reuse Jini/Tovu, no home-made UI, and keep React state in hooks.ts. Push your co
 IRON RULE: write each named case first and run it red, quoting the failure. Then fix it and run it green twice. If a case exposes a real product gap, leave it red and list it in the report; never weaken it to make it pass.
 
 ## Bug entries
-For every AI failure, Jini bug, or bug another app could have, write one root-cause entry to ADS-memory/reports/bug-inbox-drafts.md, appending to it. The Coordinator copies these into the shared Tovu inbox, which you can't reach.
+Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL). Include the symptom and date, prompt or flow, observed failure, structural root cause and layer, generic fix, status, and Jenzi verification or applicability. Keep startup timing numbers in ADS-memory/reports/jenzi-startup-timing.md.
 
-Format:
-```
-### [Jenzi] Symptom (YYYY-MM-DD)
-- **Prompt/flow:** …
-- **Failed:** … (for AI bugs, quote the tool calls)
-- **Cause:** for AI bugs, one of: missing tool, bad tool description, wrong tool result shape, prompt/context, model limit, UI not refreshed, harness bug. For other bugs, file:line.
-- **Generic fix:** what any app should do
-- **Applied:** Jenzi + sha. **Not affected:** n/a
-- **Status:** OPEN, FIXED-IN-Jenzi or FIXED-EVERYWHERE
-```
+## Other apps’ open bugs
+Use the cross-app checklist provided by the Coordinator. Record each Jenzi result in the PR body with its evidence or reason it does not apply.
 
-Timing numbers go in ADS-memory/reports/jenzi-startup-timing.md, not in the bug drafts.
-
-## Other apps' open bugs
-The OPEN entries from other apps, including all 37 [Open Marketing] ones, are in ADS-memory/reports/bug-inbox-open-snapshot.md. Check each one against Jenzi. In ADS-memory/reports/bug-inbox-jenzi-status.md, write one line per entry: its heading, then either `Applied: Jenzi <sha>` (a test proved it and you fixed it) or `Not affected: <reason>`.
-
-## Open Marketing findings (Tovu docs/gotchas.md)
+## Cross-app regression checks
 Add timing or red→green cases for each of these:
 1. Settings read and save with about 30 enabled fake add-ons. Look for serial per-add-on state reads and whole-package walks. OM took 17–51 s; it now takes 20 ms.
 2. Starting a chat returns a run id fast. After a client timeout, the client reattaches to the same run and never resends the prompt.

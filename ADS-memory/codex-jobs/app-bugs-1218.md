@@ -20,7 +20,7 @@ The owner ordered this through the Jini session jini-e6. Repo: /Users/la/Program
 Before fixing an item, check whether its code is listed in ADS-memory/reports/jini-extraction-specs-1218.md (items 1-8 and "Jini gaps found during swaps") or in ADS-memory/reports/jini-capabilities-check-1218.md section 1 (swaps still to do, including row 7 api.ts router and row 10 chat runs), or in the Do NOT touch list. If so, don't fix it: write "retest after swap: <which spec or swap item>" in the report and go on. For example: turn-changes.ts, reverse-changes.ts, android-driver.ts, phone-usb.ts, preview-errors.mjs, design assets.ts image parsing, credentials.ts, the store-publishing approval, the apps trash registry, local-access.ts and workspace-approvals.ts. For #35: if the hang is in the chat-runs code that the row-10 swap replaces, mark it "retest after swap" too.
 
 ## Source
-ADS-memory/bugs-open-1216.md. Each item there has the repro, the suspected cause and file:line.
+Use the numbered issue checklist and evidence supplied by the Coordinator. Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).
 
 ## Do, in this order
 1. **#36** Metro rejects the inspector socket: send `Origin: http://127.0.0.1:<metroPort>` in features/preview/src/server/phone-inspector.ts, back off instead of retry-flooding, add phone runtime errors to preview_status. Test: a recorded or fake Metro handshake that rejects a missing Origin.
@@ -48,4 +48,4 @@ ADS-memory/bugs-open-1216.md. Each item there has the repro, the suspected cause
 - local-access.ts, expo-phone-lan.ts raw spawn, credentials.ts vault, workspace-approvals.ts, preview-errors.mjs: waiting on Jini PRs.
 
 ## Report
-Write ADS-memory/reports/app-bugs-1218-report.md. For each item: fixed (sha), stale (where), stopped (exact gap or which decision), or not reached. Include tsrs/oxlint results per package touched and the final pushed sha. Commit the report last and push.
+Give the Coordinator a PR-body summary of each item with its fix SHA, evidence of an earlier fix, or reason it remains open. Include tsrs and oxlint results for touched packages and the final pushed SHA.

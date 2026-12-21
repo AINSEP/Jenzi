@@ -8,7 +8,7 @@ What we found (read-only, jenzi-dd + jenzi-driver2):
 
 What to do:
 - Make Jini's @jini-ai/agent-runtime (already a 0.7.27 dependency: AGENT_DEFS, detectAgentsStream, probeAgentAuthStatus, probeAcpModels, model-catalog/cache, providers/*) the single source for runtimes and models. Show every detected CLI, OpenCode included, with its live model list, free models included. Delete engine-admission.ts and the allow-list and adapter-kind gates in engine-inventory.ts instead of adding exceptions. Keep the eval runner working by having it pick OpenCode through the same normal path.
-- Connect Jenzi's tools to OpenCode the way Jini's adapter does. If Jini's OpenCode adapter has no MCP-injection kind Jenzi can use, or lacks anything else, DON'T build it in Jenzi. Write it at the END of /Users/la/Programming/Jini/ADS-memory/shared-lessons/inbox.md, tell me, and stop that part. jini-0d is already asked the same question.
+- Connect Jenzi's tools to OpenCode the way Jini's adapter does. If Jini's OpenCode adapter has no MCP-injection kind Jenzi can use, or lacks anything else, DON'T build it in Jenzi. Record the gap in the PR body for the Coordinator to log in JPL, then stop that part. jini-0d is already asked the same question.
 - BYOK: allow any OpenAI-compatible base URL plus key (SubQ, DeepSeek) through Jini's providers. If Jini lacks this, put it in the inbox the same way.
 - Also fix apps.delete: apps/shell/server/project-tools.ts:123 and :200 give it risk 'write', so it moves an app to Trash with no card, while apps.trash gets 'delete'. Either remove apps.delete in favour of apps.trash, or give it 'delete' with the same card. Write a failing test first.
 - Desktop = browser, and Orc-BASH layout as usual.
