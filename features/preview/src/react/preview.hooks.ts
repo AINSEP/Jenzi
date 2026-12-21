@@ -3,6 +3,9 @@ import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
 import { isWebFault, isWebReportKind, type PreviewRepairState, type PreviewView } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
+/** After this wait the owner is offered a retry. The request itself is left running: a slow build may still finish. */
+const stalledAfterMs = 30_000;
+
 type FaceAction = 'web' | 'mobile' | 'undo';
 export type FaceControls = {
   missingFace?: 'web' | 'mobile'; canUndo: boolean; disabled: boolean;
@@ -59,7 +62,15 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     }
   }, [host, viewId]);
   const [reentry, setReentry] = useState(0);
-  const preview = useDebouncedHtmlPreview({ source: revision ? id : '', render }, { revision: `${revision}:${reentry}`, delayMs: 300 });
+  const requestKey = `${revision}:${reentry}`;
+  const preview = useDebouncedHtmlPreview({ source: revision ? id : '', render }, { revision: requestKey, delayMs: 300 });
+  const [stalledKey, setStalledKey] = useState<string>();
+  useEffect(() => {
+    if (!preview.loading) return;
+    const timer = setTimeout(() => setStalledKey(requestKey), stalledAfterMs);
+    return () => clearTimeout(timer);
+  }, [requestKey, preview.loading]);
+  const stalled = preview.loading && stalledKey === requestKey;
   const view: PreviewView = preview.document ? JSON.parse(preview.document) : { artifact: null };
   const { leaseVersion } = view;
   const artifactKey = view.artifact?.key;
@@ -103,8 +114,8 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   const requestFailed = !preview.loading && preview.error !== null;
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure : view.error ?? checkpointError,
-    /** Present only while the last request failed. A build error is repaired in the source instead. */
-    retry: requestFailed ? () => setReentry(value => value + 1) : undefined,
+    /** Present while the last request failed or has gone unanswered. A build error is repaired in the source instead. */
+    retry: requestFailed || stalled ? () => setReentry(value => value + 1) : undefined,
     setupPending: !preview.document, updating: !revision || preview.loading };
 }
 

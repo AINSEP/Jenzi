@@ -110,7 +110,8 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
-  return { pane, updating: model.preview.updating };
+  // A request that offers a retry must not also hold Run build and Refresh preview disabled.
+  return { pane, updating: model.preview.updating && !model.preview.retry };
 }
 
 type Model = ReturnType<typeof useLivePreview>;
