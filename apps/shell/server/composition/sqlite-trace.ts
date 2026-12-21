@@ -40,7 +40,7 @@ function open({ path }: { path: string }) {
 }
 
 // Never run the plugin's user_version migrations on a profile or an unrelated SQLite file.
-function tracePath(file: string, dataDir: string) {
+export function validateTraceOverride(file: string, dataDir: string) {
   const path = resolve(file);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const target = join(realpathSync(dirname(path)), basename(path));
@@ -90,7 +90,7 @@ async function traceHost(onFailure: (error: unknown) => void) {
 }
 
 export async function startSqliteTrace(file: string, dataDir: string, onFailure: (error: unknown) => void) {
-  const path = tracePath(file, dataDir);
+  const path = validateTraceOverride(file, dataDir);
   const input = { path, app: 'jenzi', scenario: process.env.JENZI_TRACE_SCENARIO || 'dev', commit: revision() };
   const exactSecrets = Object.entries(process.env).flatMap(([key, value]) =>
     value && /(?:_KEY|_TOKEN|_SECRET|_PASSWORD)$/i.test(key) ? [value] : []);

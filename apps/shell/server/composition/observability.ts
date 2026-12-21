@@ -62,28 +62,30 @@ export async function createObservability(dataDir: string) {
   const onFailure = (error: unknown) => {
     localReporter.record({ error, operation: 'jenzi.trace', step: 'Write SQLite trace' }, { tracker: 'skip' });
   };
-  async function enableTrace(file: string) {
+  const override = process.env.JENZI_TRACE_SQLITE;
+  let path: string | undefined;
+  let tagged: Awaited<ReturnType<typeof import('./sqlite-trace.ts')['startSqliteTrace']>> | undefined;
+  if (override) {
     try {
-      const { startSqliteTrace } = await import('./sqlite-trace.ts');
-      return await startSqliteTrace(file, dataDir, onFailure);
+      const { validateTraceOverride, startSqliteTrace } = await import('./sqlite-trace.ts');
+      path = validateTraceOverride(override, dataDir);
+      // The default opener cannot attach the scenario and commit used by existing eval artifacts.
+      if (process.env.JENZI_TRACE_SCENARIO) tagged = await startSqliteTrace(path, dataDir, onFailure);
     } catch (error) { onFailure(error); }
   }
-  const override = process.env.JENZI_TRACE_SQLITE;
-  // Existing eval artifacts are keyed by scenario and commit. The default opener
-  // does not accept those tags, so keep the explicit tagged capture adapter.
-  const tagged = override && process.env.JENZI_TRACE_SCENARIO ? await enableTrace(override) : undefined;
   const host = createPluginProviderHost({ contributions: createPluginContributionRegistry({}),
     contracts: defaultObservabilityProviderContracts });
   let enabled = false;
   const bound = await bindDefaultObservabilityProviders({ appName: 'jenzi', dataDir, host,
     openLocalTrace(required, options) {
+      if (override && (!path || (process.env.JENZI_TRACE_SCENARIO && !tagged))) return;
       const local = tagged
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
         : openDefaultLocalTrace(required, options);
       enabled = local !== undefined;
       return local;
     },
-  }, {}, { path: override });
+  }, {}, { path });
   const outbound = bound.observability;
   const sqlite = enabled ? {
     ai: { sink: bound.aiTraceSink, onFailure, exactSecrets: tagged?.ai.exactSecrets ?? Object.entries(process.env).flatMap(([key, value]) =>
