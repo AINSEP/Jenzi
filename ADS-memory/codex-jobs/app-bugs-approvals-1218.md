@@ -21,4 +21,4 @@ Use the Coordinator’s checklist for the browser approval panel, package approv
 3. **#31** The assistant asks permission for free, local steps (start the phone preview, delete its own duplicate generated files). The owner's rule: cards only for spend, post, send, delete user data and downloads. Fix the guidance wording. Keep every real gate in code.
 
 ## Report
-In the PR body, report what was fixed with its SHA, what was already resolved with evidence, and what remains blocked with the reason. Include tsrs and oxlint results. The Coordinator logs the findings in JPL.
+Give the Coordinator a PR-body summary of what was fixed with its SHA, what was already resolved with evidence, and what remains blocked with the reason. Include tsrs and oxlint results. The Coordinator records the findings in the PR body and JPL.

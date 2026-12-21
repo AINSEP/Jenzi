@@ -48,4 +48,4 @@ Use the numbered issue checklist and evidence supplied by the Coordinator. Cloud
 - local-access.ts, expo-phone-lan.ts raw spawn, credentials.ts vault, workspace-approvals.ts, preview-errors.mjs: waiting on Jini PRs.
 
 ## Report
-Write ADS-memory/reports/app-bugs-1218-report.md. For each item: fixed (sha), stale (where), stopped (exact gap or which decision), or not reached. Include tsrs/oxlint results per package touched and the final pushed sha. Commit the report last and push.
+Give the Coordinator a PR-body summary of each item with its fix SHA, evidence of an earlier fix, or reason it remains open. Include tsrs and oxlint results for touched packages and the final pushed SHA.
