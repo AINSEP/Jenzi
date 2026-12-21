@@ -10,7 +10,7 @@ import { startShell } from '../server/start.mjs';
 test('a preview request that never answers leaves a way to retry', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-preview-stalled-'));
   const previousEnv = { port: process.env.JENZI_PORT, data: process.env.JENZI_SHELL_DATA_DIR };
-  process.env.JENZI_PORT = '5446';
+  process.env.JENZI_PORT = '5417';
   process.env.JENZI_SHELL_DATA_DIR = data;
   let shell, browser;
   t.after(async () => {
