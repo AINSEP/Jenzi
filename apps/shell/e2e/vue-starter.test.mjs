@@ -109,7 +109,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
   const manifest = JSON.parse(files['package.json']);
   assert.ok(manifest.scripts.dev, 'The Vue scaffold must supply a dev script');
   assert.equal(manifest.dependencies.vue, '3.5.43');
-  assert.equal(manifest.devDependencies.vite, '7.2.4');
+  assert.equal(manifest.devDependencies.vite, '7.3.8');
   const exported = join(scratch, 'exported-vue');
   for (const [path, source] of Object.entries(files)) {
     const location = join(exported, path);
@@ -119,7 +119,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
   // Reuse installed pins without making any package downloads into the fixture.
   const vue = dirname(fileURLToPath(import.meta.resolve('vue/package.json')));
   const vite = dirname(fileURLToPath(import.meta.resolve('vite/package.json')));
-  for (const [pkg, path, version] of [['vue', vue, '3.5.43'], ['vite', vite, '7.2.4']]) {
+  for (const [pkg, path, version] of [['vue', vue, '3.5.43'], ['vite', vite, '7.3.8']]) {
     assert.equal(JSON.parse(await readFile(join(path, 'package.json'), 'utf8')).version, version);
     await mkdir(join(exported, 'node_modules', '.bin'), { recursive: true });
     await symlink(await realpath(path), join(exported, 'node_modules', pkg), 'junction');

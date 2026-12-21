@@ -218,7 +218,7 @@ function bindShellUpgrades(http, admitUpgrade) {
   }
 }
 
-/** Vite 7.2's optimizer close() cancels only the bundle run it can see at that moment. A close
+/** Vite 7.3's optimizer close() cancels only the bundle run it can see at that moment. A close
  * during the first dependency scan lets the scan finish afterwards and bundle into cacheDir (the
  * profile's .vite), so close() resolved while Vite was still writing there. Close only once the
  * optimizer is idle: the scan done and every discovered dependency's bundle run settled.
