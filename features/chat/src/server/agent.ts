@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 import { AGENT_DEFS, agentBinEnvKey, createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
@@ -343,7 +343,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         },
       },
     };
-    const db = new DatabaseSync(join(stateDir, 'peer-turns.sqlite'));
+    // Load SQLite only when the native host starts. Vite 5 does not resolve this Node builtin.
+    const sqlite = process.getBuiltinModule('node:sqlite');
+    const db = new sqlite.DatabaseSync(join(stateDir, 'peer-turns.sqlite'));
     try {
       // Jini owns the process hold, mailbox and idle timeout defaults.
       const liveChats: LiveChatsOptions = { peerTurns: createSqlitePeerTurnStore({ db }) };
