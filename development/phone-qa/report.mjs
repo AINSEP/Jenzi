@@ -1,5 +1,6 @@
 // Phone QA harness: build the README for the qa/phone-screenshots branch from one run's results.
 //   node development/phone-qa/report.mjs --root <site dir> --run-url <url>
+// Env: QA_TESTED (the branch and commit under test, named in the README).
 // <site dir> holds gate/gate.json and <platform>/<app>/{result.json,shots/*.png,...} from device.sh.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -31,7 +32,7 @@ const out = (text = '') => lines.push(text);
 
 out('# Phone QA screenshots');
 out();
-out(`Jenzi phone apps run in Expo Go on an iOS 26 simulator (macos-26 runner) and an Android emulator (ubuntu, KVM), driven by Maestro. Built by \`development/phone-qa/\` on branch jenzi/real-ai-evals-1211.${args['run-url'] ? ` Run: ${args['run-url']}` : ''}`);
+out(`Jenzi phone apps run in Expo Go on an iOS 26 simulator (macos-26 runner) and an Android emulator (ubuntu, KVM), driven by Maestro. Built by \`development/phone-qa/\`.${process.env.QA_TESTED ? ` Tested: ${process.env.QA_TESTED}.` : ''}${args['run-url'] ? ` Run: ${args['run-url']}` : ''}`);
 out();
 const devices = platforms.map((platform) => { try { return `${platform}: ${readFileSync(join(root, platform, `device-${platform}.txt`), 'utf8').trim()}`; } catch { return undefined; } }).filter(Boolean);
 if (devices.length) { out(`Devices: ${devices.join(' | ')}`); out(); }

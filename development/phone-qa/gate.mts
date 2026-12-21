@@ -112,4 +112,8 @@ if (args.metro) {
 }
 
 await writeFile(join(out, 'gate.json'), JSON.stringify({ sdkExpo: bundled.expo ?? null, staged: goModules.size, rows, scaffold, metro, planFeatureError }, null, 2));
+// Jenzi stages these packages, so their previews must start. gate.json is written first, so the report still shows why.
+const broken = Object.entries(metro).filter(([name, run]) => goModules.has(name) && (run as { state: string }).state !== 'ready');
+for (const [name, run] of broken) console.log(`::error title=phone preview ${name}::${(run as { error?: string }).error ?? 'did not start'}`);
+if (broken.length) process.exitCode = 1;
 console.log(`[phone-qa] gate: ${rows.filter((row) => row.refused).length} refused, ${rows.filter((row) => row.moveFeature.ok === false).length} rejected by move-feature`);

@@ -7,7 +7,7 @@ on:
     inputs:
       ref:
         description: Jenzi branch or commit to test
-        default: jenzi/real-ai-evals-1211
+        default: main
       apps:
         description: Apps to run (probe, probe-vanilla, stillwave, starter, fieldnotes, dir:<folder>)
         default: probe probe-vanilla stillwave starter fieldnotes
@@ -19,7 +19,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/jenzi/real-ai-evals-1211' }}
 env:
-  REF: ${{ inputs.ref || 'jenzi/real-ai-evals-1211' }}
+  REF: ${{ inputs.ref || 'main' }}
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
   EXPO_NO_TELEMETRY: '1'
   MAESTRO_VERSION: 2.13.0
@@ -200,14 +200,19 @@ jobs:
         timeout-minutes: 45
         run: |
           d=development/phone-qa/device.sh
+          failed=''
           for a in ${{ matrix.apps }}; do
             case $a in probe|probe-vanilla) continue ;; esac
+            ok=1
             if bash $d ios --stage prepare $a && bash $d ios --stage serve $a; then
-              bash $d ios --stage open $a && bash $d ios --stage first-screen $a
-              bash $d ios --stage flows $a
-            fi
-            bash $d ios --stage finish $a
+              bash $d ios --stage open $a && bash $d ios --stage first-screen $a || ok=0
+              bash $d ios --stage flows $a || ok=0
+            else ok=0; fi
+            bash $d ios --stage finish $a || ok=0
+            [ $ok = 1 ] || failed="$failed $a"
           done
+          # Every app runs, then the job fails if one did.
+          [ -z "$failed" ] || { echo "::error::Failed apps:$failed"; exit 1; }
       - name: Save the simulator's system log
         if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 3
@@ -305,7 +310,7 @@ jobs:
         run: |
           # Large logs stay in the artifacts; the branch keeps their last 2000 lines.
           find site -type f \( -name '*.log' -o -name '*.txt' \) -size +1M -exec sh -c 'tail -n 2000 "$1" > "$1.tail" && mv "$1.tail" "$1"' _ {} \;
-          node src/development/phone-qa/report.mjs --root site --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          QA_TESTED="$REF at $(git -C src rev-parse --short HEAD)" node src/development/phone-qa/report.mjs --root site --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           head -c 60000 site/README.md >> "$GITHUB_STEP_SUMMARY"
       - name: Push to qa/phone-screenshots
         env:

@@ -135,3 +135,5 @@ report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png' 
 report.finishedAt = new Date().toISOString();
 await writeFile(args.json, JSON.stringify(report, null, 2));
 console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${report.taps.filter((tap) => tap.changed === false).length} changed nothing`);
+// The report is written either way. An unreadable screen or an error screen is a failed run, not a finding.
+if (report.notes.length || report.initialError || report.taps.some((tap) => tap.error)) process.exitCode = 1;
