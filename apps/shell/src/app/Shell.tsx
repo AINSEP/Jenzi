@@ -107,7 +107,7 @@ function RoutedPanel({ panel, args }: { panel: AdminShellPanel; args: AdminShell
 }
 
 function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
-  return { ...panel, render: args => <KitErrorBoundary key={panel.id}
+  return { ...panel, render: args => <KitErrorBoundary key={panel.id} recoverLoad appName="Jenzi"
     title="This Jenzi page could not open. Try again, or use the navigation to open another page."
     incident={{ step: 'Open Jenzi page', operation: 'jenzi.ui.page' }}>
     <RoutedPanel panel={panel} args={args} />

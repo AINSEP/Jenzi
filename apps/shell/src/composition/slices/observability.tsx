@@ -1,3 +1,4 @@
+import { KitErrorBoundary } from '@jini-ai/ui';
 import { lazy, Suspense } from 'react';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { ApiError } from '../../shared/api';
@@ -30,7 +31,7 @@ const MemoryChip = lazy(async () => ({ default: (await loadObservability()).Memo
 export function ObservabilityMemorySlot({ apps }: { apps: readonly { id: string; name: string }[] }) {
   const ports = useMemoryPorts();
   if (!ports) return null;
-  return <Suspense fallback={null}><MemoryChip apps={apps} ports={ports} stopPreview={ports.stopPreview} /></Suspense>;
+  return <KitErrorBoundary recoverLoad appName="Jenzi"><Suspense fallback={null}><MemoryChip apps={apps} ports={ports} stopPreview={ports.stopPreview} /></Suspense></KitErrorBoundary>;
 }
 
 export default ObservabilityPage;
