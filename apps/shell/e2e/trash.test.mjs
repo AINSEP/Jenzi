@@ -69,7 +69,10 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   };
   const design = '/design?app=' + id + '&board=' + boardId;
   await tab.goto(url + design);
-  await tab.getByRole('button', { name: 'Move screen to Trash' }).click();
+  const removeScreen = tab.getByRole('button', { name: 'Move screen to Trash' });
+  await removeScreen.click();
+  // The button goes away once the server confirms the removal.
+  await removeScreen.waitFor({ state: 'detached' });
   await tab.goto(url + '/trash');
   if (process.env.JENZI_TEST_SCRATCH_ROOT) {
     await item('Deleted screen').getByRole('checkbox').check();

@@ -1,4 +1,4 @@
-/** Vite 7.2 starts a CLI exit hook even when Jenzi calls its programmatic APIs.
+/** Vite 7.3 starts a CLI exit hook even when Jenzi calls its programmatic APIs.
  * Keep the host's shutdown handler in charge so it can drain the phone session.
  */
 export async function startEmbeddedVite<T>(start: () => Promise<T>): Promise<T> {
