@@ -1,3 +1,4 @@
+import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
 import { useEffect } from 'react';
 import { readPageContext } from '../../app/page-context';
 import { invoke, shellWindowId } from '../../shared/api';
@@ -124,7 +125,11 @@ export function usePreviewShots(openPreview: (id: string) => void) {
     const viewId = crypto.randomUUID();
     let timer: ReturnType<typeof setTimeout>;
     let busy = false;
+    // Failed heartbeats wait longer, up to 5 s. The tab never gives up.
+    const backoff = createRespawnPolicy({ now: () => performance.now() },
+      { backoffScheduleMs: [1000, 2000, 4000, 5000], crashLoopMaxFailures: Number.MAX_SAFE_INTEGER });
     const tick = async () => {
+      let delayMs = 500;
       try {
         if (!busy) {
           busy = true;
@@ -138,9 +143,13 @@ export function usePreviewShots(openPreview: (id: string) => void) {
               await fetch('/api/design/preview-shot?' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
                 body: 'snapshot' in result ? result.snapshot : 'png' in result ? new Blob([result.png as BlobPart]) : undefined, signal: controller.signal });
             } }).finally(() => { busy = false; });
+          backoff.reset();
         }
-      } catch { /* The next heartbeat reconnects. */ }
-      if (!controller.signal.aborted) timer = setTimeout(tick, 500);
+      } catch { // The next heartbeat reconnects.
+        const decision = backoff.recordFailure({ isPortConflict: false });
+        if (decision.action === 'retry') delayMs = decision.delayMs;
+      }
+      if (!controller.signal.aborted) timer = setTimeout(tick, delayMs);
     };
     void tick();
     return () => { controller.abort(); clearTimeout(timer); };

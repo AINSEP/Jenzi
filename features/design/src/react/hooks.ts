@@ -3,7 +3,7 @@ import type { CanvasSnapshot } from '@jini-ai/canvas';
 import { excalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
 import { projectBoard, type BoardSceneController, type BoardSceneElement, type BoardScenePort, type BoardStorePort } from '@jini-ai/canvas/board';
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
-import { captureScreen, measureScreen } from './capture';
+import { useBoardRenderer } from './board-renderer.hooks';
 import type { DesignHost } from './ports';
 import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type DesignBoard, type DrawingElement, type Frame, type Screen,
   type SketchMark } from '../contract';
@@ -206,59 +206,6 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
 
   return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, chooseBoard, focusBoardName,
     addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
-}
-
-function useBoardRenderer(id: string | undefined, boardId: string | undefined, screens: Screen[] | undefined, { tools: invoke, transport }: DesignHost) {
-  const measured = useRef(new Map<string, { revision: number; html: string; frame: Frame }>());
-  useEffect(() => {
-    measured.current.clear();
-  }, [id, boardId]);
-
-  useEffect(() => {
-    if (!id || !boardId) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const viewId = crypto.randomUUID();
-    let timer: ReturnType<typeof setTimeout>;
-    let rendering = false;
-    const poll = async () => {
-      try {
-        const work = await invoke('design.capture.poll', { id, boardId, viewId, busy: rendering }, signal);
-        if (work && !rendering) {
-          rendering = true;
-          const complete = (body: unknown) => transport.completeCapture(work.requestId, viewId, body, signal);
-          void captureScreen(work.screen, signal).then(async result => {
-            if (!(await complete(result)).ok) await complete({ failed: true });
-          }).catch(() => signal.aborted ? undefined : complete({ failed: true }).catch(() => {}))
-            .finally(() => { rendering = false; });
-        }
-      } catch { /* The next heartbeat reconnects if this board is still open. */ }
-      if (!signal.aborted) timer = setTimeout(poll, 350);
-    };
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [id, boardId, invoke, transport]);
-
-  useEffect(() => {
-    if (!id || !boardId || !screens?.length) return;
-    const controller = new AbortController();
-    const signal = controller.signal;
-    void (async () => {
-      const ids = new Set(screens.map(screen => screen.id));
-      for (const key of measured.current.keys()) if (!ids.has(key)) measured.current.delete(key);
-      for (const screen of screens) {
-        if (signal.aborted) return;
-        const previous = measured.current.get(screen.id);
-        if (previous?.revision === screen.revision || previous?.html === screen.html && previous.frame === screen.frame) continue;
-        const contentHeight = await measureScreen(screen, signal);
-        if (screen.contentHeight !== contentHeight) {
-          await invoke('design.screen.measure', { id, boardId, screenId: screen.id, revision: screen.revision, contentHeight }, signal);
-        }
-        if (!signal.aborted) measured.current.set(screen.id, screen);
-      }
-    })().catch(() => {});
-    return () => controller.abort();
-  }, [id, boardId, screens, invoke]);
 }
 
 export const boardHeaderHeight = 32;
