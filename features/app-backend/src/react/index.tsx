@@ -84,6 +84,7 @@ function BackendStatus({ app, section, sectionTitle, settings, controls, Header 
     {status && <div className="jini-page-actions">
       <Badge tone={status.state === 'ready' ? 'success' : 'info'}>{({ ready: 'Local data ready', disabled: 'Local data off', stopped: 'Local data stopped' })[status.state]}</Badge>
       {href && <a href={href} className="jini-btn-primary">Open local Admin</a>}
+      {status.appUrl && <a href={status.appUrl} target="_blank" rel="noopener noreferrer" className="jini-btn jini-btn-secondary">Open app</a>}
       {section === 'database' && <Button variant="secondary" disabled={busy} onPress={change}>{
         ({ ready: 'Stop local data', disabled: 'Enable local data', stopped: 'Start local data' })[status.state]}</Button>}
     </div>}

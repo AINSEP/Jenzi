@@ -37,3 +37,4 @@
 /* Tovu's page-actions and primary anchor rules for the existing Admin handoff. */
 .owner-backend .jini-page-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; max-width: 100%; }
 .owner-backend a.jini-btn-primary { display: inline-flex; align-items: center; text-decoration: none; }
+.owner-backend a.jini-btn-secondary { text-decoration: none; }
