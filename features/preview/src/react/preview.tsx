@@ -55,6 +55,7 @@ function RepairFailure({ error, offer }: { error: WorkspacePreviewModel['repairE
 
 function RepairDiagnostic({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { offer, skipped, repairError, repair: { state }, preview } = model;
+  if (preview.retry) return <PreviewRequestFailure other={input.previewWindow.error} preview={preview} />;
   if (!state?.diagnostic || (offer === skipped && !state.outcome)) {
     return <PreviewError error={input.previewWindow.error || preview.error || state?.diagnostic} />;
   }
@@ -101,7 +102,7 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
     <PreviewToolbar input={input} model={model} />
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
-    {(model.face.face === 'web' || model.repair.state?.diagnostic) && <RepairDiagnostic input={input} model={model} />}
+    {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
     {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
@@ -118,7 +119,7 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
   return <div className="panel-empty"><RemixIcon name={icon} size={23} /><div>{children}</div></div>;
 }
 
-export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, host, platform, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope' | 'loaded'> & {
+export function PreviewFrame({ artifact, updating, error, reportScope, loaded, empty, host, platform, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'error' | 'reportScope' | 'loaded'> & {
   empty: string; host: PreviewHost; platform: PreviewApp['platform']; onReport?: () => void; onLoad?: (key: string) => void;
 }) {
   const { errorFrame, storageFailure, srcDoc } = usePreviewFrame({ artifact, reportScope, host, onReport });
@@ -134,7 +135,9 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
       onLoad?.(artifact.key);
     }}
       sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
-      : <PaneEmpty icon="window-line">{updating ? 'Preparing preview…' : empty}</PaneEmpty>}
+      : <PaneEmpty icon={error ? 'error-warning-line' : 'window-line'}>
+        {updating ? 'Preparing preview…' : error ? 'Preview failed. The reason is shown above.' : empty}
+      </PaneEmpty>}
   </div>;
 }
 
@@ -170,6 +173,14 @@ export function PreviewError({ error }: { error?: string }) {
   return error ? <p role="alert" className="preview-error page-error">{error}</p> : null;
 }
 
+function PreviewRequestFailure({ other, preview }: { other?: string; preview: Pick<Model, 'error' | 'retry'> }) {
+  return <>
+    <PreviewError error={other} />
+    <PreviewError error={preview.error} />
+    <div className="preview-retry"><Button variant="secondary" onPress={preview.retry}>Try again</Button></div>
+  </>;
+}
+
 function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const { face, preview, closeError, returnToJenzi } = useLivePreviewWindow({ app, host });
   return <main className="live-preview-window">
@@ -180,7 +191,8 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
         <RemixIcon name="arrow-left-line" size={16} /> Return to Jenzi
       </Button>
     </header>
-    <PreviewError error={closeError || preview.error} />
+    {preview.retry ? <PreviewRequestFailure other={closeError} preview={preview} />
+      : <PreviewError error={closeError || preview.error} />}
     {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
     <PreviewFaceSwitch face={face} />

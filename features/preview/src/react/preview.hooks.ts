@@ -48,10 +48,15 @@ export function usePreviewChanges(id: string, host: PreviewHost) {
 
 /** Reuse Jini's stale-response guard. Release earlier pins only after React replaces their frame. */
 export function useLivePreview(id: string, { viewId, revision }: ReturnType<typeof usePreviewChanges>, host: PreviewHost, visible = true, phone = false) {
+  // Jini's hook reports every failed request with one fixed sentence, so keep the host's reason here.
+  const [failure, setFailure] = useState<string>();
   const render = useCallback(async ({ source }: { source: string }, { signal }: { signal: AbortSignal }) => {
     if (!source) return '';
-    const view = await host.render(source, viewId, signal);
-    return JSON.stringify(view);
+    try { return JSON.stringify(await host.render(source, viewId, signal)); }
+    catch (cause) {
+      if (!signal.aborted) setFailure(host.renderFailure(cause));
+      throw cause;
+    }
   }, [host, viewId]);
   const [reentry, setReentry] = useState(0);
   const preview = useDebouncedHtmlPreview({ source: revision ? id : '', render }, { revision: `${revision}:${reentry}`, delayMs: 300 });
@@ -95,8 +100,11 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     return () => { mounted = false; };
   }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, serverOrigin: view.serverOrigin };
+  const requestFailed = !preview.loading && preview.error !== null;
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
-  return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
+  return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure : view.error ?? checkpointError,
+    /** Present only while the last request failed. A build error is repaired in the source instead. */
+    retry: requestFailed ? () => setReentry(value => value + 1) : undefined,
     setupPending: !preview.document, updating: !revision || preview.loading };
 }
 

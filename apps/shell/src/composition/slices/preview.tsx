@@ -2,7 +2,7 @@ import { ExpoPhonePanel, LivePreviewEntry, WhatIsExpo, usePreviewWindow, type De
 import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { mobileStoreFixture } from '../app-nav/hooks';
 import { shippingPath } from '../../shared/shell-pages';
-import { invoke, shellWindowId } from '../../shared/api';
+import { invoke, shellWindowId, toolActionNotice } from '../../shared/api';
 import { subscribeWorkspace } from '../../shared/workspace-events';
 import { PageHeader } from '../../shared/PageHeader';
 import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
@@ -29,6 +29,7 @@ export const previewHost: PreviewHost = {
     });
   },
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
+  renderFailure: cause => toolActionNotice(cause, 'The preview could not load.', 'PREVIEW_LOAD_FAILED'),
   shown: input => invoke('workspace.preview_shown', input),
   report: input => invoke('workspace.preview_errors', input),
   repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),

@@ -20,6 +20,8 @@ export type CloudBuild = { buildId: string; url: string; startedAt: string; stat
 export type PreviewHost = {
   subscribeChanges: (id: string, viewId: string, onChange: () => void) => () => void;
   render: (id: string, viewId: string, signal: AbortSignal) => Promise<PreviewView>;
+  /** Owner-safe copy for a failed render request. */
+  renderFailure: (cause: unknown) => string;
   shown: (input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible: boolean }) => Promise<PreviewShownResult>;
   report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }) => Promise<unknown>;
   repairState: (input: { id: string; viewId: string; leaseVersion: number; observed?: true }, signal: AbortSignal) => Promise<PreviewRepairState>;
