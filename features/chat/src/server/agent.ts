@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import type { PersonalCliToolsSettings } from '@jini-ai/daemon/chat-settings';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
@@ -152,6 +154,31 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     .filter(key => process.env[key] !== undefined);
   const runtime = createNativeAgentRuntime({ env }, { appDataDir: dataDir });
   const stateDir = join(dataDir, 'agent');
+  // jini-first: glue — Persist the embedded host's per-profile CLI preference.
+  const settingsPath = join(stateDir, 'cli-settings.json');
+  let cliIsolation: 'inherit-user' | 'app' = 'inherit-user';
+  try {
+    if (JSON.parse(readFileSync(settingsPath, 'utf8')).cliIsolation === 'app') cliIsolation = 'app';
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  let savedSettings = Promise.resolve();
+  const personalCliTools: PersonalCliToolsSettings = {
+    get: () => ({ enabled: cliIsolation === 'inherit-user' }),
+    set({ enabled }) {
+      const save = savedSettings.then(async () => {
+        const next = enabled ? 'inherit-user' : 'app';
+        if (next !== cliIsolation) {
+          await mkdir(stateDir, { recursive: true, mode: 0o700 });
+          await writeJsonFileAtomicAsync({ filePath: settingsPath, data: { cliIsolation: next } }, { mode: 0o600 });
+          cliIsolation = next;
+        }
+        return { enabled };
+      });
+      savedSettings = save.then(() => {}, () => {});
+      return save;
+    },
+  };
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
     notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
   const conversations = createJsonConversationStore<ChatMessage>({ file, now: Date.now, newId: randomUUID });
@@ -271,7 +298,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           processes: createProcessControlPort({ functions: { listProcessSnapshots, stopProcesses, waitForProcessExit } }),
           fileLock, writer,
         },
-        executorOptions: { claudeConfigDirIsolationEnabled: false },
+        personalCliTools,
+        executorOptions: {},
       },
       tools: {
         build: ({ scopeOf }) => {
@@ -806,7 +834,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  return { inventory, run, runProvider, agySetup, joinNativeChildren, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
+  return { inventory, run, runProvider,
+    personalCliTools: {
+      get: personalCliTools.get,
+      async set(input: { enabled: boolean }) {
+        return ((await host)?.personalCliTools ?? personalCliTools).set(input);
+      },
+    }, agySetup, joinNativeChildren, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
     finally {
       try { peerTurnsDb?.close(); }

@@ -1011,6 +1011,25 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       && request.headers.authorization === undefined;
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
+    if (path === '/api/settings/personal-cli-tools') {
+      response.setHeader('Cache-Control', 'no-store');
+      if (request.method === 'GET') return json(response, 200, agents.personalCliTools.get());
+      if (request.method !== 'PUT') return json(response, 405, { error: 'Expected GET or PUT.' });
+      if (!browserAction) return json(response, 403, { error: 'Change personal CLI settings from Jenzi.' });
+      const task = (async () => {
+        try {
+          const { enabled } = object(await readJson(request));
+          if (typeof enabled !== 'boolean') throw new BadRequest('Expected a boolean enabled setting.');
+          json(response, 200, await agents.personalCliTools.set({ enabled }));
+        } catch (error) {
+          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
+            { error: error instanceof BadRequest ? error.message : 'Could not save personal CLI settings.' });
+        }
+      })();
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
     if (path === speechPath) {
       if (request.method !== 'POST' || !browserAction) return json(response, 403, { error: 'Use voice input from Jenzi.' });
       const active = () => !response.destroyed && !shutdown.signal.aborted;
