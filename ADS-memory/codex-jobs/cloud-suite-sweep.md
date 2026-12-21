@@ -10,6 +10,6 @@ Run every apps/shell/e2e/*.test.mjs, one file at a time. Skip a file only if it 
 
 Stop after about 10 fixes. Do not edit sidebar-reorder, Vue or theming files, or e2e/fixtures/action-fixture.mjs and fixtures/claude.mjs; those belong to other tasks.
 
-For every real bug that another app could have, append an entry to the shared inbox: copy the format at the top of Tovu docs/bug-inbox.md, with the heading `### [Jenzi] symptom (date)`. You can't reach that file from the cloud, so write the entries to ADS-memory/reports/bug-inbox-drafts.md and the Coordinator will copy them over.
+Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL). Include the symptom, 5 Whys, root cause and layer, a generic fix, and Jenzi verification for each cross-app bug.
 
 Overwrite ADS-memory/reports/jenzi-suite-sweep-report.md, 15 lines or fewer: totals, then one line per red and what was done.

@@ -1,4 +1,4 @@
 # Overnight job D (12-18): design canvas, plus Applied lines
 Rules: ADS-memory/codex-jobs/overnight-common-1218.md. Report: ADS-memory/reports/overnight-d-1218-report.md.
 1. Design canvas (asked twice by the owner): each screen on the Design board can be dragged, with a toolbar (zoom in, zoom out, fit) and zoom, and the editing controls are back. BoardCanvas currently sets viewModeEnabled. Adopt @jini-ai/canvas/board if it provides this. Keep Jenzi's look (Jini admin shell + Tovu CSS, no home-made layout). Positions persist with the board revision. Add an e2e test that drags a screen and reloads. Dragging pieces inside a screen is NOT in scope.
-2. Docs: in /Users/la/Programming/Jini/ADS-memory is NOT yours to edit. Instead, write in the report the "Applied" lines with Jenzi SHAs for the Jini owner requests (Jini bugs.md lines 11 and 16, held-back work and the Savant audit), so the Jini session can paste them.
+2. Include the Jenzi implementation SHAs for the Jini owner requests on held-back work and the Savant audit in the PR body. Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).

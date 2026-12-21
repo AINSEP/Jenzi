@@ -9,5 +9,5 @@
 - Targeted hosted model selection, owner-approved settings and numeric Memory fixtures passed. The settings test passed twice after checking the actual run receipt and plain-input denial.
 - TypeScript and boundaries:ci passed with nine reviewed findings and no allowance changes.
 - Phase B was proof only. The authenticated [probe](proofs/jini-0711-authenticated-paging.md) denied unauthenticated access and listed four tools, but sent 65,536 bytes inline and could not delegate `read_tool_result`. Native paging was verified in coverage and its launcher was not changed.
-- [Tovu-format inbox draft](bug-inbox-drafts.md#jenzi-the-public-authenticated-command-mount-cannot-page-a-delegated-result-2026-12-09) includes the 5 Whys. **Root:** result paging is coupled to the legacy native roster. **Layer:** Jini. Claude will file it.
+- The authenticated paging finding is tracked in the private lessons tracker (JPL); see CLAUDE.local.md. **Root** is the coupling between result paging and the legacy native roster. **Layer** is Jini.
 - Not run: real-provider chat or a native cutover. Existing cross-page level-four Markdown heading remains a marked TODO.

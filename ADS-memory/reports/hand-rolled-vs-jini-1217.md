@@ -3,7 +3,7 @@
 CodeBase Analyzer(Execution), read-only sweep of `apps/` and `features/` (no node_modules, ADS-memory, AI-Dev-Shop, evals).
 Source of truth: `/Users/la/Programming/Jini/CAPABILITIES.md` plus the Jini package sources that each row cites. Each row was confirmed by reading both the Jenzi code and the Jini export.
 
-**Already known, so left out of this table:** engine-admission.ts, engine-inventory.ts (model pick, catalog/cache, model-selection), BYOK vendor presets (vendor.ts), useByokModelDiscovery vs admin byok-runtime.hooks, apps.delete without an approval card, and engine-liveness (a Jini gap). See `Jini/ADS-memory/.local-artifacts/handoff/stress-test-2026-12-17/jenzi.md` § "Hand-rolled vs Jini" and `ADS-memory/reports/plans/free-models-adopt-jini-runtime-1217.md`.
+**Already known, so left out of this table:** engine-admission.ts, engine-inventory.ts (model pick, catalog/cache, model-selection), BYOK vendor presets (vendor.ts), useByokModelDiscovery vs admin byok-runtime.hooks, apps.delete without an approval card, and engine-liveness (a Jini gap). See `the private Jini handoff material (see CLAUDE.local.md)` § "Hand-rolled vs Jini" and `ADS-memory/reports/plans/free-models-adopt-jini-runtime-1217.md`.
 
 Overall: Jenzi already uses Jini for most of its plumbing. The remaining duplicates sit at the shell edges: local access, ports, approvals, paths, turn receipts, run replay, and process control.
 

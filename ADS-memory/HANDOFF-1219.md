@@ -1,6 +1,6 @@
-# Handoff, jenzi-82, 12-19 ~14:30. This supersedes the HANDOFF section in TASKS.md. Codex T1 is editing TASKS.md, so don't edit it until T1's PR merges.
+# Handoff, jenzi-82, 12-19 ~14:30. This records the December 19 handoff. For current open work, use the private lessons tracker (JPL); see CLAUDE.local.md.
 - Codex jobs. All are gpt-6.2-sol high; logs are in scratchpad/cloud/<name>.log.
-  - T1 (6b26fb41): TASKS.md cleanup on jenzi/cloud-tasks-cleanup-1219. Opens a PR into the eval branch.
+  - T1 (6b26fb41): historical backlog cleanup on jenzi/cloud-tasks-cleanup-1219. Opens a PR into the eval branch.
   - FS (6b26fc04): full suite plus fixes. Branch jenzi/cloud-full-suite-1219; PR into the bump branch.
   - CV (6b26fc05): coverage plus tests. Branch jenzi/cloud-coverage-1219; PR into the bump branch.
 - PRs.

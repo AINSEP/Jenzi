@@ -8,10 +8,10 @@ The requested base already includes `a65c2f28bc8bd7686f9453e9503aea3b3a6bc2d1`. 
 
 ## 2. Jini owner requests — done in this report commit
 
-The cloud checkout does not contain Jini’s local `ADS-memory/bugs.md`. The line mapping follows Jenzi’s `ADS-memory/TASKS.md`. Both entries below use commits verified in the requested base.
+The cloud checkout could not reach JPL. Both owner-request entries below use commits verified in the requested base.
 
-- **Jini bugs.md line 11 (held-back work). Applied:** Jenzi `ceaec8ce0051b442a6276a64fab83bdc698dccf4` records the owner-approved pages.dev v1 defaults. The December 11 handoff identifies this as the commit held during CI.
-- **Jini bugs.md line 16 (Savant audit). Applied:** Jenzi `b1ac020309c06a18703f6bbe2984e1d5e8f72232` preserves observability refusal details and incident references, `c89b8ae736a983701b0efa15bf05ad014de4bb98` preserves App Admin refusal details, `39923d3b8869848ab245c50914d0287a28095465` uses the request-scoped incident receipt for App Admin failures, and `172ff8348facc39f1efb563980802454a003e902` forwards host conversation-list hooks through the dock kit. These are the four fixes listed in Jenzi’s Savant audit request 1.
+- **Held-back work. Applied:** Jenzi `ceaec8ce0051b442a6276a64fab83bdc698dccf4` records the owner-approved pages.dev v1 defaults. The December 11 handoff identifies this as the commit held during CI.
+- **Savant audit. Applied:** Jenzi `b1ac020309c06a18703f6bbe2984e1d5e8f72232` preserves observability refusal details and incident references, `c89b8ae736a983701b0efa15bf05ad014de4bb98` preserves App Admin refusal details, `39923d3b8869848ab245c50914d0287a28095465` uses the request-scoped incident receipt for App Admin failures, and `172ff8348facc39f1efb563980802454a003e902` forwards host conversation-list hooks through the dock kit. These are the four fixes listed in Jenzi’s Savant audit request 1.
 
 ## Verification
 

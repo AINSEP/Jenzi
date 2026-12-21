@@ -1,6 +1,6 @@
 # Restore active previews after a shell restart · L306/L319 (M)
 
-Plan only. Claude approves or cuts, then Codex builds. Inputs: `jenzi-tasks-audit.md` L306/L319, `ADS-memory/TASKS.md`, and the source below.
+Plan only. Claude approves or cuts, then Codex builds. Inputs: `jenzi-tasks-audit.md` L306/L319, the historical Jenzi backlog (current in JPL), and the source below.
 
 ## Scope and reuse
 

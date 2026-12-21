@@ -1,6 +1,6 @@
 # Cross-page scripted AI tasks · L367 (M)
 
-Plan only. Claude approves or cuts, then Codex builds. Inputs: `jenzi-tasks-audit.md` L367, `ADS-memory/TASKS.md`, installed Jini 0.7.8 and the suites below (`apps/shell/e2e/`).
+Plan only. Claude approves or cuts, then Codex builds. Inputs: `jenzi-tasks-audit.md` L367, the historical Jenzi backlog (current in JPL), installed Jini 0.7.8 and the suites below (`apps/shell/e2e/`).
 
 ## Gap audit
 

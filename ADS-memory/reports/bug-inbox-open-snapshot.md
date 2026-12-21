@@ -1,4 +1,4 @@
-# Snapshot of OPEN bug-inbox entries from other apps (copied 2026-12-08 from the private Tovu docs/bug-inbox.md; keep private)
+# Historical cross-app bug snapshot (2026-12-08). Current records are in the private lessons tracker (JPL); see CLAUDE.local.md.
 ## AI test failures
 ### [Open Marketing] A completed browser handoff does not show a titled tab link in chat (2026-12-08)
 

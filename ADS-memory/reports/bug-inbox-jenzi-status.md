@@ -1,4 +1,4 @@
-# Jenzi status for OPEN entries from the Tovu snapshot
+# Historical Jenzi cross-app bug checks. Current assessments are in the private lessons tracker (JPL); see CLAUDE.local.md.
 
 All 43 entries in the checked-in snapshot (42 Open Marketing, one Tovu), in snapshot order. “Open in Jenzi” distinguishes a reproduced or unverified shared risk from a verified fix or an absent app-specific flow.
 

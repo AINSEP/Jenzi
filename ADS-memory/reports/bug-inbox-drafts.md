@@ -1,4 +1,4 @@
-# Jenzi root-cause drafts for the shared Tovu inbox
+# Historical Jenzi bug drafts. Current records are in the private lessons tracker (JPL); see CLAUDE.local.md.
 
 ### [Jenzi] Approved source push has no visible receipt (2026-12-08)
 - **Prompt/flow:** Dashboard → Design → visible repaired Preview → Secrets → Ship, Deny once and then Allow.

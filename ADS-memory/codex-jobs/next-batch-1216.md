@@ -3,7 +3,7 @@
 Follow RULES-every-job.md. No local tsc, typecheck or recursive builds; use tsrs + scoped oxlint only, full checks in CI.
 
 ## 0. FIRST (owner 12-16): wire Jini's agent door into Jenzi
-Start only when Jini ships `@jini-ai/mcp/agent-door` in a release (jini-7a is building it on jini/agent-door; design: /Users/la/Programming/Jini/ADS-memory/reports/agent-door-design-2026-12-16.md). Implement `AgentDoorHost` and mount the route pack on apps/shell/server/daemon-http.ts; keep createAssistantBridge and JENZI_CDP_PORT (e2e only) as they are.
+Start only when Jini ships `@jini-ai/mcp/agent-door` in a release (jini-7a is building it on jini/agent-door; design available from the Coordinator). Implement `AgentDoorHost` and mount the route pack on apps/shell/server/daemon-http.ts; keep createAssistantBridge and JENZI_CDP_PORT (e2e only) as they are.
 - sendChat / readEvents: reuse chatRuns.launch and chatRuns.follow (apps/shell/server/api.ts:687, :711) and the jenzi_chat_run_frames log (features/chat/src/server/chat-history.ts:116). `done` when the run settles.
 - listConversations: the chat history store.
 - listApprovals / answerApproval: Jenzi has THREE confirmation stores: workspaceApprovals (api.ts:194, answered by workspace.confirmation_answer), sdkApprovals for the Expo download card (api.ts:220), and app-backend approvals (composition/slices/app-backend.ts:60). Combine them with Jini's mergeApprovalSources([{ source, list, answer }]) (ids namespaced by source); answer through each store's existing answer call, never a second path.
@@ -13,7 +13,7 @@ Start only when Jini ships `@jini-ai/mcp/agent-door` in a release (jini-7a is bu
 
 ## 1. Independent check: unnecessary restrictions Jenzi adds on top of Expo, npm, Vite and Vue
 An Opus agent removed Jenzi's home-made gatekeepers on 12-16 (commits a46860f..22a4793 and after on
-jenzi/real-ai-evals-1211; audit list in ADS-memory/bugs-open-1215.md "Gatekeeper audit"). Do not trust that list.
+jenzi/real-ai-evals-1211; audit checklist supplied by the Coordinator). Do not trust that list.
 Search the whole Jenzi codebase yourself, including code written by Codex, Savant, Claude and other agents, for
 any rule that refuses, filters, pins, overwrites, caps or allowlists what an app may do. Examples: import or
 package allowlists, fixed version pins, path regexes, file or size caps, scaffold files that overwrite the app's
@@ -24,7 +24,7 @@ publishing, sending, spending or deleting, and sandbox boundaries. For each REMO
 the false block, remove the rule, and show the test pass. Rules that live in Jini go to the Jini inbox, not a Jenzi workaround.
 
 ## 2. App version history keeps only the current version
-See ADS-memory/TASKS.md (12-15, for Codex).
+Use the Coordinator’s December 15 checklist. Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).
 
 ## 3. One approval card for many packages, shown inside the chat
 Owner 12-16: adding Kuinetic to Stillwave raised five approval popups in a row, one per peer package, each over the whole window.
@@ -57,7 +57,7 @@ Today only the assistant can read them: workspace.phone_logs (apps/shell/server/
 ## 7. Phone problems reach the chat in one click (owner-approved 12-16: "absolutely all of that")
 Why: today the owner emails themselves phone screenshots and drops them into the chat by hand.
 - Show the phone's red error screen (message and stack) in Jenzi's phone panel when the app crashes.
-- Carry the phone screenshot into Jenzi (bug 14 in bugs-open-1216.md; reuse the agent door's page tools if they've landed, otherwise Metro/Expo's own route).
+- Carry the phone screenshot into Jenzi (phone screenshot issue 14; reuse the agent door's page tools if they've landed, otherwise Metro/Expo's own route).
 - One "Send to assistant" click attaches the error, the recent phone logs (item 6) and the screenshot to the chat.
 - Failing test first: a thrown error in the running app shows in the panel, and one click puts the error and logs into the chat composer.
 

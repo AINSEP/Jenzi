@@ -26,23 +26,23 @@ Regular plugins, `@jini-ai/plugins` and `@jini-ai/admin`:
 - Gaps, stated plainly:
   - Jini has no HTML/JS browser-extension plugin runtime: `@jini-ai/plugins` is server-side CMS plugins (routes, tools, widgets, hooks in Node). Its own API.md says client JS needs an owner amendment, Tier-3 has full in-process access, and the hardened worker is a TODO. Searched `plugins/{README,API}.md`, `plugins/src/host|runtime|react|site`, `ui/renderers`.
   - Jini has no iframe sandbox for user-supplied HTML/JS plugins: `@jini-ai/ui/renderers` gives sandboxed HTML previews only (artifacts), and `@jini-ai/sandbox/node-worker` is per-call Node worker execution. Searched `sandbox`, `ui`, `plugins/src/react`.
-  - Jini has no local-desktop host for add-ons: TASKS.md says planned for Jini 0.7.9 as four lanes (admin binding/route mount for non-Express host, local add-on host, management-to-chat bridge, external-MCP assembly). Not in 0.7.8.
+  - Jini has no local-desktop host for add-ons: the historical Jenzi backlog (current in JPL) says planned for Jini 0.7.9 as four lanes (admin binding/route mount for non-Express host, local add-on host, management-to-chat bridge, external-MCP assembly). Not in 0.7.8.
   - Jini's `plugins/host` Express/SQL path assumes a CMS site; Jenzi has no Express host or Postgres. `/host/sql` needs a `StorageKernel` adapter.
 
 ## 3. Tovu's model
 - Screens: `apps/admin/src/features/plugins/Plugins.tsx` (regular) and `AgentPlugins.tsx` (agent); hooks under `features/plugins/hooks/` (`plugins-dependencies.hooks.ts`, `agent-plugins-dependencies.hooks.ts`, `use-plugins.hooks.ts`, `use-agent-plugins.hooks.ts`); routes in `apps/admin/src/lib/addons-routes.ts`: `/addons/plugins` and `/addons/agent-plugins` (under the Add-ons section, with Skills and Integrations). Both sit in one admin feature folder but are separate screens, ports and hooks.
 - Link: the agent plugin's `plugin.json` carries `extensions.jini.providerPlugin`. The Agent screen row (`AgentPluginLinkedLock` in Jini admin) shows the state word plus a padlock, tip "This is both an agent plugin and a regular plugin. It can only be turned on in the Plugins page"; pressing it goes to `/addons/plugins?tab=installed&plugin=<id>`. The Plugins screen has the real switch.
 - Enable state: regular in `plugin_activations` through `@jini-ai/plugins/host` (Tovu website server, `setPluginEnabled` route); agent plugins in per-workspace activation JSON (`createAgentPluginActivations`, `setAgentPluginActivation` under the workspace root). Provider links reconcile the agent plugin's activation from the regular plugin's (`reconcileFace`, `isFaceActive`).
-- Asked tovu-04 for the full combined-plugin story (TASKS.md); not yet answered, so the reconcile-direction detail above is read from Jini source only.
+- Asked tovu-04 for the full combined-plugin story (the historical Jenzi backlog (current in JPL)); not yet answered, so the reconcile-direction detail above is read from Jini source only.
 
 ## 4. Jenzi today
 - `apps/shell/src/features/add-ons/{index.tsx,copy.ts}`: two `BeingBuiltPage` "Soon" pages (PluginsPage, IntegrationsPage); routes `/plugins`, `/integrations` in `shared/shell-pages.ts`.
 - `server/agent-guidance.ts`: pins three bundled agent plugins (software-engineering 0.3.0, ui-ux-design 0.7.1, how-jenzi-works 1.4.0) via `createAgentPluginLifecycle` (`productName: 'Jenzi'`, `extensionNamespace: 'jini'`), layout at `<dataDir>/agent/guidance`; digests checked; tools `agent_plugin_<id>`. No user install, no enable UI; `seededEnabledPluginIds` is empty.
-- Root `package.json`: `@jini-ai/agent-plugins` 0.7.8. TASKS.md: "7-plugin" split (software-engineering / react / expo as separate agent plugins, ai-dev-shop-6e job), and the "Plugins + Agent plugins" item at line ~431.
+- Root `package.json`: `@jini-ai/agent-plugins` 0.7.8. The historical backlog covered the "7-plugin" split (software-engineering / react / expo as separate agent plugins, ai-dev-shop-6e job), and the "Plugins + Agent plugins" item at line ~431.
 - `pnpm-workspace.yaml` already globs `packages/*` but says "adding `packages/<x>` asserts x must NOT be a Jini package". Fine here: the slices are Jenzi's own.
 
 ## 5. Playbook rules that apply (own words)
-The file is `/Users/la/Programming/Jini/ADS-memory/shared-lessons/ai-app-template.md`; `docs/playbook/ai-template.md` does not exist at that path (memory pointer is stale). Applying only: (a) first ask whether it could be a skill or agent plugin, a slice is for durable state or policy; (b) features are their own workspace packages under `features/*`, each with one public `index.ts`, optional `./react`, `./testing`, at most five subpaths, never importing another feature, the app, or Electron; (c) slices know no transport: they export a zod-checked tool catalog, and the app's one dispatcher mounts it (UI/AI parity); (d) ports with memory doubles and shared contract tests; (e) shells get contributions through composition, never importing features directly, and cross-feature glue lives in `bridges/<a>-<b>.ts`; (f) one composition file per slice; (g) React state in `hooks.ts`, hooks injected; (h) private source condition `"@jenzi/source"` only in private packages.
+See the private ai-app-template (path in CLAUDE.local.md). Applying only: (a) first ask whether it could be a skill or agent plugin, a slice is for durable state or policy; (b) features are their own workspace packages under `features/*`, each with one public `index.ts`, optional `./react`, `./testing`, at most five subpaths, never importing another feature, the app, or Electron; (c) slices know no transport: they export a zod-checked tool catalog, and the app's one dispatcher mounts it (UI/AI parity); (d) ports with memory doubles and shared contract tests; (e) shells get contributions through composition, never importing features directly, and cross-feature glue lives in `bridges/<a>-<b>.ts`; (f) one composition file per slice; (g) React state in `hooks.ts`, hooks injected; (h) private source condition `"@jenzi/source"` only in private packages.
 
 ## 6. Proposed Jenzi shape
 Two feature packages, no shared code between them; the link lives in a bridge.
@@ -83,7 +83,7 @@ Failing tests, in order (cloud-run per the machine rule; each test fails before 
 
 ## 8. Open questions for the owner
 1. Folder: `features/*` as new top-level workspace dirs (playbook shape) or `packages/*` (already globbed)? The glob note says `packages/*` is "not Jini", which these are.
-2. Wait for Jini 0.7.9's local add-on host and admin mount, or build against ports shaped like those lanes now (TASKS.md line 376)?
+2. Wait for Jini 0.7.9's local add-on host and admin mount, or build against ports shaped like those lanes now (see JPL for current status)?
 3. HTML/JS plugin power: UI-only widgets in an iframe, or may they call Jenzi tools (read files, run commands)? A first version should be UI-only; tool access needs approval cards.
 4. Do user-installed agent plugins get spec-level trust (digest + path containment only), or a confirm card on install since the spec defines no permissions?
 5. Should enabling a regular plugin auto-enable its linked agent plugin, as proposed (matches Jini `reconcileFace`)? Tovu-04's answer is still pending.

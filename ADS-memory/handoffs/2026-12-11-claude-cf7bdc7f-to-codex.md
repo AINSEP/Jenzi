@@ -1,6 +1,6 @@
 # Handoff: Claude Coordinator (session cf7bdc7f) → Codex · 2026-12-11 ~22:00 PT
 
-The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Subquadratic Savant from there. Read this, then `ADS-memory/TASKS.md` ("Now" section).
+The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Subquadratic Savant from there. Read this handoff, then check current work in the private lessons tracker (JPL); see CLAUDE.local.md.
 
 ## Transcripts (readable, owner + Claude text only, tool output dropped)
 - This session: `ADS-memory/.local-artifacts/transcripts/claude-cf7bdc7f-71b5-40d9-b715-aa074ed7cac4.md`
@@ -23,10 +23,10 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
    - the new `create-and-edit.json` and `repair-faces.json`
 
    Command: `node evals/run.mjs --scenario evals/scenarios/<x>.json --engine codex`. Shim: `/Users/la/.claude/harness-tmp/claude-501/s/823052787245/scratchpad/codex-shim/codex`, needed until Jini 0.7.17 is on npm. The owner already said yes to local real-AI tests ("only ai tests, not regular tests"). AI under test is Sonnet 5.5 medium per owner rule.
-3. **Codex Cloud task** https://chatgpt.com/local/6b1cafb8-8fa0-83e9-a30a-d8dceff33188 is idle. Bugs 0–3 and gap-audit steps 1–2 are done. Use the composer lock for that web page: `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/codex-composer-lock acquire jenzi --owner-pid auto --wait 600` … `release jenzi`.
-4. Heartbeat cron (Claude-side) and inflight ledger: `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/inflight list`. Close the entries you take over (`inflight done <id>`).
+3. **Codex Cloud task** https://chatgpt.com/local/6b1cafb8-8fa0-83e9-a30a-d8dceff33188 is idle. Bugs 0–3 and gap-audit steps 1–2 are done. Use the composer lock for that web page: the private `codex-composer-lock` helper (see CLAUDE.local.md), with `acquire jenzi --owner-pid auto --wait 600` … `release jenzi`.
+4. Heartbeat cron (Claude-side) and inflight ledger: run `inflight list` from the private Coordinator tools (see CLAUDE.local.md). Close the entries you take over (`inflight done <id>`).
 
-## Owner decisions this session (all in TASKS.md)
+## Owner decisions this session
 - **App modules:** one package `@jini-ai/rn-app-modules`, subpaths plus swappable providers. `/ai` was added (in-app agent: live voice, images, video, docs; e.g. an interview coach). Design: `ADS-memory/reports/plans/app-modules-design.md` (§11 = /ai). **Not built.** Build order: notifications → payments → accounts/uploads → AI. The package lives in Jini, so coordinate with jini-5e.
   - **Open question I just asked the owner (no answer yet):** may Savant plan the notifications step now, using a fresh Jenzi sample app as pilot (GDate is paused)?
 - **Store publishing:** two separate plugins, `google-play-publishing` and `apple-app-store-publishing`. Design: `reports/plans/app-store-plugins-design.md`. Step 1 (fake stores) is ON.
@@ -46,11 +46,11 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
 - Gap audit: `reports/plans/full-app-gap-audit.md`. Build order: 1 create, 2 preview/edit/repair (both done), 3 static web publish, 4 Android test build, 5 growth/native release, 6 data-backed apps.
 
 ## How to run the helpers
-- **Savant read-only (plans/audits):** `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/subq-audit --code-only --timeout 60 --question-file Q --out OUT --exclude 'ADS-memory/sessions/*' --exclude 'ADS-memory/.local-artifacts/*' --exclude 'AI-Dev-Shop/*' . /Users/la/Programming/Jini/CAPABILITIES.md [extra Jini source dirs]`
+- **Savant read-only (plans/audits):** the private Coordinator helper (see CLAUDE.local.md), `subq-audit --code-only --timeout 60 --question-file Q --out OUT --exclude 'ADS-memory/sessions/*' --exclude 'ADS-memory/.local-artifacts/*' --exclude 'AI-Dev-Shop/*' . /Users/la/Programming/Jini/CAPABILITIES.md [extra Jini source dirs]`
   - Always `--dry-run` first.
   - The Jenzi pack is about 1.3M tokens, and jobs take 5–15 minutes.
   - One job at a time machine-wide; the tool takes the lock.
-  - Docs: `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/subq.md`.
+  - Docs: the private `subq.md` guide (see CLAUDE.local.md).
 - **Savant that edits code (worked well tonight, 2 correct root causes in ~15 minutes):**
   1. Make a scratch `git clone --local` of the repo and write the context into files there (failure log, diff).
   2. Run `OPENCODE_CONFIG_CONTENT='{"permission":{"edit":"allow","bash":"deny","webfetch":"deny"}}' perl -e 'alarm shift; exec @ARGV' 2400 opencode run -m subq/subq-savant-1.4 --format json "$(cat task.md)"` in the clone, holding the `tools/.subq-lock` mkdir lock (see subq.md item 14).
@@ -63,9 +63,9 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
 ## Rules the owner cares about
 - Talk to the owner only for decisions, blockers, mistakes, or answers. Keep it short and plain, with one question at most. Don't narrate agents.
 - No regular tests, builds or installs on the Mac; CI only. The exception is real-AI tests (one file, load < 40, Jini slot).
-- Bug fixes: a failing test first, then the fix, then a `Root: … Layer: …` line from an evidence-backed 5 Whys. Cross-app or Jini bugs go at the END of `/Users/la/Programming/Jini/ADS-memory/shared-lessons/inbox.md` (check Jini didn't already fix it first).
+- Bug fixes: a failing test first, then the fix, then a `Root: … Layer: …` line from an evidence-backed 5 Whys. Cross-app or Jini bugs go in the private lessons tracker (JPL); see CLAUDE.local.md (check Jini didn't already fix it first).
 - Reuse Jini before writing (`/Users/la/Programming/Jini/CAPABILITIES.md`). Reuse the Tovu look; no home-made UI or home-made security layers.
-- Never `git checkout` to revert a shared file; strip changes instead. Keep `ADS-memory/TASKS.md` current.
+- Never `git checkout` to revert a shared file; strip changes instead. Keep JPL to-do status current.
 - Don't push while a CI run you're waiting on is in progress: each push cancels the branch's previous run.
 - Jini pins: core, protocol, agent-runtime, chat, agentic, provider-plugins, plugin-catalog, daemon and agent-plugins at 0.7.16; the other @jini-ai packages at 0.7.12.
 
@@ -102,4 +102,4 @@ jini-5e (Jini steward) objects to a new `@jini-ai/rn-app-modules` package in Jin
 - The agent trace has 0 errors, so the stall comes after the turn, in the Expo/Metro preview check.
 - Logs: `ADS-memory/.local-artifacts/notifications-takeover/evals-rerun-*.log`. Result folders: `ADS-memory/.local-artifacts/evals/2026-12-12T06-*`.
 - `run.mjs` exits 0 even when a case fails. That is a small bug of its own; read the pass/fail lines instead.
-- Next: write a failing test, find the root cause (5 Whys), then fix. Savant in a scratch clone suits this, since it's free until Sunday night. Suspects: the phone preview's check step, or the first-run download of the phone tools (TASKS.md warns that the first phone preview re-downloads them).
+- Next: write a failing test, find the root cause (5 Whys), then fix. Savant in a scratch clone suits this, since it's free until Sunday night. Suspects: the phone preview's check step, or the first-run download of the phone tools (the historical Jenzi backlog (current in JPL) warns that the first phone preview re-downloads them).

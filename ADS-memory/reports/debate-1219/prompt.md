@@ -12,7 +12,7 @@ C. Keep it text-only: the AI adds images only through Design/upload tools that w
 D. Your own.
 
 ## Q2. Splitting apps/shell/server/project-tools.ts
-It is now 1,420 lines (1,135 when PR #10 split it by tool group into catalog/agent/confirmation/registrations/phone). PR #10 is closed and stale; review: /Users/la/Programming/.artifacts/savant-cloud/reviews-1216/tovu-sanaa-jenzi.md line 3 (genuine move, but the base has since changed catalog, agent, confirmation, registrations and phone code). Pending Jini swaps (Jini #209/#210/#213, publishing with 0.7.29) will replace some Jenzi code in this area; see ADS-memory/TASKS.md lines naming #209/#210/#213.
+It is now 1,420 lines (1,135 when PR #10 split it by tool group into catalog/agent/confirmation/registrations/phone). PR #10 is closed and stale; review: /Users/la/Programming/.artifacts/savant-cloud/reviews-1216/tovu-sanaa-jenzi.md line 3 (genuine move, but the base has since changed catalog, agent, confirmation, registrations and phone code). Pending Jini swaps (Jini #209/#210/#213, publishing with 0.7.29) will replace some Jenzi code in this area; see the historical Jenzi backlog (current in JPL) lines naming #209/#210/#213.
 Options:
 A. Redo the split by tool group now, fresh on today's file.
 B. Do the Jini swaps first, then split what is left.

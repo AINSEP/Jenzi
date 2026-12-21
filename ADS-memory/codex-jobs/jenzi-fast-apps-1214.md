@@ -168,7 +168,7 @@ Jenzi is not being sold, so these are parked:
 Work through these in order. Commit as you go with `Root:` lines. Verify in cloud CI. When everything is done, or you're blocked on the owner (tokens for the one real push and one real build), write a short plain-language status to ADS-memory/.local-artifacts/handoff/codex-to-claude-jenzi.md.
 
 ## Added by the owner, 12-14 (after send)
-10. The Code tab's Source list is flat: it shows full paths like `core/stillwave/assets/after…`, cut off. Make it a real folder tree like VS Code's, with collapsible folders, file icons and a full-path tooltip. Reuse Jini's tree: `useAgentPluginFileTree` from `@jini-ai/admin` react kit, the same one the plugin files viewer `PackageFilesModal.tsx` / `PackageFileTree` uses. Don't hand-roll one. Owner 12-14: extract it into the Jini UI package. Make a generic `FileTree` component plus its hook in `@jini-ai/ui`, taking any list of paths: folders, expand/collapse, keyboard, icons, tooltip. Today the component is private to admin's PackageFilesModal and the hook is in the admin kit. Switch the plugin viewer and the Jenzi Code tab to use it. Add a line to Jini/CAPABILITIES.md and an entry at the end of Jini/ADS-memory/shared-lessons/inbox.md so the Jini steward knows. Jini steward's terms:
+10. The Code tab's Source list is flat: it shows full paths like `core/stillwave/assets/after…`, cut off. Make it a real folder tree like VS Code's, with collapsible folders, file icons and a full-path tooltip. Reuse Jini's tree: `useAgentPluginFileTree` from `@jini-ai/admin` react kit, the same one the plugin files viewer `PackageFilesModal.tsx` / `PackageFileTree` uses. Don't hand-roll one. Owner 12-14: extract it into the Jini UI package. Make a generic `FileTree` component plus its hook in `@jini-ai/ui`, taking any list of paths: folders, expand/collapse, keyboard, icons, tooltip. Today the component is private to admin's PackageFilesModal and the hook is in the admin kit. Switch the plugin viewer and the Jenzi Code tab to use it. Add a line to Jini/CAPABILITIES.md and put the new entry point in the PR body for the Coordinator to log in JPL. Jini steward's terms:
     - Do the Jini part on its own branch in the Jini repo, `jini/file-tree-ui`, separate from the Jenzi bump. Push the branch; no PR, per the owner's no-PR rule.
     - The component goes in @jini-ai/ui, with no admin or Jenzi strings.
     - Styling uses only `--jini-ui-*` variables.
@@ -196,7 +196,7 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
       - a lint rule for function shape: at most 2 params on exported functions, `(required, optional)` objects.
     - Add a "Check code" button and a `workspace.check_code` agent tool that run them, plus a `check` script in the app's package.json.
     - The how-jenzi-works guide tells the agent to run check_code before saying it's done, and to fix what it reports.
-    - Ask the Jini steward, via the shared-lessons inbox, to drop "where the repository follows that convention" for new code. Do NOT rewrite Stillwave now. Existing apps get the tooling when they are opened, with an "Add code checks" prompt.
+    - Ask the Jini steward, via the Coordinator’s JPL entry, to drop "where the repository follows that convention" for new code. Do NOT rewrite Stillwave now. Existing apps get the tooling when they are opened, with an "Add code checks" prompt.
 13. Expo UI is never used (owner 12-14). Stillwave's mobile face imports only `react-native`: 0 imports of `@expo/ui`, even though the starter lists `@expo/ui ~58.1.0`.
     CORRECTION: the guidance DOES exist. @jini-ai/agent-plugins 0.7.21 `expo-rn` has the skills `expo-ui` and `expo-native-ui`, which say "Before picking any UI component, check expo-ui first". It also has `expo-design-system`. Stillwave was built before Jenzi loaded these guide plugins: Jenzi was on 0.7.12/0.7.20, and the guide plugins only shipped in 0.7.21.
     Root: Jenzi didn't load the expo-rn guide in phone-app turns.
@@ -208,3 +208,5 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
 
 ## Owner confirmation 12-14 (late, to the new Jenzi Coordinator)
 14. Code tab layout: the file tree sits in a panel on the LEFT, like VS Code's Explorer. The open file's contents are shown on the right. The tree lists every app file, including the `__tests__/unit`, `__tests__/integration` and `__tests__/e2e` folders from item 11. Build the left/right layout now with today's list. Swap in @jini-ai/ui FileTree when 0.7.23 is on npm.
+
+Cloud jobs can't reach JPL. Put findings in the PR body for the Coordinator to log in the private lessons tracker (JPL).

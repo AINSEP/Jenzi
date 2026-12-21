@@ -5,7 +5,7 @@ Use the environment's start skill for env vars (TMPDIR, JENZI_TEST_SCRATCH_ROOT 
 1. **HIGH: old chat-history DBs break.** A profile whose ai_chat_messages has no run_id (or run_status) column now shows "Chat store unavailable" (no such column: m.run_id) at features/chat/src/server/chat-history.ts:17,163.
    - **Red first:** add a test that seeds an old-schema chat-history.sqlite using the exact pre-012ef6c schema (take it from git show ecd20bf^), with saved messages. Open it, then assert the messages read back, a new reply saves, and a second open is a no-op.
    - **Fix:** an additive, idempotent migration that inspects PRAGMA table_info and runs ALTER TABLE ADD COLUMN for each missing column, inside a transaction, before any query.
-   - **Jini:** check whether @jini-ai/chat's ensureChatHistoryTables is supposed to migrate. If it creates run_id only for new tables, write it as a Jini bug in ADS-memory/reports/bug-inbox-drafts.md, under the [Jenzi] format.
+   - **Jini:** check whether @jini-ai/chat's ensureChatHistoryTables is supposed to migrate. If it creates run_id only for new tables, describe the Jini gap in the PR body for the Coordinator to log in JPL. The cloud job can't reach the private tracker.
 2. **MEDIUM: run-ID lookups ignore scope.** Follow, Stop and run-ID status check the owner but not the app/thread at apps/shell/server/api.ts:639-645 and chat-history.ts:100-106. Red first: another app's or thread's runId must be refused for follow, stop and status. Then fix it in the store query.
 3. **LOW: the cross-page "Fix it launches once" count.** Confirm whether 7eb7356 already fixed it. If not, fix the counter.
 

@@ -1,6 +1,6 @@
 # Handoff: jenzi-cc → jenzi-66 (2026-12-06)
 
-Read this file first, then `ADS-memory/TASKS.md`, which holds the durable backlog. Read the old transcript only if something here is unclear. It is huge and expensive: `~/.claude/projects/-Users-la-Programming-Jenzi/741c6b07-e043-4c65-9e16-f4b9957bb032.jsonl`.
+Read this handoff first, then check current work in the private lessons tracker (JPL); see CLAUDE.local.md. Read the old transcript only if something here is unclear. It is huge and expensive: `~/.claude/projects/-Users-la-Programming-Jenzi/741c6b07-e043-4c65-9e16-f4b9957bb032.jsonl`.
 
 ## State of the tree
 - The branch is `jenzi/visible-shell`. The apps/shell working tree has **uncommitted** nav work, listed in `git status`. Don't commit it to visible-shell, and never checkout, restore, stash or reset it.
@@ -20,8 +20,8 @@ Read this file first, then `ADS-memory/TASKS.md`, which holds the durable backlo
    - Show the owner the contact sheets, then merge into visible-shell.
 2. After the merge, build in this order:
    - the error boundary and observability (plan done);
-   - memory profiling (TASKS.md "Memory profiling" section, from tovu-93 and doitforme-9b).
-3. **When ai-dev-shop-6e sends the 7-plugin split** (branch, commit, names, versions, digests), swap Jenzi's 0.3.0 pin in `apps/shell/server/agent-guidance.ts` for all of them at once. The enable rules are in TASKS.md.
+   - memory profiling (the historical Jenzi backlog (current in JPL) "Memory profiling" section, from tovu-93 and doitforme-9b).
+3. **When ai-dev-shop-6e sends the 7-plugin split** (branch, commit, names, versions, digests), swap Jenzi's 0.3.0 pin in `apps/shell/server/agent-guidance.ts` for all of them at once. The enable rules are in the historical Jenzi backlog (current in JPL).
    - It will reply to **jenzi-cc**, which is going quiet. I've asked it and tovu-93 to send to jenzi-66 instead.
    - Its digest recipe matched the 0.3.0 pin, so its digests can be trusted.
 
@@ -46,7 +46,7 @@ Read this file first, then `ADS-memory/TASKS.md`, which holds the durable backlo
 - Every bug needs a failing test first.
 - Replies are short ELI5 and prefixed `Coordinator(Review Mode):`.
 - Sonnet-only subagents until 2026-12-07, except design work. The owner asked that this rule be **passed on to whoever takes over after you** too.
-- Jenzi's AI and its agents ask the owner before any download, publish, send, spend or delete (TASKS.md "ask-before"). Otherwise they get full access; never propose narrowing it.
+- Jenzi's AI and its agents ask the owner before any download, publish, send, spend or delete (the historical Jenzi backlog (current in JPL) "ask-before"). Otherwise they get full access; never propose narrowing it.
 
 ## Final transcript audit (before shutdown)
 - Possibly unanswered: the owner asked "Are we using shadcn?" and said that changing the look "just doesn't" stick. TASKS only covers it as @jini-ai/theming (Jini 0.7.8) and the preview-imports gap (line 306). Give the owner a clear answer on why theme changes don't stick today, and what fixes it.

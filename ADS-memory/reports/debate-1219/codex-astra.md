@@ -18,7 +18,7 @@ I would extract the catalog first, then confirmation and policy, handlers, and f
 
 - `apps/shell/server/project-tools.ts:90–246,786–792,1215–1218` shows capability definitions, availability and effects serving both execution and registration. A shared catalog is a natural independent module.
 - `project-tools.ts:1089–1136,1246–1250` distributes confirmation and authorization decisions across two functions. Extract shared policy while preserving checks at their existing enforcement points.
-- `ADS-memory/TASKS.md:719–721` and `ADS-memory/reports/jini-gap-specs-1219.md:81` undermine the case for waiting globally. Even the undo migration explicitly retains Jenzi’s confirmation offers and separate deletion authorization. Most listed swaps target other modules.
+- The historical Jenzi backlog (current in JPL) and `ADS-memory/reports/jini-gap-specs-1219.md:81` undermine the case for waiting globally. Even the undo migration explicitly retains Jenzi’s confirmation offers and separate deletion authorization. Most listed swaps target other modules.
 
 Keep `createProjectTools` as the composition root. Extract from the current branch in small, behavior-preserving moves without resurrecting PR #10 or introducing another security framework.
 

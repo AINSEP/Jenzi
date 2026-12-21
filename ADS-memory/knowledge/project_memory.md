@@ -1,7 +1,3 @@
 # Project Memory
 
-Use this file for stable project-specific conventions, constraints, gotchas, and patterns.
-
-## Entries
-
-- YYYY-MM-DD: <fact / convention / gotcha>
+Use the private lessons tracker (JPL); see CLAUDE.local.md for new entries.

@@ -1,5 +1,6 @@
 # Open bugs, 2026-12-16
 
+For current status, use the private lessons tracker (JPL); see CLAUDE.local.md.
 ORDER (owner 12-16): build the dev-mode agent door FIRST (items 16-17: any outside agent can chat with the running app, answer cards and drive the desktop window; on by default in dev only). Design asked of jini-7a. Then Codex fixes the rest.
 
 (Owner asked for the full list before the next Codex batch; do not start Codex until the owner says)

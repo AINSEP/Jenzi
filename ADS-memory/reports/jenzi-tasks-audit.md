@@ -1,6 +1,6 @@
 # Jenzi open-task audit · 2026-12-08
 
-All 73 open checkboxes in the working copy of `ADS-memory/TASKS.md` audited against `jenzi/visible-shell` at `de0c328`. **31 done, 10 overtaken, 17 owner, 11 Codex (10 distinct jobs), 4 unknown.**
+The audit checked all 73 open items in the December backlog against `jenzi/visible-shell` at `de0c328`. **31 done, 10 overtaken, 17 owner, 11 Codex (10 distinct jobs), 4 unknown.**
 
 Lines refer to TASKS, and `reports/` is under `ADS-memory/`. Archived job reports are under `ADS-memory/.local-artifacts/codex-jobs/`. Compound rows name the remaining action. DONE is scoped to the cited delivery. Existing test results are historical, not new runs. The Dec 5 code graph predates the overnight changes, so current code and branch history take precedence.
 

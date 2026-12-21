@@ -1,4 +1,4 @@
-Archived from TASKS.md on 2026-12-19
+Historical backlog archived on 2026-12-19. For current work, use the private lessons tracker (JPL); see CLAUDE.local.md.
 
 ## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
 - [x] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export. (Verified: 5a2bbc5, d9bcd49, 46ea0c5; verification c7adc22.)
@@ -17,7 +17,7 @@ Archived from TASKS.md on 2026-12-19
 - [ ] DROPPED (owner 12-11): coverage drive. Brief ready, not sent: ADS-memory/codex-jobs/cloud-coverage-measure.md on branch jenzi/coverage-1211. Send only when main work is idle. Savant packs must stay small (100–300K tokens); subq-audit is getting a shared queue lock.
     Superseded by the owner-authorized coverage pass in c2efb55 and the 12-19 handoff.
   - [x] Savant request 1, real fixes to apply: observability.tsx:9 (keep server error/code/id), app-backend hooks.ts:19 (keep non-400 messages), server app-backend.ts:108 (500 with incident id, no double record), chat kit.tsx:15 (pass hooks prop). Finding 2.2 (app switcher) is false. ~30 inline-hook style items optional, after step 3. (Verified: PR #15, which cites b1ac020, c89b8ae, 39923d3 and 172ff83.)
-  - [x] Savant request 2: the 4 open Jenzi bugs in Jini bugs.md (lines 30, 70, 486, 502) are already fixed in code. Mark them in bugs.md with file:lines.
+  - [x] Savant request 2: the four Savant audit bugs are already fixed in code. Record that evidence in JPL.
   - [ ] Codex Cloud verify of steps 1/2/2b NOT sent (allowance floor); brief codex-jobs/cloud-verify-web-mobile-both.md is pushed.
     Superseded by the later verification recorded in c7adc22.
   - [x] Owner decisions on Dec 14. Ledger is the starter default, Expo cloud comes first for builds, and the weekly 55% floor is soft.
@@ -29,7 +29,7 @@ Archived from TASKS.md on 2026-12-19
 - [x] CI red from today: "closing the shell during the first dependency scan" (EACCES on the read-only guidance plugins). The test was wrong, not the shell; fixed in 73e297b, green in CI.
 - [x] Four e2e tests each copy the "make agent/guidance writable before deleting the profile" step. Make it one shared e2e helper. (4d7ee95; action-fixture's own copy folded in 9606ff0)
 - [x] Metro came up on 5419, not 5418 as the port plan says. (e28c280: naming the default range 5410-5419 dropped the owner pins)
-- Filed with Jini: the Expo UI skills still say SDK 55 and that a native rebuild is needed (shared-lessons inbox).
+- Filed with Jini: the Expo UI skills still say SDK 55 and that a native rebuild is needed (see JPL for current status).
 ## Session 2026-12-04: visible shell (branch `jenzi/visible-shell`)
 - Done: `3c46148` rename + hooks · `677c921` shell + React agent loop · `0920f18` Expo preview + fixes.
 - Done: Tovu Assistant dock on the RIGHT plus 5 chat fixes, verified with real engines (Claude Expo hello + follow-up with session resume; New chat; Codex React).
@@ -311,12 +311,12 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] 2026-12-08 Codex Cloud (Jenzi env) in flight. Claude reviews only. (checked 12-18: dated dispatch superseded by the Vue, sweep, AI suites and theming reports)
   - Vue starter: c087707, waiting for its report.
   - Suite sweep: 6b1850f1.
-  - AI suites + the 43 OPEN inbox entries: 6b185121.
+  - AI suites and cross-app review: 6b185121.
   - Theming phase 1: 6b1853a4.
   - Sidebar two-tab sync fix: 6b185489. This is the Medium regression from verify 8749355 on jenzi/verify-sidebar-reorder.
-- Copy reports/bug-inbox-drafts.md into the Tovu bug-inbox after the AI suites and sweep land.
+- Record the AI suites and sweep findings in the private lessons tracker (JPL); see CLAUDE.local.md.
 - [x] 2026-12-08 Vue starter shipped (c087707, 6aa99e6, 40df9b3). The two Vue cases pass twice, gates green.
-- [x] 2026-12-08 AI suites built (63d513a). 13 [Jenzi] entries and the status of all 43 OPEN entries were copied into the Tovu bug-inbox.
+- [x] 2026-12-08 AI suites built (63d513a). 13 [Jenzi] entries and the status of all 43 OPEN entries were recorded during the cross-app review.
 - [x] Kept-red AI cases fixed 2026-12-08: list_agents route 4009601, Ship receipt 53666ca, progressive inventory 4e88681. The per-phase probe red waits on a Jini ask (reports/jenzi-jini-asks-inventory.md). Reply-reattach plan APPROVED. Reattach BUILT, 012ef6c (4 reds went green twice). AI-red fixes VERIFIED with 0 High and 2 Low; fix-verify-lows and verify-reply-reattach queued. Earlier thread ids:
   - reds-a (list_agents 404, Ship receipt): 6b18596f-84f4-83e8-80f2-f0753f7111a4;
   - reds-b (progressive inventory): 6b185991-6e0c-83ea-bd3b-3151085e3192;
@@ -347,19 +347,19 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
   - (b) author validated inputExample for every chat-reachable command, using Jini's commandFromZod({ id, description, input, example }) from @jini-ai/mcp/zod (new in 0.7.10, checks examples at bind time). Do not hand-roll it.
   Start only when BOTH hold: tovu-86 says 0.7.10 is on npm, and the scrub freeze is lifted.
 - [x] (2026-12-09) History scrub DONE (owner ran push.sh ~07:40 PT). Origin jenzi/visible-shell = e617501, a rewrite of e60b951 with the same tree. Local reset onto it; pre-scrub edits re-applied from ADS-memory/.local-artifacts/pre-scrub-uncommitted-2026-12-08/. Push freeze lifted. Coordinator is now jenzi-a4 (jenzi-66 → jenzi-79 → jenzi-a4).
-- [x] (2026-12-09) SUPERSEDES the 0.7.9/0.7.10 lines above: 0.7.10 was never published. Bump straight from 0.7.8 to **0.7.11** (voice + starter lock too). tovu-86 says 0.7.11 has NO commandFromZod. For the examples lane, use `defineCommand` (Zod schema + inputExample) with the Zod `createCommandSurface` from @jini-ai/mcp/zod. If a commandFromZod helper is truly needed, log a Jini gap in Tovu bug-inbox; no local wrapper. WAIT for tovu-86's switch turn (one Codex lane: DoItForMe → Sanaa → Open Marketing → Jenzi); it will send the switch instructions. (checked 12-18: 9e45abb and the Phase A rollout)
+- [x] (2026-12-09) SUPERSEDES the 0.7.9/0.7.10 lines above: 0.7.10 was never published. Bump straight from 0.7.8 to **0.7.11** (voice + starter lock too). tovu-86 says 0.7.11 has NO commandFromZod. For the examples lane, use `defineCommand` (Zod schema + inputExample) with the Zod `createCommandSurface` from @jini-ai/mcp/zod. If a commandFromZod helper is truly needed, log a Jini gap in JPL; no local wrapper. WAIT for tovu-86's switch turn (one Codex lane: DoItForMe → Sanaa → Open Marketing → Jenzi); it will send the switch instructions. (checked 12-18: 9e45abb and the Phase A rollout)
 - [x] (2026-12-09) Known 0.7.11 break (from tovu-86's audit): apps/shell/server/ainsep-tools.ts:190. jenzi.bridge_read and jenzi.bridge_action need inputSchema {id: string (required), arguments: object}, or every AINSEP browser call is rejected (no schema = zero-arg command). Fix this inside the bump lane, with a failing test first. (checked 12-18: bd88c8b)
 - [x] (2026-12-09) Owner approved deleting the untracked legacy leftovers. jenzi-66 removed apps/admin, desktop, server (incl. .zana-data) and vibecoding from disk; apps/ now holds only shell.
 - [x] (2026-12-09) Owner answered (relayed by jenzi-66): tovu-86 may cancel the stale Jenzi CI runs the scrub triggered. tovu-86 has been told.
-- [x] (2026-12-09) Jini 0.7.11 Phase A LANDED (9e45abb..91a0da8): all pins and locks on 0.7.11; BYOK chat uses an 18-line adapter (apps/shell/server/commands.ts) and the four meta tools; 35 + 5 command examples; the cloud suites pass. Reviewed by jenzi-a4: no blockers. Two Jini gaps filed in the Tovu inbox: four-tool mount paging, and string-only redaction.
+- [x] (2026-12-09) Jini 0.7.11 Phase A LANDED (9e45abb..91a0da8): all pins and locks on 0.7.11; BYOK chat uses an 18-line adapter (apps/shell/server/commands.ts) and the four meta tools; 35 + 5 command examples; the cloud suites pass. Reviewed by jenzi-a4: no blockers. Two Jini gaps filed in JPL: four-tool mount paging, and string-only redaction.
 - [x] (2026-12-09) Owner: run the plan §5 real chat check on desktop (BYOK model, /agent-chat), prompt in reports/plans/jini-0711-switch.md §5. (checked 12-18: 5d950e5, with the owner-approved local CLI check)
 - [x] (2026-12-09) CI never ran for Phase A: Jenzi CI runs only on PRs and main, and jenzi/visible-shell is 313 commits ahead of main with no open PR (the last one merged 12-06). Owner decides whether to open a PR into main. (checked 12-18: 5d950e5 landed Phase A and current Jenzi CI runs on branch pushes and PRs)
 - [x] (2026-12-09) Owner (via tovu-8f): real chat check run on Local CLI (Opus 5.5) instead of BYOK. PASS: search_tools → describe_tool apps.list → execute_readonly_delegated_tool returned "My app", matching the Apps list. Merged into main as 5d950e5 (no PR, owner-approved).
   - [x] shell-typecheck: `spawnSync pnpm ENOENT`. My setup PATH fix didn't carry to the test step. Fixed on the branch in d02c3ef (GITHUB_PATH); needs owner OK to go to main.
-  - [x] (test workaround edf95a1 on main; Jini fix filed in Tovu bug-inbox as a 0.7.12 candidate) ainsep-bridge-regressions "everyday words": search_tools now returns a "Saved tool result (…)" pointer, not JSON. Jini 0.7.11 search results are past the page limit (the real chat search was 24,391 chars). Do a 5 Whys before fixing: test reader vs oversized search results (Phase A / 0.7.11).
+  - [x] (test workaround edf95a1 on main; Jini fix filed in JPL as a 0.7.12 candidate) ainsep-bridge-regressions "everyday words": search_tools now returns a "Saved tool result (…)" pointer, not JSON. Jini 0.7.11 search results are past the page limit (the real chat search was 24,391 chars). Do a 5 Whys before fixing: test reader vs oversized search results (Phase A / 0.7.11).
   - [x] (911145a on main) vue-starter: Vite colours the port in CI (ANSI bold), so the port regex misses. Test bug: strip ANSI or set NO_COLOR.
   - [x] FLAKY (run 48423983544): vue-starter "Vue New App … renders an interactive Preview offline" fails when the Shell's deferred Google Fonts request (Inter Tight from fonts.gstatic.com, features/appearance/src/react/runtime.ts:82) fires before the test's no-external-request check ends; it passed in the previous run. Root: the test forbids external requests while the Shell deliberately fetches Google Fonts after load. Real fix: the owner's open option to self-host the Inter Tight and JetBrains Mono WOFF2 files (TASKS:540). (checked 12-18: 78f152f)
-- [x] (2026-12-10) DONE by a Claude subagent (owner: save Codex credits): Jini 0.7.12 move, merged at 0c8fd1a. Branch CI 48597110265 shows only baseline reds plus the vue font flake (2 of the last 4 runs). Numeric-PII stopgap in turn.ts; Jini bug filed in the Tovu inbox. Phase B is possible by code reading (plan §6a). Was HELD: The brief is ready (ADS-memory/codex-jobs/cloud-build-jini-0712.md, 41d00de), but the Codex weekly limit is at 51% left against the 50% floor. Send it once the owner OKs or the limit resets. 0.7.12 covers bounded search previews (06f99cc3c), the bounded page store and structural redactValue (466783411, c4236a934), and missing examples never making a tool unavailable.
+- [x] (2026-12-10) DONE by a Claude subagent (owner: save Codex credits): Jini 0.7.12 move, merged at 0c8fd1a. Branch CI 48597110265 shows only baseline reds plus the vue font flake (2 of the last 4 runs). Numeric-PII stopgap in turn.ts; Jini bug filed in JPL. Phase B is possible by code reading (plan §6a). Was HELD: The brief is ready (ADS-memory/codex-jobs/cloud-build-jini-0712.md, 41d00de), but the Codex weekly limit is at 51% left against the 50% floor. Send it once the owner OKs or the limit resets. 0.7.12 covers bounded search previews (06f99cc3c), the bounded page store and structural redactValue (466783411, c4236a934), and missing examples never making a tool unavailable.
 - [x] (2026-12-10) The vue-starter offline-font flake is now 2 of the last 4 runs. Self-host Inter Tight (owner option), or have the test wait for the deferred font request. (checked 12-18: 78f152f)
 - [x] (2026-12-10) Fold in chore/tsrs-oxlint (tovu-d6: tsrs typecheck, Oxlint, check:quick). (checked 12-18: f054e1d)
 ## Backlog push (2026-12-10, branch jenzi/backlog-1210, Claude helpers)
@@ -367,7 +367,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] Design canvas: draggable screens, toolbar, zoom; adopt @jini-ai/canvas/board (helper design-canvas). (Verified: a65c2f2 and PR #15.)
 - [x] Self-host Inter Tight; fixes the vue offline-preview flake (helper font-selfhost). (checked 12-18: 78f152f)
 - [x] (12-15, for Codex) App version history keeps only the current version: Stillwave history/manifests has 1 file, so the owner has nothing older to restore. The subagent says the Jini revision store prunes everything outside each short-lived open's in-memory history. Unverified: find the store, confirm with a failing test, and fix it, or file it to the Jini inbox if the cause is in Jini. Related: 25e32ab makes engine edits record changes from now on. (Verified: 8b8b1b3 and PR #20.)
-- 2026-12-16: when the gatekeeper-removal work is pushed, lift the hold on Savant jenzi item 21 (redo of PR 10, the project-tools split) by deleting the `[hold: …]` part of its heading in /Users/la/Programming/Jini/ADS-memory/.local-artifacts/handoff/savant-overnight-1214/jenzi.md.
+- 2026-12-16: when the gatekeeper-removal work is pushed, lift the hold on Savant jenzi item 21 (redo of PR 10, the project-tools split) in the private Savant handoff (see CLAUDE.local.md).
 - [ ] (12-16) Jenzi PR #10 (project-tools.ts split) is a real move but stale; Codex review: /Users/la/Programming/.artifacts/savant-cloud/reviews-1216/tovu-sanaa-jenzi.md. Wait for the gatekeeper agent to land (it edits the same files), then either rebase PR #10 keeping the newer changes in catalog/agent/confirmation/registrations/phone, or lift the jenzi-21 hold and redo it fresh. Prefer redoing it fresh if the gatekeeper work touched those files a lot.
     Superseded by the approved layer split in 51435b3 and its replacement PR #30.
   - Echo Relay LAN server pid 92012 stopped at owner OK (12-16 night). Port 8787 is free.

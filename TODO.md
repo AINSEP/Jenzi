@@ -1,4 +1,6 @@
-# TODO
+# Historical backlog
+
+For current work, use the private lessons tracker (JPL); see CLAUDE.local.md.
 
 ## Current modular app integration
 
@@ -31,7 +33,7 @@
 Pipeline per repo (see memory `reference-repo-analysis-workflow` / `other_repos/README.md`):
 1. `index_repository` via codebase-memory MCP (moderate mode).
 2. Graph-query the key surfaces (admin/extensibility/access/AI), validate against source.
-3. Write `ADS-memory/reference/<repo>-learnings.md` ("what to steal for Jenzi").
+3. Record reusable lessons from the repository in JPL.
 4. Update `other_repos/README.md` → "Last analyzed".
 
 ### Pending — AI-app references (new)
