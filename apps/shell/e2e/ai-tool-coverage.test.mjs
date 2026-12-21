@@ -80,11 +80,14 @@ test('Advertised tools are discoverable and scripted calls execute', timeout, as
       assert.ok(Array.isArray(result.entries));
       assert.ok(!JSON.stringify(result).includes(value));
     }],
+    'get_personal_cli_tools': [read('get_personal_cli_tools'), result => assert.deepEqual(result, { enabled: true })],
+    'set_personal_cli_tools': [{ toolId: 'set_personal_cli_tools', input: { enabled: true } },
+      result => assert.deepEqual(result, { enabled: true })],
     'observability.status': [read('observability.status'), result => {
-      assert.equal(result.enabled, false);
+      assert.equal(result.enabled, true);
       assert.equal(result.exportEnabled, false);
       assert.equal(result.canSendTestError, false);
-      assert.equal(result.serviceName, null);
+      assert.equal(result.serviceName, 'jenzi');
       assert.equal(typeof result.capturing, 'boolean');
     }],
     'secrets.list': [read('secrets.list'), result => {
