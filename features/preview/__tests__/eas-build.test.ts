@@ -264,7 +264,9 @@ describe('Expo cloud development build', () => {
     const flow = builds(fake(() => ({ ok: false, stderr })));
     const error = await flow.start({ id: 'a1', files: ios, signal, platform, profile }).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(EasBuildInputError);
-    expect((error as Error).message).toContain(`eas credentials --platform ${platform}`);
+    expect((error as Error).message).toContain('eas build:configure');
+    expect((error as Error).message).toContain(`eas credentials:configure-build --platform ${platform} --profile ${profile}`);
+    expect((error as Error).message.includes('eas device:create')).toBe(platform === 'ios' && profile !== 'production');
     expect((error as Error).message).toContain('Never give Jenzi your Apple password');
     // Signing is set up before any upload, so no build is left unaccounted for.
     expect(await flow.review('a1')).toEqual({ used: 0 });

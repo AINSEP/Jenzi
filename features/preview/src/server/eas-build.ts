@@ -26,11 +26,17 @@ const noSigning = new RegExp(['Credentials are not set up', 'credentials suitabl
   'Provisioning profile is not configured correctly', 'authentication with an ASC API key is required',
   'API Keys cannot be set up in --non-interactive', 'new Keystore (?:is not supported|cannot be created)',
   'Failed to set up credentials'].join('|'), 'i');
-const signingStep = ({ platform, profile }: BuildTarget) =>
-  `Expo has no ${platform === 'ios' ? 'Apple signing credentials' : 'Android signing key'} for this ${profile} build, and Jenzi cannot create them. ` +
-  `Set them up once yourself: on expo.dev open this project’s Credentials page, or run “eas credentials --platform ${platform}” in a terminal in the mobile app folder. ` +
-  (platform === 'ios' ? 'Apple requires a paid Apple Developer account. ' : '') +
-  'Then start the build again. Never give Jenzi your Apple password, here or in chat.';
+/** “eas credentials” fails in a folder without eas.json, and Jenzi writes one only in its temporary copy. */
+function signingStep({ platform, profile }: BuildTarget) {
+  const ios = platform === 'ios';
+  return `Expo has no ${ios ? 'Apple signing credentials' : 'Android signing key'} for this ${profile} build, and Jenzi cannot create them. ` +
+    'Set them up once yourself in a terminal in the app’s mobile folder, after installing its packages (npm install): ' +
+    `run “eas build:configure” (it creates eas.json if there is none), ` +
+    (ios && profile !== 'production' ? 'then “eas device:create” to register your iPhone (a phone added later needs a new build), ' : '') +
+    `then “eas credentials:configure-build --platform ${platform} --profile ${profile}”. If asked, link the existing Expo project. ` +
+    (ios ? 'Apple requires a paid Apple Developer account. ' : '') +
+    'Then start the build again here. Never give Jenzi your Apple password, here or in chat.';
+}
 
 /** The real CLI. EAS reads the token from EXPO_TOKEN, so it never appears in an argument. */
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {

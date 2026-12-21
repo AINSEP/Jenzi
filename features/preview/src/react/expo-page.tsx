@@ -139,7 +139,9 @@ function CloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
     {error && <p role="alert">{error}</p>}
     {build && <p role="status">{`${platformNames[build.platform ?? 'android']} build ${build.status ?? 'started'}. `}
       <a className="text-link" href={build.url} target="_blank" rel="noopener noreferrer">Open the build on Expo</a>
-      {build.installUrl && <> · <a className="text-link" href={build.installUrl} target="_blank" rel="noopener noreferrer">{build.profile === 'production' ? 'Download the build file' : 'Install on your phone'}</a></>}
+      {build.installUrl && <> · <a className="text-link" href={build.installUrl} target="_blank" rel="noopener noreferrer">{build.profile === 'production' || build.platform === 'ios' ? 'Download the build file' : 'Install on your phone'}</a></>}
+      {build.installUrl && build.platform === 'ios' && build.profile !== 'production' &&
+        ' To install, open the build on Expo on your registered iPhone. The downloaded file cannot be installed by opening it.'}
     </p>}
     <Dialog open={usage !== undefined} title="Start an Expo cloud build?" closeLabel="Cancel" onClose={cancel}>
       <p>Expo will build {app.name} in the cloud.</p>

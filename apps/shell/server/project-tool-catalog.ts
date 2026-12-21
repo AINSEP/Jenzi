@@ -696,7 +696,7 @@ const capabilities = {
       'Use when: checking progress or retrieving the download URL of a previously started Expo cloud build.\n' +
       'Don\'t use when: starting a new Expo cloud build — use expo.dev_build instead; checking local web/Metro build errors — use workspace.preview_status instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Latest Expo cloud build status, platform, profile, expo.dev URL, and the finished file link when available (a store build file cannot be installed directly).\n' +
+      'Returns: Latest Expo cloud build status, platform, profile, expo.dev URL, and the finished file link when available. Only an Android development or test APK installs by opening that file; an iPhone test build is installed from the expo.dev link on a registered iPhone, and no store build installs directly.\n' +
       'Side effects: None; read-only, starts nothing, and spends no Expo quota.\n' +
       'Fails when: no app is open, no build/token is available, or Expo status lookup fails (ToolInputError).\n' +
       'Keywords: expo build status, apk ipa download link, cloud build progress. Example requests: "Is my Expo Android build done yet?"; "Get the install link for my latest cloud build".',
