@@ -32,9 +32,9 @@ const tabs = [
 
 type ExpoProps = { app: PreviewApp; host: PreviewHost; storePath?: string; draft: (text: string) => void };
 const questions: Record<string, string> = {
-  development: 'Read expo-dev-client and check the requirements for an Android development build.',
-  preview: 'Read eas-workflows and plan internal Android APK distribution for testers.',
-  production: 'Read eas-app-stores and check Android signing and Google Play release readiness.',
+  development: 'Read expo-dev-client and check the requirements for a development build on Android and iPhone.',
+  preview: 'Read eas-workflows and plan test builds for testers: an Android APK, and an iPhone build for registered devices.',
+  production: 'Read eas-app-stores and check release readiness for Google Play and the App Store, including signing for each.',
   updates: 'Read eas-update and eas-update-insights and check Android runtime and channel compatibility.',
   notifications: 'Read expo-dev-client and check Android push notification setup, device permissions and Firebase requirements.',
 };
@@ -54,21 +54,21 @@ function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
       {section === 'account' && <ExpoPhoneBody app={app} host={host} />}
       {section !== 'account' && <AppChecks key={section} app={app} host={host} section={section} draft={draft} />}
       {section === 'development' && <>
-        <h2>Build an Android development client</h2>
+        <h2>Build a development client</h2>
         <p>Use a development build for custom native modules or remote push notifications. Install <code>expo-dev-client</code> in your mobile project first.</p>
         <CloudBuild key={app.id} app={app} host={host} />
         <BuildProfile profile="development" />
-        <p>Install the APK on your phone. Start Expo with <code>npx expo start --dev-client</code> and scan its QR code. The Account tab uses Expo Go.</p>
+        <p>Install the build on your phone: the APK on Android, or from the Expo build page on a registered iPhone. Start Expo with <code>npx expo start --dev-client</code> and scan its QR code. The Account tab uses Expo Go.</p>
       </>}
       {section === 'preview' && <>
         <h2>Share a test build</h2>
-        <p>Internal distribution gives your testers an Android APK that runs without your computer.</p>
+        <p>Internal distribution gives testers a build that runs without your computer. Android testers get an APK. iPhones must be registered before the build.</p>
         <BuildProfile profile="preview" />
-        <p>Review access to the build link in Expo before you share it. Install the APK and check the main tasks on a phone.</p>
+        <p>Review access to the build link in Expo before you share it. Install the build and check the main tasks on a phone.</p>
       </>}
       {section === 'production' && <>
-        <h2>Release on Google Play</h2>
-        <p>Check the Android package name, signing key and version code. Build an Android App Bundle for the store.</p>
+        <h2>Release to the app stores</h2>
+        <p>For Android, check the package name, signing key and version code, and build an App Bundle. For iPhone, check the bundle identifier, Apple signing and build number.</p>
         <BuildProfile profile="production" />
         <p>Upload the bundle to an internal track in <a href="https://play.google.com/console/" target="_blank" rel="noopener noreferrer">Google Play Console</a>. Review the listing and tester feedback before a public release.</p>
         <h3>Then prepare for the App Store</h3>
