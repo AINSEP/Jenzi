@@ -46,9 +46,12 @@ const openSqlite: SqliteOpener = (name, { readonly }) => {
   };
 };
 
+type ReadWebApp = Parameters<typeof import('@jenzi/app-backend/server').createAppStores>[2]['readWebApp'];
+
 /** Plain apps need neither a backend module load nor a storage directory at shell startup. */
 export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter, portPlan: PortPlan) {
   let stores: Promise<Stores> | undefined;
+  let readWebApp: ReadWebApp | undefined;
   const service = () => stores ??= import('@jenzi/app-backend/server')
     .then(({ createAppStores }) => createAppStores(dataDir, openSqlite, {
       limiter, bind: (server, address) => portPlan.bind('member site', {
@@ -59,12 +62,22 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
         }),
       }),
       report: error => reporter.record({ error, step: 'Serve member request', operation: 'jenzi.app-backend' }),
+      readWebApp: async (id, signal) => {
+        try { return await readWebApp?.(id, signal) ?? null; }
+        catch (error) {
+          // No web page yet, or source that does not build. The owner sees the reason in Preview; members must not see source paths.
+          if (error instanceof ToolInputError) return null;
+          throw error;
+        }
+      },
     }));
   const expected = new URL(origin);
   const host = routeHost(() => Number(expected.port), reporter);
   const limiter = createRateLimiter({ profile: { max: 10, windowSeconds: 60, burst: 0 }, clock: { nowMs: Date.now }, store: createMemoryCounterStore({}) });
   const approvals = createConfirmationStore();
   return {
+    /** Project tools are created after this slice and hand over the build that publishing uses. */
+    serveWebAppsFrom(read: ReadWebApp) { readWebApp = read; },
     status: async (id: string, includeSite = false): Promise<AppBackendStatus> => (await service()).status(id, includeSite),
     release: async (id: string) => { if (stores) await (await stores).stop(id); },
     available: async (id: string) => (await service()).available(id),

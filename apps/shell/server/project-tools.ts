@@ -140,6 +140,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  appBackend.serveWebAppsFrom(async (id, signal) => {
+    const source = await projects.readShippingSource(id, signal, 'assets');
+    return 'assets' in source ? source.assets : null;
+  });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);

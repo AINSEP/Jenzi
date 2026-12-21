@@ -15,7 +15,7 @@ import { currentUserRoute, logoutRoute, passwordLoginRoute, type AuthRequest, ty
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { createMember } from '@jini-ai/user-management/members/member-sign-in';
 import { signInWithPassword } from '@jini-ai/user-management/members/password-auth';
-import { activeMemberFromSession } from '@jini-ai/user-management/members/access-resolver';
+import { activeMemberFromSession, resolveMemberSession } from '@jini-ai/user-management/members/access-resolver';
 import { SqlMemberRepo, SqlMemberTierRepo, SqlMemberSubscriptionRepo } from '@jini-ai/user-management/members/repo';
 import { SqlMemberSessionRepo, SqlMagicLinkTokenRepo } from '@jini-ai/user-management/members/repo.sessions';
 import { MemberValidationError, MemberConflictError, MemberAuthError } from '@jini-ai/user-management/members/types';
@@ -75,6 +75,11 @@ export function memberAccess(kernel: KyselyKernel<unknown>, workspaceId: string)
     },
     current: (token?: string) => activeMemberFromSession({ deps: { workspaceId, memberSessionRepo: deps.sessions,
       memberRepo: deps.members, sessionToken: () => token, nowIso: () => new Date().toISOString() } }),
+    async signOut(token?: string) {
+      const now = new Date().toISOString();
+      const session = await resolveMemberSession({ sessions: deps.sessions, workspaceId, sessionToken: token, nowIso: now });
+      if (session) await deps.sessions.revoke({ workspaceId, id: session.id, revokedAt: now });
+    },
   };
 }
 
