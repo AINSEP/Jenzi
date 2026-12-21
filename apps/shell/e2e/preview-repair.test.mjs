@@ -123,7 +123,7 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   }
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const composer = dock.locator('textarea.jini-composer-input');
   await composer.fill('Keep this unsent draft');
   await f.script(repaired);
   // A concurrent Preview refresh can re-acknowledge the same saved failure just before admission.

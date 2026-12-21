@@ -122,7 +122,7 @@ test('Holding the mic appends to an unsent draft', { timeout: 120_000 }, async t
   });
   await page.reload();
   const toggle = page.getByRole('button', { name: 'Toggle assistant', exact: true });
-  const draft = page.getByPlaceholder('Message Jenzi…');
+  const draft = page.locator('textarea.jini-composer-input');
   if (!await draft.isVisible()) await toggle.click();
   let sends = 0;
   page.on('request', request => {

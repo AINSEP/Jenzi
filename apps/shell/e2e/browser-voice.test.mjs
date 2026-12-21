@@ -112,7 +112,7 @@ test('browser push to talk stages one local transcript and discards late microph
   const tab = await browserTab(fx);
   await fakeMicrophone(tab);
   await tab.reload();
-  const draft = tab.getByPlaceholder('Message Jenzi…');
+  const draft = tab.locator('textarea.jini-composer-input');
   if (!await draft.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await draft.fill('Typed first');
   const mic = tab.locator('button.jini-push-to-talk');
@@ -159,7 +159,7 @@ test('each hold that produces no text shows its own reason beside the composer',
   const tab = await browserTab(fx);
   await fakeMicrophone(tab);
   await tab.reload();
-  const draft = tab.getByPlaceholder('Message Jenzi…');
+  const draft = tab.locator('textarea.jini-composer-input');
   if (!await draft.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   const mic = tab.locator('button.jini-push-to-talk');
   await mic.waitFor(visible);

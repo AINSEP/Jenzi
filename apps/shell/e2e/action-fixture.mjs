@@ -145,7 +145,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       : tab.getByRole('complementary', { name: 'Assistant' });
     // On /chat the toggle returns to the previous page. Never navigate away before testing the full-page composer.
     if (!fullPage && !await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-    await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
+    await dock.locator('textarea.jini-composer-input').fill(prompt(steps, target, message));
     const { reply } = await observeReply(tab, target);
     const turnResponse = tab.waitForResponse(response => {
       const request = response.request();

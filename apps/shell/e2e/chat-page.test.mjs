@@ -28,9 +28,11 @@ test('/chat sends a scripted turn, restores it from history and hands it back to
   await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Chat', exact: true }).click();
   await tab.waitForURL(url + '/chat');
   const chat = tab.getByRole('region', { name: 'Chat', exact: true });
-  await chat.getByPlaceholder('Message Jenzi…').waitFor();
+  await chat.locator('textarea.jini-composer-input').waitFor();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   assert.equal(await dock.count(), 0);
+  assert.match(await chat.locator('textarea.jini-composer-input').getAttribute('placeholder'),
+    /^(Make me a grocery|Build a habit|Make a simple web page|What apps)/, 'the lobby suggests starting an app');
   const question = 'Which apps can I open today?';
   const { results } = await send(tab, [{ toolId: 'apps.list', input: {}, read: true }], question);
   const apps = toolOutput(results[0], 'apps.list');
@@ -77,7 +79,7 @@ test('an app created before a failed main reply links to the original conversati
     if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') &&
         request.postDataJSON()?.tool === 'agent.reply.start') starts.push(request.postDataJSON().input);
   });
-  await chat.getByPlaceholder('Message Jenzi…').fill(prompt);
+  await chat.locator('textarea.jini-composer-input').fill(prompt);
   await chat.getByRole('button', { name: 'Send', exact: true }).click();
   await chat.locator('[data-run-status="failed"]').last().waitFor({ timeout: 30_000 });
   assert.equal(starts.length, 1);
@@ -88,7 +90,9 @@ test('an app created before a failed main reply links to the original conversati
   await tab.goto(fx.url + '/workspace?app=' + id + '&tab=code');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  await dock.locator('textarea.jini-composer-input').waitFor();
+  assert.match(await dock.locator('textarea.jini-composer-input').getAttribute('placeholder'),
+    /^(Change the main color|Add a search box|Add a settings screen|Make it look good)/, 'an open app suggests changing it');
   const creation = { name: /creation (chat|conversation)|chat that created/i };
   const link = dock.getByRole('link', creation).or(dock.getByRole('button', creation));
   await link.waitFor({ timeout: 10_000 });
@@ -130,7 +134,7 @@ test('Retry continues saved creation progress in the original app even if the en
       }`));
   const tab = await fx.page('/chat');
   const chat = tab.getByRole('region', { name: 'Chat', exact: true });
-  await chat.getByPlaceholder('Message Jenzi…').fill('Create a new Pantry app for my groceries.');
+  await chat.locator('textarea.jini-composer-input').fill('Create a new Pantry app for my groceries.');
   await chat.getByRole('button', { name: 'Send', exact: true }).click();
   await chat.locator('[data-run-status="failed"]').last().waitFor({ timeout: 30_000 });
   const thread = { id: await active(tab) };
@@ -164,7 +168,7 @@ test('an ordinary app chat resolves an absent creation link on reload without un
   const tab = await fx.page('/workspace?app=' + app.id + '&tab=code');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  await dock.locator('textarea.jini-composer-input').waitFor();
   const [response] = await Promise.all([
     tab.waitForResponse(res => posted('chat.creation')(res.request()), { timeout: 12_000 }),
     tab.reload(),
@@ -172,7 +176,7 @@ test('an ordinary app chat resolves an absent creation link on reload without un
   assert.equal(response.request().postDataJSON().input.appId, app.id);
   assert.equal(response.status(), 200);
   assert.equal(await response.json(), null);
-  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  await dock.locator('textarea.jini-composer-input').waitFor();
   assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
 });
 
@@ -193,7 +197,7 @@ test('a hot client recognizes an older chat server once and keeps normal chats a
     await tab.waitForURL(url => url.pathname === '/workspace');
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByText(/restart Jenzi/i).first().waitFor({ timeout: 8_000 });
-    assert.equal(await dock.getByPlaceholder('Message Jenzi…').isEditable(), true);
+    assert.equal(await dock.locator('textarea.jini-composer-input').isEditable(), true);
     assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
     await tab.goBack();
     await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
@@ -210,7 +214,7 @@ test('a 332 KB log stays editable with actionable size advice and creates no emp
   const before = await fx.call('chat.messages', thread);
   assert.ok(before.some(row => row.runStatus === 'succeeded'));
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const composer = dock.locator('textarea.jini-composer-input');
   const starts = [];
   tab.on('request', request => { if (posted('agent.reply.start')(request)) starts.push(request); });
   const text = 'Summarize this log.\n' + 'Error connecting to the fixture.\n'.repeat(11_000);

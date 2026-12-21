@@ -22,8 +22,8 @@ test('a design screen is written to both linked targets and shows in the web pre
   await build.click();
   await tab.waitForURL(url + '/workspace?app=' + id);
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  const composer = dock.getByPlaceholder('Message Jenzi…');
-  await tab.waitForFunction(() => document.querySelector('textarea[placeholder="Message Jenzi…"]')?.value.includes('Trail Finder'));
+  const composer = dock.locator('textarea.jini-composer-input');
+  await tab.waitForFunction(() => document.querySelector('textarea.jini-composer-input')?.value.includes('Trail Finder'));
   const draft = await composer.inputValue();
   assert.ok(draft.includes('Trail guide boards') && draft.includes(boardId) && draft.includes(screen.id));
   assert.deepEqual((await call('workspace.read_source', { id })).revision, before.revision, 'Drafting must not build or send');

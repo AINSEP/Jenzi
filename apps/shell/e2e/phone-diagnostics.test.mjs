@@ -17,7 +17,7 @@ async function report(t, { unavailable = false, browser = false } = {}) {
   if (unavailable) await writeFile(join(cwd, 'capture-unavailable'), '');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const composer = dock.locator('textarea.jini-composer-input');
   const draft = 'Only change the pricing display.';
   await composer.fill(draft);
   const uploads = [], turns = [], captureRequests = [];
@@ -119,7 +119,7 @@ test('a real Expo dev client sends its startup exception, component stack and sc
     const pngs = (await readdir(directory, { recursive: true })).filter(file => /\.png$/i.test(file));
     assert.equal(pngs.length, 1);
     assert.equal(await readFile(join(directory, pngs[0]), 'base64'), phonePng);
-    const draft = await dock.getByPlaceholder('Message Jenzi…').inputValue();
+    const draft = await dock.locator('textarea.jini-composer-input').inputValue();
     assert.ok(draft.includes(phone.receipt.message));
     assert.match(draft, /TrolleyScreen/);
     assert.doesNotMatch(draft, privateText);

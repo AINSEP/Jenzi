@@ -155,8 +155,14 @@ function TurnTimer({ startedAt }: { startedAt: number }) {
   </div>;
 }
 
+// Rotating composer examples. Each one must stay something the assistant can really do.
+const lobbyExamples = ['Make me a grocery list app', 'Build a habit tracker for my phone',
+  'Make a simple web page for my bakery', 'What apps do I have?'];
+const appExamples = ['Change the main color to dark green', 'Add a search box to the list',
+  'Add a settings screen', 'Make it look good on a small screen'];
+
 function ScopedChatPane(props: ChatPaneProps) {
-  const { chats, engine, ports, approvals } = useDockHost();
+  const { appId, chats, engine, ports, approvals } = useDockHost();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const [overLimit, show] = useState(false);
   const notice = useRef<HTMLDivElement>(null);
@@ -188,7 +194,8 @@ function ScopedChatPane(props: ChatPaneProps) {
       <ChatPane {...props} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards}
-        renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
+        renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
+        placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
     </DraftLimitSlot.Provider>
   </RetryTurnSlot.Provider>;
 }

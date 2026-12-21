@@ -63,7 +63,7 @@ test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard
   assert.equal(await nav.getByText('Agent chat', { exact: true }).count(), 0, 'Agent chat must not have a sidebar row');
 
   const toggle = tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Toggle assistant', exact: true });
-  const composer = tab.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  const composer = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await composer.waitFor({ ...visible, state: 'hidden' });
   await main.getByRole('button', { name: /^Agent chat\b/ }).click();
   await composer.waitFor(visible);
@@ -75,9 +75,9 @@ test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard
   assert.equal(tab.url(), url + '/');
 
   const bookmark = await page('/agent-chat');
-  await bookmark.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…').waitFor(visible);
+  await bookmark.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input').waitFor(visible);
   await bookmark.waitForURL(url + '/');
-  await bookmark.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…').waitFor(visible);
+  await bookmark.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input').waitFor(visible);
   await tab.screenshot({ path: join(scratchRoot, 'agent-chat-after.png') });
 });
 
@@ -302,7 +302,7 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   const { apps, tab, switcher, url } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
   await tab.getByRole('heading', { name: 'Chore Board', exact: true }).waitFor(visible);
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
-  const field = tab.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  const field = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await field.fill('Chore Board draft');
   await switcher.selectOption({ label: 'Garden Log' });
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.slug);

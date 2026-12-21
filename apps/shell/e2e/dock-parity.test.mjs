@@ -97,13 +97,13 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   await visible(page.getByRole('heading', { level: 1, name, exact: true }));
   // Open the dock from the top bar without leaving the workspace.
   if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await visible(dock(page).getByPlaceholder('Message Jenzi…'));
+  await visible(dock(page).locator('textarea.jini-composer-input'));
   return { page, id, legacyId };
 }
 const user = (content) => ({ id: randomUUID(), role: 'user', content });
 const assistant = (content) => ({ id: randomUUID(), role: 'assistant', content, runStatus: 'succeeded' });
 async function send(page, message) {
-  await dock(page).getByPlaceholder('Message Jenzi…').fill(message);
+  await dock(page).locator('textarea.jini-composer-input').fill(message);
   const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start', { timeout: 10_000 });
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 12_000 });
   return (await request).postDataJSON().input;
@@ -402,7 +402,7 @@ test('browser folder drop offers the path fallback without uploading directory e
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/api/attachments') uploads.push(request.url());
   });
-  await dock(page).getByPlaceholder('Message Jenzi…').evaluate(el => {
+  await dock(page).locator('textarea.jini-composer-input').evaluate(el => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File([], 'Local directory'));
     // Chromium may supply a fresh DataTransferItem wrapper on each read. Mock the native
@@ -722,13 +722,13 @@ test('the dock has no expand button; the full-screen chat is its own page', asyn
   await visible(chat);
   assert.match(new URL(page.url()).pathname, /^\/chat$/);
   assert.equal(await dock(page).count(), 0, 'the full page replaces the docked panel instead of showing two');
-  await visible(chat.getByPlaceholder('Message Jenzi…'));
+  await visible(chat.locator('textarea.jini-composer-input'));
   const [box, view] = [await chat.boundingBox(), page.viewportSize()];
   assert.ok(box.width > view.width * 0.6, 'The page chat fills the main area, not a 380px column');
   await screenshot(page, '07-full-page-chat');
   await visible(chat.getByRole('button', { name: 'Chats', exact: true }));
   await chat.getByRole('button', { name: 'Back to side panel', exact: true }).click();
-  await visible(dock(page).getByPlaceholder('Message Jenzi…'));
+  await visible(dock(page).locator('textarea.jini-composer-input'));
   assert.equal(await page.getByRole('region', { name: 'Chat', exact: true }).count(), 0);
   assert.doesNotMatch(new URL(page.url()).pathname, /^\/chat$/);
 });
@@ -823,10 +823,10 @@ test('New chat hides the previous reply while opening and cannot carry a stale f
     await pending.arrived;
     try {
       await old.waitFor({ state: 'hidden', timeout: 3000 });
-      assert.equal(await panel.getByPlaceholder('Message Jenzi…').isEditable(), false);
+      assert.equal(await panel.locator('textarea.jini-composer-input').isEditable(), false);
     } finally { await pending.release(); }
     const second = await until(() => active(page), value => value && value !== legacyId, 'The new chat did not open');
-    assert.equal(await panel.getByPlaceholder('Message Jenzi…').inputValue(), '');
+    assert.equal(await panel.locator('textarea.jini-composer-input').inputValue(), '');
     const prompt = 'Start the fresh planning session';
     const request = await send(page, prompt);
     assert.equal(request.threadId, second);
@@ -846,7 +846,7 @@ test('the dock cannot send from the old thread while New chat is pending', { tim
   await openChats(page);
   await page.getByTestId('conversation-new').click();
   await pending.arrived;
-  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  const composer = dock(page).locator('textarea.jini-composer-input');
   try {
     if (await composer.isEditable()) {
       const premature = await send(page, 'Fixture sent during New chat');
@@ -872,7 +872,7 @@ test('the dock cannot lose a draft to New chat after reloading a workspace', { t
   await openChats(page);
   await page.getByTestId('conversation-new').click();
   await pending.arrived;
-  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  const composer = dock(page).locator('textarea.jini-composer-input');
   const draft = 'Fixture draft after reload';
   let typedWhileCreating = false;
   try {

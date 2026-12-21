@@ -265,9 +265,9 @@ async function checkExpoTools(page) {
     if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool?.startsWith('agent.reply')) replies.push(request);
   });
   await notifications.getByRole('button', { name: 'Draft a review in chat' }).click();
-  const draft = page.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  const draft = page.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await draft.waitFor();
-  await page.waitForFunction(() => document.querySelector('[placeholder="Message Jenzi…"]')?.value?.includes('Android push notification setup'));
+  await page.waitForFunction(() => document.querySelector('textarea.jini-composer-input')?.value?.includes('Android push notification setup'));
   assert.match(await draft.inputValue(), /expo-dev-client/);
   assert.doesNotMatch(await draft.inputValue(), /PRIVATE_FILE_CONTENT/);
   assert.equal(replies.length, 0);

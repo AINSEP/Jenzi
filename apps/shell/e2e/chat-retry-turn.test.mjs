@@ -44,7 +44,7 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
     if (body?.tool === 'agent.reply.start') starts.push(body.input);
   });
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const composer = dock.locator('textarea.jini-composer-input');
   async function selectThread(key) {
     const toggle = tab.getByRole('button', { name: 'Toggle assistant', exact: true });
     await dock.or(toggle).first().waitFor();
