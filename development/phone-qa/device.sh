@@ -78,10 +78,12 @@ install_expo_go() {
 }
 
 maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's exit code
-  local flow=$1 dir=$2; shift 2
+  # With debug_dir set, Maestro saves its own record of the run (commands.json, screenshots) there.
+  local flow=$1 dir=$2 debug=(); shift 2
+  [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   return $code
@@ -245,41 +247,45 @@ stage_first_screen() { # wait for the first screen; for the probe apps, fail unl
   esac
 }
 
-probe_screen() { # probe_screen <id> : open one probe screen, read its OK/FAILED line, screenshot it, go back
+probe_flow() { # probe_flow <id> : print the Maestro flow that opens one probe screen, reads its status line and screenshots it
+  # Every probe screen ends on one line, "OK: ..." or "FAILED: ...". copyTextFrom reads it, and a no-op assert carries
+  # it in its label. Maestro prints that label unfilled; probe-verdict.mjs reads the filled one from commands.json.
+  # The clipboard is cleared first, so a screen without a status line cannot pass on text copied earlier.
+  local id=$1
+  echo "appId: $app_id"; echo '---'
+  echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'
+  echo "- tapOn: { id: \"open-$id\" }"
+  echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED): .*"'; echo '    timeout: 15000'; echo '    optional: true'
+  echo '- setClipboard: "none"'
+  echo '- copyTextFrom: { text: "(OK|FAILED): .*", optional: true }'
+  echo '- assertTrue: { condition: "${true}", label: "VERDICT ${maestro.copiedText}" }'
+  echo '- waitForAnimationToEnd: { timeout: 4000 }'
+  echo "- takeScreenshot: probe-$id"
+  if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
+    echo '- tapOn: { text: "Show glass sheet", optional: true }'
+    echo '- waitForAnimationToEnd: { timeout: 3000 }'
+    echo "- takeScreenshot: probe-$id-sheet"
+    echo '- tapOn: { text: "Close sheet", optional: true }'
+  fi
+  if [ "$id" = glass ] || [ "$id" = flash-list ]; then
+    echo '- scroll'; echo '- waitForAnimationToEnd: { timeout: 3000 }'; echo "- takeScreenshot: probe-$id-scrolled"
+  fi
+}
+probe_screen() { # probe_screen <id> : run one probe screen's flow, record what it said, go back; fails unless it said OK
   local id=$1 t0; t0=$(date +%s)
   # The flow lives in the shots folder, so its screenshots land there whether Maestro resolves them from the flow or
-  # from the working directory. It reads the screen's OK/FAILED line itself: copyTextFrom, then a no-op assert whose
-  # label carries the copied text, which Maestro prints as "VERDICT <text>... COMPLETED".
-  local flow=$shots/.probe-$id.yaml
-  {
-    echo "appId: $app_id"; echo '---'
-    echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'
-    echo "- tapOn: { id: \"open-$id\" }"
-    echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED).*"'; echo '    timeout: 15000'; echo '    optional: true'
-    echo '- setClipboard: "none"'
-    echo '- copyTextFrom: { text: "(OK|FAILED).*", optional: true }'
-    echo '- assertTrue: { condition: "${true}", label: "VERDICT ${maestro.copiedText}" }'
-    echo '- waitForAnimationToEnd: { timeout: 4000 }'
-    echo "- takeScreenshot: probe-$id"
-    if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
-      echo '- tapOn: { text: "Show glass sheet", optional: true }'
-      echo '- waitForAnimationToEnd: { timeout: 3000 }'
-      echo "- takeScreenshot: probe-$id-sheet"
-      echo '- tapOn: { text: "Close sheet", optional: true }'
-    fi
-    if [ "$id" = glass ] || [ "$id" = flash-list ]; then
-      echo '- scroll'; echo '- waitForAnimationToEnd: { timeout: 3000 }'; echo "- takeScreenshot: probe-$id-scrolled"
-    fi
-  } > "$flow"
+  # from the working directory. The debug folder is emptied first: an old commands.json must not answer for this run.
+  local flow=$shots/.probe-$id.yaml debug_dir=$work/maestro-$id
+  rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
+  probe_flow "$id" > "$flow"
   maestro_test "$flow" "$shots"; local code=$?
-  local status; status=$(node -e '
-    const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("VERDICT "));
-    const text = lines.length ? lines[lines.length - 1].slice(8).replace(/\.\.\. *(COMPLETED|WARNED|FAILED|SKIPPED)\s*$/, "").trim() : "";
-    console.log(JSON.stringify({ verdict: /^(OK|FAILED)/.test(text) ? text : null }));' "$shots/.last.log" 2>/dev/null)
-  [ -n "$status" ] || status='{"verdict":null}'
-  echo "{\"id\":\"$id\",\"maestro\":$code,\"status\":$status}" >> "$dir/probe.jsonl"
-  local verdict; verdict=$(node -e 'console.log(JSON.parse(process.argv[1]).verdict || "no verdict read")' "$status" 2>/dev/null)
-  log "probe $id: maestro=$code $verdict"
+  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
+  [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
+  echo "$row" >> "$dir/probe.jsonl"
+  local summary passed=1
+  summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
+  [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  log "probe $id: $summary"
   write_result partial
   # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
   if ! common back "$shots"; then
@@ -287,17 +293,18 @@ probe_screen() { # probe_screen <id> : open one probe screen, read its OK/FAILED
     common dismiss "$shots"
     sleep 15
   fi
-  local kind=notice; [ $code = 0 ] || kind=error
-  notice $kind "screen $id" "$(echo "$verdict" | cut -c1-120) (maestro exit $code, $(( $(date +%s) - t0 ))s)"
-  return $code
+  local kind=notice; [ $passed = 0 ] || kind=error
+  notice $kind "screen $id" "$(echo "$summary" | tr '\n' ' ' | cut -c1-200) ($(( $(date +%s) - t0 ))s)"
+  return $passed
 }
 
 stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, the named ones or all but the named ones.
-  # Runs every screen, then fails if any did not open.
+  # Runs every screen, then fails unless every one said OK. No screens at all is a failure too.
   local ids failed=0
   if [ "${1:-}" = --rest ]; then shift; ids=$(probe_ids | grep -vxF -f <(printf '%s\n' "$@" '__none__'))
   elif [ $# -gt 0 ]; then ids=$*
   else ids=$(probe_ids); fi
+  [ -n "$ids" ] || { log "$app has no probe screens to run"; return 1; }
   for id in $ids; do probe_screen "$id" || failed=1; done
   return $failed
 }

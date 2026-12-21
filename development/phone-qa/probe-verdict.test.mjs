@@ -1,0 +1,33 @@
+// The samples follow the commands.json format in Maestro 2.13.0's source (TestOutputWriter, CommandDebugMetadata).
+// They are written by hand: no run had saved a real commands.json yet. Runs now keep each one in <app>/commands/.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { describeProbe, probePassed, probeVerdict } from './probe-verdict.mjs';
+
+const LABEL = 'VERDICT ${maestro.copiedText}';
+const step = (command, evaluatedCommand, sequenceNumber, status = 'COMPLETED') =>
+  ({ command, metadata: { status, timestamp: 1766300000000, duration: 40, sequenceNumber, evaluatedCommand } });
+const wait = { assertConditionCommand: { condition: { visible: { textRegex: '(OK|FAILED): .*' } }, timeout: '15000', optional: true } };
+const read = (label) => ({ assertConditionCommand: { condition: { scriptCondition: 'true' }, label } });
+const commandsJson = (label) => JSON.stringify([step(wait, wait, 3), step(read(LABEL), read(label), 6)], null, 2);
+const row = (json, maestro = 0) => ({ id: 'camera', maestro, ...probeVerdict(json) });
+
+test('a probe screen passes only when it said OK and its flow finished', () => {
+  const ok = row(commandsJson('VERDICT OK: permission granted'));
+  assert.deepEqual([ok.outcome, probePassed(ok), describeProbe(ok)], ['ok', true, 'OK: permission granted']);
+  assert.equal(probePassed({ ...ok, maestro: 1 }), false);
+
+  const failed = row(commandsJson("VERDICT FAILED: Cannot find native module 'ExpoCamera'"));
+  assert.deepEqual([failed.outcome, probePassed(failed), describeProbe(failed)], ['failed', false, "FAILED: Cannot find native module 'ExpoCamera'"]);
+});
+
+test('no verdict read is its own outcome and never passes', () => {
+  // The cleared clipboard, the label Maestro left unfilled (what its terminal output shows), a system dialog's button,
+  // a flow that stopped before the read, and a run that saved nothing.
+  for (const json of [commandsJson('VERDICT none'), commandsJson(LABEL), commandsJson('VERDICT OK'), JSON.stringify([step(wait, wait, 3)]), '']) {
+    const none = row(json);
+    assert.equal(none.outcome, 'none');
+    assert.equal(probePassed(none), false);
+    assert.match(describeProbe(none), /^no verdict read: /);
+  }
+});
