@@ -459,6 +459,22 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   assertStyledRetry('Page', style);
 });
 
+test('a stale Skills chunk reloads once then offers Reload', { timeout: 90_000 }, async t => {
+  const { page, origin } = await browserFixture(t);
+  let failedLoads = 0;
+  await page.route(url => url.origin === origin && url.pathname === '/src/composition/slices/skills.tsx', route => {
+    failedLoads++;
+    return route.abort();
+  });
+  await page.goto(origin + '/skills', { waitUntil: 'commit' });
+  const reload = page.getByTestId('kit-error-boundary').getByRole('button', { name: 'Reload', exact: true });
+  await reload.waitFor();
+  await page.waitForFunction(() => document.readyState === 'complete' &&
+    performance.getEntriesByType('navigation')[0]?.type === 'reload');
+  await reload.waitFor();
+  assert.equal(failedLoads, 2);
+});
+
 test('root crash has a provider-independent fallback', { timeout: 90_000 }, async t => {
   const { page, shot, open } = await renderWithFault(t, true);
   await open();
