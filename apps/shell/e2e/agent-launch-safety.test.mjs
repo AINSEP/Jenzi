@@ -113,7 +113,7 @@ test('two turns in one chat reuse a single native CLI and shutdown reaps it', ti
   assert.ok(source.includes(stdin));
   await writeFile(cli, source
     .replace('--add-dir --model --effort --mcp-config', '--add-dir --model --effort --mcp-config --name --replay-user-messages')
-    .replace(stdin, `
+    .replace(stdin, `{
       const warm = args.includes('--replay-user-messages');
       const session = randomUUID();
       const record = row => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\\n');
@@ -143,7 +143,7 @@ test('two turns in one chat reuse a single native CLI and shutdown reaps it', ti
         if (!warm) break;
       }
       process.exit(0);
-    `.replace("'__LAUNCH_LOG__'", /^const launchLog = (.+);$/m.exec(source)[1])));
+    }`.replace("'__LAUNCH_LOG__'", /^const launchLog = (.+);$/m.exec(source)[1])));
 
   const { id: appId } = await fx.call('apps.create', { name: 'Live CLI', platform: 'react' });
   const { id: threadId } = await fx.call('chat.create', { appId });
