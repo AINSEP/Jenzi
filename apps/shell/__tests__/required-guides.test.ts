@@ -72,6 +72,12 @@ it('no longer tells an older src/ app to keep its paths, and says how to move it
   expect(guideFile('skills/how-jenzi-works/SKILL.md')).toMatch(/Moving an older `src\/` app onto the faces layout[^\n]*never tell the owner to "restore"/);
 });
 
+it('teaches core/<feature>/hooks.ts, with no exception for a one-feature app', () => {
+  const excerpt = jenziGuideExcerpt(guideFile('skills/how-jenzi-works/SKILL.md'));
+  expect(excerpt).not.toMatch(/needs no feature folder/);
+  expect(excerpt).toMatch(/an app's only one too, lives in `core\/<feature>\/`[^\n]*`hooks\.ts`/);
+});
+
 it('injects only the app kinds and routing table of the Jenzi guide, not its admin pages or pitfalls', () => {
   const skill = guideFile('skills/how-jenzi-works/SKILL.md');
   const excerpt = jenziGuideExcerpt(skill);

@@ -58,7 +58,7 @@ const lobbyInstructions = [
 ].join(' ');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.read and workspace.write_files for source edits.',
-  'Structure each feature with Orc-BASH in its own folder, under web/src/features/ or mobile/src/features/ for new apps, with platform-neutral rules in core/. Preserve the existing roots for older projects: api for transport, logic for pure rules, state for stored feature state, hooks.ts for the feature\'s React state, effects and async work, an orchestrator that wires them, and views. Views (.jsx or .tsx) only render what the orchestrator or hook returns and never call useState, useReducer or useEffect themselves.',
+  'Structure each feature with Orc-BASH, even an app\'s only one. In new apps it lives in core/<feature>/, shared by web and phone: api for transport, logic for pure rules, state for stored feature state, hooks.ts for the feature\'s React state, effects and async work, and an orchestrator that wires them. Its views go under web/src/features/<feature>/ or mobile/src/features/<feature>/. Preserve the existing roots for older projects. Views (.jsx or .tsx) only render what the orchestrator or hook returns and never call useState, useReducer or useEffect themselves.',
   'Check your build and preview with workspace.build or workspace.refresh_preview. Fix errors before reporting success and preserve unrelated behavior.',
 ].join(' ');
 const replyGuidance = {
