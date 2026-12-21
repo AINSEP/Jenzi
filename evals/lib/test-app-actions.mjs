@@ -101,7 +101,7 @@ async function developmentBuild({ page, url, call, profile }, id, eas) {
   const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
   await dialog.getByText(/build quota/).waitFor();
   await dialog.getByText(/Builds used this month.*0/).waitFor();
-  await dialog.getByText(/for Test App in the cloud/).waitFor();
+  await dialog.getByText(/build Test App in the cloud/).waitFor();
   assert.deepEqual(eas.calls, []);
   await dialog.getByRole('button', { name: 'Start build' }).click();
   await page.getByRole('link', { name: 'Open the build on Expo' }).waitFor();
@@ -119,7 +119,7 @@ async function failedTurn({ page, url, trace }, id) {
   await page.goto(url + '/workspace?app=' + id + '&tab=code');
   const assistant = page.getByRole('complementary', { name: 'Assistant' });
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await assistant.getByPlaceholder('Message Jenzi…').fill('Check the attached folders.');
+  await assistant.locator('textarea.jini-composer-input').fill('Check the attached folders.');
   await observeReply(page);
   const mark = trace.mark();
   const target = url + '/api/tools/call';

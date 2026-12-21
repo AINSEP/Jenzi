@@ -190,7 +190,7 @@ export async function pick(page, { engine, model, models, reasoning, effortLabel
 async function chat(page, say) {
   const assistant = dock(page);
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await assistant.getByPlaceholder('Message Jenzi…').fill(say);
+  await assistant.locator('textarea.jini-composer-input').fill(say);
   await observeReply(page);
   const startedAt = Date.now();
   const [response] = await Promise.all([

@@ -5,7 +5,6 @@ import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } fr
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { buildName, buildTarget, buildTargetChoices, platformNames } from '@jenzi/preview/server';
 import { FacesManifestError, summaryFaces } from '../src/shared/contracts.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -14,7 +13,7 @@ import { appEntryRegistrations } from './composition/slices/app-backend.ts';
 import type { bindAppDirectory } from './composition/slices/apps.ts';
 import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import type { ExecutionSettings } from './composition/slices/execution.ts';
-import type { bindExpoBuild } from './composition/slices/expo-build.ts';
+import { buildName, buildTarget, buildTargetChoices, platformNames, type bindExpoBuild } from './composition/slices/expo-build.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { bindPlugins } from './composition/slices/plugins.ts';
 import { ExpoSetupRequired, type bindExpoPreview } from './composition/slices/preview.ts';
