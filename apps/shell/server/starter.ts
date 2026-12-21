@@ -20,7 +20,7 @@ createRoot(document.getElementById('root')).render(
 export const appFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: {
     react: '19.3.0', 'react-dom': '19.3.0', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
-  }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
+  }, devDependencies: { vite: '7.3.8' } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
   'src/main.jsx': reactEntry,
 };
