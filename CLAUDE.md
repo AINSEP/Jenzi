@@ -10,13 +10,11 @@ Apps use Jini. Generic code lives in Jini; Jenzi keeps only product-specific glu
 4. Real product glue that only looks generic: mark the file `// jini-first: glue — <reason>`.
 Every PR body carries `Jini check: <entry points used / gaps filed / no generic code>`. CI enforces this with `development/ci/check-jini-first.mjs`; it fails on new app-local copies and on new exports added to known copies (`development/ci/jini-first-baseline.json`).
 
-## Shared lessons: the Jini tracker (owner 2026-12-20)
-Shared bugs, gotchas, workarounds and agent mistakes live in one private tracker: `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/tracker` (run it with no arguments for help; `columns <type>` lists the fields). The old inbox.md, gotchas.md, ignored-errors.md, bugs.md and agent-mistakes.md are retired: don't recreate them or write to them.
-- Before debugging a CI, Codex, Jini-package, packaging or database problem, search for the symptom: `tracker search "<error text>"` (add `--type learning` for gotchas and workarounds).
-- A Jini, AI or cross-app bug: `tracker add bug --app jenzi --title … --summary … --actual … --check_in_other_apps '[…]'`.
-- A workaround or silenced error: `tracker add learning --kind workaround`. Your own mistake: `tracker add agent_mistake`.
-- What Jenzi owes: `tracker pending --app jenzi`; record each check with `tracker check bug#N --app jenzi --state <state>`.
-- No secrets in rows: name where the secret is kept instead. The tracker is private and this repo is public, so never copy rows into tracked files.
+## Shared lessons: the private lessons tracker (owner 2026-12-20)
+Bugs, to-dos, notes, agent mistakes and learnings (gotchas, workarounds) go only into the private lessons tracker, Jini Projects Lessons (JPL). Its location and commands are in `CLAUDE.local.md` (on this Mac only, not in git). Don't write new markdown bug, to-do or notes docs, and don't recreate the retired shared-lessons markdown files.
+- Search JPL for the symptom before debugging a CI, Codex, Jini-package, packaging or database problem.
+- Log Jini, AI and cross-app bugs, workarounds and your own mistakes there.
+- Never put a secret in a row. This repo is public: never copy JPL rows, or its path, into tracked files.
 The Jini session triages these. Message it only for a release blocker.
 
 ## Bug root cause: the 5 Whys (owner rule 2026-12-08)
