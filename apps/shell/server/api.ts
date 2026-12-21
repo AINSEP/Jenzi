@@ -1571,7 +1571,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
     finally {
       try { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
-      finally { await observability.sqlite?.dispose(); }
+      finally { await observability.close(); }
     }
     if (nativeCleanup.status !== 'stopped') {
       throw new Error('Native child cleanup is ' + nativeCleanup.status + ': ' + JSON.stringify(nativeCleanup.results).slice(0, 600));

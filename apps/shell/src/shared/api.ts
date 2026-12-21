@@ -1,6 +1,10 @@
+import { createBrowserObservabilityPort } from '@jini-ai/diagnostics/observability';
+import { browserObservabilityPath } from './paths';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { createHttpTransport } from '@jini-ai/admin/core';
 import type { Invoke } from './contracts';
+
+const browserObservability = createBrowserObservabilityPort({ path: browserObservabilityPath });
 
 let windowId: string | undefined;
 export const shellWindowId = () => (windowId ??= crypto.randomUUID());
@@ -36,10 +40,18 @@ export function adminRequest<T>({ path, method, body }: { path: string; method: 
 }
 
 export const invoke: Invoke = async (tool, input, signal) => {
-  const response = await fetch('/api/tools/call', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
-  });
-  const result = await response.json();
-  if (!response.ok) throw toolResponseError(result, response.status);
-  return result;
+  const path = '/api/tools/call';
+  const tracker = browserObservability.trackRequest({ method: 'POST', path });
+  let statusCode = 0;
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
+    });
+    statusCode = response.status;
+    const result = await response.json();
+    if (!response.ok) throw toolResponseError(result, response.status);
+    return result;
+  } finally {
+    tracker.end({ statusCode, routePattern: path });
+  }
 };

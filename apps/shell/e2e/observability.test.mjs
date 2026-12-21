@@ -185,8 +185,38 @@ test('system logs reject non-owner and wrong workspace', async t => {
     if (route === 'server-logs') {
       assert.ok(result.capturing);
       assert.deepEqual(result.entries.map(row => row.errorId), [failure.errorId]);
-    } else assert.equal(result.enabled, false);
+    } else {
+      assert.equal(result.enabled, true);
+      assert.equal(result.serviceName, 'jenzi');
+      assert.equal(result.exportEnabled, false);
+    }
   }
+});
+
+test('personal CLI settings default to inherit and survive a shell restart', async t => {
+  const { origin, restart } = await fixture(t);
+  const url = origin + '/api/settings/personal-cli-tools';
+  const headers = { ...ownerHeaders, origin, 'content-type': 'application/json' };
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: true });
+  const saved = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ enabled: false }) });
+  assert.equal(saved.status, 200);
+  await restart();
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false });
+});
+
+test('browser observability accepts an authenticated batch', async t => {
+  const { origin } = await fixture(t);
+  const body = JSON.stringify([{
+    type: 'request', input: { method: 'POST', path: '/api/tools/call' },
+    outcome: { statusCode: 200, routePattern: '/api/tools/call' },
+  }]);
+  const request = headers => fetch(origin + '/api/admin/v1/telemetry/observability', {
+    method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json', ...headers }, body,
+  });
+  assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
+  const accepted = await request({ origin });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: 1 });
 });
 
 test('system logs reject invalid filters', async t => {

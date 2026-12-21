@@ -1,3 +1,6 @@
+import { createPluginContributionRegistry, createPluginProviderHost } from '@jini-ai/plugins/host';
+import { bindDefaultObservabilityProviders, defaultObservabilityProviderContracts } from '@jini-ai/server/observability';
+import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -54,19 +57,39 @@ export async function createObservability(dataDir: string) {
     catalog: createErrorCatalog({ sentences: [], scopes: [] }),
     versions,
   };
+  // Keep store failures out of the failing provider.
+  const localReporter = createErrorReporter({ ...reporting, observability: combineObservabilityPorts({ ports: [] }) });
+  const onFailure = (error: unknown) => {
+    localReporter.record({ error, operation: 'jenzi.trace', step: 'Write SQLite trace' }, { tracker: 'skip' });
+  };
   async function enableTrace(file: string) {
-    // Keep provider failures out of the failing provider, even during startup and teardown.
-    const local = createErrorReporter({ ...reporting, observability: combineObservabilityPorts({ ports: [] }) });
-    const onFailure = (error: unknown) => {
-      local.record({ error, operation: 'jenzi.trace', step: 'Write SQLite trace' }, { tracker: 'skip' });
-    };
     try {
       const { startSqliteTrace } = await import('./sqlite-trace.ts');
       return await startSqliteTrace(file, dataDir, onFailure);
     } catch (error) { onFailure(error); }
   }
-  const sqlite = process.env.JENZI_TRACE_SQLITE ? await enableTrace(process.env.JENZI_TRACE_SQLITE) : undefined;
-  const outbound = combineObservabilityPorts({ ports: sqlite ? [sqlite.port] : [] });
+  const override = process.env.JENZI_TRACE_SQLITE;
+  // Existing eval artifacts are keyed by scenario and commit. The default opener
+  // does not accept those tags, so keep the explicit tagged capture adapter.
+  const tagged = override && process.env.JENZI_TRACE_SCENARIO ? await enableTrace(override) : undefined;
+  const host = createPluginProviderHost({ contributions: createPluginContributionRegistry({}),
+    contracts: defaultObservabilityProviderContracts });
+  let enabled = false;
+  const bound = await bindDefaultObservabilityProviders({ appName: 'jenzi', dataDir, host,
+    openLocalTrace(required, options) {
+      const local = tagged
+        ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
+        : openDefaultLocalTrace(required, options);
+      enabled = local !== undefined;
+      return local;
+    },
+  }, {}, { path: override });
+  const outbound = bound.observability;
+  const sqlite = enabled ? {
+    ai: { sink: bound.aiTraceSink, onFailure, exactSecrets: tagged?.ai.exactSecrets ?? Object.entries(process.env).flatMap(([key, value]) =>
+      value && /(?:_KEY|_TOKEN|_SECRET|_PASSWORD)$/i.test(key) ? [value] : []) },
+    dispose: () => bound.close().finally(() => host.dispose({})),
+  } : undefined;
   const coreReporter = createErrorReporter({ ...reporting, observability: outbound });
   function trace<T>(tracker: OperationTracker | undefined, work: () => T): T {
     let ids: TraceIds | undefined;
@@ -122,9 +145,9 @@ export async function createObservability(dataDir: string) {
       };
     } };
   }
-  const status = () => ({ enabled: false, serviceName: null, canSendTestError: false,
+  const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, recordRendererFault, source, status, sqlite,
+  return { reporter, outbound, ingress, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

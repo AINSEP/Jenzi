@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { PersonalCliToolsSettings } from '@jini-ai/daemon/chat-settings';
+import { createPersonalCliToolsRegistrations, type PersonalCliToolsSettings } from '@jini-ai/daemon/chat-settings';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
@@ -177,6 +177,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       });
       savedSettings = save.then(() => {}, () => {});
       return save;
+    },
+  };
+  const profileCliTools: PersonalCliToolsSettings = {
+    get: personalCliTools.get,
+    async set(input) {
+      return ((await host)?.personalCliTools ?? personalCliTools).set(input);
     },
   };
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
@@ -715,7 +721,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
     const registry = createToolRegistry({});
     scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
-    for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
+    for (const registration of [...toolPorts.registrations(scopeOf, operator.id), ...createPersonalCliToolsRegistrations(profileCliTools)]) {
       registry.register(registration);
     }
     const executor = createToolExecutor({ registry }, {
@@ -834,13 +840,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  return { inventory, run, runProvider,
-    personalCliTools: {
-      get: personalCliTools.get,
-      async set(input: { enabled: boolean }) {
-        return ((await host)?.personalCliTools ?? personalCliTools).set(input);
-      },
-    }, agySetup, joinNativeChildren, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
+  return { inventory, run, runProvider, personalCliTools: profileCliTools, agySetup, joinNativeChildren,
+    listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
     finally {
       try { peerTurnsDb?.close(); }

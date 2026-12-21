@@ -49,7 +49,8 @@ for (const file of shard.files) {
     for (const key of Object.keys(env)) {
       if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete env[key];
     }
-  } else {
+  } else if (!isE2E(file)) {
+    // Non-E2E children use their own profile defaults and must not write the shard artifact.
     delete env.JENZI_TRACE_SQLITE;
     delete env.JENZI_TRACE_SCENARIO;
   }
