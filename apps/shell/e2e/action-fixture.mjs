@@ -15,6 +15,12 @@ import { unsealDirs } from './sealed-guidance.mjs';
 /** Makes a test's own scratch tree deletable again: the one shared unseal step (sealed-guidance.mjs). */
 export const unseal = path => unsealDirs({ root: path });
 
+/** A close that hangs is killed by the suite's own time limit with nothing in the log, so say which one it was. */
+async function namedIfStuck(what, closing) {
+  const timer = setTimeout(() => console.error(`[fixture] Still closing ${what} after 60 s. Open handles: ${process.getActiveResourcesInfo().join(', ')}`), 60_000);
+  try { await closing; } finally { clearTimeout(timer); }
+}
+
 export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const fixtureModel = typeof selectFixtureModel === 'string' ? selectFixtureModel : 'claude-sonnet-fixture';
@@ -40,8 +46,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); } finally {
-      try { await shell?.close(); } finally {
+    try { await namedIfStuck('the browser', browser?.close()); } finally {
+      try { await namedIfStuck('the shell', shell?.close()); } finally {
         process.env.PATH = path;
         if (previousDataDir === undefined) delete process.env.JENZI_SHELL_DATA_DIR;
         else process.env.JENZI_SHELL_DATA_DIR = previousDataDir;
