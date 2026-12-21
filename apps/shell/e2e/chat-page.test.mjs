@@ -234,7 +234,7 @@ test('a 332 KB log stays editable with actionable size advice and creates no emp
 });
 
 test('Dashboard renames and deletes only the selected app chat, even with identical titles', timeout, async t => {
-  const { call, page, url } = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { call, page, url, sessionHeaders } = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const first = await call('apps.create', { platform: 'react', name: 'Garden' });
   const other = await call('apps.create', { platform: 'react', name: 'Chores' });
   const title = 'Weekend';
@@ -266,6 +266,11 @@ test('Dashboard renames and deletes only the selected app chat, even with identi
   await tab.reload();
   await history();
   await selected.getByText('Garden · Sunday', { exact: true }).waitFor();
+  const outside = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { ...sessionHeaders(), 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: 'chat.delete', input: target }) });
+  assert.equal(outside.status, 403, 'Only the Jenzi window may delete a chat for good');
+  assert.equal((await call('chat.messages', target)).length, 1);
   await tab.getByTestId('conversation-delete-' + target.id).click();
   const confirm = tab.getByRole('dialog').getByRole('button', { name: 'Delete conversation', exact: true });
   const [deleted] = await Promise.all([mutation('chat.delete'), confirm.click()]);

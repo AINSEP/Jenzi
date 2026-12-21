@@ -1325,6 +1325,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (tool === 'trash.purge' && !browserAction) {
           return json(response, 403, { error: 'Use Trash in Jenzi.' });
         }
+        if (tool === 'chat.delete' && !browserAction) {
+          return json(response, 403, { error: 'Delete chats in Jenzi.' });
+        }
         const cloudflareOwner = tool === 'shipping.cloudflare_save' || tool === 'shipping.cloudflare_connection';
         const shipRequest = cloudflareOwner || isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
         if (shipRequest) response.setHeader('Cache-Control', 'no-store');

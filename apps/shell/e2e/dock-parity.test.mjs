@@ -55,7 +55,7 @@ after(async () => {
 
 async function call(tool, input, { accept = 'application/json' } = {}) {
   return fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json', accept },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool, input }),
   });
 }
@@ -454,7 +454,7 @@ test('history migrates the old chat and selects, renames, deletes without overwr
     assert.deepEqual(await call('chat.messages', { appId, id: legacyId }).then(r => r.json()), []);
     assert.equal((await call('chat.save', { appId, id: legacyId, message: user('Other scope write') })).status, 400);
     await call('chat.rename', { appId, id: legacyId, title: 'Other scope rename' });
-    await call('chat.delete', { appId, id: legacyId });
+    assert.equal((await call('chat.delete', { appId, id: legacyId })).status, 200);
   }
   const preserved = (await call('chat.list', { appId: id }).then(r => r.json())).find(({ id }) => id === legacyId);
   assert.equal(preserved.title, 'Renamed legacy');
