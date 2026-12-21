@@ -276,6 +276,54 @@ function oxlint(paths) {
   if (result.status !== 0 && !diagnostics.length) throw new Error('Oxlint did not produce a report.');
 }
 
+// Layout findings are advice: they never fail the check, so older apps keep working.
+const platformImport = /^(?:(?:react-native|react-dom|expo)(?:$|[/-])|@expo\/)/;
+const shared = /^(?:packages\/)?core\//;
+
+function lineAt(text, offset) {
+  return text.slice(0, offset).split('\n').length;
+}
+
+function coreImports(path, text) {
+  for (const { fileName, pos } of ts.preProcessFile(text, true, true).importedFiles) {
+    if (platformImport.test(fileName)) report(path, lineAt(text, pos), 'core-platform-import',
+      'core/ is shared by web and phone. Move the ' + fileName + ' import into a platform adapter.', true);
+  }
+}
+
+function screenState(path, text) {
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true);
+  const visit = node => {
+    if (ts.isCallExpression(node) && /^(?:React\.)?use(?:State|Reducer)$/.test(node.expression.getText())) {
+      report(path, file.getLineAndCharacterOfPosition(node.getStart()).line + 1, 'screen-state',
+        'Move this state into core/<feature>/hooks.ts; the screen only shows it.', true);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+}
+
+function featureHooks(paths) {
+  const features = new Set(paths.flatMap(path =>
+    path.match(/^((?:packages\/)?core\/(?:src\/)?[^/]+)\/(?:logic|state|orchestrator)\.[jt]s$/)?.[1] ?? []));
+  for (const feature of features) {
+    if (!paths.some(path => path.startsWith(feature + '/hooks.'))) report(feature, null, 'feature-hooks',
+      'Add ' + feature + '/hooks.ts for this feature\'s React state, shared by every screen.', true);
+  }
+}
+
+function checkLayout(sources) {
+  for (const [source, text] of sources) {
+    const path = source.slice(project.length);
+    if (shared.test(path)) coreImports(path, text);
+    else if (/\.[jt]sx$/.test(path) && !/(?:^|\/)hooks\.[jt]sx$/.test(path)) screenState(path, text);
+    // main.jsx and App.jsx are the names Jenzi's own starters use.
+    if (path.endsWith('.jsx') && !/^(?:(?:web|mobile)\/)?src\/(?:main|App)\.jsx$/.test(path)) report(path, null, 'jsx-file',
+      'Write new source as .tsx. If you convert this file, update every import of it.', true);
+  }
+  featureHooks([...sources.keys()].map(path => path.slice(project.length)));
+}
+
 async function runChecks() {
   let sources;
   try {
@@ -297,6 +345,7 @@ async function runChecks() {
   checkShape(sourceProgram(sources));
   await cycles(paths);
   oxlint(paths);
+  checkLayout(sources);
   if (errors) process.exitCode = 1;
   else console.log('Code checks passed · ' + paths.length + ' source files.');
 }

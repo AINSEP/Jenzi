@@ -17,6 +17,7 @@ const trusted = readFileSync(new URL('../../../examples/linked-task-list/jenzi-c
 const previousCheckers = new Set([
   '01b560a605fe4c4de8f528e4bccb8d77e2192ab28e645d6599a6ae690c23add7',
   'ddd64d671a93c21b90baa1c3cb328c147e4a0ed02badb7e332392e461e7aaae6',
+  '494a9504d2b92732ac3076254faf0ae392f9a94338ce3f82108f4930a04598ab',
 ]);
 const knownChecker = (text: string) => text === trusted || previousCheckers.has(createHash('sha256').update(text).digest('hex'));
 const toolchain = fileURLToPath(new URL('../node_modules/', import.meta.url));
