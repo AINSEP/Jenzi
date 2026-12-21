@@ -106,6 +106,7 @@ function AppChecks({ app, host, section, draft }: ExpoProps & { section: string 
     {state && <ul>
       <li>Expo project folder: {state.root}</li>
       <li>Android package name: {state.androidPackage ? 'present' : 'missing from app.json'}</li>
+      <li>iPhone bundle identifier: {state.iosBundleIdentifier ? 'present' : 'missing from app.json'}</li>
       <li>EAS project ID: {state.projectId ? 'present' : 'missing from app.json'}</li>
       {section === 'development' && <li>expo-dev-client: {state.development ? 'declared' : 'missing from dependencies'}</li>}
       {section === 'updates' && <li>expo-updates: {state.updates ? 'declared' : 'missing from dependencies'}</li>}
