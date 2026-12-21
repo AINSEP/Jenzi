@@ -422,6 +422,8 @@ test('member sees only their app’s published records', { timeout: 180_000 }, a
   assert.deepEqual(await alice.getByRole('listitem').allTextContents(), ['Private draft: 5']);
   assert.equal(await heading.evaluate(el => getComputedStyle(el).color), 'rgb(1, 2, 3)');
   await shot(alice, 'member-app');
+  await alice.goto(new URL('/lists/today?sort=new', aRecords).href);
+  await alice.getByRole('listitem').waitFor();
   const severed = await alice.evaluate(async () => {
     const opened = window.open('/signin');
     for (let i = 0; i < 100 && !opened.closed; i++) await new Promise(resolve => setTimeout(resolve, 50));

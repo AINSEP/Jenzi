@@ -83,19 +83,21 @@ export async function serveMembers(host: MemberHost, workspaceId: string, store:
     res.setHeader('Content-Security-Policy', scriptFree);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-    const { headers, url, method } = req;
+    const { headers, method } = req;
+    const path = (req.url ?? '').split('?')[0]!;
     if (!addressed(headers)) return res.writeHead(403).end();
     const token = parse(headers.cookie ?? '')[cookie];
     if (method === 'POST') return submit(req, res, token);
     if (method !== 'GET') return res.writeHead(404).end();
-    if (url === '/signin') {
+    if (path === '/signin') {
       // The app page keeps the default opener policy. The difference cuts any window handle generated code holds on this page.
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
       return html(res, signIn);
     }
-    const page = pages[url ?? ''];
+    // Opening or reloading any other address is one of the app's own screens, so the app's page answers it.
+    const page = pages[path] ?? (headers['sec-fetch-dest'] === 'document' ? servePage : undefined);
     if (!page) return res.writeHead(404).end();
-    if (!await auth.current(token)) return url === '/' ? redirect(res, '/signin') : res.writeHead(401).end();
+    if (!await auth.current(token)) return page === servePage ? redirect(res, '/signin') : res.writeHead(401).end();
     return page(res);
   }
 
