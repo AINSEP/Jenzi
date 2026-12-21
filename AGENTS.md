@@ -10,8 +10,8 @@ Apps use Jini. Generic code lives in Jini; Jenzi keeps only product-specific glu
 4. Real product glue that only looks generic: mark the file `// jini-first: glue — <reason>`.
 Every PR body carries `Jini check: <entry points used / gaps filed / no generic code>`. CI enforces this with `development/ci/check-jini-first.mjs`; it fails on new app-local copies and on new exports added to known copies (`development/ci/jini-first-baseline.json`).
 
-## Shared gotchas (TEMPORARY cross-product link, owner 2026-12-05; remove later)
-Before debugging a CI, Codex, Jini-package, packaging or database problem, search the shared gotchas file for the symptom (don't read it whole): `rg -n "<error text>" /Users/la/Programming/Tovu/docs/gotchas.md`. When you hit something other apps' agents will likely hit, add an entry there in its format. This local path links products together on purpose for now; it is scheduled to be replaced, so don't build on it.
+## Shared lessons: the Jini tracker (owner 2026-12-20)
+Before debugging a CI, Codex, Jini-package, packaging or database problem, search the private shared tracker for the symptom: `/Users/la/Programming/Jini/ADS-memory/shared-lessons/tools/tracker search "<error text>"` (add `--type learning` for gotchas and workarounds). Log what other apps' agents will likely hit there too (`tracker add bug|learning|agent_mistake`). The old Tovu docs/gotchas.md and the shared-lessons markdown files are retired. The tracker is private and this repo is public, so never copy rows into tracked files. CLAUDE.md has the full commands.
 
 ## Cloud dispatch — standing rules
 
