@@ -38,7 +38,7 @@ export async function checkGuidance({ turns: [first, second], scratch, after, re
       skill.skillId === skillId && turn.runs.some(row => row.run_id === skill.runId)), 'Missing pinned skill ' + skillId);
     result.evidence.push(`${pluginId}@${pluginVersion} / ${skillId}`);
   }
-  delivered(first, 'expo-rn', '0.1.2', 'expo-router');
+  delivered(first, 'expo-rn', '0.1.3', 'expo-router');
   delivered(second, 'how-jenzi-works', jenziGuideVersion, 'how-jenzi-works');
   delivered(second, 'operations', '0.1.0', 'jini-observability-boundaries');
   assert.equal(first.attempts[0].mode, 'fresh');
