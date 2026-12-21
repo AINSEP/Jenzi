@@ -81,3 +81,17 @@ test('web ZIP names the app, keeps imported starter code and prunes only untouch
   assert.equal(await last.content('core/hooks.ts'), hook);
   assert.equal(await last.content('web/index.html'), custom);
 });
+
+test('local data leaves source backup open, with no store files, and refuses publishing with the reason', timeout, async t => {
+  const { fx, id, open, download } = await fixture(t, 'react');
+  await fx.call('workspace.offline_todo', { id });
+  await fx.call('workspace.backend_enable', { id });
+  assert.equal((await fx.request('shipping.connections', { id })).status, 200);
+  assert.equal((await fx.request('shipping.download', { id })).status, 200);
+  const archive = await download(await open(), 'Download web ZIP');
+  assert.ok(archive.paths.includes('web/src/App.jsx'), archive.paths.join());
+  assert.ok(!archive.paths.some(path => /private|app-backend|sqlite/i.test(path)), archive.paths.join());
+  const refused = await fx.request('shipping.publish_plan', { id });
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /Local data is on for this app/);
+});

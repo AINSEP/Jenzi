@@ -32,12 +32,17 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   async function app(value: unknown, purpose?: 'github-source' | 'source-zip') {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose an app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
-    const source = purpose === 'github-source';
-    const linkedZip = purpose === 'source-zip' && found?.platform === 'linked' && !found.facesError;
-    const supported = found && (source ? !found.facesError : linkedZip || hasReactWeb(found));
-    if (!found || !supported || (await appBackend.status(value)).state !== 'disabled') {
-      throw new ToolInputError({ message: source ? 'Choose a Web, Mobile or Both app without a local backend.' :
-        'Shipping is available only for React web apps without a local backend.' });
+    if (!found) throw new ToolInputError({ message: 'Choose an app to ship.' });
+    if (found.facesError) throw new ToolInputError({ message: found.facesError });
+    // A purpose means a copy of the source, which never reads the private local data store.
+    if (purpose === 'github-source') return found;
+    const linkedZip = purpose === 'source-zip' && found.platform === 'linked';
+    if (!linkedZip && !hasReactWeb(found)) {
+      throw new ToolInputError({ message: 'Publishing and ZIP downloads here need a Web app made with React.' });
+    }
+    if (!purpose && (await appBackend.status(value)).state !== 'disabled') {
+      throw new ToolInputError({ message: 'Local data is on for this app. A published copy could not reach that data, so ' +
+        'publishing is off. You can still save the source to GitHub or download it as a ZIP.' });
     }
     return found;
   }

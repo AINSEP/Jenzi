@@ -393,7 +393,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     const source = tool === 'shipping.push_plan' || tool === 'shipping.push' || tool === 'shipping.connect' ||
       tool === 'shipping.connections' || (tool === 'shipping.verify' && input.providerId === 'github');
     const fullZip = tool === 'shipping.download' && (input.webOnly === false || input.webOnly === undefined);
-    const { id, name } = await resolveApp(input.id, source ? 'github-source' : fullZip ? 'source-zip' : undefined);
+    const { id, name } = await resolveApp(input.id, source ? 'github-source' : tool === 'shipping.download' ? 'source-zip' : undefined);
     if (input.target !== undefined) {
       if (input.target !== cloudflareTarget) return refuse('Choose a supported Pages target.');
       if (tool === 'shipping.publish_plan') return pages.plan(id, windowBinding(scope ? scope.windowId : input.windowId), signal);
