@@ -43,7 +43,7 @@ Branch `jenzi/backlog-1210`, pushed to ec7446e. Dev shell runs at http://127.0.0
   - async StoragePort, intent-level navigation
   - a Metro native-bundle check before the QR is shown, since mobile can no longer be screenshotted in the browser
   - Biggest risks: weak model knowledge of Expo UI (needs a cheat sheet and starter); UI drift in Both apps.
-  - Already in the historical Jenzi backlog (current in JPL) "From the AI Dev Shop handover": the shared-core Orc-BASH skill, not started.
+  - The shared-core Orc-BASH skill from the AI Dev Shop handover is recorded in the private lessons tracker (JPL). It had not started at this handoff.
 
 - Codex second opinion (2026-12-10, read-only) also agrees with option A. It adds:
   - Work out Web/Mobile/Both from which faces exist (a versioned workspace manifest), rather than storing a separate kind field.

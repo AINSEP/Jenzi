@@ -2,13 +2,13 @@
 
 The audit checked all 73 open items in the December backlog against `jenzi/visible-shell` at `de0c328`. **31 done, 10 overtaken, 17 owner, 11 Codex (10 distinct jobs), 4 unknown.**
 
-Lines refer to TASKS, and `reports/` is under `ADS-memory/`. Archived job reports are under `ADS-memory/.local-artifacts/codex-jobs/`. Compound rows name the remaining action. DONE is scoped to the cited delivery. Existing test results are historical, not new runs. The Dec 5 code graph predates the overnight changes, so current code and branch history take precedence.
+The private lessons tracker (JPL) retains the original backlog line references. The `reports/` paths below are under `ADS-memory/`. Archived job reports are under `ADS-memory/.local-artifacts/codex-jobs/`. Compound rows name the remaining action. DONE is scoped to the cited delivery. Existing test results are historical, not new runs. The Dec 5 code graph predates the overnight changes, so current code and branch history take precedence.
 
 | Line | Short item | Class | Evidence |
 | ---: | --- | --- | --- |
 | 225 | Wave 1 shell fixes, plans, plugins | STILL OPEN, CODEX | S · Remove only the Agent chat sidebar row. `Shell.tsx:173` still registers it and `two-tab-nav.test.mjs` expects it. Six `reports/plans/` files and plugins landed (`467c7da`), truncation `de0c328`, dock `f51937f`. |
 | 301 | Finish the pnpm migration | STILL OPEN, CODEX | S · `6a6ba18` unified installs, `d543fb8` removed both nested npm locks, and linked packages remain. Root `package.json` still pins `pnpm@9.0.0`, not the requested 10.33.2. |
-| 302 | Rerun Gemini report with web search | STILL OPEN, OWNER | Identify the report or job. No report title, date, or ID in TASKS or the local plan index links the failure to a specific artifact. |
+| 302 | Rerun Gemini report with web search | STILL OPEN, OWNER | Identify the report or job. The audit found no report title, date, or ID tying the failure to a specific artifact in the backlog or the local plan index. |
 | 306 | Restore running previews after restart | STILL OPEN, CODEX | M · `features/preview/src/server/build-cache.ts` and shell `api.ts` keep live state in memory. Expo can recover some artifacts, not live sessions. Reuse the Tovu-Runner/Jini identity and reconcile precedent in `reports/20-tovu-runner-app-registry-prior-art.md`. |
 | 307 | Forward daemon security option in Jini | DONE | Jini `3bdace8908` added it. `packages/server/src/create-local-node-daemon.ts:154,278,360` declares and passes it. Jenzi’s legacy `main.ts` still uses `installStrictApiAuth`, so deleting that wrapper is not included in this closure. |
 | 318 | Stage 4 legacy Admin transport | OVERTAKEN | L454: “Jenzi is the workshop; each app is ‘a little Tovu’”. `467c7da` implements the per-app owner/records slice. The separate `apps/admin/src/lib/api.ts` still calls `mockRequest`. |

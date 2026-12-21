@@ -38,7 +38,7 @@ Regular plugins, `@jini-ai/plugins` and `@jini-ai/admin`:
 ## 4. Jenzi today
 - `apps/shell/src/features/add-ons/{index.tsx,copy.ts}`: two `BeingBuiltPage` "Soon" pages (PluginsPage, IntegrationsPage); routes `/plugins`, `/integrations` in `shared/shell-pages.ts`.
 - `server/agent-guidance.ts`: pins three bundled agent plugins (software-engineering 0.3.0, ui-ux-design 0.7.1, how-jenzi-works 1.4.0) via `createAgentPluginLifecycle` (`productName: 'Jenzi'`, `extensionNamespace: 'jini'`), layout at `<dataDir>/agent/guidance`; digests checked; tools `agent_plugin_<id>`. No user install, no enable UI; `seededEnabledPluginIds` is empty.
-- Root `package.json`: `@jini-ai/agent-plugins` 0.7.8. The historical backlog covered the "7-plugin" split (software-engineering / react / expo as separate agent plugins, ai-dev-shop-6e job), and the "Plugins + Agent plugins" item at line ~431.
+- Root `package.json`: `@jini-ai/agent-plugins` 0.7.8. The private lessons tracker (JPL) records the seven-plugin split, including separate software-engineering, React and Expo agent plugins from the ai-dev-shop-6e job, and the Plugins and Agent Plugins work.
 - `pnpm-workspace.yaml` already globs `packages/*` but says "adding `packages/<x>` asserts x must NOT be a Jini package". Fine here: the slices are Jenzi's own.
 
 ## 5. Playbook rules that apply (own words)

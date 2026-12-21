@@ -1,6 +1,6 @@
 # Jenzi desktop memory chip, modal and AI read
 
-Plan only, based on Jenzi `b7eff50` and published Jini **0.7.8**. Inputs: the historical Jenzi backlog (current in JPL) (blob `96d3ffb1781bd9d840f9fc6027e3f8ea0fc4e0f9`), `ADS-memory/reports/plans/feature-packages.md`, the private ai-app-template (path in CLAUDE.local.md) §9b item 7 (path reference only), and `/Users/la/Programming/Tovu/ADS-memory/.local-artifacts/memory-ui/tovu-memory-chip.png`. The separate generated-web-app recipe is out of scope. It belongs in Operations guidance or `how-jenzi-works`, using server-tree numbers, not browser memory.
+Plan only, based on Jenzi `b7eff50` and published Jini **0.7.8**. Inputs: the memory profiling record in the private lessons tracker (JPL), `ADS-memory/reports/plans/feature-packages.md`, the private ai-app-template (path in CLAUDE.local.md) §9b item 7 (path reference only), and `/Users/la/Programming/Tovu/ADS-memory/.local-artifacts/memory-ui/tovu-memory-chip.png`. The separate generated-web-app recipe is out of scope. It belongs in Operations guidance or `how-jenzi-works`, using server-tree numbers, not browser memory.
 
 ## Reuse inventory
 
