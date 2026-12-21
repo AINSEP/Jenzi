@@ -152,7 +152,9 @@ test('two turns in one chat reuse a single native CLI and shutdown reaps it', ti
     const { events } = await fx.turn([], appId, {
       threadId, previousReplyId, replyId: previousReplyId ? randomUUID() : first, message: 'Reply to this turn.',
     });
-    assert.equal(events.find(event => event.kind === 'end')?.data.status, 'succeeded', JSON.stringify(events.slice(-5)));
+    assert.ok(!events.some(event => event.kind === 'error'), JSON.stringify(events.slice(-5)));
+    assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.kind === 'text' && data.text === 'Fixture reply.'),
+      JSON.stringify(events.slice(-5)));
   }
   const spawns = (await fx.log()).filter(row => row.reuseFixtureSpawn);
   assert.equal(spawns.length, 1, 'Expected one assistant process across both turns');
