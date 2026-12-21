@@ -27,6 +27,7 @@ type Host = {
 
 const localCopy: Readonly<Record<string, string>> = {
   "What OpenTelemetry is, and whether it's on right now.": 'What Jenzi records locally and whether anything is exported.',
+  'OpenTelemetry is ON — traces are being recorded.': 'Export is off. Traces and incidents are stored locally.',
   'OpenTelemetry is OFF (the default) — nothing is being recorded.': 'Export is off. Incidents are stored locally.',
   'OpenTelemetry is the open standard {product} uses to report what the server is doing — how long requests take, and which ones fail — to a monitoring tool you run or subscribe to. {product} never sends this data anywhere on its own.':
     '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.',
@@ -42,6 +43,7 @@ const localCopy: Readonly<Record<string, string>> = {
 
 const spanish: Readonly<Record<string, string>> = {
   'What Jenzi records locally and whether anything is exported.': 'Qué registra Jenzi en este equipo y si se exporta.',
+  'Export is off. Traces and incidents are stored locally.': 'La exportación está desactivada. Las trazas y los incidentes se guardan en este equipo.',
   'Export is off. Incidents are stored locally.': 'La exportación está desactivada. Los incidentes se guardan en este equipo.',
   'Export is off. Durable capture is unavailable.': 'La exportación está desactivada. No se pueden guardar los incidentes.',
   '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.':

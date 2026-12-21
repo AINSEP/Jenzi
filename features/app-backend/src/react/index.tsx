@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
-import { useI18n } from '@jini-ai/ui';
+import { KitErrorBoundary, useI18n } from '@jini-ai/ui';
 import { Login } from '@jini-ai/admin/screens/auth/Login';
 import { secretToggleLabels } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import type { AuthErrorNoticeProps, AuthSecretInputProps } from '@jini-ai/admin/screens/auth/auth-host-slots';
@@ -57,9 +57,9 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
     useAdminLocaleHook={() => locale} useLoginHook={({ onLogin }) => useOwnerLogin(request, onLogin)} loadCurrentUser={owner.me}
     SecretInput={PrivatePassword} ErrorNotice={ErrorNotice} PasskeySignIn={noUnsupportedSignIn} OwnerRecoverySignIn={noUnsupportedSignIn} />;
   const signOut = <Button variant="secondary" disabled={owner.busy} agentHandle={false} onPress={() => void owner.signOut()}>Sign out</Button>;
-  if (section === 'content') return <Suspense fallback={<Notice>Opening records…</Notice>}>
+  if (section === 'content') return <KitErrorBoundary recoverLoad appName="Jenzi"><Suspense fallback={<Notice>Opening records…</Notice>}>
     <RecordAdminPane appId={app.id} record={entry} signOut={signOut} {...records} request={request} Header={Header} />
-  </Suspense>;
+  </Suspense></KitErrorBoundary>;
   return <section className="jini-page">
     <Header kicker={app.name} title={sectionTitle} description="Signed in as this app’s owner."
       actions={signOut} />

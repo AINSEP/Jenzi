@@ -185,8 +185,38 @@ test('system logs reject non-owner and wrong workspace', async t => {
     if (route === 'server-logs') {
       assert.ok(result.capturing);
       assert.deepEqual(result.entries.map(row => row.errorId), [failure.errorId]);
-    } else assert.equal(result.enabled, false);
+    } else {
+      assert.equal(result.enabled, true);
+      assert.equal(result.serviceName, 'jenzi');
+      assert.equal(result.exportEnabled, false);
+    }
   }
+});
+
+test('personal CLI settings default to inherit and survive a shell restart', async t => {
+  const { origin, restart } = await fixture(t);
+  const url = origin + '/api/settings/personal-cli-tools';
+  const headers = { ...ownerHeaders, origin, 'content-type': 'application/json' };
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: true });
+  const saved = await fetch(url, { method: 'PUT', headers, body: JSON.stringify({ enabled: false }) });
+  assert.equal(saved.status, 200);
+  await restart();
+  assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false });
+});
+
+test('browser observability accepts an authenticated batch', async t => {
+  const { origin } = await fixture(t);
+  const body = JSON.stringify([{
+    type: 'request', input: { method: 'POST', path: '/api/tools/call' },
+    outcome: { statusCode: 200, routePattern: '/api/tools/call' },
+  }]);
+  const request = headers => fetch(origin + '/api/admin/v1/telemetry/observability', {
+    method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json', ...headers }, body,
+  });
+  assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
+  const accepted = await request({ origin });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: 1 });
 });
 
 test('system logs reject invalid filters', async t => {
@@ -427,6 +457,22 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   await apps.click();
   await page.waitForURL('**/apps');
   assertStyledRetry('Page', style);
+});
+
+test('a stale Skills chunk reloads once then offers Reload', { timeout: 90_000 }, async t => {
+  const { page, origin } = await browserFixture(t);
+  let failedLoads = 0;
+  await page.route(url => url.origin === origin && url.pathname === '/src/composition/slices/skills.tsx', route => {
+    failedLoads++;
+    return route.abort();
+  });
+  await page.goto(origin + '/skills', { waitUntil: 'commit' });
+  const reload = page.getByTestId('kit-error-boundary').getByRole('button', { name: 'Reload', exact: true });
+  await reload.waitFor();
+  await page.waitForFunction(() => document.readyState === 'complete' &&
+    performance.getEntriesByType('navigation')[0]?.type === 'reload');
+  await reload.waitFor();
+  assert.equal(failedLoads, 2);
 });
 
 test('root crash has a provider-independent fallback', { timeout: 90_000 }, async t => {
