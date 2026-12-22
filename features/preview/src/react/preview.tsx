@@ -100,13 +100,15 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const { app, active, host } = input;
   const model = useWorkspacePreviewState(input);
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
-    <PreviewToolbar input={input} model={model} />
+    <div className="preview-bars">
+      {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
+      <PreviewToolbar input={input} model={model} />
+    </div>
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
     {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
-    {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
@@ -150,9 +152,9 @@ function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStat
   return <div className="preview-render linked-preview" data-revision={artifact.revision} data-app={appId}>
       {storageStatus}
       <div className="linked-preview-info">
-        <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
+        <span>Version <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
         <details><summary>Open on simulator/device</summary>
-          <p>From the project’s Files directory, install the locked npm batch, then run this with an installed iOS simulator runtime. The preview must stay open to supply the local task API.</p>
+          <p>In the project’s Files folder, run <code>npm ci</code>, then run this command. You need an iOS simulator installed. Keep this preview open, because the app gets its data from it.</p>
           <code>{artifact.nativeCommand}</code>
         </details>
       </div>

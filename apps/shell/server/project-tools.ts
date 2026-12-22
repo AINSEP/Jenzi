@@ -536,8 +536,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     ].filter(Boolean).join(' ') };
   }
 
+  /** Set when the saved revision has no preview: the files are on disk and only the preview is behind. */
+  function unpublished(id: string, { revision: { revisionId } }: WorkspaceSource) {
+    const build = projects.lastBuild(id);
+    if (!build || build.ok || build.revision !== revisionId) return;
+    return { built: false, checked: `Saved. The preview is not updated yet: ${build.error} The change is saved; do not repeat it. workspace.build retries the preview.` };
+  }
+
   function checked(id: string, source: WorkspaceSource) {
     const revision = source.revision.revisionId;
+    const failed = unpublished(id, source);
+    if (failed) return { revision, ...failed };
     const kind = appKind(appFaces(source.platform, source.files));
     const build = projects.lastBuild(id);
     const files = Object.keys(source.files).length;
@@ -771,8 +780,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (await scope.onConfirm({
           title: 'Run this app’s tests?', description: appTestWarning, toolSignal: signal,
           binding: { operation: tool, appId: id, revision: review.revision, review: review.token },
-          details: [{ label: 'App', value: review.app }, { label: 'Revision', value: review.revision },
-            { label: 'Test script', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
+          details: [{ label: 'App', value: review.app }, { label: 'Version', value: review.revision },
+            { label: 'Test command', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
         }) !== 'confirm') return { status: 'declined', message: 'Test approval declined.' };
         return await appTests.execute(id, review.token, signal, scope.windowId);
       } finally { appTests.cancel(id, review.token, windowId); }
@@ -795,7 +804,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         workspace.snapshot = restored;
         workspace.updated = restored;
       }
-      return { ...output, revision: restored?.revision };
+      return { ...output, revision: restored?.revision, ...(restored && unpublished(workspace.id, restored)) };
     }
     if (tool === 'expo.dev_build') {
       const source = await projects.readOutputSource(workspace.id, signal);
@@ -829,7 +838,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
       workspace.snapshot = workspace.updated = output;
       return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
-        ...(guidance ? { guidance } : {}) };
+        ...(guidance ? { guidance } : {}), ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
@@ -838,7 +847,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: deletePaths, ...(danger && { danger }) };
+      return { revision: output.revision, deleted: deletePaths, ...(danger && { danger }),
+        ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {

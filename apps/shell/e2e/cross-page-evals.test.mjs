@@ -186,7 +186,8 @@ async function journey(t, github) {
 async function selectedDesign(tab, appId, board, screen) {
   const actions = tab.getByRole('group', { name: 'Design actions' });
   await tab.getByRole('heading', { name: board.title, exact: true }).waitFor(wait);
-  assert.equal(await actions.getByRole('combobox', { name: 'App', exact: true }).inputValue(), appId);
+  assert.equal(await tab.getByRole('combobox', { name: 'Switch app', exact: true }).inputValue(), appId);
+  assert.equal(await actions.getByRole('combobox', { name: 'App', exact: true }).count(), 0, 'The sidebar alone picks the app');
   const selection = tab.getByRole('combobox', { name: 'Selected screen', exact: true });
   await selection.waitFor(wait);
   assert.equal(await selection.inputValue(), screen.id);
@@ -216,8 +217,7 @@ test('Dashboard → Design → Workspace → Secrets reviews and pushes only the
     for (const tool of ['apps.create', 'apps.open', 'shell.page_context', 'execute_delegated_tool']) proveTool(t, tool, 'lobby');
     return design;
   });
-  const actions = caller.getByRole('group', { name: 'Design actions' });
-  const picker = actions.getByRole('combobox', { name: 'App', exact: true });
+  const picker = caller.getByRole('combobox', { name: 'Switch app', exact: true });
   await picker.waitFor(wait).catch(async cause => {
     const body = await caller.locator('main').innerText({ timeout: 2_000 }).catch(() => '(no main content)');
     throw new Error('The created app did not render as selected in Design. Main content: ' + body.slice(0, 1000), { cause });

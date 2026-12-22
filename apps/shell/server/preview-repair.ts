@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PreviewRepairState, WorkspaceSource } from '../src/shared/contracts.ts';
+import { plainPreviewMessage } from '../src/shared/preview-errors.mjs';
 
 export type RepairDiagnostic = { phase: 'build' | 'runtime'; kind: string; message: string };
 type RepairRevision = WorkspaceSource['revision'];
@@ -30,7 +31,7 @@ export function createPreviewRepairs() {
       const episode = matches(id, revision);
       if (!candidate || episode) offers.delete(viewId);
       if (episode) {
-        if (candidate) return { diagnostic: candidate.diagnostic.message, outcome: episode.active ? 'running' : 'stopped' };
+        if (candidate) return { diagnostic: plainPreviewMessage(candidate.diagnostic.message), outcome: episode.active ? 'running' : 'stopped' };
         if (episode.windowId === windowId) {
           if (episode.active) return { outcome: 'running' };
           if (!observed) return { outcome: 'unverified' };
@@ -44,7 +45,7 @@ export function createPreviewRepairs() {
       const previous = offers.get(viewId);
       const offer = previous?.key === key ? previous : { key, token: randomUUID() };
       offers.set(viewId, offer);
-      return { offer: offer.token, diagnostic: candidate.diagnostic.message };
+      return { offer: offer.token, diagnostic: plainPreviewMessage(candidate.diagnostic.message) };
     },
     // No awaits between compare and consume. Every racing request must pass this same latch.
     admit(id: string, viewId: string, windowId: string, token: string, candidate: Candidate) {

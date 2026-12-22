@@ -6,8 +6,8 @@ import type { AgentPluginListRow } from '@jini-ai/admin/agent-plugins/models';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
-import type { AgentPluginRow, AgentPluginsClient } from '../types.ts';
-import { agentPluginTabs, useAgentPluginsPanel } from './hooks.ts';
+import type { AgentPluginRow } from '../types.ts';
+import { agentPluginTabs, useAgentPluginsPanel, type AgentPluginsPanelOptions } from './hooks.ts';
 
 export { createInvokeClient } from './client.ts';
 export { createAgentPluginsController, useAgentPlugins, type AgentPluginsController, type AgentPluginsState } from './hooks.ts';
@@ -19,10 +19,10 @@ const uninstallNoteId = 'jenzi-agent-plugins-uninstall-note';
 const toListRow = (row: AgentPluginRow): AgentPluginListRow =>
   ({ ...row, skills: row.skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })), hostOk: true });
 
-export function AgentPluginsPanel({ client, onRefresh }: { client: AgentPluginsClient; onRefresh?: (listener: () => void) => () => void }) {
+export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
   const t = useT();
   const { locale } = useI18n();
-  const view = useAgentPluginsPanel(client, onRefresh);
+  const view = useAgentPluginsPanel(options);
   // The management API exposes paths only. Inspecting a package must never read its source.
   const files = view.inspected?.files.map(relativePath => ({
     relativePath, content: null, unavailableReason: t('This viewer lists file names only.'),

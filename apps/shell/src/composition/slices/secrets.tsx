@@ -13,4 +13,5 @@ const port: SecretsPort = {
   remove: id => invoke('secrets.delete', { id }),
 };
 
-export const Secrets = ({ appId }: { appId?: string }) => <Vault appId={appId} translate={translateShell} port={port} />;
+export const Secrets = ({ appId, appName }: { appId?: string; appName?: string }) =>
+  <Vault appId={appId} appName={appName} translate={translateShell} port={port} />;

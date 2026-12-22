@@ -6,7 +6,7 @@ import { Settings } from '@jenzi/settings/react';
 import { ShellToolConfirmation } from './chat';
 import { useChatEditSettings, useLocalAccessSettings } from './settings.hooks';
 import { version } from '../../../package.json';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { pagePaths, settingsTab } from '../../shared/shell-pages';
 
 export { dictionaries, initialLocale, localePersistence, translateShell, useInterfaceSettings } from '@jenzi/settings/react';

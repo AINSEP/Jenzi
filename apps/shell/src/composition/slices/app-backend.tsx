@@ -1,7 +1,7 @@
 import { AppAdminPage as BackendAdminPage } from '@jenzi/app-backend/react';
 import { AppName } from '../../features/workspace';
 import { BeingBuiltPage } from '../../shared/BeingBuiltPage';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { invoke } from '../../shared/api';
 import { hasReactWeb, type AppSummary } from '../../shared/contracts';
 import { appAdminPath, appAdminSections, type AppAdminSection } from '../../shared/shell-pages';

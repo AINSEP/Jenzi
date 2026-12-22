@@ -1,10 +1,10 @@
 import { memo, type ComponentType, type ReactNode } from 'react';
 import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
-import { fileDiff, type DiffRow } from './file-diff';
+import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
 import { binaryUndoMessage, isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -110,26 +110,41 @@ const FileComparison = memo(function FileComparison({ path, before, after }: { p
   </section>;
 });
 
+function ChangedFiles({ group, changes, selected }: {
+  group: string; changes: { path: string }[]; selected: ReturnType<typeof useChangedFile>;
+}) {
+  return <ul className="diff-file-list">{changes.map(({ path }) => <li key={path}>
+    <button type="button" aria-pressed={selected.group === group && selected.change?.path === path}
+      onClick={() => selected.pick(group, path)}>{path}</button>
+  </li>)}</ul>;
+}
+
 function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
-  // Reopening Workspace has no in-session diff. The existing repair checkpoint
-  // still has the prior bytes, even when restoring them would fail the build.
-  const changes = model.snapshot?.changes.length ? model.snapshot.changes
-    : model.turns.find(turn => turn.previewRepair && !turn.undone)?.changes ?? [];
-  if (!changes.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
+  const session = model.snapshot?.changes ?? [];
+  // A save or build outside an AI turn has no turn to list it under.
+  const latest = session.every(change => model.turns[0]?.changes.some(row => row.path === change.path && row.after === change.after))
+    ? [] : session;
+  const selected = useChangedFile([{ id: 'latest', changes: latest },
+    ...model.turns.map(turn => ({ id: turn.turnId, changes: turn.changes }))]);
+  if (!latest.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
   return <div className="diff-pane">
     {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}
+    {!!latest.length && <section aria-label="Latest changes">
+      <h2>Latest changes</h2>
+      <ChangedFiles group="latest" changes={latest} selected={selected} />
+    </section>}
     {!!model.turns.length && <section aria-label="Recent AI turns">
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
         <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
-        {' · '}{turn.changes.length ? turn.changes.map(({ path }) => path).join(', ') + ' ' : ''}
-        {turn.undone ? <span>Undone</span> : turn.binaryEdit ? <span>{binaryUndoMessage}</span> : turn.untrackedNativeEdit
+        {' · '}{turn.undone ? <span>Undone</span> : turn.binaryEdit ? <span>{binaryUndoMessage}</span> : turn.untrackedNativeEdit
           ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
           onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
+        <ChangedFiles group={turn.turnId} changes={turn.changes} selected={selected} />
       </li>)}</ul>
     </section>}
     {model.turnStatus && <p role="status">{model.turnStatus}</p>}
-    {changes.map(change => <FileComparison key={change.path} {...change} />)}</div>;
+    {selected.change && <FileComparison key={selected.group + ':' + selected.change.path} {...selected.change} />}</div>;
 }
 
 export function AppName({ app, renameApp, as: Name = 'h1' }: {
@@ -183,17 +198,17 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
         {preview.pane}
-        <div className="workspace-actions">
+        <div className="workspace-foot"><div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
-            ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
+            ? <Button variant="secondary" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
             : <>
-              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
-              <Button variant="ghost" disabled={model.faceControls.disabled || !model.snapshot}
+              <Button variant="secondary" disabled={model.faceControls.disabled || !model.snapshot}
                 onPress={() => void model.runTests()}>Run tests</Button>
-              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
-              {model.snapshot?.files['package.json'] && <Button variant="ghost"
+              {model.snapshot?.files['package.json'] && <Button variant="secondary"
                 disabled={model.faceControls.disabled || preview.updating}
                 onPress={() => void model.checkCode()}>{model.hasChecks ? 'Check code' : 'Add code checks'}</Button>}
               {model.checkStatus && <pre className="code-check-result"
@@ -201,17 +216,16 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
             </>}
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
-        </div>
+        </div>{terminal}</div>
         {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
           onClose={() => void model.runTests(model.testReview?.token, true)}>
           <p>{model.testWarning}</p>
-          <p>{model.testReview.app} · Saved revision <code>{model.testReview.revision}</code></p>
-          <p>Test script <code>{model.testReview.script}</code></p>
+          <p>{model.testReview.app} · Saved version <code>{model.testReview.revision}</code></p>
+          <p>Test command <code>{model.testReview.script}</code></p>
           <ul>{model.testReview.tests.map(path => <li key={path}>{path}</li>)}</ul>
           <Button variant="primary" disabled={model.faceControls.disabled}
             onPress={() => void model.runTests(model.testReview?.token)}>Trust and run</Button>
         </Dialog>}
-        {terminal}
       </section>
     </section>
   );

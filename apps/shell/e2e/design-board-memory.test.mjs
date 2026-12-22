@@ -58,12 +58,14 @@ test('Design reopens the last viewed board for the app when entered from the sid
   const boardPicker = freshTab.getByRole('button', { name: 'Board: ' + sampleTitle, exact: true });
   const newBoard = freshTab.getByRole('button', { name: 'New board', exact: true });
   const sampleButton = freshTab.getByRole('button', { name: 'Add sample designs', exact: true });
-  const controls = [freshTab.getByRole('combobox', { name: 'App', exact: true }), boardPicker, newBoard, sampleButton];
+  assert.equal(await freshTab.getByRole('combobox', { name: 'App', exact: true }).count(), 0, 'The sidebar alone picks the app');
+  assert.ok(await freshTab.getByRole('combobox', { name: 'Switch app', exact: true }).isVisible());
+  const controls = [boardPicker, newBoard, sampleButton];
   const centers = await Promise.all(controls.map(async control => {
     const { y, height } = await control.boundingBox();
     return y + height / 2;
   }));
-  assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, 'The four controls share a single row');
+  assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, 'The toolbar controls share a single row');
   assert.equal(await boardPicker.getByText(sampleTitle, { exact: true }).evaluate(element =>
     element.scrollWidth <= element.clientWidth), true, 'The full sample board name fits in the closed switcher');
   await boardPicker.press('Enter');

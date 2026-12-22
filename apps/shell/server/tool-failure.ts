@@ -28,16 +28,17 @@ const pageSteps: Record<string, string> = {
 };
 
 /**
- * The failure sentence for a tool call. The tool name comes from the request, so only text the server
+ * The safe step and failure sentence for a tool call. The tool name comes from the request, so only text the server
  * already holds is used; an unknown name is never repeated back.
  * @param catalog The assistant tool catalog, passed in so this module stays free of its imports.
  * @complexity O(n) in the catalog size, on the failure path only.
  */
 export function toolFailureMessage(tool: unknown,
-  catalog: readonly { tool: string; capability: { description: string } }[]): string {
+  catalog: readonly { tool: string; capability: { description: string } }[]) {
   // A catalog description opens with one plain sentence that says what the tool does.
   const step = typeof tool !== 'string' ? undefined : Object.hasOwn(pageSteps, tool) ? pageSteps[tool]
     : catalog.find(entry => entry.tool === tool)?.capability.description
       .split('\n')[0]?.split(/\.(?:\s|$)/)[0];
-  return step ? `Jenzi could not finish this step: ${step}.` : 'Jenzi could not finish this action.';
+  return { step: step || 'Execute action', message: step
+    ? `Jenzi could not finish this step: ${step}.` : 'Jenzi could not finish this action.' };
 }

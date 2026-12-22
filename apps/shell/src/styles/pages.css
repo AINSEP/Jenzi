@@ -78,8 +78,8 @@
      padding, so take it back to sit on the bottom edge. */
   position: sticky; bottom: calc(-1 * var(--admin-content-pad-end, 0px)); z-index: 1; border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
-/* In a narrow page the form reaches under the chat button. */
-@container admin-content (max-width: 48rem) {
+/* On a phone the form reaches under the chat button; wider windows keep its column clear. */
+@media (max-width: 640px) {
   body:has(.chat-fab:not(.chat-fab-dock-open)) .new-app-actions { padding-inline-end: calc(var(--admin-chat-fab-size) + var(--space-6)); }
 }
 /* On a phone the open chat covers the lower 58dvh of the page. */
@@ -149,14 +149,14 @@
 @container admin-content (max-width: 430px) { .app-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Tovu admin table and legacy Security page selectors. */
-.jenzi-secrets .page { display: flex; flex-direction: column; gap: var(--space-6); }
-.jenzi-secrets .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
+.jenzi-secrets [data-jini-part="security.page"] { display: flex; flex-direction: column; gap: var(--space-6); }
+.jenzi-secrets [data-jini-part="security.header"] { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-secrets .jini-page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
   margin: 0; color: var(--muted); font-size: var(--text-2xs); font-weight: var(--weight-strong);
   letter-spacing: .08em; text-transform: uppercase;
 }
-.jenzi-secrets .page-title { font: var(--weight-display) var(--text-display)/1.08 var(--font-display); letter-spacing: var(--tracking-display); color: var(--fg); margin: 0; }
-.jenzi-secrets .page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
+.jenzi-secrets [data-jini-part="security.header"] h1 { font: var(--weight-display) var(--text-display)/1.08 var(--font-display); letter-spacing: var(--tracking-display); color: var(--fg); margin: 0; }
+.jenzi-secrets .jini-page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
 .table-scroll { overflow-x: auto; }
 .list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
 .list-table th, .list-table td { text-align: start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2); }
@@ -212,12 +212,18 @@
 .jenzi-trash .confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
 @container admin-content (max-width: 620px) {
   .jenzi-trash .jini-trash-toolbar[data-selection-empty="true"] .jini-trash-bulk-action { display: none; }
+  /* A phone-width table wraps its text instead of running off the page. */
+  .jenzi-trash .table-scroll { min-width: 0; max-width: 100%; }
+  .jenzi-trash .list-table :is(th, td) { padding: var(--space-3) var(--space-2); overflow-wrap: anywhere; }
+  .jenzi-trash .list-table .sortable-column-header { white-space: normal; }
 }
 
 /* Tovu's flat tab content: the Jini TabBar already owns the space below the strip. */
 .jenzi-plugins-page { row-gap: 0; }
 .jenzi-plugins-page > .jini-page-header { margin-block-end: var(--space-6); }
 .jenzi-plugins-body { display: grid; }
+/* Skills uses the shared page header; the stock tab view's smaller second title is hidden. */
+.jenzi-skills-page .jini-tabbed-dialog-head { display: none; }
 .agent-plugins-lede { margin: 0 0 18px; max-width: 46rem; font-size: 13px; line-height: 1.55; color: var(--muted); }
 .plugin-panel-status { margin: 0; font-size: 13px; color: var(--muted); }
 .agent-plugins-footnotes { margin-block-start: 1.15rem; padding-block-start: 1.15rem; border-block-start: 1px solid var(--border); }

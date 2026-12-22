@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
-import { redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { plainPreviewMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
@@ -66,6 +66,7 @@ test('Preview replaces each ASCII control and preserves non-ASCII text and redac
   const message = '  Before' + controls + suffix + ' token=fixture-secret  ';
   assert.equal(redactPreviewMessage(message, 500), 'Before' + ' '.repeat(33) + suffix + ' token=[redacted]');
   assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀  ');
+  assert.match(plainPreviewMessage('CSP blocked media-src'), /blocked a sound or video/);
 });
 
 test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {

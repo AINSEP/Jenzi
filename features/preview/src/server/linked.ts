@@ -369,7 +369,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
               res.setHeader('Cache-Control', 'no-store');
               res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
                 + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
-                + "; connect-src " + apiOrigin + (room ? ' ' + room : '') + "; img-src data: " + origin + "; font-src data: " + origin
+                + "; connect-src " + apiOrigin + (room ? ' ' + room : '') + "; img-src data: " + origin + "; media-src data: blob: " + origin + "; font-src data: " + origin
                 + "; base-uri 'none'; form-action 'none'");
               next();
             });

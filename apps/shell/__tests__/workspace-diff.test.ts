@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fileDiff } from '../src/features/workspace/file-diff.ts';
+import { fileDiff } from '@jini-ai/ui/file-diff';
 
 test('a middle edit and a later insertion leave matching lines aligned, including duplicates', () => {
   const before = 'first\nold\nkeep\nkeep\nlast\n';

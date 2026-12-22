@@ -3,7 +3,9 @@ import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, ConfirmDialog, IconButton, TextField } from '@jini-ai/ui-kit/react';
 import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform, type AppSummary } from '../contract';
+import { appLook } from '../look';
 import { useAppsPageControls, type useApps } from './hooks';
+import './look.css';
 
 export { useApps, type AppsPort } from './hooks';
 const platformOptions = [
@@ -38,13 +40,25 @@ function PlatformPicker({ value, onChange, disabled }: {
   </fieldset>;
 }
 
+/** The card's picture, drawn over Jini's placeholder tile. Decorative: the name is right below, so the
+ *  initials are drawn by the stylesheet and stay out of the card's text. */
+function AppCard({ app, name }: { app: AppSummary; name: string }) {
+  const { initials, icon, tone, angle } = appLook(app, name);
+  return <SiteCard className="app-look" data-tone={tone} data-angle={angle} name={name}
+    details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}
+    overlay={<span className="app-look-mark" aria-hidden="true" data-mark={initials}><RemixIcon name={icon} size={16} /></span>} />;
+}
+
 export function AppRows({ apps, appHref }: { appHref: (app: AppSummary) => string; apps: ReturnType<typeof useApps>['apps'] }) {
   return <ul className="app-list">
-    {apps.map((app) => <li key={app.id}><a className="app-row" href={appHref(app)}>
-      <span className="app-icon"><RemixIcon name="code-s-slash-line" size={17} /></span>
-      <span><strong>{appDisplayName(app, apps)}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
-      <RemixIcon name="arrow-right-s-line" className="row-arrow" size={18} />
-    </a></li>)}
+    {apps.map((app) => {
+      const { initials, tone, angle } = appLook(app, appDisplayName(app, apps));
+      return <li key={app.id}><a className="app-row" href={appHref(app)}>
+        <span className="app-icon app-look" data-tone={tone} data-angle={angle} data-mark={initials} aria-hidden="true" />
+        <span><strong>{appDisplayName(app, apps)}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
+        <RemixIcon name="arrow-right-s-line" className="row-arrow" size={18} />
+      </a></li>;
+    })}
   </ul>;
 }
 
@@ -103,7 +117,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
             </form>
           </li> : <li key={app.id}>
             <a className="app-card-link" href={appHref(app)} aria-label={model.displayName(app)}>
-              <SiteCard name={model.displayName(app)} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
+              <AppCard app={app} name={model.displayName(app)} />
             </a>
             <div className="jini-site-card__actions" data-rename={app.id}>
               <IconButton label={`Rename ${model.displayName(app)}`} variant="ghost" disabled={!!model.deleting || !!model.renaming}

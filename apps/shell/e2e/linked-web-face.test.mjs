@@ -35,18 +35,19 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-async function budgetFixture(t, platform = 'linked', publisher) {
+async function budgetFixture(t, ports = {}, apps = {}, publisher) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
   const signal = new AbortController().signal;
   let builds = 0;
-  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform }) },
+  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }), ...apps },
     host => ({
       ...publisher?.(host),
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
-      build: async () => { builds++; return { preview: null }; },
+      forgetPhone: () => {}, build: async () => { builds++; return { preview: null }; },
       rememberBuild: async () => ({ artifact: null }),
+      ...ports,
     }), () => {});
   t.after(async () => {
     try { await projects.close(); }
@@ -54,7 +55,7 @@ async function budgetFixture(t, platform = 'linked', publisher) {
   });
   await mkdir(join(files, 'core'), { recursive: true });
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
-    update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
+    update: (expectedRevision, patch, editorSave = false, more = {}) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave, ...more }) };
 }
 
 test('saved source lists binary assets separately from text and excludes protected paths', async t => {
@@ -108,6 +109,40 @@ test('undo refuses the whole turn when it changed a binary asset and text', asyn
   const current = await projects.readSource(id);
   assert.equal(current.files[sourcePath], 'export const saved = true;');
   assert.equal(current.assets[assetPath].size, 4);
+});
+
+test('a save stays a save when the preview cannot be activated', async t => {
+  const failures = [];
+  let released = 0;
+  const { projects, update } = await budgetFixture(t, {
+    build: async () => ({ preview: null, reservation: { release: async () => { released++; } } }),
+    rememberBuild: async () => { throw new Error('The Expo preview index could not be read.'); },
+    rememberBuildFailure: (id, revision, error) => failures.push({ revision, error: error.message }),
+  });
+  const before = await projects.readSource('fixture');
+  const saved = await update(before.revision, { 'core/logic.ts': 'export const saved = true;' });
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
+  assert.deepEqual(failures, [{ revision: saved.revision.revisionId, error: 'The Expo preview index could not be read.' }]);
+  assert.equal(released, 1);
+});
+
+test('a first save that cannot switch to Expo saves nothing, so it can be tried again', async t => {
+  let platform = 'react';
+  let failing = true;
+  const { projects, update } = await budgetFixture(t, { evict: () => {} }, {
+    summary: async () => ({ platform }),
+    setPlatform: async (id, next) => {
+      if (failing) throw new Error('The app record could not be written.');
+      platform = next;
+    },
+  });
+  const save = async () => update((await projects.readSource('fixture')).revision, { 'core/logic.ts': 'export const saved = true;' }, false, { requestedPlatform: 'expo' });
+  await assert.rejects(save(), /app record could not be written/);
+  assert.deepEqual((await projects.readSource('fixture')).files, {});
+  failing = false;
+  await save();
+  assert.equal(platform, 'expo');
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
 });
 
 test('only the generated root lock has a larger workspace read budget', async t => {
@@ -393,7 +428,7 @@ test('saved text assets and face-local asset names are included byte for byte', 
 
 
 test('both web publish kinds bundle an imported saved JPEG', async t => {
-  const { files, projects, signal } = await budgetFixture(t, 'react', host =>
+  const { files, projects, signal } = await budgetFixture(t, {}, { summary: async () => ({ platform: 'react' }) }, host =>
     bindWorkspacePreview(() => files, { sharedPackages: async () => ({}) }, host));
   const photo = Buffer.from([255, 216, 255, 217]);
   await mkdir(join(files, 'assets'));

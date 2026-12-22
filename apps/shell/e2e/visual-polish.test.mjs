@@ -75,6 +75,28 @@ test('the floating assistant button never covers the terminal control, on deskto
     const [a, b] = [await terminal.boundingBox(), await fab.boundingBox()];
     const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     assert.equal(overlaps, false, `${size.width}x${size.height}: the assistant button ${JSON.stringify(b)} covers Open terminal ${JSON.stringify(a)}`);
+    const covered = await tab.locator('.workspace-actions button').evaluateAll((buttons, f) => buttons.filter(button => {
+      const r = button.getBoundingClientRect();
+      return r.x < f.x + f.width && f.x < r.right && r.y < f.y + f.height && f.y < r.bottom;
+    }).map(button => button.textContent), b);
+    assert.deepEqual(covered, [], `${size.width}x${size.height}: the assistant button covers workspace buttons`);
+  }
+});
+
+test('the floating assistant button leaves every app card’s buttons clear', { timeout: 120_000 }, async t => {
+  const { page, call } = await shell(t);
+  for (const name of ['Two', 'Three']) await call('apps.create', { name, platform: 'react' });
+  const tab = await page('/apps');
+  tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
+  await tab.setViewportSize({ width: 1125, height: 737 });
+  await tab.reload();
+  const fab = tab.locator('.chat-fab');
+  await fab.waitFor(visible);
+  await tab.locator('.app-grid > li').nth(2).waitFor(visible);
+  const b = await fab.boundingBox();
+  for (const button of await tab.locator('.app-grid .jini-site-card__actions button').all()) {
+    const a = await button.boundingBox();
+    assert.ok(a.x + a.width <= b.x, `a card button ${JSON.stringify(a)} is in the assistant button's column ${JSON.stringify(b)}`);
   }
 });
 

@@ -602,16 +602,6 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
   return { prompt, previousReplyId };
 }
 
-function replySources({ input, previewRepair, previousReplyId }: {
-  input: StartRunInput; previewRepair: PreviewRepairIntent | undefined; previousReplyId: string | undefined;
-}) {
-  return {
-    previousReplyId: previewRepair ? undefined : previousReplyId,
-    folders: previewRepair ? undefined : input.folders,
-    attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
-  };
-}
-
 function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
@@ -625,14 +615,14 @@ function buildReplyInput({ ports, config, input, message }: {
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
   const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
-  const sources = replySources({ input, previewRepair, previousReplyId });
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
-    previousReplyId: sources.previousReplyId, replyId: input.assistantMessageId,
+    previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
-    folders: sources.folders, attachmentRefs: sources.attachmentRefs,
+    folders: previewRepair ? undefined : input.folders,
+    attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
     selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
   };
 }
@@ -729,25 +719,6 @@ async function requestRunReceipt(input: {
   }
 }
 
-async function persistAcceptedTurn({ input, conversationId, persistUserTurn }: {
-  input: StartRunInput; conversationId: string | null | undefined; persistUserTurn: UseAssistantChats['persistUserTurn'];
-}) {
-  const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
-  if (conversationId && user) {
-    if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
-    const { inputPending: _pending, ...accepted } = user;
-    await persistUserTurn({ conversationId, message: accepted });
-  }
-  return user;
-}
-
-function assertScopedStart({ user, conversationId, replyId }: {
-  user: ChatMessage | undefined; conversationId: string | null | undefined; replyId: string | undefined;
-}) {
-  if (!user?.content || !conversationId || !replyId) throw new Error('Enter a message in an open chat.');
-  return { message: user.content, conversationId };
-}
-
 function bindStartRun({ config, transport, replyInput, follow }: {
   config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
 }): ChatTransport['startRun'] {
@@ -763,7 +734,12 @@ function bindStartRun({ config, transport, replyInput, follow }: {
       const plainText = !input.context?.previewRepair && !input.attachments?.length && !input.folders?.length;
       if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId,
         typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
-      const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+      const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
+      if (thread && user) {
+        if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
+        const { inputPending: _pending, ...accepted } = user;
+        await persistUserTurn({ conversationId: thread, message: accepted });
+      }
       gate.throwIfAborted();
       if (thread) recordPendingSave(appId, thread);
       return { thread, user };
@@ -782,12 +758,12 @@ function bindStartRun({ config, transport, replyInput, follow }: {
     const turn = { ...input, conversationId: thread };
     if (input.context?.previewRepair) return transport.startRun(turn, handlers);
     input.signal.throwIfAborted();
-    const { message, conversationId } = assertScopedStart({ user, conversationId: thread, replyId: input.assistantMessageId });
-    const payload = replyInput({ input: turn, message });
-    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
+    if (!user?.content || !thread || !input.assistantMessageId) throw new Error('Enter a message in an open chat.');
+    const payload = replyInput({ input: turn, message: user.content });
+    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId: thread });
     if (!receipt?.runId) throw new Error('Start not confirmed');
     const { runId } = receipt;
-    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
+    void follow({ runId, threadId: thread, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
       .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
     return { runId };
   };
