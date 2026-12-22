@@ -128,7 +128,7 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
  * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
  * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
  */
-export function linkedCssEscape(files: Readonly<Record<string, string>>, assetBytes: Readonly<Record<string, Uint8Array>> = {}): string | undefined {
+export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
     if (!path.endsWith('.css')) continue;
@@ -138,12 +138,12 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>, assetBy
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
-      if (target.startsWith('/assets/') && Object.hasOwn(assetBytes, target.slice(1).split(/[?#]/)[0]!)) continue;
+      if (target.startsWith('/assets/') && Object.hasOwn(files, target.slice(1).split(/[?#]/)[0]!)) continue;
       if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
       // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
       if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
       const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
-      if (local.startsWith('../') || !Object.hasOwn(files, local) && !Object.hasOwn(assetBytes, local)) return target;
+      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
     }
   }
 }
@@ -490,7 +490,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const layout = linkedLayout(files);
     await assertPinned(files);
     const assetEntries = Object.entries(deps.assetBytes ?? {});
-    const escape = linkedCssEscape(files, deps.assetBytes);
+    const escape = linkedCssEscape({ ...Object.fromEntries(assetEntries.map(([path]) => [path, ''])), ...files });
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
