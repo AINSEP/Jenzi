@@ -487,7 +487,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const source = await projects.readOutputSource(id, signal);
       if (!sameRepairRevision(source.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
       const selected = new Map<string, string>();
-      const files = await planFeature(source.files, input.files, { paths: Object.keys(source.assetBytes), selected });
+      const notMoved = new Set<string>();
+      const files = await planFeature(source.files, input.files, { paths: Object.keys(source.assetBytes), selected, skipped: notMoved });
       const assets = Object.fromEntries([...selected].map(([path, from]) => [path, source.assetBytes[from]!]));
       const faces = appFaces('react', files);
       const phone = faces.mobile ? await structureFor('mobile-ui') : '';
@@ -497,7 +498,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         signal.throwIfAborted();
         if (!sameRepairRevision(current.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
       });
-      return { id: app.id, name, faces, sourceUnchanged: true,
+      return { id: app.id, name, faces, sourceUnchanged: true, ...(notMoved.size && {
+        skipped: [...notMoved].map(path => ({ path, reason: 'Referenced by a URL or string. Copy it and update the path in the new app.' })),
+      }),
         guidance: ['The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.', phone].filter(Boolean).join(' ') };
     } catch (error) {
       creating.delete(scope);
@@ -739,7 +742,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
-      return { platform: output.platform, files: Object.keys(output.files), assets: output.assets,
+      return { platform: output.platform, files: Object.keys(output.files), assets: output.assets, ...(output.skipped && { skipped: output.skipped }),
         ...(args.includeRevision === true && { id: workspace.id, revision: output.revision }) };
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
@@ -863,6 +866,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       workspace.snapshot = output;
       if (output.changes.length || input.assets !== undefined) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
+        ...(output.skipped && { skipped: output.skipped }),
         ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),
         changed: [...new Set([...output.changes.map(({ path }) => path),

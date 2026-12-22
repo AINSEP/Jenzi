@@ -425,3 +425,15 @@ test('assets-only saves, inspection and Code list the saved image', { timeout: 1
   await row.click();
   await tab.getByText('4 bytes', { exact: true }).waitFor();
 });
+
+
+test('more than 400 assets leave the 400-source-file allowance intact', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const assets = join(files, 'assets');
+  await mkdir(assets);
+  await Promise.all(Array.from({ length: 401 }, (_, index) => writeFile(join(assets, index + '.svg'), '<svg/>')));
+  await writeFile(join(files, 'core/rules.ts'), 'export {};');
+  const source = await projects.readSource('fixture', signal);
+  assert.equal(Object.keys(source.assets).length, 401);
+  assert.equal(source.files['core/rules.ts'], 'export {};');
+});

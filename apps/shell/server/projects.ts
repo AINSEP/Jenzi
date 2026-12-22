@@ -1,3 +1,4 @@
+import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
@@ -8,7 +9,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, maxSourcePathLength, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -20,6 +21,13 @@ const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesM
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 400;
 const maxDepth = 32;
+
+function assetPathReason(path: string) {
+  if (!isBinaryAssetPath(path)) return 'The filename is protected or is not portable.';
+  if (path.length > maxSourcePathLength || path.split('/').length > maxDepth) {
+    return 'The path exceeds Jini’s filename or depth limit.';
+  }
+}
 // The generated linked starter lock is 402,179 bytes with the development checks.
 // Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
 const maxLockBytes = 416_000;
@@ -42,8 +50,8 @@ const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out
 
 function sourceReader(rootPath: string) {
   return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
-    limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
-      maxWalkDepth: maxDepth, maxWalkEntries: maxProjectFiles * (maxDepth + 1) },
+    limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: 2_001, // Jini’s default 2,000-file inventory plus its overflow sentinel.
+      maxWalkDepth: maxDepth, maxWalkEntries: 2_000 * (maxDepth + 1) },
   }, { excludedListingDirs: ignoredSourceDirs });
 }
 
@@ -54,7 +62,7 @@ function checkTreeBytes(bytes: number) {
 /** Bound the final tree, including generated files, before giving any bytes to a preview compiler. */
 function checkProposedTree(files: Files, platform: AppPlatform) {
   const paths = Object.keys(files);
-  if (paths.length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
+  if (paths.filter(path => !isAssetLocation(path)).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
   let total = 0;
   for (const path of paths) {
     if (isBinaryAssetPath(path)) continue;
@@ -182,7 +190,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   function sourcePaths(reader: ReturnType<typeof sourceReader>, platform: AppPlatform) {
     const listing = reader.list({});
     const paths = listing.files.filter(relativePath => sourcePolicy({ relativePath, platform }));
-    if (listing.truncated || paths.length > maxProjectFiles) {
+    if (listing.truncated || paths.filter(path => !isAssetLocation(path)).length > maxProjectFiles) {
       throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
     }
     return paths;
@@ -200,17 +208,28 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return task;
   }
 
-  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>, stagingRoot?: string): Promise<T> {
+  function withProject<T>(id: string, use: (project: FileTreeProject, skipped: Map<string, SkippedFile>) => Promise<T>, stagingRoot?: string): Promise<T> {
     return trackSourceWork(id, async () => {
       // An extracted app has no public metadata until its first React revision has built and committed.
       const platform = stagingRoot ? 'react' : (await summary(id)).platform;
-      const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
-        policy: { allows: ({ relativePath }) => (isAssetLocation(relativePath) &&
-          !relativePath.split('/').some(segment => segment.startsWith('.') || /^app_modules$/i.test(segment))) ||
-          sourcePolicy({ relativePath, platform }) },
+      const skipped = new Map<string, SkippedFile>();
+      const projectFilesystem: ProjectFilesystemPort = { ...filesystem, createReader(input, options) {
+        const reader = filesystem.createReader(input, options);
+        return { ...reader, list(required) {
+          const listing = reader.list(required);
+          return { ...listing, files: admitWorkspaceAssets(listing.files, {
+            isAsset: isAssetLocation, isSource: relativePath => sourcePolicy({ relativePath, platform }),
+            reason: assetPathReason, skipped,
+          }) };
+        } };
+      } };
+      const project = await openFileTreeProject({ filesystem: projectFilesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
+        policy: { allows: ({ relativePath }) => isAssetLocation(relativePath)
+          ? !assetPathReason(relativePath) && !skipped.has(relativePath)
+          : sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
-        maxFiles: maxProjectFiles, maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
-      try { return await use(project); } finally { await project.close(); }
+        maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
+      try { return await use(project, skipped); } finally { await project.close(); }
     });
   }
 
@@ -307,21 +326,21 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       try {
-        const snapshot = await withProject(id, async (project) => {
+        const snapshot = await withProject(id, async (project, skipped) => {
           const revision = await project.getRevision();
           const saved = await project.readRevision({ revisionId: revision.revisionId });
           const { parts } = saved;
           const { platform } = await summary(id);
           const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
           const sourceParts = Object.entries(files).filter(([path]) => !isBinaryAssetPath(path));
-          if (sourceParts.some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
+          if (sourceParts.length > maxProjectFiles || sourceParts.some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
               || sourceParts.reduce((total, [, text]) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
             throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
           }
           const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
-          return { files, assets, assetBytes, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
+          return { files, assets, assetBytes, platform, revision, changes: [], ...(skipped.size && { skipped: [...skipped.values()] }), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
@@ -375,7 +394,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const snapshot = await readSavedSource(id, signal, true, publish === 'github-source' || publish === true || publish === 'assets');
       const { files, platform, revision, assets, assetBytes } = snapshot;
-      const binary = { assetMetadata: assets, assetBytes };
+      const binary = { assetMetadata: assets, assetBytes, skipped: snapshot.skipped };
       const layout = sourceLayout(Object.keys(files));
       const faces = appFaces(platform, files);
       // Linked archives preserve the reviewed package/lock pair. They have no
@@ -525,7 +544,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const writing = (async () => {
       // Reserve the write before waiting so no new build starts on this app's old revision.
       if (building) await waitForWork(building.catch(() => {}), signal);
-      return withProject(id, async (project) => {
+      return withProject(id, async (project, skipped) => {
         signal.throwIfAborted();
         const currentRevision = await project.capture();
         if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
@@ -644,7 +663,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
               files[path] = savedRevision.parts[path]!;
             } else delete files[path];
           }
-          const source = { files, assets, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
+          const source = { files, assets, platform, ...(skipped.size && { skipped: [...skipped.values()] }), ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);

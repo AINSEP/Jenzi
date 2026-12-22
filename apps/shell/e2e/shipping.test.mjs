@@ -688,3 +688,36 @@ for (const kind of ['linked', 'add-mobile', 'expo']) {
     assert.deepEqual(github.unexpected, []);
   });
 }
+
+
+test('odd asset names stay on disk and do not block opening, saving, preview or export', { timeout: 120_000 }, async t => {
+  const { fx, id } = await fixture(t);
+  const invalid = ['Icon\r', 'shot 12:30.png', 'a?.png', 'space.png ', 'dot.png.'];
+  const excluded = ['vault.svg', 'credentials.json', '100%.png', 'cafe\u0301.png', 'Screenshot\u202f12.png', 'data.db', 'restore-point-test.svg'];
+  const root = join(fx.profile, id, 'files', 'assets');
+  await mkdir(root, { recursive: true });
+  const names = [...invalid, ...excluded];
+  for (const name of names) await writeFile(join(root, name), 'fixture');
+  const source = await fx.call('workspace.read_source', { id });
+  assert.deepEqual(source.skipped.map(row => row.path).sort(), invalid.map(name => 'assets/' + name).sort());
+  const saved = await fx.call('workspace.write_files', { id, revision: source.revision, files: entry('Working with stray assets') });
+  assert.deepEqual(saved.skipped, source.skipped);
+  const preview = await fx.call('workspace.preview', { id });
+  assert.match(preview.artifact.html, /Working with stray assets/);
+  assert.deepEqual(preview.skipped, source.skipped);
+  const zip = await fx.call('shipping.download', { id });
+  assert.deepEqual(zip.skipped.map(row => row.path).sort(), names.map(name => 'assets/' + name).sort());
+  assert.ok(zip.skipped.every(row => row.reason));
+  for (const name of names) assert.equal(await readFile(join(root, name), 'utf8'), 'fixture');
+});
+
+test('ZIP refuses an imported unportable asset and names the file to rename', { timeout: 120_000 }, async t => {
+  const { fx, id } = await fixture(t);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, assets: { 'assets/100%.png': '/9j/2Q==' }, files: {
+    'web/src/main.jsx': "import image from '../../assets/100%.png'; document.body.textContent = image;",
+  } });
+  const result = await fx.request('shipping.download', { id });
+  assert.equal(result.status, 400);
+  assert.match((await result.json()).error, /Rename.*assets\/100%\.png/i);
+});

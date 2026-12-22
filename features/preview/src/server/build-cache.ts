@@ -14,7 +14,7 @@ type PreviewBuildHost = {
   signal: AbortSignal;
   validateApp: (id: string) => void;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes }>;
+  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes; skipped?: PreviewView['skipped'] }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
@@ -111,21 +111,23 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
     let output: BuiltPreview | undefined;
     let phone: PreviewPlatform | undefined;
+    let skipped: PreviewView['skipped'];
     try {
       const source = await host.readSource(id, signal);
+      skipped = source.skipped;
       const { files, revision } = source;
       const { platform } = source;
       const faces = preview.faces(platform, files);
       if (faces.mobile) phone = platform;
       if (!faces.web) {
         await preview.assertExpoInstalled();
-        return { artifact: null };
+        return { artifact: null, ...(skipped && { skipped }) };
       }
-      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, entry.result);
+      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, { ...entry.result, ...(skipped && { skipped }) });
       try {
         output = await build(id, platform, files, signal, source.assetBytes, revision.revisionId);
         signal.throwIfAborted();
-        return await withPhoneSetup(phone, await rememberBuild(id, revision, output));
+        return await withPhoneSetup(phone, { ...await rememberBuild(id, revision, output), ...(skipped && { skipped }) });
       } catch (error) {
         signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
@@ -136,8 +138,8 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await output?.reservation?.release();
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
-      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true };
-      return await withPhoneSetup(phone, entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, ...(skipped && { skipped }) };
+      return await withPhoneSetup(phone, { ...(entry.result = { artifact: entry.lastGood, error: (error as Error).message }), ...(skipped && { skipped }) });
     }
   }
 

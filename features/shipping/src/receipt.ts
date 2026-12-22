@@ -1,6 +1,9 @@
 export const watchSourcePushReceipt = 'shipping.watch_push_receipt';
 
+export type SkippedSourceFile = { path: string; reason: string };
+
 export type SourcePushReceipt = {
+  skipped?: SkippedSourceFile[];
   repository: string;
   branch: string;
   revision: string;

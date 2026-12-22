@@ -128,3 +128,14 @@ it('reports an asset collision between relocated feature files', async () => {
   ], { paths: ['web/assets/photo.jpg', 'mobile/assets/photo.jpg'], selected: new Map() }))
     .rejects.toThrow(/Asset path collides in the new app: web\/assets\/photo.jpg/);
 });
+
+
+it('reports URL and string references that asset extraction does not copy', async () => {
+  const source = {
+    'core/rules.ts': 'export const rule = 1;',
+    'web/src/App.jsx': "import { rule } from '../../core/rules'; const photo = new URL('../../assets/photo.jpg', import.meta.url); export default () => <img src={rule ? photo.href : '/assets/other.svg'} />;",
+  };
+  const assets = { paths: ['assets/photo.jpg', 'assets/other.svg'], selected: new Map<string, string>(), skipped: new Set<string>() };
+  await planFeature(source, Object.keys(source).map(path => ({ from: path, path })), assets);
+  expect([...assets.skipped].sort()).toEqual(assets.paths.slice().sort());
+});

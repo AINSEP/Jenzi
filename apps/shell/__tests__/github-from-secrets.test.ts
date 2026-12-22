@@ -159,6 +159,21 @@ describe('Ship works with an empty GitHub repository', () => {
     expect(manifest.files).toContainEqual({ path, bytes: bytes.length, sha256 });
   });
 
+  it.each([
+    ['assets/vault.svg', '<svg/>'],
+    ['assets/logo.svg', 'ghp_' + 'A'.repeat(36)],
+  ])('omits and reports protected asset %s in a source push', async (path, content) => {
+    const bytes = Buffer.from(content);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const { ops, github } = setup({ token, asset: { path, bytes, sha256 } });
+    await save(ops);
+    const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string; skipped: unknown[] };
+    expect(plan.skipped).toEqual([{ path, reason: expect.any(String) }]);
+    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, scope))
+      .resolves.toMatchObject({ commitSha: github.commitSha, skipped: plan.skipped });
+    expect(github.files.has(github.folder + '/' + path)).toBe(false);
+  });
+
   it('refuses to seed anything but the first README, even from a repository that is not empty', async () => {
     const { ops, github } = setup();
     await save(ops);

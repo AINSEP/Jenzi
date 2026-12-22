@@ -1,3 +1,4 @@
+import { reportUnmovedAssets } from './asset-references.ts';
 import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
@@ -13,7 +14,7 @@ export const moveFeatureCapability = {
     'Use when: spinning off a feature from the open app into its own standalone app while keeping the original app intact.\n' +
     'Don\'t use when: creating a new app from scratch — use apps.create instead; adding a web or mobile face to the existing app — use apps.add_face instead; editing files in the current app — use workspace.write_files instead.\n' +
     'Arguments: id (required current app ID from workspace.read with includeRevision:true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of 2–25 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, or mobile/src/, keeping at least one selected file unchanged, including web/src/App.jsx, optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.jsx).\n' +
-    'Returns: { id, name, faces, sourceUnchanged: true, guidance } for the newly created app. Offer a link to it with apps.open.\n' +
+    'Returns: { id, name, faces, sourceUnchanged: true, guidance, skipped? } for the newly created app. Offer a link to it with apps.open.\n' +
     'Side effects: Creates and initializes a new app directory; leaves the original app completely unchanged and keeps this chat bound to the original app.\n' +
     'Fails when: name is blank, id or revision does not match the current snapshot or changes during extraction, a creation already started this turn, or selected files violate count/size/path/unchanged-copy/core-import/default-export/unused-file checks (ToolInputError / BadRequest).\n' +
     'Keywords: extract feature, split app, spin off feature. Example requests: "Pull the timer feature out into its own new app"; "Move this calculator module into a separate app without changing the current one".',
@@ -66,7 +67,7 @@ function selectFiles(source: Files, mappings: unknown): Files {
 }
 
 // Match the managed React preview's extension order so the graph we validate is the graph it builds.
-type FeatureAssets = { paths: readonly string[]; selected: Map<string, string> };
+type FeatureAssets = { paths: readonly string[]; selected: Map<string, string>; skipped?: Set<string> };
 
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 
@@ -140,6 +141,7 @@ export async function planFeature(source: Files, mappings: unknown, assets?: Fea
   }
   const unused = paths.find(path => !web.has(path) && !mobile?.has(path));
   if (unused) return invalid(`${unused} is unrelated to these screens. Omit it or import it from the feature.`);
+  if (assets?.skipped && origins) await reportUnmovedAssets(files, origins, assets.paths, assets.selected, assets.skipped);
   const base = { ...appFacesFiles, 'core/ports.ts': corePorts,
     ...Object.fromEntries(Object.entries(files).filter(([path]) => !path.startsWith('mobile/'))) };
   if (!mobile) return base;

@@ -70,7 +70,10 @@ export function isBinaryAssetPath(path: string) {
     && !/[<>:"|?*\\\u0000-\u001f\u007f]/.test(path);
 }
 
+export type SkippedFile = { path: string; reason: string };
+
 export type WorkspaceSource = {
+  skipped?: SkippedFile[];
   assets?: Assets;
   canRemoveAddedFace?: boolean;
   files: Files;
@@ -152,7 +155,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'shipping.cloudflare_connection': { input: { id: string }; output: { targets: { id: string; label: string }[];
     connection?: CloudflareConnection; writable: boolean } };
   'shipping.cloudflare_save': { input: { id: string; accountId: string; project: string; revision: number }; output: CloudflareConnection };
-  'shipping.download': { input: { id: string; webOnly?: boolean }; output: { url: string; filename: string; revision: string; expiresAt: string } };
+  'shipping.download': { input: { id: string; webOnly?: boolean }; output: { url: string; filename: string; revision: string; expiresAt: string; skipped?: SkippedFile[] } };
   'shipping.publish_plan': { input: { id: string; windowId: string; target?: 'cloudflare-pages' }; output: CloudflarePlan | { planId: string; repository: string; revision: string; tip: string; digest: string; url: string } };
   'shipping.publish_status': { input: { id: string; target?: 'cloudflare-pages'; requestId?: string }; output: CloudflareStatus | { published: boolean; live: boolean; revision?: string; url?: string; commit?: string } };
   'shipping.push_plan': { input: { id: string; windowId: string; repo: string; branch?: string }; output: Awaited<ReturnType<ShippingBackupPort['plan']>> };
