@@ -239,7 +239,8 @@ export function changePackages(app: string, change: PackageChange, registry: str
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
-        const exit = result.error?.signal ? 'signal ' + result.error.signal
+        const endedBy = (result.error as (Error & { signal?: string | null }) | null)?.signal;
+        const exit = endedBy ? 'signal ' + endedBy
           : typeof result.code === 'number' ? 'exit code ' + result.code
           : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'npm could not be started';
         throw new ToolInputError({ message: 'Could not ' + (remove ? 'remove' : 'install') + ' the preview package (' + exit + '). ' + detail });
