@@ -9,11 +9,12 @@ type BuildEntry = {
 };
 
 type Files = Record<string, string>;
+type AssetBytes = Record<string, Uint8Array>;
 type PreviewBuildHost = {
   signal: AbortSignal;
   validateApp: (id: string) => void;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision }>;
+  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
@@ -21,7 +22,7 @@ type PreviewCompiler = {
   faces: (platform: PreviewPlatform, files: Files) => { web: boolean; mobile: boolean };
   invalidSource?: (error: unknown) => boolean;
   restoredMobile?: (id: string) => Promise<boolean>;
-  build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
+  build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal, assetBytes?: AssetBytes, assetRevision?: string) => Promise<BuiltPreview>;
   assertExpoInstalled: () => Promise<void>;
   /** Whether a Both app's phone face has its approved Expo download. Its Web face builds without it. */
   linkedPhoneInstalled: () => Promise<boolean>;
@@ -64,10 +65,10 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     lastBuilds.set(id, 'error' in seed ? { ok: false, revision: null, error: seed.error } : { ok: true, revision: seed.artifact.revision });
   }
 
-  function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) {
+  function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal, assetBytes?: AssetBytes, assetRevision?: string) {
     const entry = builds.get(id);
     if (entry?.restored === 'linked' && entry.result?.error) throw new Error(entry.result.error);
-    return preview.build(id, platform, files, signal);
+    return preview.build(id, platform, files, signal, assetBytes, assetRevision);
   }
 
   async function rememberBuild(id: string, revision: PreviewRevision, output: BuiltPreview) {
@@ -122,7 +123,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       }
       if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, entry.result);
       try {
-        output = await build(id, platform, files, signal);
+        output = await build(id, platform, files, signal, source.assetBytes, revision.revisionId);
         signal.throwIfAborted();
         return await withPhoneSetup(phone, await rememberBuild(id, revision, output));
       } catch (error) {

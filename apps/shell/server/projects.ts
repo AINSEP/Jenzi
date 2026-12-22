@@ -78,7 +78,7 @@ export type WorkspacePreviewHost = {
   validateApp: (id: string) => void;
   hasMobile: (id: string) => Promise<boolean>;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource>;
+  readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
@@ -91,7 +91,7 @@ export type WorkspacePreviewPort = {
   linkedMarker: (artifact: PreviewArtifact) => ActiveLinkedExport | undefined;
   clearReactRestore: (id: string) => void;
   sourceChanged: (id: string) => void;
-  build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
+  build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal, assetBytes?: Record<string, Uint8Array>, assetRevision?: string) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
   rememberBuildFailure: (id: string, revision: string | null, error: unknown, face?: 'web' | 'mobile') => void;
   rememberPhone: (id: string, revision: string, files: Files, assetBytes?: Record<string, Uint8Array>) => void;
@@ -272,6 +272,15 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       { staleMs: Infinity, sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
+  async function readAssetBytes(project: FileTreeProject, revisionId: string, paths: string[], signal: AbortSignal) {
+    const bytes: Record<string, Uint8Array> = {};
+    for (const relativePath of paths) {
+      signal.throwIfAborted();
+      bytes[relativePath] = await project.readBytes({ revisionId, relativePath });
+    }
+    return bytes;
+  }
+
   async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean) {
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
@@ -287,11 +296,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           }
           const assets = savedAssets(binaries);
           appFaces(platform, files);
-          const assetBytes: Record<string, Uint8Array> = {};
-          if (includeBytes) for (const relativePath of Object.keys(assets)) {
-            signal.throwIfAborted();
-            assetBytes[relativePath] = await project.readBytes({ revisionId: revision.revisionId, relativePath });
-          }
+          const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
           return { files, assets, assetBytes, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
@@ -572,8 +577,15 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
         // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
+        const assetsChanged = Object.keys(assetPatch).length > 0 || deletePaths.some(path => Object.hasOwn(previousAssets, path));
+        const buildAssets = async () => ({
+          ...await readAssetBytes(project, currentRevision.revisionId,
+            Object.keys(previousAssets).filter(path => !deletePaths.includes(path) && !Object.hasOwn(assetPatch, path)), signal),
+          ...assetPatch,
+        });
         let awaitingSetup = false;
-        const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
+        const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
+          assetsChanged ? undefined : currentRevision.revisionId)).catch(error => {
           signal.throwIfAborted();
           if (preview.isSetupRequired(error)) {
             awaitingSetup = true;
@@ -591,7 +603,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
-          const assets = Object.keys(assetPatch).length || deletePaths.some(path => Object.hasOwn(previousAssets, path))
+          const assets = assetsChanged
             ? savedAssets((await project.readRevision({ revisionId: result.revision.revisionId })).binaries) : previousAssets;
           const source = { files, assets, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);

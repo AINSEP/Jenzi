@@ -27,13 +27,13 @@ function inside(directory: string, path: string) {
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
-export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false) {
-  return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone });
+export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false, assetBytes?: Record<string, Uint8Array>) {
+  return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone }, assetBytes);
 }
 
 /** Use one Vue runtime throughout the bundle, preferring the app's approved pin. */
-export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string) {
-  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps });
+export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string, assetBytes?: Record<string, Uint8Array>) {
+  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps }, assetBytes);
 }
 
 // Select the project's module entry while keeping all reads inside its virtual source tree.
@@ -49,7 +49,7 @@ function vueEntry(html = '') {
 
 // Compile once through the same virtual filesystem and pinned import policy for all web outputs.
 async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
-  files: Record<string, string>, entry: WebEntry) {
+  files: Record<string, string>, entry: WebEntry, assetBytes: Record<string, Uint8Array> = {}) {
   if (!Object.keys(files).length) return null;
   const { deps } = entry;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
@@ -102,6 +102,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
           return { path: target, namespace: 'file', sideEffects: resolved.sideEffects, suffix: resolved.suffix, warnings: resolved.warnings };
         }
         const resolved = path.startsWith('.') ? posix.join(posix.dirname(importer), path) : importer ? '' : path;
+        if (Object.hasOwn(assetBytes, resolved)) return { path: resolved, namespace: 'workspace-asset' };
         if ((entry.platform === 'react' ? webRoots[entry.layout] : webRoots.src).some((root) => resolved.startsWith(root))) {
           const candidates = [resolved, ...extensions.map((ext) => resolved + ext),
             ...extensions.map((ext) => `${resolved}/index${ext}`)];
@@ -110,6 +111,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
         }
         return unsupported(path);
       });
+      builder.onLoad({ filter: /.*/, namespace: 'workspace-asset' }, ({ path }) => ({ contents: assetBytes[path], loader: 'dataurl' }));
       builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
         contents: files[path], loader: (/\.[cm]?js$/.test(path) ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : path.endsWith('.svg') ? 'dataurl'
           : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
@@ -136,8 +138,8 @@ export function compileReactAssets(host: WebRenderHost, files: Record<string, st
 
 /** Bundle virtual source and the platform's allowed runtime imports. */
 async function renderWebPreview(host: WebRenderHost,
-  files: Record<string, string>, entry: WebEntry): Promise<string | null> {
-  const result = await compileWebBundle(host, files, entry);
+  files: Record<string, string>, entry: WebEntry, assetBytes?: Record<string, Uint8Array>): Promise<string | null> {
+  const result = await compileWebBundle(host, files, entry, assetBytes);
   if (!result) return null;
   const { script, style } = result;
   const { errorScript, storageScript } = host;

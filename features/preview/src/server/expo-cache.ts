@@ -42,12 +42,13 @@ export async function dependenciesInstalled(nodeModules: string, names: readonly
   return (await Promise.all(names.map((name) => exists(join(nodeModules, name, 'package.json'))))).every(Boolean);
 }
 
-/** Count logical export bytes without following links. */
-export async function exportBytes(root: string): Promise<number> {
+/** Count generated preview files without following links. */
+export async function exportBytes(root: string, includeAssets = false): Promise<number> {
   let bytes = 0;
   for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (!includeAssets && entry.name === 'assets' && entry.isDirectory()) continue;
     const path = join(root, entry.name);
-    if (entry.isDirectory()) bytes += await exportBytes(path);
+    if (entry.isDirectory()) bytes += await exportBytes(path, true);
     else if (entry.isFile()) bytes += (await stat(path)).size;
   }
   return bytes;

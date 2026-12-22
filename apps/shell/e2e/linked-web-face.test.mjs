@@ -228,6 +228,27 @@ test('A Both app builds its Web face with no Expo download, and only the phone a
   assert.match((await phone.json()).error, /approval card/);
 });
 
+test('a Both web preview serves saved JPEG bytes and replaces them on rebuild', { timeout: 120_000 }, async t => {
+  useFixturePorts(t, '5760-5769');
+  const f = await actionFixture(t, fixtureOptions);
+  const { id } = await f.call('apps.create', { name: 'Both with an image', platform: 'linked' });
+  const path = 'assets/photo.jpg';
+  async function check(name) {
+    const bytes = await readFile(new URL('./fixtures/' + name, import.meta.url));
+    const { revision } = await f.call('workspace.read_source', { id });
+    await f.call('workspace.write_files', { id, revision, assets: { [path]: bytes.toString('base64') }, files: {
+      'web/src/main.tsx': "import { createRoot } from 'react-dom/client'; import photo from '../../assets/photo.jpg'; createRoot(document.getElementById('root')!).render(<img src={photo} alt='Photo' />);",
+    } });
+    const view = await f.call('workspace.preview', { id });
+    assert.ok(view.artifact?.webUrl, view.error);
+    const reply = await fetch(new URL(path, view.artifact.webUrl));
+    assert.equal(reply.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await reply.arrayBuffer()), bytes);
+    return view.artifact.webUrl;
+  }
+  assert.notEqual(await check('asset-red.jpg'), await check('asset-blue.jpg'));
+});
+
 // CI checks out full history. Read the exact reviewed starter bytes so dependency upgrades
 // cannot silently change the old lockfiles this compatibility check exercises.
 function earlierPins(commit) {

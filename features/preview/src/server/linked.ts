@@ -128,7 +128,7 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
  * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
  * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
  */
-export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
+export function linkedCssEscape(files: Readonly<Record<string, string>>, assetBytes: Readonly<Record<string, Uint8Array>> = {}): string | undefined {
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
     if (!path.endsWith('.css')) continue;
@@ -138,11 +138,12 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
+      if (target.startsWith('/assets/') && Object.hasOwn(assetBytes, target.slice(1).split(/[?#]/)[0]!)) continue;
       if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
       // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
       if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
       const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
-      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+      if (local.startsWith('../') || !Object.hasOwn(files, local) && !Object.hasOwn(assetBytes, local)) return target;
     }
   }
 }
@@ -485,10 +486,11 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     };
   }
 
-  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string> }) {
+  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string>; assetBytes?: Record<string, Uint8Array>; assetRevision?: string }) {
     const layout = linkedLayout(files);
     await assertPinned(files);
-    const escape = linkedCssEscape(files);
+    const assetEntries = Object.entries(deps.assetBytes ?? {});
+    const escape = linkedCssEscape(files, deps.assetBytes);
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
@@ -501,7 +503,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const api = apiOrigin + '/' + token;
     const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
     // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins, ...(assetEntries.length ? [deps.assetRevision ?? randomUUID()] : [])])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -529,6 +531,12 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
+      for (const [path, bytes] of assetEntries) {
+        const dest = join(stage, 'public', path);
+        await mkdir(dirname(dest), { recursive: true });
+        await writeFile(dest, bytes, { signal });
+      }
+      if (assetEntries.length) await symlink(join(stage, 'public', 'assets'), join(stage, 'assets'), 'dir');
       // Overlay only validated direct pins under web/ and core/. Never write into the
       // starter or the shared shell node_modules. Both roots must see the same packages.
       const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));
