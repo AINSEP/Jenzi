@@ -94,8 +94,8 @@ export type WorkspacePreviewPort = {
   build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
   rememberBuildFailure: (id: string, revision: string | null, error: unknown, face?: 'web' | 'mobile') => void;
-  rememberPhone: (id: string, revision: string, files: Files) => void;
-  lastPhone: (id: string) => { revision: string; files: Files } | undefined;
+  rememberPhone: (id: string, revision: string, files: Files, assetBytes?: Record<string, Uint8Array>) => void;
+  lastPhone: (id: string) => { revision: string; files: Files; assetBytes?: Record<string, Uint8Array> } | undefined;
   forgetPhone: (id: string) => void;
   /** The build is waiting for the owner to approve the Expo download, not broken. */
   isSetupRequired: (error: unknown) => error is Error;
@@ -152,7 +152,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const turns = createTurnChanges(location, maxTreeBytes);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
-    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource, onChanged, waitForWork,
+    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
@@ -272,7 +272,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       { staleMs: Infinity, sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
-  async function readSource(id: string, signal = lifecycle.signal): Promise<WorkspaceSource> {
+  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean) {
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       try {
@@ -287,7 +287,12 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           }
           const assets = savedAssets(binaries);
           appFaces(platform, files);
-          return { files, assets, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
+          const assetBytes: Record<string, Uint8Array> = {};
+          if (includeBytes) for (const relativePath of Object.keys(assets)) {
+            signal.throwIfAborted();
+            assetBytes[relativePath] = await project.readBytes({ revisionId: revision.revisionId, relativePath });
+          }
+          return { files, assets, assetBytes, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
@@ -296,6 +301,13 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     }
     throw new Error('The app changed while reading files. Try again.');
   }
+
+  async function readSource(id: string, signal = lifecycle.signal): Promise<WorkspaceSource> {
+    const { assetBytes: _assetBytes, ...source } = await readSavedSource(id, signal, false);
+    return source;
+  }
+
+  const readOutputSource = (id: string, signal: AbortSignal) => readSavedSource(id, signal, true);
 
   // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
   // and the app's layout policy instead of walking the profile or exporting generated directories.
@@ -441,8 +453,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         try {
           watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
             const relativePath = name?.split(sep).join('/');
-            if (relativePath && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
-              /^(?:src|web|mobile|core|apps|packages)(?:\/[\w-]+)*$/.test(relativePath))) return;
+            if (relativePath && !isBinaryAssetPath(relativePath) && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
+              /^(?:src|web|mobile|core|apps|packages|assets)(?:\/[\w-]+)*$/.test(relativePath))) return;
             dirty = true;
             schedule();
           });
@@ -715,7 +727,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     } catch { return false; }
   }
 
-  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
+  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';

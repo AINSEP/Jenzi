@@ -24,10 +24,15 @@ async function target(root: string, path: string) {
 
 /** Keep Metro's watched directories and untouched file timestamps stable, including on rollback. */
 export function phoneMirror(root: string) {
-  const current: Files = {};
+  const current: Record<string, string | Uint8Array> = {};
   let initial = true;
-  async function apply(next: Files, signal: AbortSignal) {
-    const changed = Object.keys(next).filter(path => current[path] !== next[path]);
+  async function apply(next: Record<string, string | Uint8Array>, signal: AbortSignal) {
+    const changed = Object.keys(next).filter(path => {
+      const before = current[path];
+      const after = next[path];
+      if (before instanceof Uint8Array && after instanceof Uint8Array) return Buffer.compare(before, after) !== 0;
+      return before !== after;
+    });
     // Create new modules before updating screens that may now import them.
     changed.sort((a, b) => Number(Object.hasOwn(current, a)) - Number(Object.hasOwn(current, b)));
     for (const path of changed) {

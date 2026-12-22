@@ -31,11 +31,11 @@ type PreviewCompiler = {
 export function createPreviewBuildCache(host: PreviewBuildHost, preview: PreviewCompiler) {
   // Web artifacts and checked phone source have different lifetimes. Never cache a Metro URL after its lease ends.
   const builds = new Map<string, BuildEntry>();
-  const phones = new Map<string, { revision: string; files: Files }>();
+  const phones = new Map<string, { revision: string; files: Files; assetBytes?: Record<string, Uint8Array> }>();
   const phoneBuilds = new Map<string, PreviewBuildStatus>();
-  function rememberPhone(id: string, revision: string, files: Files) {
+  function rememberPhone(id: string, revision: string, files: Files, assetBytes?: Record<string, Uint8Array>) {
     phones.delete(id);
-    phones.set(id, { revision, files });
+    phones.set(id, { revision, files, assetBytes });
     phoneBuilds.set(id, { ok: true, revision });
     for (const oldId of phones.keys()) {
       if (phones.size <= 8) break;
