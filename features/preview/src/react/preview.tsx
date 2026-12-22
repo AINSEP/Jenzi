@@ -150,9 +150,9 @@ function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStat
   return <div className="preview-render linked-preview" data-revision={artifact.revision} data-app={appId}>
       {storageStatus}
       <div className="linked-preview-info">
-        <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
+        <span>Version <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
         <details><summary>Open on simulator/device</summary>
-          <p>From the project’s Files directory, install the locked npm batch, then run this with an installed iOS simulator runtime. The preview must stay open to supply the local task API.</p>
+          <p>In the project’s Files folder, run <code>npm ci</code>, then run this command. You need an iOS simulator installed. Keep this preview open, because the app gets its data from it.</p>
           <code>{artifact.nativeCommand}</code>
         </details>
       </div>

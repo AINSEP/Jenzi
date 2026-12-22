@@ -38,7 +38,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
   const refreshing = ready && !stale && sourceRevision && preview.revision && preview.revision !== sourceRevision;
   return <section data-checked-revision={ready ? preview.revision : undefined} className="phone-share phone-share-main" aria-label="Real phone preview">
     <h2>Preview on your phone</h2>
-    {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier revision' : link}`}</p>}
+    {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier version' : link}`}</p>}
     {preview.state === 'error' && <PhoneStartFailure message={preview.message} />}
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean((setupPending || needsExpoSdk) && !showing)} onPress={showing ? close : () => void open()}>
@@ -54,22 +54,22 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         <Button variant="secondary" onPress={() => void open(preview.lastGood)}>Open last checked version</Button>}
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
-    {stale && !preview.previous && <p role="status">This QR opens an earlier revision. Restart to check your latest edits.</p>}
+    {stale && !preview.previous && <p role="status">This QR opens an earlier version. Restart to check your latest edits.</p>}
     {refreshing && <p role="status">Checking your latest edits on Android and iPhone…</p>}
     {starting && <div role="status" className="phone-share-starting">
       <Spinner label="Starting phone preview" />
       <div>
-        <p><strong>Starting… compiling Android and iPhone bundles</strong></p>
+        <p><strong>Starting… building the app for Android and iPhone</strong></p>
         <p>This can take a minute or two. The QR code appears here when both are ready.</p>
       </div>
     </div>}
     {!failed && <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
-        {!starting && <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>}
+        {!starting && <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone app is built'}</strong></p>}
         {ready && preview.previous && <p role="status">Showing the last checked phone version ({preview.previous.slice(0, 10)}). Your latest edits are still saved.</p>}
         {ready && preview.notice && <p role="status">{preview.notice}</p>}
-        {ready && <p>Bundle checked: the Android and iPhone bundles compiled.</p>}
+        {ready && <p>Checked: the app builds for Android and iPhone.</p>}
         <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}
           <a href={href} target="_blank" rel="noopener noreferrer">{name}</a></span>)}</p>
         <p>On Android, scan the code from the Expo Go app. On iPhone, use the Camera app.</p>

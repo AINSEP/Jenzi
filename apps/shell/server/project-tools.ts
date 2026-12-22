@@ -737,8 +737,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (await scope.onConfirm({
           title: 'Run this app’s tests?', description: appTestWarning, toolSignal: signal,
           binding: { operation: tool, appId: id, revision: review.revision, review: review.token },
-          details: [{ label: 'App', value: review.app }, { label: 'Revision', value: review.revision },
-            { label: 'Test script', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
+          details: [{ label: 'App', value: review.app }, { label: 'Version', value: review.revision },
+            { label: 'Test command', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
         }) !== 'confirm') return { status: 'declined', message: 'Test approval declined.' };
         return await appTests.execute(id, review.token, signal, scope.windowId);
       } finally { appTests.cancel(id, review.token, windowId); }

@@ -23,7 +23,7 @@ import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.
 export type { AppTestReview, AppTestOutcome };
 
 export type Files = Record<string, string>;
-export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
+export const appTestWarning = 'Only run code you trust. Tests run on this computer, on a temporary copy of the app, and can use the network. They are not walled off from your other files.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|vue|css|json|svg)$/;
 // Tests and server modules are project source independent of either client face.

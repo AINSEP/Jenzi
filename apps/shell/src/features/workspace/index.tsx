@@ -212,8 +212,8 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
         {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
           onClose={() => void model.runTests(model.testReview?.token, true)}>
           <p>{model.testWarning}</p>
-          <p>{model.testReview.app} · Saved revision <code>{model.testReview.revision}</code></p>
-          <p>Test script <code>{model.testReview.script}</code></p>
+          <p>{model.testReview.app} · Saved version <code>{model.testReview.revision}</code></p>
+          <p>Test command <code>{model.testReview.script}</code></p>
           <ul>{model.testReview.tests.map(path => <li key={path}>{path}</li>)}</ul>
           <Button variant="primary" disabled={model.faceControls.disabled}
             onPress={() => void model.runTests(model.testReview?.token)}>Trust and run</Button>
