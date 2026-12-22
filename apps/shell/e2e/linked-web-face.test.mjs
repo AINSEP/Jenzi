@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -53,6 +54,21 @@ async function budgetFixture(t) {
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
     update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
 }
+
+test('saved source lists binary assets separately from text and excludes protected paths', async t => {
+  const { files, projects } = await budgetFixture(t);
+  assert.deepEqual((await projects.readSource('fixture')).assets, {});
+  await mkdir(join(files, 'assets'));
+  const jpg = Buffer.from([255, 216, 255, 217]);
+  await writeFile(join(files, 'assets/photo.jpg'), jpg);
+  await writeFile(join(files, 'assets/.env'), jpg);
+  await writeFile(join(files, 'outside.jpg'), jpg);
+  const source = await projects.readSource('fixture');
+  assert.deepEqual(source.files, {});
+  assert.deepEqual(source.assets, {
+    'assets/photo.jpg': { sha256: createHash('sha256').update(jpg).digest('hex'), size: jpg.length },
+  });
+});
 
 test('only the generated root lock has a larger workspace read budget', async t => {
   const { files, projects, read } = await budgetFixture(t);

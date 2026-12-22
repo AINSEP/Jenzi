@@ -23,6 +23,7 @@ import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.
 export type { AppTestReview, AppTestOutcome };
 
 export type Files = Record<string, string>;
+export type Assets = Record<string, { sha256: string; size: number }>;
 export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|vue|css|json|svg)$/;
@@ -56,7 +57,13 @@ export function isEditableSourcePath(path: string) {
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
+export function isBinaryAssetPath(path: string) {
+  return path.length <= maxSourcePathLength && /^assets\/(?:[\w@-]+\/)*[\w@-]+(?:\.[\w@-]+)*$/.test(path)
+    && !path.split('/').some(segment => /^(?:node_modules|app_modules|dist|build|out|coverage|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
+}
+
 export type WorkspaceSource = {
+  assets?: Assets;
   canRemoveAddedFace?: boolean;
   files: Files;
   platform: AppPlatform;

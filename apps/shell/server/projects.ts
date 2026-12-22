@@ -7,7 +7,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -31,7 +31,7 @@ const filesystem: ProjectFilesystemPort = {
     const reader = createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options);
     // Jini's project reader requests one global maximum. Clamp each part on revision reads too.
     return { ...reader, readBytes: ({ relativePath, maxBytes }) => reader.readBytes({
-      relativePath, maxBytes: Math.min(maxBytes, sourceByteLimit(relativePath)),
+      relativePath, maxBytes: isBinaryAssetPath(relativePath) ? maxBytes : Math.min(maxBytes, sourceByteLimit(relativePath)),
     }) };
   },
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
@@ -189,9 +189,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       // An extracted app has no public metadata until its first React revision has built and committed.
       const platform = stagingRoot ? 'react' : (await summary(id)).platform;
       const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
-        policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
-      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes,
-        maxFiles: maxProjectFiles, maxTreeBytes, maxDepth }, historyLimit: 10 });
+        policy: { allows: ({ relativePath }) => isBinaryAssetPath(relativePath) || sourcePolicy({ relativePath, platform }) },
+      }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
+        maxFiles: maxProjectFiles, maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
       try { return await use(project); } finally { await project.close(); }
     });
   }
@@ -271,15 +271,23 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       try {
         const snapshot = await withProject(id, async (project) => {
           const revision = await project.getRevision();
-          const source = await readWorkspace(id, signal, true);
-          const after = await project.capture();
-          if (after.generation === revision.generation && after.revisionId === revision.revisionId) {
-            return { ...source, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
+          const { parts, binaries } = await project.readRevision({ revisionId: revision.revisionId });
+          const { platform } = await summary(id);
+          const files = Object.fromEntries(Object.entries(parts).filter(([path]) => !isBinaryAssetPath(path)));
+          if (Object.entries(files).some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
+              || Object.values(files).reduce((total, text) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
+            throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
           }
+          const assets = Object.fromEntries(binaries.map(({ path, sha256, size }) => {
+            if (!isBinaryAssetPath(path)) throw new Error('Workspace source is not valid UTF-8: ' + path);
+            return [path, { sha256, size }];
+          }));
+          appFaces(platform, files);
+          return { files, assets, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
-        if (!(error instanceof ProjectError && error.code === 'CONFLICT')) throw error;
+        if (!(error instanceof ProjectError && (error.code === 'CONFLICT' || error.code === 'SNAPSHOT_EXPIRED'))) throw error;
       }
     }
     throw new Error('The app changed while reading files. Try again.');
