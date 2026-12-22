@@ -103,3 +103,39 @@ it('lets a phone screen import Expo packages such as expo-glass-effect; Metro de
   const files = Object.keys(source).map(path => ({ from: path, path }));
   await expect(planFeature(source, files)).resolves.toHaveProperty(['mobile/src/App.tsx']);
 });
+
+
+it('finds the saved image imported by an extracted screen', async () => {
+  const source = { 'core/rules.ts': 'export const rule = 1;',
+    'web/src/App.jsx': "import { rule } from '../../core/rules'; import photo from '../../assets/photo.jpg'; export default () => <img src={photo} alt={String(rule)} />;" };
+  const mappings = Object.keys(source).map(path => ({ from: path, path }));
+  const selected = new Map<string, string>();
+  await planFeature(source, mappings, { paths: ['assets/photo.jpg', 'assets/unused.jpg'], selected });
+  expect([...selected]).toEqual([['assets/photo.jpg', 'assets/photo.jpg']]);
+});
+
+
+it('reports an asset collision between relocated feature files', async () => {
+  const source = {
+    'core/rules.ts': 'export const rule = 1;',
+    'web/src/First.jsx': "import { rule } from '../../core/rules'; import Child from './Child'; import photo from '../assets/photo.jpg'; export default () => <Child photo={photo} rule={rule} />;",
+    'mobile/src/Second.jsx': "import photo from '../assets/photo.jpg'; export default () => <img src={photo} />;",
+  };
+  await expect(planFeature(source, [
+    { from: 'core/rules.ts', path: 'core/rules.ts' },
+    { from: 'web/src/First.jsx', path: 'web/src/App.jsx' },
+    { from: 'mobile/src/Second.jsx', path: 'web/src/Child.jsx' },
+  ], { paths: ['web/assets/photo.jpg', 'mobile/assets/photo.jpg'], selected: new Map() }))
+    .rejects.toThrow(/Asset path collides in the new app: web\/assets\/photo.jpg/);
+});
+
+
+it('reports URL and string references that asset extraction does not copy', async () => {
+  const source = {
+    'core/rules.ts': 'export const rule = 1;',
+    'web/src/App.jsx': "import { rule } from '../../core/rules'; const photo = new URL('../../assets/photo.jpg', import.meta.url); export default () => <img src={rule ? photo.href : '/assets/other.svg'} />;",
+  };
+  const assets = { paths: ['assets/photo.jpg', 'assets/other.svg'], selected: new Map<string, string>(), skipped: new Set<string>() };
+  await planFeature(source, Object.keys(source).map(path => ({ from: path, path })), assets);
+  expect([...assets.skipped].sort()).toEqual(assets.paths.slice().sort());
+});

@@ -68,15 +68,15 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
     assertExpoInstalled,
     linkedPhoneInstalled: () => expo.linked.installed(),
-    async build(id, platform, files, signal) {
+    async build(id, platform, files, signal, assetBytes, assetRevision) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') {
         const directory = join(location(id), 'deps');
-        return { preview: null, reservation: await expo.linked.render(id, files, signal, { directory, pins: await dependencyPins(directory) }) };
+        return { preview: null, reservation: await expo.linked.render(id, files, signal, { directory, pins: await dependencyPins(directory), assetBytes, assetRevision }) };
       }
-      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime, join(location(id), 'deps')) };
+      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime, join(location(id), 'deps'), assetBytes) };
       if (appFaces(platform, files).web) {
-        return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))) };
+        return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), false, assetBytes) };
       }
       // A Mobile app has no web face. Its phone preview runs from the approved SDK.
       if (Object.keys(files).length) await assertExpoInstalled();
@@ -87,9 +87,9 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   return {
     ...cache,
     sharedPackages: expo.sharedPackages,
-    publicAssets: (id, files) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))),
-    staticWeb: (id, files) =>
-      renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),
+    publicAssets: (id, files, bytes) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), bytes),
+    staticWeb: (id, files, bytes) =>
+      renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true, bytes),
     async reconcile(isLinkedApp, isLiveReact) {
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
       for (const [id, seed] of await expo.restoreReact(isLiveReact).catch(() => [])) cache.seedReact(id, seed);

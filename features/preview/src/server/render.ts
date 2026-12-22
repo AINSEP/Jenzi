@@ -4,6 +4,7 @@ import { pathContains } from '@jini-ai/core/primitives';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
+import { viteImportExtensions } from '../contract.ts';
 type WebRenderHost = {
   root: string;
   resolveRuntime: (specifier: string) => string;
@@ -17,9 +18,9 @@ export type WebLayout = 'src' | 'faces';
 type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL; deps?: string };
 const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
+// Vite does not try the last three; Preview always has.
+const previewExtensions = [...viteImportExtensions, '.css', '.cjs', '.cts'];
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', '@jini-ai/ui']);
-
-const extensions = ['.jsx', '.js', '.tsx', '.ts', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'];
 
 function inside(directory: string, path: string) {
   return pathContains({ root: directory, target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })
@@ -27,29 +28,34 @@ function inside(directory: string, path: string) {
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
-export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false) {
-  return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone });
+export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false, assetBytes?: Record<string, Uint8Array>) {
+  return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone }, assetBytes);
 }
 
 /** Use one Vue runtime throughout the bundle, preferring the app's approved pin. */
-export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string) {
-  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps });
+export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string, assetBytes?: Record<string, Uint8Array>) {
+  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps }, assetBytes);
 }
 
 // Select the project's module entry while keeping all reads inside its virtual source tree.
-function vueEntry(html = '') {
+function htmlEntry(html = '') {
   for (const [tag] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>/gi)) {
     if (!/\stype\s*=\s*(["'])?module\1(?=\s|>)/i.test(tag)) continue;
     const source = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag);
     const path = (source?.[1] ?? source?.[2] ?? source?.[3])?.replace(/^\.?\//, '').split(/[?#]/)[0];
     if (path?.startsWith('src/') && path === posix.normalize(path)) return path;
   }
-  return 'src/main.js';
+}
+
+// A faces app starts where its web/index.html says, as its exported Vite build does.
+function facesEntry(files: Record<string, string>) {
+  const named = htmlEntry(files['web/index.html']);
+  return [named && `web/${named}`, 'web/src/main.jsx'].find((path) => path && Object.hasOwn(files, path)) || 'web/src/main.tsx';
 }
 
 // Compile once through the same virtual filesystem and pinned import policy for all web outputs.
 async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
-  files: Record<string, string>, entry: WebEntry) {
+  files: Record<string, string>, entry: WebEntry, assetBytes: Record<string, Uint8Array> = {}) {
   if (!Object.keys(files).length) return null;
   const { deps } = entry;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
@@ -58,7 +64,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
   }) : undefined;
   const bundle = await build({
     absWorkingDir: root,
-    entryPoints: [entry.platform === 'vue' ? vueEntry(files['index.html']) : entry.layout === 'faces' ? 'web/src/main.jsx' : 'src/main.jsx'],
+    entryPoints: [entry.platform === 'vue' ? htmlEntry(files['index.html']) ?? 'src/main.js' : entry.layout === 'faces' ? facesEntry(files) : 'src/main.jsx'],
     outdir: 'preview',
     bundle: true,
     jsx: entry.platform === 'react' ? 'automatic' : undefined,
@@ -102,14 +108,16 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
           return { path: target, namespace: 'file', sideEffects: resolved.sideEffects, suffix: resolved.suffix, warnings: resolved.warnings };
         }
         const resolved = path.startsWith('.') ? posix.join(posix.dirname(importer), path) : importer ? '' : path;
+        if (Object.hasOwn(assetBytes, resolved)) return { path: resolved, namespace: 'workspace-asset' };
         if ((entry.platform === 'react' ? webRoots[entry.layout] : webRoots.src).some((root) => resolved.startsWith(root))) {
-          const candidates = [resolved, ...extensions.map((ext) => resolved + ext),
-            ...extensions.map((ext) => `${resolved}/index${ext}`)];
+          const candidates = [resolved, ...previewExtensions.map((ext) => resolved + ext),
+            ...previewExtensions.map((ext) => `${resolved}/index${ext}`)];
           const match = candidates.find((candidate) => Object.hasOwn(files, candidate));
           if (match) return { path: match, namespace: 'workspace' };
         }
         return unsupported(path);
       });
+      builder.onLoad({ filter: /.*/, namespace: 'workspace-asset' }, ({ path }) => ({ contents: assetBytes[path], loader: 'dataurl' }));
       builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
         contents: files[path], loader: (/\.[cm]?js$/.test(path) ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : path.endsWith('.svg') ? 'dataurl'
           : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
@@ -130,14 +138,14 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
 }
 
 /** Public assets use the production entry, without Preview's storage, diagnostics or script wrapper. */
-export function compileReactAssets(host: WebRenderHost, files: Record<string, string>, deps: string, layout: WebLayout) {
-  return compileWebBundle(host, files, { platform: 'react', deps, layout, standalone: true });
+export function compileReactAssets(host: WebRenderHost, files: Record<string, string>, deps: string, layout: WebLayout, assetBytes?: Record<string, Uint8Array>) {
+  return compileWebBundle(host, files, { platform: 'react', deps, layout, standalone: true }, assetBytes);
 }
 
 /** Bundle virtual source and the platform's allowed runtime imports. */
 async function renderWebPreview(host: WebRenderHost,
-  files: Record<string, string>, entry: WebEntry): Promise<string | null> {
-  const result = await compileWebBundle(host, files, entry);
+  files: Record<string, string>, entry: WebEntry, assetBytes?: Record<string, Uint8Array>): Promise<string | null> {
+  const result = await compileWebBundle(host, files, entry, assetBytes);
   if (!result) return null;
   const { script, style } = result;
   const { errorScript, storageScript } = host;

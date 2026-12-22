@@ -62,7 +62,7 @@ test('web ZIP names the app, keeps imported starter code and prunes only untouch
   assert.ok(JSON.parse(await starter.content('package.json')).dependencies['@jini-ai/ui']);
   const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
     createRoot(document.querySelector('#root')).render(<h1>Room open</h1>);`;
-  const edited = await save({ 'web/src/main.jsx': entry, 'web/src/App.jsx': 'export default function App() { return null; }',
+  const edited = await save({ 'web/src/main.tsx': entry, 'web/src/App.tsx': 'export default function App() { return null; }',
     'web/src/notes.ts': 'export const draft = "kept even when unused";' });
   const simple = await get();
   assert.match(simple.filename, /^pantry[-_ ]rescue(?:[-_ ][a-z0-9-]+)?\.zip$/i);

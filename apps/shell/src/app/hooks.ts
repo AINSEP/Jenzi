@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAdminTheme, type AdminShellSessionController } from '@jini-ai/admin/react/shell';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
-import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
@@ -10,6 +9,7 @@ import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { workspacePath } from '../shared/paths';
+import { toolActionNotice } from '../shared/api';
 import { addonsPaths, carriesAppId, pagePaths, shellPage } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
@@ -31,22 +31,42 @@ export function useRepairSender() {
 
 /** A phone image belongs only to the app and thread selected at the click. */
 export function usePhoneReport(appId: string | undefined, dockId: string | undefined, openChat: () => void) {
+  const [draftFailure, setDraftFailure] = useState<string>();
+  // The notice belongs to the chat it failed in.
+  useEffect(() => setDraftFailure(undefined), [dockId]);
   const draftTarget: {
     current: ((text: string, image?: File) => Promise<void>) | null;
     opened?: (appId: string) => Promise<boolean>;
   } = useRef<((text: string, image?: File) => Promise<void>) | null>(null);
+  /** Opens the dock and returns the message box of the app's chat, once that chat is shown. */
+  async function openDraftBox(id: string) {
+    openChat();
+    // A dock opened just now may still be finding the app's chat.
+    if (draftTarget.opened && !await draftTarget.opened(id)) throw new Error('The active conversation changed.');
+    if (!draftTarget.current) throw new Error('Wait for this app’s assistant to open.');
+    return draftTarget.current;
+  }
+  /** A screen's suggested request. It is added after anything already typed, and never sent. */
+  async function draftInChat(id: string, text: string) {
+    setDraftFailure(undefined);
+    try { await (await openDraftBox(id))(text); }
+    catch (error) {
+      console.warn('[Jenzi] The draft was not added to the chat', error);
+      setDraftFailure(toolActionNotice(error, 'Could not add the draft to the chat. Try again.', 'DRAFT_NOT_ADDED'));
+    }
+  }
+  function openDesignDraft(id: string, text: string) {
+    navigation.navigate({ base, routePath: workspacePath(id) });
+    void draftInChat(id, text);
+  }
   async function stageReport(id: string, text: string, capture: () => Promise<File | undefined>) {
     if (appId !== id || dockId !== id) throw new Error('Open the matching app first.');
-    openChat();
-    // A dock opened by this report may still be finding the app's chat.
-    if (draftTarget.opened && !await draftTarget.opened(id)) throw new Error('The active conversation changed.');
-    const stage = draftTarget.current;
-    if (!stage) throw new Error('Wait for this app’s assistant to open.');
+    const stage = await openDraftBox(id);
     const image = await capture();
     if (draftTarget.current !== stage) throw new Error('The active conversation changed.');
     await stage(text, image);
   }
-  return { draftTarget, stageReport };
+  return { draftTarget, stageReport, draftInChat, openDesignDraft, draftFailure };
 }
 
 export function useOwnerSidebarAgent(userId: string) {
@@ -275,11 +295,6 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (workspaceId) setWorkspaceReply({ id: workspaceId });
     else refresh();
   }, [workspaceId, refresh]);
-  const openDesignDraft = useCallback((id: string, text: string) => {
-    navigation.navigate({ base, routePath: workspacePath(id) });
-    openChat();
-    requestAssistantPrompt({ text });
-  }, [openChat]);
   return { dockApp, chatOpen, openChat, closeChat,
-    workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft };
+    workspaceReply, dockRef, fabRef, onReply, onSettled };
 }

@@ -1,3 +1,4 @@
+import { importedOmission } from '../../asset-references.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
 import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type CloudflareStatus, type SourcePushReceipt } from '@jenzi/shipping/server';
@@ -45,7 +46,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     if (typeof windowId !== 'string' || !appIdPattern.test(windowId)) throw new ToolInputError({ message: 'Open this app in the owning Jenzi window.' });
     return JSON.stringify([ownerId, windowId]);
   }
-  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
+  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource, importedOmission,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
     secrets,

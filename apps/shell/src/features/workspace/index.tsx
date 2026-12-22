@@ -3,7 +3,7 @@ import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini
 import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
-import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
+import { binaryUndoMessage, isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
 import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
@@ -35,7 +35,9 @@ function SourceEditor({ model, source, readOnly }: { model: Model; source: strin
 
 function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   const files = model.snapshot?.files;
-  const paths = useFilePaths(files);
+  const assets = model.snapshot?.assets;
+  const paths = useFilePaths(files, assets);
+  const asset = assets?.[model.path];
   const content = files?.[model.path];
   const readOnly = !isEditableSourcePath(model.path);
   const { loading } = model;
@@ -44,12 +46,18 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
       <section className="file-tree" aria-label="Project files">
         <h2 className="workbench-label">Files</h2>
         {paths.length > 0 && <FileTree key={model.treeKey} label="Project files" hooks={treeHooks} paths={paths}
-          selectedPath={content === undefined ? null : model.path} onOpen={({ path }) => model.select(path)} />}
+          selectedPath={content === undefined && !asset ? null : model.path} onOpen={({ path }) => model.select(path)}
+          rowAttributes={assets && (({ rows }) => rows.map(({ path }) => ({
+            'data-asset-size': assets[path] ? `${assets[path].size} bytes` : undefined,
+          })))} />}
         {!paths.length && (loading ? <p role="status">Loading files…</p> : <p>No files yet</p>)}
       </section>
-      {content === undefined ? <EmptyPane icon="file-code-line">{loading ? 'Opening your files…' : 'Generated files appear here.'}</EmptyPane> : <div className="editor">
+      {content === undefined ? <EmptyPane icon="file-code-line">{asset
+        ? <><div>{model.path}</div><div>{asset.size} bytes</div></>
+        : loading ? 'Opening your files…' : 'Generated files appear here.'}</EmptyPane> : <div className="editor">
         <header>
           <span className="editor-path" title={model.path}>{model.path}</span>
+          {asset && <span className="editor-status">{asset.size} bytes</span>}
           {readOnly ? <span className="editor-status">Read only</span> : <div className="editor-actions">
             {model.draft !== null && <Button variant="ghost" disabled={model.saving} onPress={() => model.setDraft(null)}>Discard</Button>}
             <Button variant="secondary" disabled={model.saving || model.draft === null || model.draft === content}
@@ -129,7 +137,7 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
         <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
-        {' · '}{turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
+        {' · '}{turn.undone ? <span>Undone</span> : turn.binaryEdit ? <span>{binaryUndoMessage}</span> : turn.untrackedNativeEdit
           ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
           onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
         <ChangedFiles group={turn.turnId} changes={turn.changes} selected={selected} />

@@ -8,7 +8,7 @@
     "desktop": "pnpm --filter @jenzi/shell desktop",
     "dev": "pnpm desktop",
     "test": "vitest run --passWithNoTests",
-    "typecheck": "pnpm -r --if-present run typecheck",
+    "typecheck": "pnpm -r --no-bail --if-present run typecheck",
     "lint:ox": "oxlint -c .oxlintrc.json",
     "lint": "pnpm lint:ox",
     "check:quick": "pnpm lint:ox && pnpm typecheck",

@@ -39,7 +39,7 @@ async function fixture(t, platform = 'react') {
     const { revision } = await fx.call('workspace.read_source', { id });
     const script = "const root=document.getElementById('root'); const button=document.createElement('button');"
       + "button.textContent='Try it'; button.onclick=()=>{button.textContent=" + JSON.stringify(label) + "}; root.append(button);";
-    await fx.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': script } });
+    await fx.call('workspace.write_files', { id, revision, files: { 'web/src/main.tsx': script } });
   }
   async function publish(planId, { owner = windowId, decision = 'approve', onCard } = {}) {
     const response = await fx.request('shipping.publish', { ...scope, windowId: owner, planId },
@@ -247,7 +247,7 @@ test('an Expo web face reconciles a lost create and an unavailable journal witho
   const saved = await fx.call('workspace.read_source', { id });
   assert.equal(saved.platform, 'expo');
   assert.match(saved.files['mobile/src/App.tsx'], /Mobile-only marker/);
-  assert.ok(saved.files['web/src/main.jsx']);
+  assert.ok(saved.files['web/src/main.tsx']);
   await save();
   const first = await plan();
   const duplicate = await plan();

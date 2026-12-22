@@ -55,7 +55,7 @@ export const shippingCapabilities = {
       'Use when: the user asks to download or export their app’s source code as a ZIP file.\n' +
       'Don\'t use when: pushing source to a private GitHub repository — use shipping.push_plan and shipping.push instead; publishing a live web build — use shipping.publish_plan and shipping.publish instead.\n' +
       'Arguments: webOnly (optional boolean; omit or false to include full saved web and mobile source, which linked templates require; set true for a standalone React web export).\n' +
-      'Returns: { url, revision, filename, expiresAt } with an owner-only download link valid for 5 minutes.\n' +
+      'Returns: { url, revision, filename, expiresAt, skipped } with an owner-only download link valid for 5 minutes.\n' +
       'Side effects: Saves a temporary 5-minute in-memory ZIP download record for the owner; does not modify project files or external services.\n' +
       'Fails when: webOnly is not a boolean (ToolInputError), the app or source cannot be read (ToolInputError), an unsupported target argument is passed (ToolInputError), or the request is aborted.\n' +
       'Keywords: download zip, export source code, backup archive. Example requests: "Download my app as a ZIP"; "Export just the web version of my app".',
@@ -145,6 +145,7 @@ export type ShippingPorts = {
   resolveApp(value: unknown, purpose?: 'github-source' | 'source-zip'): Promise<{ id: string; name: string }>;
   readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip',
     download?: { title: string; stem: string }): Promise<SavedWeb>;
+  importedOmission?: (files: Record<string, string>, paths: ReadonlySet<string>, included: ReadonlySet<string>) => Promise<string | undefined>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -219,9 +220,18 @@ export function createShippingOperations(ports: ShippingPorts) {
       if (receivePublished) receiptEvents.off('published-' + appId, receivePublished);
     };
   }
+  async function checkOmissions(files: Record<string, string>, skipped: { path: string; reason: string }[], included: ReadonlySet<string>) {
+    if (!skipped.length) return;
+    const path = await ports.importedOmission?.(files, new Set(skipped.map(file => file.path)), included);
+    if (!path) return;
+    const reason = skipped.find(file => file.path === path)?.reason;
+    return refuse(`Rename ${path} to a portable, non-credential name and update its import before exporting. ${reason ?? ''}`);
+  }
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal, 'github-source');
-    return sourceInventory(saved.files, id, saved.revision);
+    const source = sourceInventory(saved.files, id, saved.revision, saved.assetBytes, saved.assetMetadata, saved.skipped ?? []);
+    await checkOmissions(saved.files, source.skipped, new Set(source.files.map(({ path }) => path)));
+    return source;
   }
   async function planPush(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const principalId = windowBinding(scope ? scope.windowId : input.windowId);
@@ -246,7 +256,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     return { planned: true as const, planId: plan.planId, repository: plan.repository, folder, branch: remote.branch,
       tip: remote.parentCommitSha, empty: remote.empty, revision: source.revision, digest: source.digest,
       folderExists: remote.folderExists, fileCount: source.files.length + 1,
-      totalSize: formatByteSize({ bytes: source.bytesTotal + Buffer.byteLength(source.manifest) }), skipped: [] };
+      totalSize: formatByteSize({ bytes: source.bytesTotal + Buffer.byteLength(source.manifest) }), skipped: source.skipped };
   }
 
   async function push(id: string, name: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
@@ -272,6 +282,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       binding, details: [
         { label: 'App', value: name }, { label: 'Repository and branch', value: binding.repository + ' · ' + binding.branch },
         { label: 'Files', value: String(plan.inventory.files.length + 1) },
+        ...plan.inventory.skipped.map(({ path, reason }) => ({ label: 'Skipped file', value: path + ' — ' + reason })),
       ], detailDisclosure: { label: 'Details', details: [
         { label: 'Folder', value: binding.folder }, { label: 'Reviewed branch commit', value: binding.tip },
         { label: 'Source revision', value: binding.revision }, { label: 'Source digest', value: binding.digest },
@@ -311,7 +322,8 @@ export function createShippingOperations(ports: ShippingPorts) {
       active.throwIfAborted();
       const result = await backup.commit(remote, plan.inventory, progress);
       const { repository, branch, commitSha, commitUrl } = result;
-      const receipt = { repository, branch, commitSha, commitUrl, revision: plan.inventory.revision };
+      const skipped = current.skipped;
+      const receipt = { repository, branch, commitSha, commitUrl, revision: plan.inventory.revision, skipped };
       const receiptId = receiptKey(id, principalId);
       // Keep a bounded replay for this window when the app is reopened. The job can publish
       // as soon as GitHub confirms the commit, independently of the assistant's final reply.
@@ -319,7 +331,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       receipts.set(receiptId, receipt);
       if (receipts.size > 128) receipts.delete(receipts.keys().next().value!);
       receiptEvents.emit(receiptId, receipt);
-      return result;
+      return { ...result, skipped };
     } });
     const outcome = await jobs.wait({ job, signal, budgetMs: 180_000 });
     if (outcome.state === 'done') return outcome.result;
@@ -429,12 +441,13 @@ export function createShippingOperations(ports: ShippingPorts) {
     if (tool === 'shipping.download') {
       if (input.webOnly !== undefined && typeof input.webOnly !== 'boolean') return refuse('Choose a source ZIP or a web-only ZIP.');
       const stem = sourceStem(name, id);
-      const { files: source, revision } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
-      const archive = await packageSource(source, stem + (input.webOnly ? '-web' : ''));
+      const { files: source, revision, assetBytes, skipped: omissions } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
+      const { archive, skipped } = await packageSource(source, stem + (input.webOnly ? '-web' : ''), assetBytes, omissions,
+        (omitted, included) => checkOmissions(source, omitted, included));
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);
-      return { url, revision, filename: archive.name, expiresAt: new Date(record.expiresAtMs).toISOString() };
+      return { url, revision, filename: archive.name, skipped, expiresAt: new Date(record.expiresAtMs).toISOString() };
     }
     return refuse('Unknown shipping operation.');
   }

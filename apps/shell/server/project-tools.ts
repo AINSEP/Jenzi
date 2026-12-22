@@ -4,7 +4,7 @@ import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
+import { appTestWarning, isBinaryAssetPath, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -106,6 +106,27 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
     }
     return [path, content];
   }));
+}
+
+function assetFiles(value: unknown): Record<string, Uint8Array> {
+  if (value === undefined) return {};
+  return Object.fromEntries(Object.entries(object(value)).map(([path, encoded]) => {
+    if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
+    if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+      throw new BadRequest('Send asset bytes as standard base64.');
+    }
+    return [path, Buffer.from(encoded, 'base64')];
+  }));
+}
+
+function retryAssetReads(scope: AgentToolScope, workspace: WorkspaceScope, paths: string[]) {
+  if (!scope.retryReads) return;
+  for (const path of paths) {
+    const asset = workspace.snapshot.assets?.[path];
+    if (asset && scope.retryReads.get('asset:' + path) !== asset.sha256) {
+      throw new BadRequest(`Read ${path} with workspace.read before replacing or deleting it.`);
+    }
+  }
 }
 
 function revision(value: unknown) {
@@ -252,9 +273,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
-      : sourceFiles(fileEntries(input.files));
+      : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
+    const assetPatch = editorSave ? {} : assetFiles(input.assets);
+    if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
     const workspace = await projects.update({
-      id, expectedRevision: revision(input.revision), patch,
+      id, expectedRevision: revision(input.revision), patch, assetPatch,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);
@@ -378,7 +401,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         // Only an admitted, same-origin shell action can acknowledge a missing
         // Expo receipt. The delegated handler always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
-        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged,
+        const { files, assetBytes } = await projects.readOutputSource(id, signal);
+        return expoBuild.start({ id, files, assetBytes, signal, acknowledged,
           platform: input.platform, profile: input.profile,
           packages: await dependencyPins(join(apps.location(id), 'deps')) });
       }
@@ -460,16 +484,23 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
     try {
-      const files = await planFeature(snapshot.files, input.files);
+      const source = await projects.readOutputSource(id, signal);
+      if (!sameRepairRevision(source.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
+      const selected = new Map<string, string>();
+      const notMoved = new Set<string>();
+      const files = await planFeature(source.files, input.files, { paths: Object.keys(source.assetBytes), selected, skipped: notMoved });
+      const assets = Object.fromEntries([...selected].map(([path, from]) => [path, source.assetBytes[from]!]));
       const faces = appFaces('react', files);
       const phone = faces.mobile ? await structureFor('mobile-ui') : '';
       const app = await apps.create(name, 'react', async (newId, root) => {
-        await projects.initializeFeature(newId, root, files, signal);
+        await projects.initializeFeature(newId, root, files, signal, assets);
         const current = await projects.readSource(id, signal);
         signal.throwIfAborted();
         if (!sameRepairRevision(current.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
       });
-      return { id: app.id, name, faces, sourceUnchanged: true,
+      return { id: app.id, name, faces, sourceUnchanged: true, ...(notMoved.size && {
+        skipped: [...notMoved].map(path => ({ path, reason: 'Referenced by a URL or string. Copy it and update the path in the new app.' })),
+      }),
         guidance: ['The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.', phone].filter(Boolean).join(' ') };
     } catch (error) {
       creating.delete(scope);
@@ -494,7 +525,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       throw new ToolInputError({ message: 'App saved (' + app.id + '). Use apps.open and continue in its app chat. Do not create it again.' });
     }
     const starter = {
-      react: 'Empty React app. Write web/src/App.jsx or web/src/main.jsx and put shared logic in core/.',
+      react: 'Empty React app. Write web/src/App.tsx and put shared logic in core/.',
       expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] with useState(false) and put this inside Host: ' + phoneSwitch,
       linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
@@ -572,7 +603,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
-      return inspectChat({ apps, readWorkspace: projects.readWorkspace, recentRuns }, tool, args, () => scope.workspace?.id, signal);
+      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns }, tool, args, () => scope.workspace?.id, signal);
     }
     if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });
@@ -712,12 +743,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.readSource(workspace.id, signal);
       if (typeof args.path === 'string') {
         const path = args.path;
+        const asset = output.assets?.[path];
+        if (asset) scope.retryReads?.set('asset:' + path, asset.sha256);
+        if (asset && !Object.hasOwn(output.files, path)) return { path, ...asset };
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         scope.retryReads?.set(path, output.files[path]);
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
-      return { platform: output.platform, files: Object.keys(output.files),
+      return { platform: output.platform, files: Object.keys(output.files), assets: output.assets, ...(output.skipped && { skipped: output.skipped }),
         ...(args.includeRevision === true && { id: workspace.id, revision: output.revision }) };
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
@@ -773,7 +807,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { ...output, revision: restored?.revision, ...(restored && unpublished(workspace.id, restored)) };
     }
     if (tool === 'expo.dev_build') {
-      return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
+      const source = await projects.readOutputSource(workspace.id, signal);
+      if (!sameRepairRevision(source.revision, workspace.snapshot.revision)) throw new BadRequest('Source changed. Read the current revision before starting Expo.');
+      return expoBuild.start({ id: workspace.id, files: source.files, assetBytes: source.assetBytes, signal,
         platform: object(args).platform, profile: object(args).profile,
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
@@ -807,18 +843,21 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
       checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);
+      retryAssetReads(scope, workspace, deletePaths);
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }),
+      return { revision: output.revision, deleted: deletePaths, ...(danger && { danger }),
         ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {
-        checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.files !== undefined) checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.assets !== undefined) retryAssetReads(scope, workspace, Object.keys(object(input.assets)));
       }
       const repair = scope.previewRepair;
       if (repair) {
+        if (input.assets !== undefined) throw new BadRequest('Repair the failing face using source files.');
         if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
         if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
         repair.writeAttempted = true;
@@ -830,15 +869,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
         ? await structureFor('mobile-ui') : '';
+      const previousAssets = workspace.snapshot.assets;
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
         : await save(scopedInput, signal, false, workspace.turnId);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
-      if (output.changes.length) workspace.updated = output;
+      if (output.changes.length || input.assets !== undefined) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
+        ...(output.skipped && { skipped: output.skipped }),
         ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),
-        changed: output.changes.map(({ path }) => path) };
+        changed: [...new Set([...output.changes.map(({ path }) => path),
+          ...Object.entries(output.assets ?? {}).filter(([path, asset]) => previousAssets?.[path]?.sha256 !== asset.sha256)
+            .map(([path]) => path)])] };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       const view = await projects.readPreview(workspace.id, { force: true, signal });

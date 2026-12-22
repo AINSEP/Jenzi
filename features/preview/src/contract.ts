@@ -39,7 +39,7 @@ export type PreviewObservation = { shownRevision: string | null; runtimeErrors: 
 export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number;
+export type PreviewView = { artifact: PreviewArtifact | null; skipped?: { path: string; reason: string }[]; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number;
   assistantPhoneSession?: number; serverOrigin?: string };
 export type PreviewRepairState = {
   offer?: string;
@@ -67,3 +67,6 @@ export type BuiltPreview = { preview: string | null; reservation?: {
   linked: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };
+
+// Vite's default resolve order (it does not export the list), so the export check picks the file the exported app will.
+export const viteImportExtensions: readonly string[] = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];

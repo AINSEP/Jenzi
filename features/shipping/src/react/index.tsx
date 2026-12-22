@@ -1,19 +1,27 @@
 import { Button, Notice } from '@jini-ai/ui-kit/react';
 import { CloudflarePages } from './cloudflare';
 import { useSourceDownload, useShippingConnections, githubSlots, type CloudflarePort, type DescribeShippingFailure, type ShippingConnectionsPort } from './hooks';
-import type { CloudflareStatus, SourcePushReceipt } from '../receipt';
+import type { CloudflareStatus, SkippedSourceFile, SourcePushReceipt } from '../receipt';
 export type { CloudflarePort } from './hooks';
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus } from '../receipt';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function SourceDownload({ download, webOnly }: { download: () => Promise<{ url: string; filename: string }>; webOnly: boolean }) {
+function SkippedFiles({ files }: { files?: SkippedSourceFile[] }) {
+  if (!files?.length) return null;
+  return <details><summary>Skipped files ({files.length})</summary>
+    <ul>{files.map(({ path, reason }) => <li key={path}><code>{path}</code> {reason}</li>)}</ul>
+  </details>;
+}
+
+export function SourceDownload({ download, webOnly }: { download: () => Promise<{ url: string; filename: string; skipped?: SkippedSourceFile[] }>; webOnly: boolean }) {
   const state = useSourceDownload(download);
   return <>
     <Button variant="secondary" disabled={state.busy} aria-busy={state.busy} onPress={() => void state.start()}>
       {state.busy ? 'Preparing ZIP…' : webOnly ? 'Download web ZIP' : 'Download source ZIP'}
     </Button>
+    <SkippedFiles files={state.skipped} />
     {state.error && <div role="alert"><Notice tone="danger">{state.error}</Notice></div>}
   </>;
 }
@@ -27,6 +35,7 @@ export function ShippingConnections({ web, port, receipt, cloudflare, pagesRecei
     {receipt?.commitUrl.startsWith('https://github.com/') && <div role="status" aria-label="Source push receipt"><Notice tone="success">
       <p>Source pushed to {receipt.repository} · {receipt.branch}.</p>
       <p>Source revision <code>{receipt.revision}</code></p>
+      <SkippedFiles files={receipt.skipped} />
       <a href={receipt.commitUrl} target="_blank" rel="noreferrer">View commit {receipt.commitSha}</a>
     </Notice></div>}
     <section className="site-transfer" aria-labelledby="ship-connections">

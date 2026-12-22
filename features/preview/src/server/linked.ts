@@ -138,6 +138,7 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
+      if (target.startsWith('/assets/') && Object.hasOwn(files, target.slice(1).split(/[?#]/)[0]!)) continue;
       if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
       // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
       if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
@@ -485,10 +486,11 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     };
   }
 
-  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string> }) {
+  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string>; assetBytes?: Record<string, Uint8Array>; assetRevision?: string }) {
     const layout = linkedLayout(files);
     await assertPinned(files);
-    const escape = linkedCssEscape(files);
+    const assetEntries = Object.entries(deps.assetBytes ?? {});
+    const escape = linkedCssEscape({ ...Object.fromEntries(assetEntries.map(([path]) => [path, ''])), ...files });
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
@@ -499,9 +501,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
+    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/') && !Object.hasOwn(deps.assetBytes ?? {}, path)).sort();
     // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins, ...(assetEntries.length ? [deps.assetRevision ?? randomUUID()] : [])])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -529,6 +531,18 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
+      for (const [path, bytes] of assetEntries) {
+        const dest = join(stage, 'public', path);
+        await mkdir(dirname(dest), { recursive: true });
+        await writeFile(dest, bytes, { signal });
+      }
+      const assetRoots = new Set(assetEntries.map(([path]) => /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/.exec(path)?.[0]));
+      for (const root of assetRoots) {
+        if (!root) continue;
+        const dest = join(stage, root);
+        await mkdir(dirname(dest), { recursive: true });
+        await symlink(join(stage, 'public', root), dest, 'dir');
+      }
       // Overlay only validated direct pins under web/ and core/. Never write into the
       // starter or the shared shell node_modules. Both roots must see the same packages.
       const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));
