@@ -132,6 +132,11 @@
   transition: opacity 0.14s, right 0.2s ease, bottom 0.2s ease;
 }
 .chat-fab.chat-fab-dock-open { display: none; }
+/* Room under a page's last control to scroll it clear of the button. The full-page chat and the
+   workspace size themselves, so they keep the whole height. */
+.jini-admin-content:not(:has(> .admin-chat-dock.is-page, > .workspace-page)) {
+  padding-block-end: calc(var(--admin-chat-fab-size) + var(--space-8, 2rem));
+}
 
 .jini-assistant-empty-state { padding: var(--space-4); color: var(--muted); font-size: var(--text-sm); }
 .jini-assistant-empty-state p { margin: 0; }
