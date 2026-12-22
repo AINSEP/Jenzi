@@ -6,7 +6,8 @@ const messages = defaultFederationMessages;
 
 // Tovu's pinned outbound policy, connected to Jini's fetch projection and MCP exchange. Private and loopback
 // addresses are allowed (owner 2026-12-16): Jenzi runs on the owner's computer, the owner confirms every saved
-// server, and Jini's save rule still requires https off loopback. No redirects, size and time limits stay.
+// server. Jini's save rule requires https off loopback, except credential-free http to a local network address
+// (lan-http.ts). No redirects, size and time limits stay.
 export function mcpHttpSession(testOrigin?: string, { plugin = false } = {}): ExternalMcpProbeSessionFactory {
   const makeClient = (devHostAllowlist: string[]) => createHttpClient({
     ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/0.1.0',

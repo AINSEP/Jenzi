@@ -13,7 +13,7 @@ export const moveFeatureCapability = {
     'Extract a self-contained feature from the current app into a brand-new React app (with shared core/ and optional phone face).\n' +
     'Use when: spinning off a feature from the open app into its own standalone app while keeping the original app intact.\n' +
     'Don\'t use when: creating a new app from scratch — use apps.create instead; adding a web or mobile face to the existing app — use apps.add_face instead; editing files in the current app — use workspace.write_files instead.\n' +
-    'Arguments: id (required current app ID from workspace.read with includeRevision:true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of 2–25 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, or mobile/src/, keeping at least one selected file unchanged, including web/src/App.jsx, optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.jsx).\n' +
+    'Arguments: id (required current app ID from workspace.read with includeRevision:true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of 2–25 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, or mobile/src/, keeping at least one selected file unchanged, including web/src/App.tsx (or App.jsx), optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.tsx or main.jsx).\n' +
     'Returns: { id, name, faces, sourceUnchanged: true, guidance, skipped? } for the newly created app. Offer a link to it with apps.open.\n' +
     'Side effects: Creates and initializes a new app directory; leaves the original app completely unchanged and keeps this chat bound to the original app.\n' +
     'Fails when: name is blank, id or revision does not match the current snapshot or changes during extraction, a creation already started this turn, or selected files violate count/size/path/unchanged-copy/core-import/default-export/unused-file checks (ToolInputError / BadRequest).\n' +
@@ -31,7 +31,7 @@ export const moveFeatureCapability = {
 } as const;
 
 const { planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
-const webEntry = 'web/src/App.jsx';
+const webEntries = ['web/src/App.tsx', 'web/src/App.jsx'];
 const phoneEntry = 'mobile/src/App.tsx';
 const invalid = (message: string): never => { throw new ToolInputError({ message }); };
 
@@ -50,9 +50,9 @@ function selectFiles(source: Files, mappings: unknown): Files {
       return invalid('Select exact editable source files listed by workspace.read. Globs and metadata are not allowed.');
     }
     if (typeof path !== 'string' || !isEditableSourcePath(path) || !/^(?:core|web\/src|mobile\/src)\//.test(path)
-      || path.toLowerCase() === 'web/src/main.jsx' || (path.toLowerCase() === 'core/ports.ts' && path !== 'core/ports.ts')
+      || /^web\/src\/main\.[jt]sx$/i.test(path) || (path.toLowerCase() === 'core/ports.ts' && path !== 'core/ports.ts')
       || paths.has(path.toLowerCase())) {
-      return invalid('Send distinct files under core/, web/src/ or mobile/src/. Jenzi supplies web/src/main.jsx.');
+      return invalid('Send distinct files under core/, web/src/ or mobile/src/. Jenzi supplies web/src/main.tsx.');
     }
     paths.add(path.toLowerCase());
     const text = content === undefined ? source[from] : content;
@@ -69,7 +69,7 @@ function selectFiles(source: Files, mappings: unknown): Files {
 // Match the managed React preview's extension order so the graph we validate is the graph it builds.
 type FeatureAssets = { paths: readonly string[]; selected: Map<string, string>; skipped?: Set<string> };
 
-const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
+const extensions = ['.js', '.ts', '.jsx', '.tsx', '.json', '.css'];
 
 /**
  * Resolve relative imports only inside the selected virtual files, so no project import reaches the host filesystem.
@@ -134,7 +134,7 @@ export async function planFeature(source: Files, mappings: unknown, assets?: Fea
   const files = selectFiles(source, mappings);
   const paths = Object.keys(files);
   const origins = assets ? new Map((mappings as { path: string; from: string }[]).map(({ path, from }) => [path, from])) : undefined;
-  const web = await reachable(files, webEntry, assets, origins);
+  const web = await reachable(files, webEntries.find(path => Object.hasOwn(files, path)) ?? webEntries[0]!);
   const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry, assets, origins) : undefined;
   if (!paths.some(path => /^core\/.+\.[jt]sx?$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');

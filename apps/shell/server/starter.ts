@@ -17,6 +17,10 @@ createRoot(document.getElementById('root')).render(
 );
 `;
 
+const typedReactEntry = reactEntry
+  .replace("getElementById('root'))", "getElementById('root')!)")
+  .replace("import App from './App';\n", "import App from './App';\n\ndeclare global {\n  var __jenziPreviewRenderFault: ((error: unknown) => void) | undefined;\n}\n");
+
 export const appFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: {
     react: '19.3.0', 'react-dom': '19.3.0', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
@@ -87,9 +91,16 @@ export const appFacesFiles: Files = {
   'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
     scripts: { dev: 'vite web', build: 'vite build web', test: 'node --test' } }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["web"]}\n',
-  'web/index.html': appFiles['index.html']!,
-  'web/src/main.jsx': reactEntry,
+  'web/index.html': appFiles['index.html']!.replace('/src/main.jsx', '/src/main.tsx'),
+  'web/src/main.tsx': typedReactEntry,
 };
+
+/** The faces starter that fits this source: an app already on main.jsx gets no second entry beside it. */
+export function webStarter(files: Files): Files {
+  if (!Object.hasOwn(files, 'web/src/main.jsx')) return appFacesFiles;
+  const { 'web/src/main.tsx': _typed, ...shared } = appFacesFiles;
+  return { ...shared, 'web/index.html': appFiles['index.html']!, 'web/src/main.jsx': reactEntry };
+}
 
 // The phone face runs from mobile/, like a Both app's. The root package.json holds the dependencies.
 export const expoFacesFiles: Files = {
@@ -181,8 +192,8 @@ export default function App() {
 
 export function offlineTodoFiles(): Files {
   return {
-    'web/src/main.jsx': reactEntry,
-    'web/src/App.jsx': todoApp,
+    'web/src/main.tsx': typedReactEntry,
+    'web/src/App.tsx': todoApp,
     'core/hooks.ts': todoHooks,
     'web/src/styles.css': `* { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; padding: clamp(1rem, 6vw, 4rem) 1rem; background: #eef3f8; color: #182838; font: 16px/1.55 system-ui, sans-serif; }
@@ -203,7 +214,7 @@ li { justify-content: space-between; padding: .5rem 0; border-top: 1px solid #dd
 export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escapedTitle: string; stem: string },
   { generated, pinnedUi }: { generated: boolean; pinnedUi: boolean }) {
   const index = Object.hasOwn(files, 'web/index.html') ? 'web/index.html' : 'index.html';
-  if (files[index] === appFiles['index.html']) {
+  if (files[index] === appFiles['index.html'] || files[index] === appFacesFiles['web/index.html']) {
     files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapedTitle}</title>`);
   }
   if (!generated) return;
