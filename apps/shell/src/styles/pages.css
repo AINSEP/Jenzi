@@ -298,3 +298,32 @@
   .jini-plugin-row-detail, .jini-agent-plugin-row-detail { padding-inline-start: 17px; }
   .jini-agent-plugin-state { min-width: auto; }
 }
+
+/* Tovu's confirm-dialog surface for every Jini ConfirmDialog. */
+.jini-confirm-dialog {
+  border: var(--jini-border-width, 1px) solid var(--border); border-radius: var(--r-lg); padding: var(--space-6);
+  max-width: 26rem; width: calc(100% - var(--space-6)); box-sizing: border-box;
+  background: var(--surface); color: var(--fg); box-shadow: var(--jini-theme-overlay-shadow);
+  background-image: var(--jini-panel-texture, none); backdrop-filter: var(--jini-panel-backdrop, none);
+}
+.jini-confirm-dialog[open] { display: flex; flex-direction: column; gap: var(--space-4); }
+.jini-confirm-dialog::backdrop { background: var(--jini-theme-overlay-bg); }
+.jini-confirm-dialog-title { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+.jini-confirm-dialog-body { margin: 0; color: var(--fg-2); font-size: var(--text-md); line-height: 1.5; }
+.jini-confirm-dialog-body p { margin: 0; }
+.jini-confirm-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-3); }
+.jini-confirm-dialog .jini-confirm-dialog-actions button {
+  min-height: 36px; padding: 0.5rem 0.95rem; border: 1px solid transparent; border-radius: var(--r-sm); cursor: pointer;
+  background: var(--primary); color: var(--primary-ink); font: 600 0.85rem/1.3 var(--font-ui);
+}
+.jini-confirm-dialog .jini-confirm-dialog-actions button:hover:not(:disabled) { opacity: 0.88; }
+.jini-confirm-dialog .jini-confirm-dialog-actions [data-jini-part="confirm.cancel"] {
+  background: var(--jini-control-bg); color: var(--fg-2); border: var(--jini-border-width, 1px) solid var(--jini-control-border);
+  box-shadow: var(--jini-control-shadow, none);
+}
+.jini-confirm-dialog .jini-confirm-dialog-actions [data-jini-part="confirm.cancel"]:hover:not(:disabled) { background: var(--surface-2); opacity: 1; }
+.jini-confirm-dialog .jini-confirm-dialog-actions .jini-btn-danger {
+  background: var(--surface); color: var(--danger); border-color: var(--danger);
+}
+.jini-confirm-dialog .jini-confirm-dialog-actions .jini-btn-danger:hover:not(:disabled) { background: var(--danger-bg); opacity: 1; }
+.jini-confirm-dialog .jini-confirm-dialog-actions button:disabled { opacity: 0.5; cursor: default; }
