@@ -4,6 +4,7 @@ import { publishDoor } from '@jini-ai/sidecar';
 import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { timedClients } from './composition/call-timings.ts';
 import { bindSkills } from './composition/slices/skills.ts';
 import { ExpoSetupRequired, expoRegistry, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
@@ -229,7 +230,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
     isPluginEnabled: id => checkPlugin(id) });
-  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter);
+  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter,
+    timedClients(observability.outbound));
   checkPlugin = agentPlugins.isEnabled;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();

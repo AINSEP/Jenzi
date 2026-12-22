@@ -17,6 +17,7 @@ import { readDisplayName, readProviderPlugin } from './manifest.ts';
 import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
 import { withValidatedZip } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
 // Jini's per-file limit stays; the whole-package limits cover anything that can be installed.
@@ -48,13 +49,14 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster, faceOf = async () => undefined, reporter }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster, faceOf = async () => undefined, reporter, trackClient }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
   mcpRoster?: PluginMcpRoster;
   /** The host's answer to which face a regular plugin names; without it no face is locked. */
   faceOf?: ProviderActivationPort['faceOf'];
   reporter?: Pick<ErrorReporter, 'record'>;
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
+  trackClient?: (client: HttpClientPort) => HttpClientPort;
 }): Promise<AgentPluginStore & {
   refreshMcp(): Promise<void>;
   isEnabled(pluginId: string): Promise<boolean>;
@@ -68,7 +70,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
-    ...pluginArchiveNetwork(),
+    ...pluginArchiveNetwork(trackClient),
     mcpProvisioning: {
       provision: ({ installed }) => provisionMcp(installed.pluginId),
       setEnabled: ({ pluginId, enabled }) => enabled ? provisionMcp(pluginId) : Promise.resolve(),

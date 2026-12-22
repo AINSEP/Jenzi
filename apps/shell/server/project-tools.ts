@@ -15,6 +15,7 @@ import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts
 import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
+import { timedClients } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { LocalAccessPolicy } from './local-access.ts';
@@ -151,7 +152,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
-  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter });
+  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
+    trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   // A cloud build installs from package.json alone: the app's own pins, plus the shared SDK packages it uses.
   const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> }) => ({
