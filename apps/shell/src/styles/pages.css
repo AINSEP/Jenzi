@@ -212,12 +212,18 @@
 .jenzi-trash .confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
 @container admin-content (max-width: 620px) {
   .jenzi-trash .jini-trash-toolbar[data-selection-empty="true"] .jini-trash-bulk-action { display: none; }
+  /* A phone-width table wraps its text instead of running off the page. */
+  .jenzi-trash .table-scroll { min-width: 0; max-width: 100%; }
+  .jenzi-trash .list-table :is(th, td) { padding: var(--space-3) var(--space-2); overflow-wrap: anywhere; }
+  .jenzi-trash .list-table .sortable-column-header { white-space: normal; }
 }
 
 /* Tovu's flat tab content: the Jini TabBar already owns the space below the strip. */
 .jenzi-plugins-page { row-gap: 0; }
 .jenzi-plugins-page > .jini-page-header { margin-block-end: var(--space-6); }
 .jenzi-plugins-body { display: grid; }
+/* Skills uses the shared page header; the stock tab view's smaller second title is hidden. */
+.jenzi-skills-page .jini-tabbed-dialog-head { display: none; }
 .agent-plugins-lede { margin: 0 0 18px; max-width: 46rem; font-size: 13px; line-height: 1.55; color: var(--muted); }
 .plugin-panel-status { margin: 0; font-size: 13px; color: var(--muted); }
 .agent-plugins-footnotes { margin-block-start: 1.15rem; padding-block-start: 1.15rem; border-block-start: 1px solid var(--border); }

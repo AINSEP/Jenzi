@@ -1,6 +1,8 @@
 import { bindSkillsHooks, SkillsPanel } from '@jenzi/skills/react';
 import { AdminApiError } from '@jini-ai/core/admin-runtime';
+import { useT } from '@jini-ai/ui';
 import { PluginKit } from './plugin-kit';
+import { PageHeader } from '../../shared/PageHeader';
 import { useSkillsTabs } from './skills.hooks';
 import { adminRequest } from '../../shared/api';
 import { subscribePluginRefresh } from '../../app/hooks';
@@ -14,5 +16,9 @@ const binding = bindSkillsHooks({ request: adminRequest, failureHost, isApiError
   subscribeChatSettled: subscribePluginRefresh });
 
 export function SkillsPage() {
-  return <PluginKit><SkillsPanel binding={binding} failureHost={failureHost} /></PluginKit>;
+  const t = useT();
+  return <section className="jini-page jenzi-plugins-page jenzi-skills-page">
+    <PageHeader kicker={t('Add-ons')} title={t('Skills')} description={t('Instructions for your assistant. Type /sk in chat to use one.')} />
+    <PluginKit><SkillsPanel binding={binding} failureHost={failureHost} /></PluginKit>
+  </section>;
 }

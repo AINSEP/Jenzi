@@ -103,6 +103,15 @@ body {
   .cms-nav.is-rail .cms-group { height: 1px; padding: 0; margin: 12px 10px; background: var(--border); overflow: hidden; }
   .cms-nav.is-rail .cms-rail-toggle svg { transform: rotate(180deg); }
 }
+/* A short window packs the icon rail tighter so its last icons stay on screen. */
+@media (min-width: 901px) and (max-height: 800px) {
+  .cms-nav.is-rail { padding-block: 8px; }
+  .cms-nav.is-rail, .cms-nav.is-rail :is(.cms-section, .cms-section-items, .jenzi-app-nav, .jenzi-app-nav-panel) { gap: 0; }
+  .cms-nav.is-rail .cms-item { padding-block: 5px; }
+  .cms-nav.is-rail .sidebar-brand { margin-bottom: var(--space-1); }
+  .cms-nav.is-rail .cms-group { margin-block: 5px; }
+  .cms-nav.is-rail .cms-foot { padding-top: var(--space-1); }
+}
 @media (max-width: 900px) {
   .jini-admin-sidebar-backdrop {
     display: block; position: fixed; inset: 0; z-index: 45;

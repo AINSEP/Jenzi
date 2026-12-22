@@ -18,9 +18,11 @@ async function directory(path: string) {
   if (info && !info.isDirectory()) invalid('Jenzi Trash must use directories inside its profile.');
   return !!info;
 }
+// The names the person picked from when creating the app.
+const appKinds: Record<string, string> = { react: 'React (web)', vue: 'Vue (web)', expo: 'React Native (Expo)', linked: 'Web + Expo' };
 function dto(row: TrashRecord, subtitle: string | null): AdminTrashItemDto {
   return { ...row, subtitle, purgeAfter: '', daysRemaining: 0, actorPrincipalId: row.by, actorPluginId: null,
-    actorUsername: row.by === 'agent' ? 'Jenzi assistant' : 'Local operator' };
+    actorUsername: row.by === 'agent' ? 'Jenzi assistant' : 'You' };
 }
 type Entry = { item: AdminTrashItemDto; settle: (purge: boolean, signal: AbortSignal) => Promise<boolean> };
 
@@ -76,7 +78,7 @@ export function createTrash(dataDir: string, { checkout, isId, listApps, readApp
     const stored = await directory(holding) ? await store.list() : [];
     const result: Entry[] = [];
     for (const { id, metadata: { row, platform } } of stored) {
-      result.push({ item: dto(row, platform), async settle(purge, signal) {
+      result.push({ item: dto(row, appKinds[platform] ?? platform), async settle(purge, signal) {
         signal.throwIfAborted();
         if (!purge) return await store.restore({ id, entityId: row.entityId, signal }) === 'restored';
         await withAppRemoval({ id: row.entityId, permanent: true }, async () => {
