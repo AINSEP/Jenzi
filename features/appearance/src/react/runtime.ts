@@ -75,6 +75,13 @@ function apply(look: AppearanceState) {
   const imported = sheet('jenzi-theme-custom');
   const customCss = custom && validateThemeCss(custom.css).ok ? startupCss(custom.css) : '';
   if (imported.textContent !== customCss) imported.textContent = customCss;
+  // A theme's CSS may not hold url(), so its picture arrives here. An imported theme never borrows its base's.
+  const picture = custom ? undefined : themePackages[baseTheme(look)].backdrop;
+  const backdrop = sheet('jenzi-theme-backdrop');
+  const backdropCss = picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
+:root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
+  if (backdrop.textContent !== backdropCss) backdrop.textContent = backdropCss;
+  root.toggleAttribute('data-backdrop', Boolean(picture));
   root.dataset.jenziTheme = look.theme;
   applyFonts(custom?.fonts?.length ? custom.id : '');
 

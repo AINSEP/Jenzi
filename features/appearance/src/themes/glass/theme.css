@@ -24,7 +24,7 @@
   --text-display: 2.6rem;
 
   /* Accent: burnt orange by day, lantern amber by night. Appearance > Accent colour replaces it. */
-  --highlight: #a63f0b;
+  --highlight: #943508;
   --highlight-ink: #ffffff;
 
   /* Light: milky glass over green leaves. */
@@ -72,6 +72,18 @@
   --shadow-sm: none;
   --shadow-md: 0 24px 60px rgb(28 36 18 / 0.26), 0 3px 10px rgb(28 36 18 / 0.12);
 
+  /* Glass, read by apps/shell/src/styles/backdrop.css. --sheet tints the three big panels, --float is
+     the denser fill for dialogs and menus. Brightness evens out the picture so text stays readable. */
+  --sheet: rgb(247 248 240 / 0.8);
+  --sheet-shadow: 0 18px 50px rgb(28 36 18 / 0.22);
+  --float: #f4f6ec;
+  --float-opacity: 88%;
+  --glass-blur: 28px;
+  --glass-saturate: 1.35;
+  --glass-brightness: 1.12;
+  --shell-gap: 14px;
+  --shell-radius: 24px;
+
   /* Spacing. */
   --space-0-5: 0.125rem;
   --space-1: 0.25rem;
@@ -115,5 +127,10 @@
   --overlay: rgb(10 8 4 / 0.5);
   --chat-user-bubble: color-mix(in srgb, var(--highlight) 20%, transparent);
   --chat-user-bubble-ink: #f8f4ec;
+  --sheet: rgb(22 19 12 / 0.67);
+  --sheet-shadow: 0 18px 50px rgb(0 0 0 / 0.4);
+  --float: #2a2418;
+  --glass-saturate: 1.5;
+  --glass-brightness: 0.6;
   --shadow-md: 0 28px 70px rgb(0 0 0 / 0.5), 0 3px 12px rgb(0 0 0 / 0.3);
 }

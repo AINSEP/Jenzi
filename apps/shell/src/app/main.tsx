@@ -16,6 +16,7 @@ import '../styles/shell.css';
 import '../styles/pages.css';
 import '../styles/assistant.css';
 import '../styles/workspace.css';
+import '../styles/backdrop.css';
 import { Shell } from './Shell';
 import { dictionaries, initialLocale, localePersistence } from '../composition/slices/settings';
 import { themeEnvironment } from './hooks';

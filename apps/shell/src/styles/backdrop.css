@@ -1,0 +1,80 @@
+/* Themes that carry a picture. Everything here needs html[data-backdrop], which the appearance runtime
+   sets only when the active theme package has one, so themes without a picture are untouched.
+   The theme gives the values (--sheet, --float, --glass-*, --shell-*); this file says where they go.
+   Blur is limited to three sheets (sidebar, page, chat) plus whatever floats above them. */
+:root:root[data-backdrop] {
+  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness));
+  --float-filter: blur(var(--glass-blur));
+  --float-bg: color-mix(in srgb, var(--float) var(--float-opacity), transparent);
+  --jini-theme-app-bg: var(--canvas-image) center / cover no-repeat fixed var(--bg);
+  --jini-theme-shell-bg: var(--sheet);
+}
+@media (max-width: 900px) {
+  :root:root[data-backdrop] { --shell-gap: 6px; --shell-radius: 18px; }
+}
+/* Less transparency asked for, more contrast asked for, or no blur support: solid colours, no picture. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root:root[data-backdrop] {
+    --glass-filter: none; --float-filter: none; --float-opacity: 100%;
+    --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root[data-backdrop] {
+    --glass-filter: none; --float-filter: none; --float-opacity: 100%;
+    --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
+  }
+}
+
+/* The picture, and the three sheets that float over it. */
+[data-backdrop] body { background: var(--jini-theme-app-bg); }
+[data-backdrop] .jini-admin-layout { gap: var(--shell-gap); padding: var(--shell-gap); background: none; }
+[data-backdrop] :is(.cms-nav, .jini-admin-main-col, .admin-chat-dock:not(.is-page)) {
+  border: 1px solid var(--border); border-radius: var(--shell-radius); box-shadow: var(--sheet-shadow);
+}
+[data-backdrop] .cms-nav {
+  height: auto; background: var(--jini-theme-shell-bg);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+}
+/* The page and chat hold position: fixed dialogs. A filter on the box itself would trap those inside
+   it, so the blur sits on a layer behind the content. */
+[data-backdrop] .jini-admin-main-col { overflow: clip; }
+[data-backdrop] .admin-chat-dock { background: none; }
+[data-backdrop] :is(.jini-admin-main-col, .admin-chat-dock:not(.is-page))::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--jini-theme-shell-bg);
+  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+}
+[data-backdrop] .jini-admin-topbar { background: none; }
+
+/* Layers that cover other content need a denser fill than a card, but share the card's --surface.
+   Give them the theme's floating colour under every name they read it by. */
+[data-backdrop] :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .settings-dialog,
+  .jini-ui-select-panel, .jini-conv-menu, .jini-runtime-popover, .jini-tooltip-layer, .cms-tooltip-portal,
+  .design-popover, .jenzi-app-reviews, .jini-admin-skip-link) {
+  --surface: var(--float-bg);
+  --jini-surface: var(--float-bg);
+  --jini-bg-panel: var(--float-bg);
+  --jini-bg-elevated: var(--float-bg);
+  --jini-panel-bg: var(--float-bg);
+  --jini-theme-chat-panel: var(--float-bg);
+  --jini-chat-panel: var(--float-bg);
+}
+[data-backdrop] :is(dialog[open], [role="menu"], .settings-dialog, .jini-ui-select-panel, .jini-conv-menu,
+  .jini-runtime-popover, .design-popover, .jenzi-app-reviews) {
+  -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+}
+/* Bars that stay put while content scrolls under them. */
+[data-backdrop] :is(.new-app-actions, .file-tree h2, .code-viewer .gutter, .jini-code-viewer__line-number,
+  .jenzi-app-nav-panel > .cms-foot) {
+  -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+}
+@media (max-width: 900px) {
+  /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
+  [data-backdrop] .cms-nav {
+    background: var(--float-bg); -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+  }
+}
+@media (max-width: 640px) {
+  [data-backdrop] .admin-chat-dock:not(.is-page)::before { background: var(--float-bg); }
+}
