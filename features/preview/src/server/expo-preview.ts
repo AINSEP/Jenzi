@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
-import { expoGoDependencies, readBundledModules, sdkPackages } from './expo-go-modules.ts';
+import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -35,6 +35,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   async function goModules(): Promise<ReadonlySet<string>> {
     const bundled = await readBundledModules(nodeModules);
     return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
+  }
+  /** What an export of an app using `names` must declare from the shared SDK, at the versions sharedPackages reports. */
+  async function sharedRequirements(names: readonly string[]) {
+    const needed = await withSdkPeers(nodeModules, names, await sharedPackages([]));
+    const packages = await sharedPackages(needed);
+    return Object.fromEntries(needed.map(name => [name, packages[name]!]));
   }
   /** Report installed versions for requested packages and keep the catalog ranges until setup. */
   async function sharedPackages(names: readonly string[]) {
@@ -105,7 +111,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { linked, phone, installed, installApproved, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
     await phone.close();
     await linked.close();
     shutdown.abort();

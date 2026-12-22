@@ -15,6 +15,7 @@ import { changePackages, dependencyPins, manifestPatch, packageRefusal, type Pac
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles, webStarter } from './starter.ts';
+import { usedSharedPackages } from './shipping-packages.ts';
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
@@ -95,6 +96,7 @@ export type WorkspacePreviewHost = {
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
   sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
+  sharedRequirements: (names: readonly string[]) => Promise<Record<string, string>>;
   publicAssets: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -411,7 +413,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const pins = await dependencyPins(deps);
         if (faces.mobile) {
           if (Object.keys(pins).length) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
-          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId, ...binary };
+          const used = await usedSharedPackages({ platform, files: mobileBackup(snapshot, {}) }, preview.sharedRequirements, isAppTestPath);
+          return { files: mobileBackup(snapshot, { ...pins, ...used }), revision: revision.revisionId, ...binary };
         }
         if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
         // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
