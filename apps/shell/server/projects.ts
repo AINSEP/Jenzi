@@ -568,7 +568,15 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);
           if (!next.web && present.web) preview.evict(id);
-          else if (next.web && !editorSave && !addChecks && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
+          else if (next.web && !editorSave && !addChecks && !awaitingSetup) {
+            await preview.rememberBuild(id, result.revision, projectPreview).catch(async error => {
+              // The source is already saved. A failed write here would make the caller write it again.
+              preview.rememberBuildFailure(id, result.revision.revisionId, error);
+              // The next open rebuilds, also over a preview restored at startup.
+              preview.sourceChanged(id);
+              await projectPreview.reservation?.release().catch(() => {});
+            });
+          }
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {

@@ -73,14 +73,15 @@ for (const name of [...new Set(imports)].sort()) {
 }
 
 // Workspace and scaffold limits that no package list shows.
-let editable: ((path: string) => boolean) | undefined;
-try { ({ isEditableSourcePath: editable } = await import('../../apps/shell/src/shared/contracts.ts')); } catch {}
+const { isEditableSourcePath: editable } = await import('../../apps/shell/src/shared/contracts.ts').catch((error) => {
+  throw new Error(`Could not load apps/shell/src/shared/contracts.ts: ${String((error as Error).message ?? error)}`);
+});
 const scaffold = {
   indexJs: expoFacesFiles['mobile/index.js'],
   appJson: expoFacesFiles['mobile/app.json'],
   packageJsonMain: JSON.parse(expoFacesFiles['package.json'] ?? '{}').main ?? JSON.parse(expoFacesFiles['mobile/package.json'] ?? '{}').main,
   assets: Object.fromEntries(['mobile/src/assets/logo.png', 'mobile/src/assets/tone.wav', 'mobile/src/assets/font.ttf', 'mobile/assets/icon.png', 'mobile/app.json', 'mobile/index.js', 'mobile/app/_layout.tsx']
-    .map((path) => [path, editable ? editable(path) : 'unknown'])),
+    .map((path) => [path, editable(path)])),
 };
 
 // Optional: what a real phone preview says when an app imports a refused package.

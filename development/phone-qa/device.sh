@@ -198,7 +198,7 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
       node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
-      node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || true ;;
+      node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
   save_state
@@ -388,7 +388,8 @@ setup_device() { # boot the device and remember it in $work/device-<platform>.en
     xcrun simctl list devices | grep "$DEVICE" > "$out_root/device-ios.txt"
   else
     DEVICE=${DEVICE:-$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')}
-    adb -s "$DEVICE" shell getprop ro.build.version.release > "$out_root/device-android.txt"
+    [ -n "$DEVICE" ] || { log "no Android device listed by adb devices"; return 1; }
+    adb -s "$DEVICE" shell getprop ro.build.version.release > "$out_root/device-android.txt" || { log "Android device $DEVICE did not answer adb"; return 1; }
   fi
   echo "DEVICE=$DEVICE" > "$work/device-$platform.env"
   log "device $DEVICE"

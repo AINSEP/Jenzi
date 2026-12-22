@@ -505,8 +505,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     ].filter(Boolean).join(' ') };
   }
 
+  /** Set when the saved revision has no preview: the files are on disk and only the preview is behind. */
+  function unpublished(id: string, { revision: { revisionId } }: WorkspaceSource) {
+    const build = projects.lastBuild(id);
+    if (!build || build.ok || build.revision !== revisionId) return;
+    return { built: false, checked: `Saved. The preview is not updated yet: ${build.error} The change is saved; do not repeat it. workspace.build retries the preview.` };
+  }
+
   function checked(id: string, source: WorkspaceSource) {
     const revision = source.revision.revisionId;
+    const failed = unpublished(id, source);
+    if (failed) return { revision, ...failed };
     const kind = appKind(appFaces(source.platform, source.files));
     const build = projects.lastBuild(id);
     const files = Object.keys(source.files).length;
@@ -761,7 +770,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         workspace.snapshot = restored;
         workspace.updated = restored;
       }
-      return { ...output, revision: restored?.revision };
+      return { ...output, revision: restored?.revision, ...(restored && unpublished(workspace.id, restored)) };
     }
     if (tool === 'expo.dev_build') {
       return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
@@ -793,7 +802,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
       workspace.snapshot = workspace.updated = output;
       return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
-        ...(guidance ? { guidance } : {}) };
+        ...(guidance ? { guidance } : {}), ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
@@ -801,7 +810,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }) };
+      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }),
+        ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {

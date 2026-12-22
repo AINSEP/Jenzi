@@ -33,7 +33,7 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-async function budgetFixture(t) {
+async function budgetFixture(t, ports = {}) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
   const signal = new AbortController().signal;
@@ -42,8 +42,9 @@ async function budgetFixture(t) {
     () => ({
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
-      build: async () => { builds++; return { preview: null }; },
+      forgetPhone: () => {}, build: async () => { builds++; return { preview: null }; },
       rememberBuild: async () => ({ artifact: null }),
+      ...ports,
     }), () => {});
   t.after(async () => {
     try { await projects.close(); }
@@ -53,6 +54,21 @@ async function budgetFixture(t) {
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
     update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
 }
+
+test('a save stays a save when the preview cannot be activated', async t => {
+  const failures = [];
+  let released = 0;
+  const { projects, update } = await budgetFixture(t, {
+    build: async () => ({ preview: null, reservation: { release: async () => { released++; } } }),
+    rememberBuild: async () => { throw new Error('The Expo preview index could not be read.'); },
+    rememberBuildFailure: (id, revision, error) => failures.push({ revision, error: error.message }),
+  });
+  const before = await projects.readSource('fixture');
+  const saved = await update(before.revision, { 'core/logic.ts': 'export const saved = true;' });
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
+  assert.deepEqual(failures, [{ revision: saved.revision.revisionId, error: 'The Expo preview index could not be read.' }]);
+  assert.equal(released, 1);
+});
 
 test('only the generated root lock has a larger workspace read budget', async t => {
   const { files, projects, read } = await budgetFixture(t);
