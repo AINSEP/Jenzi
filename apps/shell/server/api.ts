@@ -1192,7 +1192,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const controller = new AbortController();
     response.once('close', () => controller.abort());
     const signal = AbortSignal.any([controller.signal, shutdown.signal]);
-    const task = (async () => {
+    const task = observability.withTraceparent(request.headers.traceparent, async () => {
       let failedApp: string | undefined;
       let failedTool: unknown;
       let lastGoodPhone: string | undefined;
@@ -1514,7 +1514,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
       }
-    })();
+    });
     pending.add(task);
     void task.finally(() => pending.delete(task));
   }

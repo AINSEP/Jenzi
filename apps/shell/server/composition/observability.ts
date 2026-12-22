@@ -14,6 +14,7 @@ import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnostics/observability/node';
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
+import { parseTraceparent } from '@jini-ai/ui/browser';
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
@@ -116,6 +117,11 @@ export async function createObservability(dataDir: string) {
     const enter = () => occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
     return tracker ? tracker.run(enter) : enter();
   }
+  // A missing or malformed header runs the work unchanged.
+  function withTraceparent<T>(header: unknown, work: () => T): T {
+    const ids = typeof header === 'string' ? parseTraceparent({ value: header }) : undefined;
+    return ids ? activeTrace.run(ids, work) : work();
+  }
   // jini-first: glue — Correlate the renderer receipt with the private Jenzi incident log.
   function recordRendererFault({ route, requireStored = true }: { route?: string; requireStored?: boolean } = {}) {
     const ingressId = randomBytes(16).toString('hex');
@@ -149,7 +155,7 @@ export async function createObservability(dataDir: string) {
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }
