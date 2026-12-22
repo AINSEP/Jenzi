@@ -66,9 +66,9 @@ function selectFiles(source: Files, mappings: unknown): Files {
   return files;
 }
 
-// Match the managed React preview's extension order so the graph we validate is the graph it builds.
 type FeatureAssets = { paths: readonly string[]; selected: Map<string, string>; skipped?: Set<string> };
 
+// Match the managed React preview's extension order so the graph we validate is the graph it builds.
 const extensions = ['.js', '.ts', '.jsx', '.tsx', '.json', '.css'];
 
 /**
@@ -134,7 +134,7 @@ export async function planFeature(source: Files, mappings: unknown, assets?: Fea
   const files = selectFiles(source, mappings);
   const paths = Object.keys(files);
   const origins = assets ? new Map((mappings as { path: string; from: string }[]).map(({ path, from }) => [path, from])) : undefined;
-  const web = await reachable(files, webEntries.find(path => Object.hasOwn(files, path)) ?? webEntries[0]!);
+  const web = await reachable(files, webEntries.find(path => Object.hasOwn(files, path)) ?? webEntries[0]!, assets, origins);
   const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry, assets, origins) : undefined;
   if (!paths.some(path => /^core\/.+\.[jt]sx?$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');
