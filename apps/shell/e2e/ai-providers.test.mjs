@@ -34,6 +34,9 @@ const anthropicFixtureAdapters = {
   }),
 };
 
+// Model lists and connection tests use Jini's pinned client too, unless given a fetch.
+const providerFetch = (url, init) => globalThis.fetch(url, init);
+
 async function settings(tab) {
   await tab.getByRole('tab', { name: 'AI agent' }).waitFor(visible);
   await tab.getByRole('button', { name: /rescan/i }).waitFor(visible);
@@ -269,7 +272,7 @@ test('the dock runtime picker persists both execution modes', { timeout: 90_000 
 });
 
 test('legacy BYOK settings survive the catalog upgrade and credentials stay on the exact preset', { timeout: 90_000 }, async t => {
-  const f = await actionFixture(t, { scratchRoot, sandbox: true });
+  const f = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerFetch } });
   const request = (name, body, method = body ? 'POST' : 'GET') => fetch(f.url + '/api/ai-providers/' + name, {
     method, headers: { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -384,7 +387,7 @@ test('Saved provider discovers models without returning its key', { timeout: 120
     return nativeFetch(input, init);
   };
   t.after(() => { globalThis.fetch = nativeFetch; });
-  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerFetch } });
   const tab = await fixture.page('/settings?tab=agents');
   await settings(tab);
   const chooseByok = page => page.getByRole('tab', { name: /^BYOK/ }).click(visible);

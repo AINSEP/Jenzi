@@ -146,7 +146,7 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress, androidPhoneRun,
-  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory,
+  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory,
   toolCallJsonMaxBytes = 64 * 1024 * 1024 }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
@@ -154,7 +154,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   localServerLanAddress?: () => string | undefined;
   androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun;
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
-  linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
+  linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch; providerFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
   storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
   /** Only the in-process damaged-package fixture overrides the installed package resolver. */
@@ -260,7 +260,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (issue) throw new BadRequest(issue);
     } catch (error) { throw new BadRequest((error as Error).message); }
   }
-  const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter });
+  const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter, providerFetch });
   const activeRuns = new Map<string, string | undefined>();
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
     reporter.record({ error, step: 'Checkpoint chat reply', operation: 'jenzi.chat' }));
