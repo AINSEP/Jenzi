@@ -102,6 +102,8 @@ so any language/framework works.
 - **App code in admin:** v1 = data + manifest only; the app's JS never runs in Zana admin. Later, custom screens only via
   a sandboxed cross-origin iframe + postMessage (Tovu ADR-025 model).
 
+**2026-12-22:** the owner decided that live apps keep their data in Jenzi's own storage.
+
 ## Facts found (2026-09-24 research, two passes; verify before relying)
 
 - Zana `apps/vibecoding/` is the coding workspace (renamed from studio) — not the place for this contract.
