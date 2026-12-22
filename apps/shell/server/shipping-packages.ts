@@ -1,5 +1,5 @@
 // jini-first: glue — which shared Expo SDK packages a saved Jenzi phone app uses but its package.json files leave out
-import { buildSync } from 'esbuild';
+import { build } from 'esbuild';
 import { packageNameForImport } from './dependencies.ts';
 
 type Files = Readonly<Record<string, string>>;
@@ -9,10 +9,10 @@ function json(text: string | undefined): any {
 }
 
 // Imports are read as data, as in add-face.ts. A file that does not parse yet names nothing.
-function imports(path: string, contents: string): string[] {
+async function imports(path: string, contents: string): Promise<string[]> {
   const loader = path.endsWith('.tsx') ? 'tsx' : path.endsWith('ts') ? 'ts' : 'jsx';
   try {
-    const { metafile } = buildSync({ stdin: { contents, sourcefile: path, loader },
+    const { metafile } = await build({ stdin: { contents, sourcefile: path, loader },
       tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
       bundle: true, format: 'esm', external: ['*'], write: false, metafile: true, logLevel: 'silent' });
     return Object.values(metafile.inputs).flatMap(input => input.imports.map(edge => edge.path));
@@ -26,9 +26,9 @@ export async function usedSharedPackages({ platform, files }: { platform: string
   requirements: (names: readonly string[]) => Promise<Record<string, string>>, isTest: (path: string) => boolean) {
   if (platform === 'linked') return {};
   const manifests = ['package.json', 'mobile/package.json'].map(path => json(files[path]));
-  const used = Object.entries(files)
+  const used = (await Promise.all(Object.entries(files)
     .filter(([path]) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) && !isTest(path))
-    .flatMap(([path, contents]) => imports(path, contents));
+    .map(([path, contents]) => imports(path, contents)))).flat();
   for (const manifest of manifests) if (typeof manifest?.main === 'string') used.push(manifest.main);
   for (const path of ['app.json', 'mobile/app.json']) {
     const plugins: unknown = json(files[path])?.expo?.plugins;
