@@ -1,7 +1,7 @@
 import { bindIntegrationsPanel } from '@jenzi/integrations/react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { adminRequest } from '../../shared/api';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { PluginKit } from './plugin-kit';
 
 const Panel = bindIntegrationsPanel(({ path }, { init } = {}) => adminRequest({

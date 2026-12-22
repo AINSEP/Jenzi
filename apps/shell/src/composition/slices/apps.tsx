@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { AppsPage as Page, AppRows as Rows, useApps as useModel, type AppsPort } from '@jenzi/apps/react';
 import { invoke } from '../../shared/api';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { workspacePath } from '../../shared/paths';
 import type { AppSummary } from '../../shared/contracts';
 

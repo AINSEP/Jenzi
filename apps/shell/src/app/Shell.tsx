@@ -1,5 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
-import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
+import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
@@ -23,7 +23,6 @@ import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { usePageAppId } from './page-context';
-import { PageHeader } from '../shared/PageHeader';
 import { appDisplayName } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';

@@ -4,7 +4,7 @@ import { mobileStoreFixture } from '../app-nav/hooks';
 import { shippingPath } from '../../shared/shell-pages';
 import { invoke, shellWindowId, toolActionNotice } from '../../shared/api';
 import { subscribeWorkspace } from '../../shared/workspace-events';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';

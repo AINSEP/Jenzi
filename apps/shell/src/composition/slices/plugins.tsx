@@ -1,7 +1,7 @@
 import { PluginsPage, type PluginsClient, type PluginsPanelOptions } from '@jenzi/plugins/react';
 import { useT } from '@jini-ai/ui';
 import { PluginKit } from './plugin-kit';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { ApiError, invoke } from '../../shared/api';
 
 const client: PluginsClient = {
