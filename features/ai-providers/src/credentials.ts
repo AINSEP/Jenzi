@@ -4,6 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { VaultContext } from '@jini-ai/core/contracts/vault';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { SqlSecretsVaultRepo, type SecretsVaultDatabase } from '@jini-ai/db/secrets-vault';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { AesGcmSecretSealer, EnvOrFileKeyring } from '@jini-ai/platform/secrets';
@@ -51,7 +52,9 @@ export function ensureCredentialSchema(db: DatabaseSync) {
 type CredentialInput = { workspaceId: string; principalId: string; protocol?: unknown; providerId?: unknown;
   baseUrl?: unknown; apiKey?: unknown };
 
-export function bindCredentials(dataDir: string, kernel: KyselyKernel<SecretsVaultDatabase>, ownerId: string) {
+// jini-first: glue — splits the provider-id list in the table definition, not CSV
+export function bindCredentials(dataDir: string, kernel: KyselyKernel<SecretsVaultDatabase>, ownerId: string,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   const repo = new SqlSecretsVaultRepo({ kernel });
   const keyFilePath = join(dataDir, '.jenzi-secrets-key');
   const keyring = new EnvOrFileKeyring({
@@ -119,6 +122,7 @@ export function bindCredentials(dataDir: string, kernel: KyselyKernel<SecretsVau
       if (typeof apiKey !== 'string' || !apiKey || opened?.summary.meta.baseUrl !== baseUrl) return null;
       return { apiKey, baseUrl };
     } catch {
+      reporter?.record({ error: new Error('A saved provider key could not be opened.'), step: 'Open a saved provider key', operation: 'jenzi.providers' });
       return null;
     }
   }

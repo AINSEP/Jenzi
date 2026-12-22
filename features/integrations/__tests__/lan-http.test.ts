@@ -9,7 +9,7 @@ import { integrationsWorkspaceId, McpEndpointUnavailable, openIntegrationsStore 
 it('saves plain http only for a local network address with no credential in it', async () => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-lan-mcp-'));
   const store = openIntegrationsStore(data);
-  const save = (url: string) => store.save({ workspaceId: integrationsWorkspaceId, serverId: 'nas', transport: 'streamable_http',
+  const save = (url: string) => store.save({ workspaceId: integrationsWorkspaceId, principalId: 'owner', serverId: 'nas', transport: 'streamable_http',
     url, enabled: true, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '' });
   try {
     await expect(save('http://192.168.255.254:9/mcp')).rejects.toBeInstanceOf(McpEndpointUnavailable);
@@ -22,8 +22,9 @@ it('saves plain http only for a local network address with no credential in it',
   }
 }, 30_000);
 
-it('counts carrier-grade addresses as local, but not multicast, reserved or tunnel ranges', () => {
+it('counts carrier-grade addresses as local, but not link-local, multicast, reserved or tunnel ranges', () => {
   const lan = (url: string) => isLanHttpUrl({ url });
   expect(['http://100.64.0.1/mcp', 'http://127.0.0.1/mcp', 'http://[fd00::1]/mcp'].filter(url => !lan(url))).toEqual([]);
   expect(['http://224.0.0.1/mcp', 'http://240.0.0.1/mcp', 'http://[2001::1]/mcp', 'http://[64:ff9b:1::1]/mcp'].filter(lan)).toEqual([]);
+  expect(['http://169.254.169.254/mcp', 'http://[fe80::1]/mcp'].filter(lan)).toEqual([]);
 });

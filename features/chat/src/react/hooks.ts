@@ -1,6 +1,6 @@
 import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
-import type { ChatDockPorts, Landing } from './ports';
+import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
@@ -22,7 +22,38 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
-export type DraftTarget = { current: ((text: string, image?: File) => Promise<void>) | null };
+
+type ChatGate = { appId: string | undefined; open: boolean; waiting: { appId: string; resolve: (sameApp: boolean) => void }[] };
+/** What each of the shell's message refs reaches. Keyed by the ref, which outlives a chat pane. */
+const chatGates = new WeakMap<object, ChatGate>();
+function chatGate(ref: object) {
+  const gate = chatGates.get(ref) ?? { appId: undefined, open: false, waiting: [] };
+  chatGates.set(ref, gate);
+  return gate;
+}
+/** Holds a message until the assistant shows a chat, then says whether it is still this app's.
+ * The click that sends may also open the dock, so that commit has to happen first. */
+async function chatOpened(ref: object, appId: string) {
+  await new Promise(resolve => setTimeout(resolve));
+  const gate = chatGate(ref);
+  if (gate.appId !== appId) return false;
+  return gate.open || new Promise<boolean>(resolve => gate.waiting.push({ appId, resolve }));
+}
+function useChatGate(ref: object | null | undefined, appId: string | undefined, opening: boolean) {
+  useLayoutEffect(() => {
+    if (!ref) return;
+    const gate = chatGate(ref);
+    gate.appId = appId;
+    gate.open = !opening;
+    // A held message is dropped as soon as the dock moves on, so returning later cannot send it.
+    gate.waiting = gate.waiting.filter(held => {
+      if (held.appId === appId && !gate.open) return true;
+      held.resolve(held.appId === appId);
+      return false;
+    });
+    return () => { gate.open = false; };
+  }, [ref, appId, opening]);
+}
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
 type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
@@ -91,6 +122,12 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  // Opening a stored chat remounts the pane, which refuses every send until its own agent is listed.
+  useChatGate(repairSender, appId, !!opening || (!!options.agentsLoading && pane.activity === 'unavailable'));
+  useChatGate(draftTarget, appId, !!opening);
+  useLayoutEffect(() => {
+    if (draftTarget) draftTarget.opened = id => chatOpened(draftTarget, id);
+  }, [draftTarget]);
   useLayoutEffect(() => {
     if (!appId || !draftTarget || opening) return;
     // Keep the callback stable while the owner types. Switching threads invalidates pending captures.
@@ -108,9 +145,15 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
       // Wait for this dock's write before the server takes its single
       // committed execution snapshot for the repair.
       await waitForSave();
-      if (repairSender.current !== sendRepair) throw new Error('Open the current app chat before repairing Preview.');
+      const sameApp = await chatOpened(repairSender, appId);
+      const registered = repairSender.current;
+      // A chat still being found has no id yet, so the pane that opens it takes the message.
+      if (!sameApp || !registered || (registered !== sendRepair && threadId != null)) {
+        throw new Error('Open the current app chat before repairing Preview.');
+      }
+      if (registered !== sendRepair) return registered(viewId, offer);
       const current = latest.current;
-      if (opening || repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
+      if (repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
         throw new Error('Wait for the current chat activity to finish before repairing Preview.');
       }
       if (current.composer.attachments.length || current.composer.folders?.length || current.isUploadingAttachments) {
@@ -128,7 +171,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     };
     repairSender.current = sendRepair;
     return () => { if (repairSender.current === sendRepair) repairSender.current = null; };
-  }, [appId, opening, repairSender, waitForSave]);
+  }, [appId, repairSender, threadId, waitForSave]);
   const { draft } = pane.composer;
   useLayoutEffect(() => {
     if (options.conversationId != null) {
@@ -354,18 +397,21 @@ function useNewestAppChat({ scope, wanted, port, chats }: {
   current.current = chats;
   // Once any chat is open the lookup is over, so deleting the last chat cannot restart it.
   useLayoutEffect(() => { if (chats.activeId !== null) setChecked(scope); }, [chats.activeId, scope]);
+  const [asked, setAsked] = useState<string>();
+  useEffect(() => { if (wanted) setAsked(scope); }, [scope, wanted]);
   useEffect(() => {
-    if (!wanted) return;
+    if (asked !== scope) return;
     let alive = true;
+    const settle = () => { setAsked(undefined); setChecked(scope); };
     newestIdleChat(port).then(id => {
       if (!alive) return;
       // Stay in the opening state until the chosen transcript is the open one.
       if (id && current.current.activeId === null) current.current.select({ id });
-      else setChecked(scope);
-    }, () => { if (alive) setChecked(scope); });
+      else settle();
+    }, () => { if (alive) settle(); });
     return () => { alive = false; };
-  }, [scope, wanted, port]);
-  return wanted && checked !== scope && chats.activeId === null;
+  }, [scope, asked, port]);
+  return (wanted || asked === scope) && checked !== scope && chats.activeId === null;
 }
 
 /** The header and history menu share the same durable creation and restore controller. */

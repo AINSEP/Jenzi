@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { ToolInputError } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { normalizeCredentialToken } from '@jini-ai/platform/secrets/credential-token';
 import { createSourceControlProviderKit } from '@jini-ai/devops/source-control/site/provider-kit';
@@ -39,7 +40,7 @@ export function slot(value: unknown): ProviderId {
   return value;
 }
 
-export function createShippingGitHub(transport?: ShippingTransport) {
+export function createShippingGitHub(transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>) {
   const http = transport?.http ?? createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/Ship',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
       connectTimeoutMs: 10_000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 } });
@@ -116,6 +117,8 @@ export function createShippingGitHub(transport?: ShippingTransport) {
       }
     } catch (error) {
       if (error instanceof ToolInputError) throw error;
+      // Record a fixed message: the thrown error can quote the request or GitHub's response.
+      reporter?.record({ error: new Error('GitHub credential verification failed.'), step: 'Verify GitHub access', operation: 'jenzi.shipping' });
       return refuse('GitHub credential verification could not finish.');
     }
     return { token, repository: destination.owner + '/' + destination.repo, account, providerId, ...(warning ? { warning } : {}) };

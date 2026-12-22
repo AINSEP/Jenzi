@@ -1,5 +1,6 @@
 import manifest from '@jini-ai/agent-plugins/cloudflare/jini-deploy-targets.json' with { type: 'json' };
 import { ToolInputError } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createDeployHostKit } from '@jini-ai/devops/deploy/site/deploy-targets/host-kit';
 import { loadDeployTargetRegistry } from '@jini-ai/devops/deploy/site/deploy-targets/registry';
 import { planStaticPublish } from '@jini-ai/devops/deploy/site/static-publish/adapter';
@@ -92,7 +93,7 @@ export function cloudflareHost(transport: ShippingTransport | undefined, signal:
 }
 
 export async function saveCloudflareCredential(appId: string, input: Record<string, unknown>, signal: AbortSignal,
-  secrets: CloudflareSecrets, transport?: ShippingTransport) {
+  secrets: CloudflareSecrets, transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>) {
   const { accountId, project, revision } = input;
   if (!validAccount(accountId) || !validProject(project) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
     return refusePages('Enter a Cloudflare account ID and a lowercase project name of up to 63 letters, digits or hyphens.');
@@ -104,10 +105,14 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
   catch { return refusePages('Enter a Cloudflare API token.'); }
   const module = (await pagesRegistry(appId)).get(cloudflareTarget)?.module;
   const kit = cloudflareHost(transport, signal);
-  const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => undefined);
+  const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => {
+    // Record a fixed message: the thrown error can quote the request or the vendor's response.
+    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare token verification failed.'), step: 'Verify Cloudflare token', operation: 'jenzi.shipping' });
+    return undefined;
+  });
   if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Secrets.');
   // A user token can verify even when it cannot access this particular account.
-  await projectAction(appId, { accountId, project }, token, signal, transport);
+  await projectAction(appId, { accountId, project }, token, signal, transport, reporter);
   signal.throwIfAborted();
   return secrets.saveCloudflare(appId, stored.id, { accountId, project, revision }, signal);
 }
@@ -115,7 +120,7 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
 /** The shipped preview reads up to 11 pages of 10 projects and refuses incomplete inventory.
  * @complexity At most 110 entries, with an aggregate timeout in addition to each request's deadline. */
 async function projectAction(appId: string, connection: Pick<CloudflareConnection, 'accountId' | 'project'>, token: string,
-  signal: AbortSignal, transport?: ShippingTransport) {
+  signal: AbortSignal, transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>) {
   const { accountId, project } = connection;
   const registry = await pagesRegistry(appId);
   const config = { target: cloudflareTarget, resourceName: project };
@@ -123,7 +128,10 @@ async function projectAction(appId: string, connection: Pick<CloudflareConnectio
   if (!checked.ok) return refusePages('Cloudflare Pages is unavailable.');
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const preview = await checked.target.module.preview?.({ config, credential: { accountId, token },
-    kit: cloudflareHost(transport, bounded), projectName: project }).catch(() => undefined);
+    kit: cloudflareHost(transport, bounded), projectName: project }).catch(() => {
+    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare project inventory failed.'), step: 'Read Cloudflare projects', operation: 'jenzi.shipping' });
+    return undefined;
+  });
   if (!preview || preview.resourceName !== project || preview.targetId !== cloudflareTarget || preview.hostingChanges.length !== 1) {
     return refusePages('Could not verify the Cloudflare project inventory.');
   }
@@ -135,8 +143,8 @@ async function projectAction(appId: string, connection: Pick<CloudflareConnectio
 
 /** A matching name in the selected account never transfers ownership. */
 export async function inspectPages(appId: string, connection: CloudflareConnection, token: string,
-  signal: AbortSignal, transport?: ShippingTransport) {
-  const action = await projectAction(appId, connection, token, signal, transport);
+  signal: AbortSignal, transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>) {
+  const action = await projectAction(appId, connection, token, signal, transport, reporter);
   const remote = transport?.cloudflareFixture?.inspect(connection.accountId, connection.project);
   if (action === 'create' && !remote) return undefined;
   if (action !== 'update' || remote?.appId !== appId || remote.branch !== 'main') {

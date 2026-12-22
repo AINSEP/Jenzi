@@ -23,6 +23,10 @@ export interface IncidentLogMetadata extends ServerLogMetadata {
   readonly jiniVersion?: string;
   readonly appId?: string;
   readonly revision?: string;
+  readonly errorCode?: string;
+  readonly httpStatus?: number;
+  readonly exitCode?: number;
+  readonly signal?: string;
 }
 export type IncidentLogEntry = ServerLogEntry & IncidentLogMetadata;
 

@@ -67,3 +67,6 @@ export type BuiltPreview = { preview: string | null; reservation?: {
   linked: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };
+
+// Vite's default resolve order (it does not export the list), so the export check picks the file the exported app will.
+export const viteImportExtensions: readonly string[] = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];

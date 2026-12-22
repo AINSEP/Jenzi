@@ -1,4 +1,5 @@
 import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
@@ -9,14 +10,17 @@ import { PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/site/provider-plugin
 import { ToolInputError } from '@jini-ai/core';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { PLUGIN_PACKAGE_FILE_LIMITS, PluginPackagePathError, readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
 import { withValidatedZip } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
+// Jini's per-file limit stays; the whole-package limits cover anything that can be installed.
+const viewLimits = { ...PLUGIN_PACKAGE_FILE_LIMITS, maxFiles: installLimits.maxFiles, maxEntries: 5000, maxTotalBytes: installLimits.maxTotalBytes };
 
 const installCodes: Record<string, AgentPluginErrorCode> = {
   MANIFEST_MISSING: 'AGENT_PLUGIN_INVALID_MANIFEST', MANIFEST_INVALID: 'AGENT_PLUGIN_INVALID_MANIFEST',
@@ -44,14 +48,16 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster, reporter }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
   mcpRoster?: PluginMcpRoster;
+  reporter?: Pick<ErrorReporter, 'record'>;
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
 }): Promise<AgentPluginStore & {
   refreshMcp(): Promise<void>;
   isEnabled(pluginId: string): Promise<boolean>;
   readSkill(input: AgentPluginSkillInput): Promise<AgentPluginSkillContent>;
+  readFile(input: AgentPluginFileInput): Promise<AgentPluginFile>;
 }> {
   const layout = createAgentPluginLayout({ root });
   const workspaceRoot = layout.forWorkspace({ workspaceId }).root;
@@ -106,6 +112,18 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     await mcpRoster.refresh();
   }
 
+  /** What list() last failed to read, so one lasting broken file is recorded once. Holds no plugin content. */
+  const unreadable = new Set<string>();
+  function tracked<T>(pluginId: string, what: string, path: string, read: Promise<T>, fallback: T): Promise<T> {
+    const key = [pluginId, path].join('\n');
+    return read.then(value => { unreadable.delete(key); return value; }, () => {
+      if (!unreadable.has(key)) {
+        unreadable.add(key);
+        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.'), step: 'List installed plugins', operation: 'jenzi.plugins' });
+      }
+      return fallback;
+    });
+  }
   const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
   const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
   const setAgentPluginEnabled = createSetAgentPluginEnabled({
@@ -143,19 +161,34 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       }
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
+    async readFile({ id, file, archiveDigest }) {
+      const plugin = (await listInstalled()).find(entry => entry.pluginId === id
+        && (archiveDigest === undefined || entry.archiveDigest === archiveDigest));
+      if (!plugin) throw new ToolInputError({ message: 'Choose a plugin from agent_plugins.list.' });
+      // Jini walks the package without following links, so only a file inside it can match.
+      const listing = await readPluginPackageFiles({ input: { rootDir: plugin.packageRoot, containerDir: dirname(plugin.packageRoot) } },
+        { limits: viewLimits }).catch(error => {
+        // Jini's message names folders on this computer.
+        if (error instanceof PluginPackagePathError) throw new ToolInputError({ message: 'This plugin folder cannot be read.' });
+        throw error;
+      });
+      const found = listing.files.find(entry => entry.relativePath === file);
+      if (!found) throw new ToolInputError({ message: listing.truncated && plugin.files.includes(file)
+        ? 'This plugin is too large to read this file here.' : 'Choose a file listed by agent_plugins.list.' });
+      return found;
+    },
     async list() {
       const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
         lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
       const rows: AgentPluginRow[] = [];
       for (const plugin of plugins) {
-        const manifest = await readManifest(plugin.packageRoot).catch(() => ({}));
+        const manifest = await tracked(plugin.pluginId, 'manifest', 'plugin.json', readManifest(plugin.packageRoot), {});
         const record = activations.plugins[plugin.pluginId];
         const link = readProviderPlugin(manifest);
         const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(() => []);
         const skills = await Promise.all(plugin.skills.map(async ({ name, skillPath }) => {
-          const markdown = readSkillSummary && await lifecycle.readInstalledSkillMarkdown({
-            packageRoot: plugin.packageRoot, skillPath,
-          }).catch(() => undefined);
+          const markdown = readSkillSummary && await tracked(plugin.pluginId, 'skill file', skillPath,
+            lifecycle.readInstalledSkillMarkdown({ packageRoot: plugin.packageRoot, skillPath }), undefined);
           const summary = markdown ? readSkillSummary?.({ markdown, key: 'description' }) : undefined;
           return summary ? { name, summary } : { name };
         }));

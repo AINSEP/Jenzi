@@ -241,9 +241,10 @@ export async function checkCase(context) {
   const { page, call, profile, url, item, scratch, before, turns, snapshots = [], result } = context;
   const apps = await call('apps.list', {});
   const checks = item.checks;
-  if (checks.includes('no-apps')) assert.deepEqual(apps, []);
+  if (item.otherApp) assert.equal(apps.length, 2);
+  else if (checks.includes('no-apps')) assert.deepEqual(apps, []);
   else assert.equal(apps.length, 1, 'Expected exactly one app');
-  const app = apps[0];
+  const app = before ? apps.find(({ id }) => id === before.id) : apps[0];
   if (before) assert.equal(app.id, before.id);
   const id = app?.id;
   const after = id && await call('workspace.read_source', { id });
@@ -253,7 +254,8 @@ export async function checkCase(context) {
   for (const check of checks) {
     switch (check) {
       case 'trace': // Checked for every turn by sendTurn.
-      case 'no-apps': break;
+      case 'no-apps':
+      case 'everyday-work': break;
       case 'pages-scoped-release':
         checkReleaseTurn(context);
         break;

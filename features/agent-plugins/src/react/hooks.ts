@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createAgentPluginsController as createOperatorAgentPluginsController } from '@jini-ai/admin/agent-plugins';
 import { resolveActiveTabId } from '@jini-ai/core/text';
-import type { AgentPluginRow, AgentPluginsClient } from '../types.ts';
+import type { AgentPluginFile, AgentPluginRow, AgentPluginsClient } from '../types.ts';
 
 export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string }
 
@@ -84,10 +84,22 @@ export function useAgentPluginsPanel({ client, requestedTab, onTabChange, onRefr
   const [inspected, setInspected] = useState<AgentPluginRow>();
   const [selectedPath, selectFile] = useState<string>();
   const [folder, setFolder] = useState('');
+  // Only the picked file is read. The key stops a slow earlier read from showing under another name.
+  const [read, setRead] = useState<{ key: string; file?: AgentPluginFile; error?: string }>();
+  const readKey = JSON.stringify([inspected?.pluginId, inspected?.archiveDigest, selectedPath]);
+  useEffect(() => {
+    if (!inspected || !selectedPath) return;
+    let replaced = false;
+    client.readFile(inspected.pluginId, selectedPath, inspected.archiveDigest).then(
+      file => { if (!replaced) setRead({ key: readKey, file }); },
+      error => { if (!replaced) setRead({ key: readKey, error: describe(error) }); });
+    return () => { replaced = true; };
+  }, [client, readKey]);
   const fileInput = useRef<HTMLInputElement>(null);
   const installed = () => { setFolder(''); setTab('installed'); };
   return {
     ...plugins, tab, expanded, inspected, folder, fileInput, setFolder, selectedPath, selectFile,
+    fileRead: read?.key === readKey ? read : undefined,
     inspect(row?: AgentPluginRow) {
       setInspected(row);
       selectFile(row?.files[0]);

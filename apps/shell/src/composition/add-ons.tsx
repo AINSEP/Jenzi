@@ -5,7 +5,7 @@ import { pagePaths } from '../shared/shell-pages';
 import { AgentPluginsPage } from './slices/agent-plugins';
 import { PluginsPanel } from './slices/plugins';
 
-export type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
+export type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
 export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
 
 const Skills = lazy(() => import('./slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
