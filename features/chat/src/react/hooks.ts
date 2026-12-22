@@ -15,6 +15,7 @@ import { appendComposerDiscovery, createAssistantChatsClient, createLastConversa
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
+import { newestIdleChat } from './newest-chat.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
@@ -342,19 +343,6 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
 type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
-
-/** The chat a tab with no remembered one should open. A running reply is left to the tab that
- * holds it, so two tabs never reattach to one run on their own. */
-export async function newestIdleChat(port: {
-  listConversations: () => Promise<{ id: string; updatedAt: number }[]>;
-  loadMessages: (input: { conversationId: string }) => Promise<{ runStatus?: string }[]>;
-}): Promise<string | null> {
-  const newest = (await port.listConversations()).reduce<{ id: string; updatedAt: number } | undefined>(
-    (best, chat) => !best || chat.updatedAt > best.updatedAt ? chat : best, undefined);
-  if (!newest) return null;
-  const messages = await port.loadMessages({ conversationId: newest.id });
-  return messages.some(({ runStatus }) => runStatus === 'queued' || runStatus === 'running') ? null : newest.id;
-}
 
 /** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
  * Returns true while the lookup is still pending. */
