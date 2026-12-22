@@ -87,25 +87,41 @@ async function checkpointTurn(context, turn, snapshots) {
   await verifyHistory(context, snapshots);
 }
 
+async function prepareCase(context) {
+  const { item } = context;
+  if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
+  const before = await prepare(context, item.seed);
+  const everyday = item.checks.includes('everyday-work');
+  if (everyday) await prepareEveryday(context, before);
+  return { before, everyday };
+}
+
+async function runPrompt(context, { before, everyday, turns, ...options }) {
+  const { turn } = options;
+  if (everyday) await beforeEverydayTurn(context, turn);
+  const afterSend = everyday && turn.review ? () => answerFileReview(context, before, turn.review) : undefined;
+  const finished = await exerciseTurn(context, { ...options, afterSend });
+  if (everyday) finished.prompt = turn.say;
+  turns.push(finished);
+  if (everyday) await checkEverydayTurn(context, before, finished, turns, turn);
+  return finished;
+}
+
 export async function exercise(context) {
   const { item, engine, agents, result } = context;
   const selections = planSelections({ engine, agents, item, requestedModel: context.requestedModel });
-  if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
-  let before = await prepare(context, item.seed);
-  const everyday = item.checks.includes('everyday-work');
-  if (everyday) await prepareEveryday(context, before);
+  const prepared = await prepareCase(context);
+  const { everyday } = prepared;
+  let { before } = prepared;
   const turns = [];
   const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
   const delayed = item.checks.includes('repair-picker-committed');
   const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
   for (const [index, turn] of prompts.entries()) {
-    if (everyday) await beforeEverydayTurn(context, turn);
-    const afterSend = everyday && turn.review ? () => answerFileReview(context, before, turn.review) : undefined;
-    const finished = await exerciseTurn(context, { turn, selection: selections[index], delayed, guidance, index, snapshots, afterSend });
-    if (everyday) finished.prompt = turn.say;
-    turns.push(finished);
-    if (everyday) await checkEverydayTurn(context, before, finished, turns, turn);
+    const finished = await runPrompt(context, {
+      before, everyday, turns, turn, selection: selections[index], delayed, guidance, index, snapshots,
+    });
     if (engine === 'opencode') await recordModelReceipt(context, finished);
     if (item.checks.includes('added-phone') && index === 0) before = await captureOriginalWeb(context, finished);
     if (item.checks.includes('created-filled-landed')) await checkpointTurn(context, finished, snapshots);
