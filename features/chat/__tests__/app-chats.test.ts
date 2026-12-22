@@ -18,3 +18,8 @@ test('chats of an app that no longer exists are not listed', () => {
   const { conversations } = mergeAppChats({ own, names, recent: [{ id: 'c2', appId: 'gone', title: 'x', updatedAt: 9, running: false }] });
   expect(conversations.map(chat => chat.id)).toEqual(['dash-1']);
 });
+
+test('every app chat stays reachable from the Dashboard list', () => {
+  const recent = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, appId: 'app-a', title: `Chat ${i}`, updatedAt: 10 + i, running: false }));
+  expect(mergeAppChats({ own, names, recent }).conversations).toHaveLength(own.length + recent.length);
+});

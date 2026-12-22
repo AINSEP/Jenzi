@@ -360,7 +360,6 @@ export function mergeAppChats({ own, recent, names }: {
   const shown: DockChat[] = [];
   for (const chat of recent) {
     if (chat.appId === null || !names.has(chat.appId) || own.some(({ id }) => id === chat.id)) continue;
-    if (shown.length >= 8) break;
     foreign.set(chat.id, chat.appId);
     shown.push({ id: chat.id, title: `${names.get(chat.appId)} · ${chat.title ?? 'New chat'}${chat.running ? ' (running)' : ''}`,
       titleSource: 'fallback', messageCount: 1, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
@@ -424,7 +423,7 @@ function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const load = () => { invoke('chat.recent', { limit: 20 }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
+    const load = () => { invoke('chat.recent', { limit: Number.MAX_SAFE_INTEGER }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
     load();
     const timer = setInterval(load, 8000);
     return () => { alive = false; clearInterval(timer); };
