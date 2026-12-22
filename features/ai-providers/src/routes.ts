@@ -31,10 +31,12 @@ const googleCatalogFetch: typeof fetch = (input, init) => {
   return fetch(url, { ...init, headers, redirect: 'error' });
 };
 
-export function providerRoutes({ credentials, operator, host }: {
+export function providerRoutes({ credentials, operator, host, providerFetch }: {
   credentials: ExecutionCredentials;
   operator: Principal;
   host: Parameters<typeof hostedJsonRoute>[0]['host'];
+  /** Fixtures only. Unset, Jini connects to the address it checked instead of using global fetch. */
+  providerFetch?: typeof fetch;
 }) {
   function mount<I, O, D, C extends { id: string }>(path: string, spec: JsonRouteSpec<I, O, D, C>, deps: NoInfer<D>) {
     return hostedJsonRoute({ host, deps, spec: { ...spec, path: providerRoutesPrefix + path, requireSameOrigin: true,
@@ -93,11 +95,11 @@ export function providerRoutes({ credentials, operator, host }: {
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
       listModels: (request, options) => listProviderModels(request, { ...options, signal,
-        ...(request.protocol === 'google' ? { fetchFn: googleCatalogFetch } : {}) }),
+        fetchFn: request.protocol === 'google' ? googleCatalogFetch : providerFetch }),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,
-      testConnection: (request, options) => testProviderConnection(request, { ...options, signal }),
+      testConnection: (request, options) => testProviderConnection(request, { ...options, signal, fetchFn: providerFetch }),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, testConnection: testProviderConnection }),
   ];
 }

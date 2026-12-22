@@ -11,10 +11,10 @@ export function providerRequestKind(url: string | undefined) {
   return url === settingsPath ? 'execution' : url?.startsWith(providerRoutesPrefix) ? 'provider' : undefined;
 }
 
-export function mountProviderRoutes({ execution, operator, host, reporter }: {
-  execution: ExecutionSettings; operator: Principal; host: DaemonRouteHost; reporter: ErrorReporter;
+export function mountProviderRoutes({ execution, operator, host, reporter, providerFetch }: {
+  execution: ExecutionSettings; operator: Principal; host: DaemonRouteHost; reporter: ErrorReporter; providerFetch?: typeof fetch;
 }) {
   const dispatcher = createNodeDispatcher({}, { reporter });
-  for (const route of providerRoutes({ credentials: execution.credentials, operator, host })) dispatcher.server.route(route);
+  for (const route of providerRoutes({ credentials: execution.credentials, operator, host, providerFetch })) dispatcher.server.route(route);
   return dispatcher;
 }

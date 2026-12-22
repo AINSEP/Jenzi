@@ -36,7 +36,7 @@ export async function startupPhase(phase, work) {
 /** @param {{ scopedWorkspace?: boolean, defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
- * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, providerFetch?: typeof fetch, externalMcpTestOrigin?: string,
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
  * renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer,
  * speechPort?: import('@jini-ai/voice/desktop').TranscriptionPort,
