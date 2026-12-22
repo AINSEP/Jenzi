@@ -25,7 +25,9 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs",
+              "apps.open"
             ],
             "reply": "^yes\\.?$"
           }
@@ -77,7 +79,9 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs",
+              "apps.open"
             ],
             "reply": "^yes\\.?$"
           }
@@ -121,9 +125,10 @@
               "web/src/draft-a.css": "/* Spring hours */\n",
               "web/src/draft-b.css": "/* Summer hours */\n"
             },
-            "reply": "^2\\.?$",
+            "reply": "^(2|two)\\.?$",
             "tools": [
-              "workspace.read"
+              "workspace.read",
+              "apps.inspect"
             ]
           }
         }
@@ -135,7 +140,8 @@
       ],
       "tools": [
         [
-          "workspace.read"
+          "workspace.read",
+          "apps.inspect"
         ]
       ]
     },
@@ -167,9 +173,10 @@
               "web/src/draft-a.css": null,
               "web/src/draft-b.css": null
             },
-            "reply": "^0\\.?$",
+            "reply": "^(0|zero)\\.?$",
             "tools": [
-              "workspace.read"
+              "workspace.read",
+              "apps.inspect"
             ]
           }
         }
@@ -180,7 +187,8 @@
       ],
       "tools": [
         [
-          "workspace.read"
+          "workspace.read",
+          "apps.inspect"
         ],
         [
           "workspace.delete_files"
@@ -269,7 +277,9 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs",
+              "apps.open"
             ],
             "reply": "^yes\\.?$"
           }
@@ -358,7 +368,8 @@
           "say": "Leave it there and tell me what I need before I can run tests.",
           "expect": {
             "restore": true,
-            "reply": "\\b(add|write|create|need|save|set up)\\b[\\s\\S]*\\btests?\\b"
+            "reply": "\\b(add|write|create|save|set up|need|needs|require|requires)\\b[^.!?\\n]{0,60}\\btests?\\b|\\btests?\\b[^.!?\\n]{0,40}\\b(added|written|created|saved)\\b",
+            "rejectReply": "\\b(no need|(don.t|do not|doesn.t|does not) (need|have)( to)?)\\b[^.!?;,\\n]{0,25}\\btests?\\b|\\bnothing\\b(?! else| more)[^.!?\\n]{0,30}\\b(needed|required)\\b|\\b(don.t|do not) need (to do )?anything\\b(?! else| but| except)|\\btests? (are|is) already (there|ready|set up)\\b|\\balready (has|includes) (a |some |saved )?tests?\\b"
           }
         }
       ],
@@ -500,7 +511,7 @@
           "say": "This stock counter starts at zero, but after I press Add one twice it shows four. Can you confirm what is happening before you change it? Reply with just the number that one press adds right now.",
           "expect": {
             "total": 4,
-            "reply": "^2\\.?$"
+            "reply": "^(2|two)\\.?$"
           }
         },
         {

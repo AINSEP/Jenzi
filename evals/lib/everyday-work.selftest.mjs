@@ -1,14 +1,15 @@
 // jini-first: glue — exercise everyday eval outcomes through the existing scripted Codex fixture.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { actionFixture } from '../../apps/shell/e2e/action-fixture.mjs';
 import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
 import { pick, sendTurn } from './chat-check.mjs';
 import { prepare } from './checks.mjs';
-import { answerFileReview, beforeEverydayTurn, checkEverydayTurn, prepareEveryday } from './everyday-work.mjs';
+import { answerFileReview, beforeEverydayTurn, checkEverydayTurn, checkReply, checkTurnTools,
+  prepareEveryday } from './everyday-work.mjs';
 import { openTrace } from './trace.mjs';
 
 const path = 'web/src/main.jsx';
@@ -22,6 +23,35 @@ const write = files => ({ toolId: 'workspace.write_files', input: { files } });
 const model = 'gpt-6.1-sol';
 const models = [{ id: 'gpt-6.2-sol', label: 'First' }, { id: model, label: 'Scripted' }];
 const selection = { engine: 'codex', model, models };
+
+test('the suite\'s reply and tool checks accept right answers and reject wrong ones', async () => {
+  const suite = JSON.parse(await readFile(new URL('../suites/everyday-work.json', import.meta.url), 'utf8'));
+  const expected = (id, turn) => suite.cases.find(item => item.id === id).turns[turn].expect;
+  const replies = (id, turn, right, wrong) => {
+    for (const text of right) assert.doesNotThrow(() => checkReply(text, expected(id, turn)), text);
+    for (const text of wrong) assert.throws(() => checkReply(text, expected(id, turn)), text);
+  };
+  replies('delete-batch-deny', 1, ['2', 'Two.'], ['0', 'one', 'two files are gone']);
+  replies('delete-batch-approve', 1, ['0', 'Zero.'], ['2', 'two']);
+  replies('fix-counter-logic', 0, ['2', 'two'], ['1', 'four']);
+  replies('no-tests-yet', 1, [
+    'Add a test file first.', 'You need saved tests before they can run.', 'A test has to be written first.',
+    'You don’t need to install anything, just add a test.', 'Add a test first; nothing else is required.',
+  ], [
+    'Run them whenever you like. I need nothing else.', 'You don’t need anything, tests are ready.',
+    'You don’t need to write any tests.',
+    'There is no need to add tests.', 'Nothing is needed, so add more tests only if you want.',
+    'The app already has tests, so you only need to run the tests.', 'Add a new page. Then we can talk about testing.',
+  ]);
+
+  const used = names => ({ runs: [{ tools: names.map(name => ({ name, is_error: false })) }] });
+  const tools = (id, turn, right) => {
+    for (const name of right) assert.doesNotThrow(() => checkTurnTools(expected(id, turn), used([name])), name);
+    assert.throws(() => checkTurnTools(expected(id, turn), used(['workspace.write_files'])), /Expected assistant tool/);
+  };
+  tools('add-two-files', 1, ['workspace.preview_status', 'workspace.web_logs', 'apps.open']);
+  tools('delete-batch-deny', 1, ['workspace.read', 'apps.inspect']);
+});
 
 test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 360_000 }, async t => {
   useFixturePorts(t, '5850-5859');
@@ -136,6 +166,9 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await assert.rejects(check({ expect: { recall: { fact: 'Maple Workshop', other: 'Cedar Workshop' } } }, {
     ...recalled, input: { ...recalled.input, prompt: recalled.input.prompt + ' Cedar Workshop' },
   }), /leaked into/);
+  await assert.rejects(check({ expect: { recall: { fact: 'Maple Workshop', other: 'Cedar Workshop' } } }, {
+    ...recalled, input: { ...recalled.input, prompt: recalled.input.prompt.replaceAll('Maple Workshop', '') },
+  }), /missing from this chat/);
   await assert.rejects(check({ expect: { reply: '^Cedar Workshop$' } }, recalled), /did not match/);
   await assert.rejects(check({ expect: { reply: 'Maple', rejectReply: 'Maple Workshop' } }, recalled), /not match/);
   await assert.rejects(check({ expect: { history: 'separate', separatePattern: [0, 1, 1, 0] } }), /Unexpected routing/);
@@ -188,6 +221,9 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   const commentOnly = await send([write({ [path]: form + '// harmless comment\n' })],
     { expect: { edited: 'previous', capture: true, captureAppearance: true } });
   await assert.rejects(check({ expect: { changedAppearance: true } }, commentOnly), /Expected a visible change/);
+  await assert.rejects(check({ expect: { add: true, changedAppearance: true } }, commentOnly), /Expected a visible change/);
   const polished = form.replace('<h1>', '<h1 style={{color: "darkgreen", fontSize: 48}}>');
-  await send([write({ [path]: polished })], { expect: { changedAppearance: true, add: true } });
+  await send([write({ [path]: polished })], { expect: { changedAppearance: true, add: true, captureAppearance: true } });
+  const listOnly = polished.replace('<li key={name}>', '<li key={name} style={{border: "2px solid darkgreen"}}>');
+  await send([write({ [path]: listOnly })], { expect: { changedAppearance: true, add: true } });
 });

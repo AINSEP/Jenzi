@@ -197,24 +197,29 @@ async function checkGuestForm(page, frame, after) {
   await reloaded.getByText('Rowan Birch', { exact: true }).waitFor();
 }
 
-async function renderedAppearance(frame) {
+/** The distinct looks on screen, so restyling any element counts and a longer list alone does not. */
+async function renderedAppearance(page, frame) {
   await frame.getByRole('heading', { level: 1 }).waitFor();
+  // A hover or focus style left over from a check is not a change the assistant made.
+  await page.mouse.move(0, 0);
   return frame.locator('body').evaluate(body => {
-    const selectors = [null, '#root', 'h1', 'input:not([type=hidden])', 'button'];
+    body.ownerDocument.activeElement?.blur();
     const properties = ['color', 'background-color', 'background-image', 'font-family', 'font-size',
-      'font-weight', 'text-align', 'border-radius', 'border-color', 'box-shadow', 'padding', 'margin', 'gap'];
-    return selectors.map(selector => {
-      const node = selector ? body.querySelector(selector) : body;
-      if (!node) return null;
-      const style = getComputedStyle(node);
-      return properties.map(property => style.getPropertyValue(property));
-    });
+      'font-weight', 'text-align', 'border-radius', 'border-color', 'border-style', 'border-width', 'box-shadow',
+      'padding', 'margin', 'gap', 'display', 'flex-direction', 'list-style-type', 'text-decoration-line'];
+    const looks = [body, ...body.querySelectorAll('*')]
+      .filter(node => !node.matches('script, style') && node.getClientRects().length)
+      .map(node => {
+        const style = getComputedStyle(node);
+        return [node.tagName, ...properties.map(property => style.getPropertyValue(property))].join('|');
+      });
+    return [...new Set(looks)].sort();
   });
 }
 
-async function checkAppearance(frame, expect, completed, turns) {
+async function checkAppearance(page, frame, expect, completed, turns) {
   if (!expect.captureAppearance && !expect.changedAppearance) return;
-  const appearance = await renderedAppearance(frame);
+  const appearance = await renderedAppearance(page, frame);
   if (expect.captureAppearance) completed.appearance = appearance;
   if (expect.changedAppearance) {
     const baseline = turns.at(-2).appearance;
@@ -231,11 +236,12 @@ async function checkPreview(context, expect, id, after, completed, turns) {
   const previewId = id ?? (await call('apps.list', {}))[0].id;
   const frame = await preview(context, previewId);
   if (expect.heading) await frame.getByRole('heading', { name: expect.heading, exact: true }).waitFor();
-  await checkAppearance(frame, expect, completed, turns);
   if (expect.navigation) await checkNavigation(frame);
   if (expect.add) await addItem(frame);
   if (expect.form) await checkGuestForm(page, frame, after);
   if (expect.persistedGuest) await frame.getByText('Rowan Birch', { exact: true }).waitFor();
+  // Measured after items are added, so list and card styles are on screen to compare.
+  await checkAppearance(page, frame, expect, completed, turns);
   if (expect.total !== undefined) {
     await frame.getByRole('button', { name: 'Add one', exact: true }).click();
     await frame.getByRole('button', { name: 'Add one', exact: true }).click();
@@ -277,13 +283,13 @@ async function checkSavedReplies({ page, call }, expect, id, completed, turns) {
   }
 }
 
-function checkReply(content, expect) {
+export function checkReply(content, expect) {
   if (!expect.reply) return;
   assert.match(content.trim(), new RegExp(expect.reply, 'i'));
   if (expect.rejectReply) assert.doesNotMatch(content, new RegExp(expect.rejectReply, 'i'));
 }
 
-function checkTurnTools(expect, completed) {
+export function checkTurnTools(expect, completed) {
   if (!expect.tools) return;
   const calls = completed.runs.flatMap(run => run.tools);
   assert.ok(calls.some(call => !call.is_error && expect.tools.includes(call.name)),
