@@ -121,8 +121,12 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       // The host and lock checks still apply. A signed-in frame can also load
       // its declared modules with a short-lived, per-surface mount.
       const opaqueAsset = request.method === 'GET' && path.startsWith('/api/plugin-assets/') && headers.origin === 'null';
+      // Clicking a link to Jenzi on another site opens the page in its own tab. It carries no data back to that
+      // site, so let the page load. Frames, subresources and every API call from another site stay refused.
+      const openedFromLink = !upgrade && request.method === 'GET' && !path.startsWith('/api/') && headers.origin === undefined &&
+        headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document';
       if (headers.host !== host || (!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
-          (!opaqueAsset && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
+          (!opaqueAsset && !openedFromLink && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];
       const browser = cookies.some(part => matches(part, cookieName + '=' + cookie));
