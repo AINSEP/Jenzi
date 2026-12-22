@@ -57,7 +57,7 @@ const writeFilesInput = { description: filesInput.description, anyOf: [
   filesInput, { type: 'object', minProperties: 1, maxProperties: maxAgentBatchFiles, additionalProperties: { type: 'string' } },
 ] } as const;
 const writeFilesExample = { files: [{
-  path: 'core/title.ts',
+  path: 'core/app-title/title.ts',
   content: 'export const title = "My app";',
 }] };
 // Raising storage capacity must not enlarge a single deletion approval.
