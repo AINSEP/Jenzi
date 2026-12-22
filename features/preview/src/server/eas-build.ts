@@ -99,7 +99,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   }
 
   /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
-  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
+  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
     platform?: unknown; profile?: unknown };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
@@ -117,7 +117,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     });
   }
 
-  async function submit({ id, files, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
     const target = buildTarget(wanted);
     if (!target) throw new EasBuildInputError(buildTargetChoices);
     const { platform, profile } = target;
@@ -142,8 +142,8 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     }
     const stage = await mkdtemp(join(tmpdir(), 'jenzi-eas-'));
     try {
-      for (const [path, content] of Object.entries(files)) {
-        if (path.startsWith('/') || path.split('/').includes('..')) continue;
+      for (const [path, content] of Object.entries({ ...files, ...assetBytes })) {
+        if (path.includes('\\') || /^[A-Za-z]:/.test(path) || path.startsWith('/') || path.split('/').includes('..')) continue;
         await mkdir(dirname(join(stage, path)), { recursive: true });
         await writeFile(join(stage, path), content);
       }

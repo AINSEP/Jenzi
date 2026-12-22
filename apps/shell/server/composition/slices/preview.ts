@@ -86,9 +86,9 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   return {
     ...cache,
     sharedPackages: expo.sharedPackages,
-    publicAssets: (id, files) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))),
-    staticWeb: (id, files) =>
-      renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),
+    publicAssets: (id, files, bytes) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), bytes),
+    staticWeb: (id, files, bytes) =>
+      renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true, bytes),
     async reconcile(isLinkedApp, isLiveReact) {
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
       for (const [id, seed] of await expo.restoreReact(isLiveReact).catch(() => [])) cache.seedReact(id, seed);

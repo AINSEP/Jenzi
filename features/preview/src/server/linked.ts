@@ -501,7 +501,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
+    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/') && !Object.hasOwn(deps.assetBytes ?? {}, path)).sort();
     // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
     const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins, ...(assetEntries.length ? [deps.assetRevision ?? randomUUID()] : [])])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
@@ -536,7 +536,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, bytes, { signal });
       }
-      if (assetEntries.length) await symlink(join(stage, 'public', 'assets'), join(stage, 'assets'), 'dir');
+      const assetRoots = new Set(assetEntries.map(([path]) => /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/.exec(path)?.[0]));
+      for (const root of assetRoots) {
+        if (!root) continue;
+        const dest = join(stage, root);
+        await mkdir(dirname(dest), { recursive: true });
+        await symlink(join(stage, 'public', root), dest, 'dir');
+      }
       // Overlay only validated direct pins under web/ and core/. Never write into the
       // starter or the shared shell node_modules. Both roots must see the same packages.
       const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));

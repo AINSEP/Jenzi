@@ -57,9 +57,17 @@ export function isEditableSourcePath(path: string) {
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
+export function isAssetLocation(path: string) {
+  return /^(?:(?:apps\/)?(?:web|mobile)\/)?assets\//.test(path);
+}
+
 export function isBinaryAssetPath(path: string) {
-  return path.length <= maxSourcePathLength && /^assets\/(?:[\w@-]+\/)*[\w@-]+(?:\.[\w@-]+)*$/.test(path)
-    && !path.split('/').some(segment => /^(?:node_modules|app_modules|dist|build|out|coverage|con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
+  return isAssetLocation(path)
+    && path.split('/').every(segment => segment && !segment.startsWith('.') &&
+      !/[. ]$/.test(segment) &&
+      !/^(?:node_modules|app_modules|dist|build|out|coverage)$/i.test(segment) &&
+      !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment))
+    && !/[<>:"|?*\\\u0000-\u001f\u007f]/.test(path);
 }
 
 export type WorkspaceSource = {

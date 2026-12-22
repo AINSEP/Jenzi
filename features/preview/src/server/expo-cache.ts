@@ -43,12 +43,13 @@ export async function dependenciesInstalled(nodeModules: string, names: readonly
 }
 
 /** Count generated preview files without following links. */
-export async function exportBytes(root: string, includeAssets = false): Promise<number> {
+export async function exportBytes(root: string, relative = ''): Promise<number> {
   let bytes = 0;
   for (const entry of await readdir(root, { withFileTypes: true })) {
-    if (!includeAssets && entry.name === 'assets' && entry.isDirectory()) continue;
+    const child = relative + entry.name;
+    if (entry.isDirectory() && /^(?:(?:apps\/)?(?:web|mobile)\/)?assets$/.test(child)) continue;
     const path = join(root, entry.name);
-    if (entry.isDirectory()) bytes += await exportBytes(path, true);
+    if (entry.isDirectory()) bytes += await exportBytes(path, child + '/');
     else if (entry.isFile()) bytes += (await stat(path)).size;
   }
   return bytes;

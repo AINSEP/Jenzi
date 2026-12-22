@@ -20,17 +20,26 @@ function checkedFiles(source: Record<string, string>, assets: AssetBytes = {}, m
   const aliases = new Map<string, string>();
   const files = new Set<string>();
   try {
-    return [...Object.keys(source), ...Object.keys(assets)].sort().flatMap(path => {
+    return [...new Set([...Object.keys(source), ...Object.keys(assets)])].sort().flatMap(path => {
       if (path.split('/').some(part => part.startsWith('.')) ||
-          filePolicy.secretSharePath({ path }) || filePolicy.excludedSharePath({ path })) return [];
-      filePolicy.claimSharePath({ path, directory: false, aliases, files });
+          filePolicy.secretSharePath({ path }) || filePolicy.excludedSharePath({ path })) {
+        if (Object.hasOwn(assets, path)) throw new ToolInputError({ message: `Cannot export ${path}: excluded by the export file or credential policy.` });
+        return [];
+      }
       const bytes = assets[path] ?? Buffer.from(source[path]!);
-      const credentialWarnings: { path: string; kind: string }[] = [];
-      filePolicy.requireShareSecretFree({ path, bytes }, { credentialWarnings });
-      if (credentialWarnings.length) throw new Error('Credential material in export.');
+      try {
+        filePolicy.claimSharePath({ path, directory: false, aliases, files });
+        const credentialWarnings: { path: string; kind: string }[] = [];
+        filePolicy.requireShareSecretFree({ path, bytes }, { credentialWarnings });
+        if (credentialWarnings.length) throw new Error('Credential material in export.');
+      } catch (error) {
+        if (Object.hasOwn(assets, path)) throw new ToolInputError({ message: `Cannot export ${path}: ${(error as Error).message}` });
+        throw error;
+      }
       return [{ path, bytes, sha256: metadata[path]?.sha256 }];
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ToolInputError) throw error;
     throw new ToolInputError({ message: 'Shipping blocked by the export file or credential policy.' });
   }
 }

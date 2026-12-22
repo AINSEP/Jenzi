@@ -69,7 +69,9 @@ test('a Both source ZIP preserves the saved JPEG', { timeout: 120_000 }, async t
   const { id } = await fx.call('apps.create', { name: 'Both with source assets', platform: 'linked' });
   const bytes = await readFile(assetFixture);
   const { revision } = await fx.call('workspace.read_source', { id });
-  await fx.call('workspace.write_files', { id, revision, assets: { [assetPath]: bytes.toString('base64') } });
+  const logo = 'web/assets/café logo.svg';
+  const svg = Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>');
+  await fx.call('workspace.write_files', { id, revision, assets: { [assetPath]: bytes.toString('base64'), [logo]: svg.toString('base64') } });
   const output = await fx.call('shipping.download', { id, webOnly: false });
   const tab = await fx.page('/workspace?app=' + id);
   const url = new URL(output.url, fx.url).href;
@@ -81,6 +83,10 @@ test('a Both source ZIP preserves the saved JPEG', { timeout: 120_000 }, async t
   const { execFileSync } = await import('node:child_process');
   const saved = execFileSync('/usr/bin/unzip', ['-p', path, assetPath]);
   assert.equal(createHash('sha256').update(saved).digest('hex'), createHash('sha256').update(bytes).digest('hex'));
+  // Read the UTF-8 member name from the ZIP flag, independently of Info-ZIP's locale conversion.
+  const savedSvg = execFileSync('python3', ['-c',
+    'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))', path, logo]);
+  assert.deepEqual(savedSvg, svg);
 });
 
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {

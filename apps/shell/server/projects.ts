@@ -1,4 +1,4 @@
-import { isUtf8 } from 'node:buffer';
+import { sourceChecksum } from '@jini-ai/db/migrate';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
@@ -8,7 +8,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -57,6 +57,7 @@ function checkProposedTree(files: Files, platform: AppPlatform) {
   if (paths.length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
   let total = 0;
   for (const path of paths) {
+    if (isBinaryAssetPath(path)) continue;
     const limit = platform === 'linked' ? sourceByteLimit(path) : maxSourceBytes;
     const bytes = Buffer.byteLength(files[path]!);
     if (bytes > limit) throw new ToolInputError({ message: `${path} can contain up to ${limit} bytes.` });
@@ -86,8 +87,8 @@ export type WorkspacePreviewHost = {
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
   sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
-  publicAssets: (id: string, files: Files) => Promise<{ script: string; style: string } | null>;
-  staticWeb: (id: string, files: Files) => Promise<string | null>;
+  publicAssets: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<{ script: string; style: string } | null>;
+  staticWeb: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
   linkedMarker: (artifact: PreviewArtifact) => ActiveLinkedExport | undefined;
   clearReactRestore: (id: string) => void;
@@ -112,11 +113,18 @@ export type WorkspacePreviewPort = {
   /** Without the app's files, a path in either Both layout counts. */
   isLinkedSourcePath: (path: string, appFiles?: Files) => boolean;
 };
-function savedAssets(binaries: readonly { path: string; sha256: string; size: number }[]) {
-  return Object.fromEntries(binaries.map(({ path, sha256, size }) => {
-    if (!isBinaryAssetPath(path)) throw new Error('Workspace source is not valid UTF-8: ' + path);
-    return [path, { sha256, size }];
-  }));
+function savedAssets({ parts, binaries }: Awaited<ReturnType<FileTreeProject['readRevision']>>) {
+  const assets = Object.fromEntries(Object.entries(parts).filter(([path]) => isAssetLocation(path))
+    .map(([path, text]) => {
+      if (!isBinaryAssetPath(path)) throw new ToolInputError({ message: `Cannot carry ${path}: excluded by the workspace asset path policy.` });
+      return [path, { sha256: sourceChecksum({ text }), size: Buffer.byteLength(text) }];
+    }));
+  for (const { path, sha256, size } of binaries) {
+    if (!isAssetLocation(path)) throw new Error('Workspace source is not valid UTF-8: ' + path);
+    if (!isBinaryAssetPath(path)) throw new ToolInputError({ message: `Cannot carry ${path}: excluded by the workspace asset path policy.` });
+    assets[path] = { sha256, size };
+  }
+  return assets;
 }
 
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -197,7 +205,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       // An extracted app has no public metadata until its first React revision has built and committed.
       const platform = stagingRoot ? 'react' : (await summary(id)).platform;
       const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
-        policy: { allows: ({ relativePath }) => isBinaryAssetPath(relativePath) || sourcePolicy({ relativePath, platform }) },
+        policy: { allows: ({ relativePath }) => (isAssetLocation(relativePath) &&
+          !relativePath.split('/').some(segment => segment.startsWith('.') || /^app_modules$/i.test(segment))) ||
+          sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
         maxFiles: maxProjectFiles, maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
       try { return await use(project); } finally { await project.close(); }
@@ -205,15 +215,26 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   }
 
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
-  async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal) {
+  async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal, assets: Record<string, Uint8Array> = {}) {
     const files = prepareStarter(source);
     checkProposedTree(files, 'react');
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
-      await preview.build(id, 'react', files, signal);
+      if (Object.keys(assets).length) {
+        const saved = await project.readRevision({ revisionId: expectedRevision.revisionId });
+        const occupied = new Set([...Object.keys(files), ...Object.keys(saved.parts), ...saved.binaries.map(({ path }) => path)]
+          .map(path => path.normalize('NFC').toLowerCase()));
+        for (const path of Object.keys(assets)) {
+          const key = path.normalize('NFC').toLowerCase();
+          if (occupied.has(key)) throw new ToolInputError({ message: `Asset path collides in the new app: ${path}` });
+          occupied.add(key);
+        }
+      }
+      await preview.build(id, 'react', files, signal, assets);
       signal.throwIfAborted();
       const changes: FileChange[] = Object.entries(files).map(([relativePath, content]) => ({ op: 'create', relativePath, content }));
+      for (const [path, bytes] of Object.entries(assets)) changes.push({ kind: 'create', path, bytes });
       const result = await project.applyTurn({ expectedRevision, changes }, { signal });
       if (result.status === 'rejected') throw new ToolInputError({ message: result.diagnostics.map(item => item.message).join('\n') });
     }, stagingRoot);
@@ -288,20 +309,23 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       try {
         const snapshot = await withProject(id, async (project) => {
           const revision = await project.getRevision();
-          const { parts, binaries } = await project.readRevision({ revisionId: revision.revisionId });
+          const saved = await project.readRevision({ revisionId: revision.revisionId });
+          const { parts } = saved;
           const { platform } = await summary(id);
           const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
-          if (Object.entries(files).some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
-              || Object.values(files).reduce((total, text) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
+          const sourceParts = Object.entries(files).filter(([path]) => !isBinaryAssetPath(path));
+          if (sourceParts.some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
+              || sourceParts.reduce((total, [, text]) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
             throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
           }
-          const assets = savedAssets(binaries);
+          const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
           return { files, assets, assetBytes, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
+        if (error instanceof ProjectError && error.code === 'INVALID_PATH') throw new ToolInputError({ message: error.message });
         if (error instanceof ProjectError && error.code === 'SNAPSHOT_EXPIRED' && publishing) {
           throw new ToolInputError({ message: 'The saved source or dependency pins changed. Plan again.' });
         }
@@ -404,7 +428,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
       }
       return { files: web, revision: revision.revisionId, ...binary, ...(publish === 'assets'
-        ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
+        ? { assets: await preview.publicAssets(id, web, assetBytes) } : publish === true && { html: await preview.staticWeb(id, web, assetBytes) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
@@ -464,7 +488,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
             const relativePath = name?.split(sep).join('/');
             if (relativePath && !isBinaryAssetPath(relativePath) && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
-              /^(?:src|web|mobile|core|apps|packages|assets)(?:\/[\w-]+)*$/.test(relativePath))) return;
+              (isAssetLocation(relativePath + '/') || /^(?:src|web|mobile|core|apps|packages)(?:\/[\w-]+)*$/.test(relativePath)))) return;
             dirty = true;
             schedule();
           });
@@ -507,9 +531,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
           throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
         }
-        const { parts, binaries } = await project.readRevision({ revisionId: currentRevision.revisionId });
+        const saved = await project.readRevision({ revisionId: currentRevision.revisionId });
+        const { parts } = saved;
         const previous = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path })));
-        const previousAssets = savedAssets(binaries);
+        const previousAssets = savedAssets(saved);
         if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'Open an existing source file to save it.' });
         }
@@ -539,20 +564,18 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           || deletePaths.some(path => !Object.hasOwn(previousAssets, path) && (face ? !sourcePolicy({ relativePath: path, platform }) : !editable(path)))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
         }
-        if (Object.values(assetPatch).some(isUtf8)) {
-          throw new ToolInputError({ message: 'Jini treats UTF-8 data as text. This asset needs a file type Jini recognizes as binary.' });
-        }
         if (deletePaths.some(path => !Object.hasOwn(previous, path) && !Object.hasOwn(previousAssets, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
         // Only the reviewed owner action can synthesize non-editable tooling changes.
         if (addChecks) patch = codeCheckPatch(previous);
         // Native editors can skip scaffold files. Only fill gaps during ordinary saves.
-        const scaffold = addChecks || face || restoring || platform === 'linked' ? {}
+        const assetOnly = !hasFiles && !Object.keys(patch).length && Object.keys(assetPatch).length > 0;
+        const scaffold = addChecks || face || restoring || assetOnly || platform === 'linked' ? {}
           : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous)
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
         // Keep empty planning workspaces empty until the first actual starter save.
-        const firstSave = !hasFiles && !face && !restoring;
+        const firstSave = !hasFiles && !face && !restoring && !assetOnly;
         const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
           .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
@@ -585,11 +608,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
         // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
-        const assetsChanged = Object.keys(assetPatch).length > 0 || deletePaths.some(path => Object.hasOwn(previousAssets, path));
+        const textAssetChanges = Object.fromEntries(changes.filter(({ path }) => isBinaryAssetPath(path))
+          .map(({ path, after }) => [path, Buffer.from(after)]));
+        const candidateAssets = { ...textAssetChanges, ...assetPatch };
+        const assetsChanged = Object.keys(candidateAssets).length > 0 || deletePaths.some(path => Object.hasOwn(previousAssets, path));
         const buildAssets = async () => ({
           ...await readAssetBytes(project, currentRevision.revisionId,
-            Object.keys(previousAssets).filter(path => !deletePaths.includes(path) && !Object.hasOwn(assetPatch, path)), signal),
-          ...assetPatch,
+            Object.keys(previousAssets).filter(path => !deletePaths.includes(path) && !Object.hasOwn(candidateAssets, path)), signal),
+          ...candidateAssets,
         });
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
@@ -611,8 +637,13 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
-          const assets = assetsChanged
-            ? savedAssets((await project.readRevision({ revisionId: result.revision.revisionId })).binaries) : previousAssets;
+          const savedRevision = assetsChanged ? await project.readRevision({ revisionId: result.revision.revisionId }) : undefined;
+          const assets = savedRevision ? savedAssets(savedRevision) : previousAssets;
+          if (savedRevision) for (const path of Object.keys(assetPatch)) {
+            if (sourcePolicy({ relativePath: path, platform }) && Object.hasOwn(savedRevision.parts, path)) {
+              files[path] = savedRevision.parts[path]!;
+            } else delete files[path];
+          }
           const source = { files, assets, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);

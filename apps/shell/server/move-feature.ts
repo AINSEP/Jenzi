@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
-import { appFaces, facesManifestPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, isBinaryAssetPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
 import { createFacePlanner } from './add-face.ts';
 import { coreImportError, isCorePlatformImport } from './composition/slices/preview.ts';
 import { appFacesFiles, corePorts } from './starter.ts';
@@ -66,6 +66,8 @@ function selectFiles(source: Files, mappings: unknown): Files {
 }
 
 // Match the managed React preview's extension order so the graph we validate is the graph it builds.
+type FeatureAssets = { paths: readonly string[]; selected: Map<string, string> };
+
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 
 /**
@@ -90,14 +92,28 @@ function featureImport(files: Files, importer: string, path: string, mobile: boo
 }
 
 /** Parse each entry's actual import graph with esbuild. This checks the split, not a native Metro build. */
-async function reachable(files: Files, entry: string) {
+async function reachable(files: Files, entry: string, assets?: FeatureAssets, origins?: Map<string, string>) {
   const loaded = new Set<string>();
   if (!Object.hasOwn(files, entry)) return invalid(`Include the entry screen ${entry}.`);
   try {
     const result = await build({ entryPoints: [entry], outdir: 'feature', bundle: true, write: false, format: 'esm',
       logLevel: 'silent', metafile: true, plugins: [{ name: 'feature', setup(builder) {
-        builder.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => kind === 'entry-point'
-          ? { path: entry, namespace: 'feature' } : featureImport(files, importer, path, entry === phoneEntry));
+        builder.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => {
+          if (kind === 'entry-point') return { path: entry, namespace: 'feature' };
+          if (assets && path.startsWith('.')) {
+            const target = posix.join(posix.dirname(importer), path);
+            const original = posix.join(posix.dirname(origins?.get(importer) ?? importer), path);
+            const from = assets.paths.includes(original) ? original : assets.paths.includes(target) ? target : undefined;
+            if (from) {
+              if (!isBinaryAssetPath(target)) return invalid(`Move the asset import in ${importer} under an assets folder: ${target}`);
+              const previous = assets.selected.get(target);
+              if (previous && previous !== from) return invalid(`Asset path collides in the new app: ${target}`);
+              assets.selected.set(target, from);
+              return { path: target, external: true };
+            }
+          }
+          return featureImport(files, importer, path, entry === phoneEntry);
+        });
         builder.onLoad({ filter: /.*/, namespace: 'feature' }, ({ path }) => {
           loaded.add(path);
           return { contents: files[path]!, loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as Loader };
@@ -113,11 +129,12 @@ async function reachable(files: Files, entry: string) {
 }
 
 /** Build a bounded, dependency-closed feature from the selected files and fresh Jenzi scaffolds. */
-export async function planFeature(source: Files, mappings: unknown) {
+export async function planFeature(source: Files, mappings: unknown, assets?: FeatureAssets) {
   const files = selectFiles(source, mappings);
   const paths = Object.keys(files);
-  const web = await reachable(files, webEntry);
-  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry) : undefined;
+  const origins = assets ? new Map((mappings as { path: string; from: string }[]).map(({ path, from }) => [path, from])) : undefined;
+  const web = await reachable(files, webEntry, assets, origins);
+  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry, assets, origins) : undefined;
   if (!paths.some(path => /^core\/.+\.[jt]sx?$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');
   }

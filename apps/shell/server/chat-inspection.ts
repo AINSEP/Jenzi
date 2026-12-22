@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs';
-import { appIdPattern, type AppSummary, type Files } from '../src/shared/contracts.ts';
+import { appIdPattern, type AppSummary, type Assets, type Files } from '../src/shared/contracts.ts';
 import { redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { packagePin } from './dependencies.ts';
 
@@ -41,7 +41,7 @@ export type RecentRuns = (appId: string | undefined, limit: number) => {
 }[];
 type Ports = {
   apps: { list(): Promise<AppSummary[]>; summary(id: string): Promise<AppSummary>; location(id: string): string };
-  readWorkspace: (id: string, signal: AbortSignal) => Promise<{ files: Files }>;
+  readWorkspace: (id: string, signal: AbortSignal) => Promise<{ files: Files; assets?: Assets }>;
   recentRuns?: RecentRuns;
 };
 const manifest = 'deps/package.json';
@@ -103,12 +103,16 @@ async function inspect({ apps, readWorkspace }: Ports, args: Record<string, unkn
       const pins = await directManifest(root);
       if (pins !== undefined) files[manifest] = pins;
       if (path !== undefined) {
+        const asset = snapshot.assets?.[path];
+        if (asset && !Object.hasOwn(files, path)) return { id: target, name: app.name, path, size: asset.size };
         if (!Object.hasOwn(files, path)) throw unavailable();
         return { id: target, name: app.name, path, content: redactSecrets({ input: files[path] }) };
       }
       const matches = Object.keys(files).filter(key => !needle || key.toLowerCase().includes(needle) ||
         redactSecrets({ input: files[key] }).toLowerCase().includes(needle));
-      rows.push({ id: target, name: app.name, files: matches.sort() });
+      const assets = Object.entries(snapshot.assets ?? {}).filter(([path]) => !needle || path.toLowerCase().includes(needle))
+        .map(([path, { size }]) => ({ path, size }));
+      rows.push({ id: target, name: app.name, files: matches.sort(), ...(assets.length ? { assets } : {}) });
     } catch {
       signal.throwIfAborted();
       if (id) throw unavailable();

@@ -132,8 +132,8 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
 }
 
 /** Public assets use the production entry, without Preview's storage, diagnostics or script wrapper. */
-export function compileReactAssets(host: WebRenderHost, files: Record<string, string>, deps: string, layout: WebLayout) {
-  return compileWebBundle(host, files, { platform: 'react', deps, layout, standalone: true });
+export function compileReactAssets(host: WebRenderHost, files: Record<string, string>, deps: string, layout: WebLayout, assetBytes?: Record<string, Uint8Array>) {
+  return compileWebBundle(host, files, { platform: 'react', deps, layout, standalone: true }, assetBytes);
 }
 
 /** Bundle virtual source and the platform's allowed runtime imports. */

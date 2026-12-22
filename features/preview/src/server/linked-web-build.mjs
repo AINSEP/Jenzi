@@ -11,13 +11,13 @@ const root = resolve(stage, webDir);
 const core = resolve(stage, coreDir) + sep;
 const sources = [resolve(root, 'src') + sep, core];
 const publicDir = resolve(stage, 'public');
-const assetRoot = resolve(stage, 'assets') + sep;
 const assetModule = '\0jenzi-asset:';
 function assetPath(name, importer) {
-  if (!importer || !/^\.{1,2}\//.test(name) || /[\\?#]/.test(name)) return;
+  if (!importer || !/^\.{1,2}\//.test(name) || /[\\?]/.test(name)) return;
   const path = resolve(importer, '..', name);
-  if (!path.startsWith(assetRoot)) return;
-  const relative = 'assets/' + path.slice(assetRoot.length).split(sep).join('/');
+  if (!path.startsWith(stage + sep)) return;
+  const relative = path.slice(stage.length + 1).split(sep).join('/');
+  if (!/^(?:assets|(?:apps\/)?(?:web|mobile)\/assets)\//.test(relative)) return;
   if (existsSync(resolve(publicDir, relative))) return relative;
 }
 // The shared core is also bundled for the phone, so it may not import react-dom, React Native or Expo.
@@ -41,7 +41,7 @@ await build({
       { tag: 'script', injectTo: 'head-prepend', children: previewErrorScript },
     ] },
     load(id) {
-      if (id.startsWith(assetModule)) return 'export default ' + JSON.stringify(base + id.slice(assetModule.length));
+      if (id.startsWith(assetModule)) return 'export default ' + JSON.stringify(base + id.slice(assetModule.length).split('/').map(encodeURIComponent).join('/'));
     },
     resolveId(name, importer) {
       const asset = assetPath(name, importer);

@@ -142,9 +142,11 @@ describe('Ship works with an empty GitHub repository', () => {
     expect(github.unexpected).toEqual([]);
   });
 
-  it('pushes the exact reviewed JPEG bytes and Jini asset digest', async () => {
-    const path = 'assets/photo.jpg';
-    const bytes = await readFile(new URL('../e2e/fixtures/asset-blue.jpg', import.meta.url));
+  it.each([
+    ['assets/photo.jpg', () => readFile(new URL('../e2e/fixtures/asset-blue.jpg', import.meta.url))],
+    ['web/assets/café logo.svg', () => Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>')],
+  ] as const)('pushes exact reviewed bytes and the Jini digest for %s', async (path, load) => {
+    const bytes = await load();
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const { ops, github } = setup({ token, asset: { path, bytes, sha256 } });
     await save(ops);
