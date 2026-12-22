@@ -2,7 +2,7 @@ import { bindSkillsHooks, SkillsPanel } from '@jenzi/skills/react';
 import { AdminApiError } from '@jini-ai/core/admin-runtime';
 import { useT } from '@jini-ai/ui';
 import { PluginKit } from './plugin-kit';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { useSkillsTabs } from './skills.hooks';
 import { adminRequest } from '../../shared/api';
 import { subscribePluginRefresh } from '../../app/hooks';

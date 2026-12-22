@@ -557,10 +557,21 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         });
         try {
           committing.set(id, { files: previous, platform: current.platform });
-          const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
-          if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
-          // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection.
-          if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
+          // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection,
+          // and a second save cannot switch a workspace that has files. So switch first: a save never commits without it.
+          const switching = platform !== current.platform;
+          const result = await (async () => {
+            if (switching) await setPlatform(id, platform, lifecycle.signal);
+            const applied = await project.applyTurn({ expectedRevision, changes: operations }, { signal });
+            if (applied.status === 'rejected') throw new Error(applied.diagnostics.map(({ message }) => message).join('\n'));
+            return applied;
+          })().catch(async error => {
+            // Put the old platform back only while the files are still the old ones.
+            if (switching) await (async () => {
+              if ((await project.getRevision()).revisionId === currentRevision.revisionId) await setPlatform(id, current.platform, lifecycle.signal);
+            })().catch(failure => reporter.record({ error: failure, step: 'Restore the platform after a failed save', operation: 'jenzi.workspace' }));
+            throw error;
+          }).finally(() => committing.delete(id));
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };

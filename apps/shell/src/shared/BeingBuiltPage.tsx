@@ -1,6 +1,6 @@
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { Badge } from '@jini-ai/ui-kit/react';
-import { PageHeader } from './PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import './being-built.css';
 
 export type BeingBuiltPart = { name: string; icon: string; detail: string };

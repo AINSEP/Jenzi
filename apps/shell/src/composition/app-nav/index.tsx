@@ -3,7 +3,7 @@ import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react'
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Badge, Select } from '@jini-ai/ui-kit/react';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import type { AppNav, SidebarTab } from './hooks';
 import './app-nav.css';
 

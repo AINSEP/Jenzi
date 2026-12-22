@@ -33,12 +33,12 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-async function budgetFixture(t, ports = {}) {
+async function budgetFixture(t, ports = {}, apps = {}) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
   const signal = new AbortController().signal;
   let builds = 0;
-  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
+  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }), ...apps },
     () => ({
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
@@ -52,7 +52,7 @@ async function budgetFixture(t, ports = {}) {
   });
   await mkdir(join(files, 'core'), { recursive: true });
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
-    update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
+    update: (expectedRevision, patch, editorSave = false, more = {}) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave, ...more }) };
 }
 
 test('a save stays a save when the preview cannot be activated', async t => {
@@ -68,6 +68,25 @@ test('a save stays a save when the preview cannot be activated', async t => {
   assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
   assert.deepEqual(failures, [{ revision: saved.revision.revisionId, error: 'The Expo preview index could not be read.' }]);
   assert.equal(released, 1);
+});
+
+test('a first save that cannot switch to Expo saves nothing, so it can be tried again', async t => {
+  let platform = 'react';
+  let failing = true;
+  const { projects, update } = await budgetFixture(t, { evict: () => {} }, {
+    summary: async () => ({ platform }),
+    setPlatform: async (id, next) => {
+      if (failing) throw new Error('The app record could not be written.');
+      platform = next;
+    },
+  });
+  const save = async () => update((await projects.readSource('fixture')).revision, { 'core/logic.ts': 'export const saved = true;' }, false, { requestedPlatform: 'expo' });
+  await assert.rejects(save(), /app record could not be written/);
+  assert.deepEqual((await projects.readSource('fixture')).files, {});
+  failing = false;
+  await save();
+  assert.equal(platform, 'expo');
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
 });
 
 test('only the generated root lock has a larger workspace read budget', async t => {
