@@ -139,7 +139,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
-  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }; output: SecretMetadata };
+  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }
+    | { id: string; useForAllApps: true; replaceId?: string }; output: SecretMetadata };
   'secrets.delete': { input: { id: string }; output: object };
   'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
   'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };

@@ -95,7 +95,7 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   assert.deepEqual(connection, { id: connection.id, project: fake.project, accountId: fake.accountId,
     purpose: 'public-web', providerId: target, revision: 1 });
   const [stored] = await fx.call('secrets.list', {});
-  assert.deepEqual(await fx.call('secrets.list', {}), [{ appId: id, name: 'CLOUDFLARE_API_TOKEN', id: stored.id }]);
+  assert.deepEqual(await fx.call('secrets.list', {}), [{ name: 'CLOUDFLARE_API_TOKEN', id: stored.id }]);
   assert.equal(fake.calls.length, 2);
   assert.ok(fake.calls[0].endsWith('/tokens/verify'));
   assert.ok(fake.calls[1].endsWith('/pages/projects'));

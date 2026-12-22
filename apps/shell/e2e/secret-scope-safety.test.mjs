@@ -121,12 +121,14 @@ test('a removed scope cannot become global on rejection or retry', timeout, asyn
 
 test('switching the app during an unsaved draft clears it before another scope can save it', timeout, async t => {
   const { tab, app, other, scope, name, field, rows } = await fixture(t, true);
-  assert.equal(await scope.inputValue(), app.id);
+  assert.equal(await scope.inputValue(), 'global');
+  await scope.selectOption(app.id);
   await name.fill(key);
   await field.fill(secret());
   await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' }).selectOption(other.id);
   await tab.waitForURL(url => url.pathname === '/secrets' && url.searchParams.get('app') === other.slug);
-  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, other.id);
+  await scope.locator(option(other.id)).waitFor({ state: 'attached' });
+  await tab.waitForFunction(() => document.querySelector('#jenzi-secret-scope')?.value === 'global');
   assert.ok(await name.inputValue() === '' && await field.inputValue() === '');
   assert.deepEqual(await rows(), []);
 });

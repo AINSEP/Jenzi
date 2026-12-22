@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defaultCredentialForProvider } from '@jini-ai/devops/deploy/react/rules';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared.ts';
 import { credentialFile, fail, type Row, type ShippingCredential, type CloudflareCredential } from './vault.ts';
+import { shareWithAllApps } from './share.ts';
 
 export type { SecretMetadata, WellKnownKey } from '../shared.ts';
 export type { ShippingCredential } from './vault.ts';
@@ -51,7 +52,17 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
     const [rows, ids] = await Promise.all([read(), active()]);
     return rows.filter(row => !row.appId || ids.has(row.appId)).filter(row => !row.shipping && !reserved(row.name)).map(metadata);
   }
+  async function share(input: Record<string, unknown>, signal: AbortSignal) {
+    const key = requireId(input.id, 'secret');
+    return mutate(signal, async rows => {
+      const index = rows.findIndex(row => row.id === key);
+      const row = rows[index];
+      if (!row?.appId || row.shipping || reserved(row.name) || !(await available(row.appId))) return fail('Secret not found.');
+      return metadata(await shareWithAllApps(rows, { index, replaceId: input.replaceId }, { open, seal }));
+    });
+  }
   async function save(input: Record<string, unknown>, signal: AbortSignal) {
+    if (input.useForAllApps === true) return share(input, signal);
     const value = input.value;
     if (!validValue(value)) return fail(secretSaveErrors.value);
     const replace = input.id === undefined ? undefined : requireId(input.id, 'secret');

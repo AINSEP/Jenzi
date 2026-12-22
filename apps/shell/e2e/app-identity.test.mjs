@@ -68,13 +68,13 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.match(choice, label(app));
     assert.equal(await switcher.locator(option).innerText(), choice);
   }
-  assert.equal(await scope.inputValue(), first.id);
+  assert.equal(await scope.inputValue(), 'global');
   assert.ok(await scope.isEnabled());
   assert.ok(await token.isEnabled());
   assert.match(await tab.locator('[data-jini-part="security.header"] .jini-page-kicker').textContent(), label(first));
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
-  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
+  await tab.locator('[data-jini-part="security.header"] .jini-page-kicker').filter({ hasText: label(second) }).waitFor();
 });
 
 test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {

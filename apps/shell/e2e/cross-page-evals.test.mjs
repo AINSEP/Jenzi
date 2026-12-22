@@ -490,7 +490,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   const secretRow = caller.getByRole('row', { name: /BUILD_TOKEN/ });
   await secretRow.waitFor(wait);
   assert.ok((await secretRow.innerText()).includes(app.name));
-  assert.equal(await caller.getByRole('row', { name: /Sibling app|GLOBAL_TOKEN/ }).count(), 0);
+  assert.equal(await caller.getByRole('row', { name: /Sibling app/ }).count(), 0);
   const secretContext = { route: secrets, page: 'secrets', appId: id };
   function noRaw(value) {
     for (const privateValue of raw) assert.ok(!JSON.stringify(value).includes(privateValue), 'No raw value in tool results or card events');
@@ -523,7 +523,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   await caller.getByRole('heading', { name: 'Secrets', exact: true }).waitFor(wait);
   const scope = caller.getByRole('combobox', { name: 'Scope', exact: true });
   await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
-  assert.equal(await scope.inputValue(), id);
+  assert.equal(await scope.inputValue(), 'global');
   await secretRow.waitFor({ state: 'detached', ...wait });
   assert.deepEqual(await ownerRows(), [control, global]);
   proveTool(t, 'secrets.delete', 'workspace');

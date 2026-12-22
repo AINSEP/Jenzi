@@ -14,12 +14,13 @@ function Vault() {
   const s = useSecrets();
   const scopeName = (id?: string) => id ? s.apps.find(app => app.id === id)?.name ?? t('Unavailable app') : t('Jenzi (all projects)');
   return <>
-    <p>{s.scope ? t('Tokens saved here apply to this app. If an app token is absent, Jenzi uses the shared token.')
+    <p>{s.scope ? t('Tokens saved here apply to all apps unless you choose this app only. An app’s own token is used first.')
       : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
       <p>{t(token.lead)}</p>
-      <p role="status">{token.saved ? t('Saved') : t('Not saved yet')}</p>
+      <p role="status">{!s.scope ? token.saved ? t('Saved') : t('Not saved yet')
+        : token.own ? t('Saved for this app') : token.wide ? t('Saved for all apps') : t('Not saved yet')}</p>
       <details><summary>{t('How to get it')}</summary>
         <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
         <p><a className="text-link" href={token.link.href} target="_blank" rel="noopener noreferrer">{t(token.link.label)}</a></p>
@@ -30,7 +31,18 @@ function Vault() {
           <SecretInput className="jini-input" id={'jenzi-token-value-' + token.key} label={t(token.title)} name="value" required
             autoComplete="new-password" maxLength={16_384} disabled={s.busy || !s.available} />
         </div>
-        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
+        {s.scope && <label className="jini-field"><span className="jini-field-label">{t('Used by')}</span>
+          <select className="jini-input" value={token.target} disabled={s.busy || !s.available}
+            onChange={event => s.chooseTokenScope(token.key, event.currentTarget.value === 'app' ? 'app' : 'all')}>
+            <option value="all">{scopeName()}</option>
+            <option value="app">{t('This app only')}</option>
+          </select>
+        </label>}
+        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button>
+          {s.scope && <span>{token.target === 'app' ? t('Will be saved for this app only.')
+            : token.own ? t('Will be saved for all apps. This app keeps using its own token.')
+              : token.wide ? t('Will replace the token every app uses.') : t('Will be saved for all apps.')}</span>}
+        </div>
       </form>
     </section>)}</div>
     <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
@@ -72,6 +84,7 @@ function Vault() {
         {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
           onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
         <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
+        {!s.editing && s.hasScope && <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>}
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
@@ -85,6 +98,8 @@ function Vault() {
           <td aria-label={t('Saved value hidden')}>••••••••</td>
           <td><div className="jini-toolbar">
             <Button variant="secondary" disabled={s.busy} onPress={() => s.setEditing(row)}>{t('Replace')}</Button>
+            {row.appId && <Button variant="secondary" disabled={s.busy} attrs={{ 'aria-label': `${t('Use for all apps')} ${row.name} · ${scopeName(row.appId)}` }}
+              onPress={() => s.useForAllApps(row)}>{t('Use for all apps')}</Button>}
             <Button variant="secondary" disabled={s.busy} attrs={{ 'aria-label': `${t('Delete')} ${row.name} · ${scopeName(row.appId)}` }}
               onPress={() => s.setRemoval(row)}>{t('Delete')}</Button>
           </div></td>
@@ -95,6 +110,11 @@ function Vault() {
       agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Cancel'), confirm: t('Delete') }}
       consequence={t('The saved value and additional fields will be permanently deleted.')}
       confirmLabel={t('Delete')} cancelLabel={t('Cancel')} tone="danger" onConfirm={s.remove} onCancel={() => s.setRemoval(undefined)} />
+    <ConfirmDialog open={!!s.replacing} title={`${s.replacing?.row.name ?? ''}: ${t('a token for all apps already exists')}`}
+      agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Keep both'), confirm: t('Replace the all-apps one') }}
+      consequence={t('Replacing deletes the saved all-apps token and every app then uses this one. Keeping both changes nothing.')}
+      confirmLabel={t('Replace the all-apps one')} cancelLabel={t('Keep both')} tone="danger"
+      onConfirm={() => { if (s.replacing) void s.share(s.replacing.row, s.replacing.replaceId); }} onCancel={() => s.setReplacing(undefined)} />
   </>;
 }
 
