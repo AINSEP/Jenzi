@@ -53,7 +53,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
   Header: ComponentType<{ title: string; description?: string; actions?: ReactNode }>;
 }) {
   const model = useAppsHook();
-  const { createButton, prepareNameField } = useAppsPageControls();
+  const { createButton, prepareNameField, cancelRename } = useAppsPageControls();
   return (
     <section className="jini-page overview-page apps-page">
       <Header title="Apps" description="Open a project or start a new React, Vue, or Expo app."
@@ -81,19 +81,26 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => model.renaming?.id === app.id ? <li key={app.id}>
-            <form className="dash-panel" onSubmit={event => { event.preventDefault(); void model.saveName(); }}>
+            {/* An empty card keeps the grid cell the same size while the editor lies over it. */}
+            <div className="app-rename-space" aria-hidden="true"><SiteCard name={'\u00a0'} details={'\u00a0'} /></div>
+            <form className="dash-panel app-rename" onSubmit={event => { event.preventDefault(); void model.saveName(); }}
+              onKeyDown={event => {
+                if (event.key !== 'Escape' || model.savingName) return;
+                event.preventDefault();
+                cancelRename(app.id, model.editName);
+              }}>
               <TextField label="Rename app" ref={prepareNameField} disabled={model.savingName} value={model.renaming.name}
                 onValueChange={({ value }) => model.changeName(value)} />
               <div className="jini-toolbar">
                 <Button type="submit" variant="primary" disabled={model.savingName}>Save</Button>
-                <Button variant="secondary" disabled={model.savingName} onPress={() => model.editName()}>Cancel</Button>
+                <Button variant="secondary" disabled={model.savingName} onPress={() => cancelRename(app.id, model.editName)}>Cancel</Button>
               </div>
             </form>
           </li> : <li key={app.id}>
             <a className="app-card-link" href={appHref(app)} aria-label={model.displayName(app)}>
               <SiteCard name={model.displayName(app)} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
             </a>
-            <div className="jini-site-card__actions">
+            <div className="jini-site-card__actions" data-rename={app.id}>
               <IconButton label={`Rename ${model.displayName(app)}`} variant="ghost" disabled={!!model.deleting || !!model.renaming}
                 onPress={() => model.editName(app)}><RemixIcon name="edit-line" size={16} /></IconButton>
               <IconButton label={`Move app to Trash · ${model.displayName(app)}`} variant="ghost" disabled={!!model.deleting || !!model.renaming}

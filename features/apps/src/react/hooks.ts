@@ -16,7 +16,12 @@ export function useAppsPageControls() {
     input.maxLength = 80;
     input.focus();
   }, []);
-  return { createButton, prepareNameField };
+  // Escape and Cancel close the editor and put focus back on the control that opened it.
+  const cancelRename = useCallback((id: string, close: () => void) => {
+    close();
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"] button`)?.focus());
+  }, []);
+  return { createButton, prepareNameField, cancelRename };
 }
 
 export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (app: AppSummary) => void; route: string }) {
