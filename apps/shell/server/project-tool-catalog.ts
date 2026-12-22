@@ -443,6 +443,7 @@ const capabilities = {
     description:
       'Request owner approval to install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
       'Use when: adding direct third-party npm dependencies (gather all needed packages into one packages array; Expo Go modules use the shared SDK directly without adding).\n' +
+      'Cloud builds and source exports declare the shared SDK packages that the code imports, or that main or the app.json plugins name; one used in none of these places (for example expo-dev-client, which a development build needs) must be written into the phone app\'s package.json dependencies (mobile/package.json in the faces layout) with workspace.write_files.\n' +
       'Don\'t use when: listing already-installed direct packages — use workspace.list_packages instead; upgrading an existing package — use workspace.update_package instead; removing a package — use workspace.remove_package instead.\n' +
       'Arguments: packages (array of { name, version? } where version is exact, range, or tag, default latest) OR single name and optional version.\n' +
       'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly), or { packages: [], freeText } if the owner replied with a note. Inspect returned versions/freeText before editing source.\n' +
