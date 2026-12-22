@@ -10,6 +10,16 @@ const expoGoStores = [
   { name: 'Google Play', href: 'https://play.google.com/store/apps/details?id=host.exp.exponent' },
 ];
 
+/** One plain failure message, with the incident reference kept small under it. */
+function PhoneStartFailure({ message }: { message: string }) {
+  const reference = /\s*\(error (ERR-[^)]+)\)/.exec(message);
+  return <div role="alert" className="phone-share-failure">
+    <p><strong>The phone preview did not start</strong></p>
+    <p>{reference ? message.replace(reference[0], '') : message}</p>
+    {reference && <small>Reference {reference[1]}</small>}
+  </div>;
+}
+
 /**
  * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
  * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
@@ -23,15 +33,17 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
   const starting = preview.state === 'starting';
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
+  const failed = preview.state === 'error';
   const stale = ready && (preview.restartRequired || preview.previous && preview.revision !== sourceRevision);
   const refreshing = ready && !stale && sourceRevision && preview.revision && preview.revision !== sourceRevision;
   return <section data-checked-revision={ready ? preview.revision : undefined} className="phone-share phone-share-main" aria-label="Real phone preview">
     <h2>Preview on your phone</h2>
     {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier revision' : link}`}</p>}
+    {preview.state === 'error' && <PhoneStartFailure message={preview.message} />}
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean((setupPending || needsExpoSdk) && !showing)} onPress={showing ? close : () => void open()}>
-        <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
-        {starting ? 'Cancel starting' : showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
+        <RemixIcon name={showing ? 'close-line' : failed ? 'refresh-line' : 'qr-code-line'} size={16} />
+        {starting ? 'Cancel starting' : showing ? 'Stop phone preview' : failed ? 'Retry' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
       {stale && <Button variant="secondary" onPress={restart}>Restart phone preview</Button>}
       {preview.state === 'error' && preview.busyPhone && <Button variant="secondary"
@@ -51,7 +63,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         <p>This can take a minute or two. The QR code appears here when both are ready.</p>
       </div>
     </div>}
-    <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
+    {!failed && <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
         {!starting && <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>}
@@ -65,10 +77,10 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         <p>Android works without an Expo account. An iPhone needs the same Expo account in Expo Go and on this computer.</p>
         <p>Allow Jenzi or Node if the macOS firewall asks. Closing this panel stops the phone preview.</p>
       </div>
-    </div>
+    </div>}
     {ready && preview.restartError && <p role="alert" className="page-error">{preview.restartError}</p>}
     {ready && preview.sessionId && <PhoneDev key={preview.sessionId} id={id} sessionId={preview.sessionId} devices={preview.devices ?? []}
       host={host} clearCache={clearCache} />}
-    {(preview.state === 'stopped' || preview.state === 'error') && <p role="alert" className="page-error">{preview.message}</p>}
+    {preview.state === 'stopped' && <p role="alert" className="page-error">{preview.message}</p>}
   </section>;
 }
