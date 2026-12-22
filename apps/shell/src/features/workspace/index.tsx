@@ -190,7 +190,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
         {preview.pane}
-        <div className="workspace-actions">
+        <div className="workspace-foot"><div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
             ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
             : <>
@@ -208,7 +208,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
             </>}
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
-        </div>
+        </div>{terminal}</div>
         {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
           onClose={() => void model.runTests(model.testReview?.token, true)}>
           <p>{model.testWarning}</p>
@@ -218,7 +218,6 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           <Button variant="primary" disabled={model.faceControls.disabled}
             onPress={() => void model.runTests(model.testReview?.token)}>Trust and run</Button>
         </Dialog>}
-        {terminal}
       </section>
     </section>
   );

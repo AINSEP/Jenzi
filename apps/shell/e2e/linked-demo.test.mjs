@@ -175,4 +175,6 @@ test('the web preview stays readable when the assistant narrows a desktop worksp
   const [webBox, previewBox] = await Promise.all([web.boundingBox(), page.getByRole('tabpanel', { name: 'Preview' }).boundingBox()]);
   assert.ok(webBox.width >= 300, `The assistant squeezed the React preview to ${Math.round(webBox.width)}px`);
   assert.ok(webBox.width >= previewBox.width - 24, 'React takes the available workbench width');
+  assert.equal(await page.locator('.linked-preview').evaluate(el => getComputedStyle(el).overflowY), 'visible',
+    'The preview pane is the only scroller');
 });

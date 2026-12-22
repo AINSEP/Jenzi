@@ -100,13 +100,15 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const { app, active, host } = input;
   const model = useWorkspacePreviewState(input);
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
-    <PreviewToolbar input={input} model={model} />
+    <div className="preview-bars">
+      {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
+      <PreviewToolbar input={input} model={model} />
+    </div>
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
     {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
-    {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
