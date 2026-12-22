@@ -67,3 +67,14 @@ export function shellPage(path: string): PageId {
   if (path === '/integrations') return 'integrations';
   return (Object.keys(pagePaths) as PageId[]).find(page => pagePaths[page] === path) ?? 'dashboard';
 }
+
+/** Names for the pages that have no sidebar link of their own. */
+const unlistedPageNames: Partial<Record<PageId, string>> = { workspace: 'Workspace', design: 'Design', expo: 'Expo', 'app-admin': 'App admin' };
+/** The browser tab's title: the open app's name in its workspace, else the page's sidebar name. */
+export function pageTitle(path: string, { navNames, appName, translate }: {
+  navNames: Readonly<Record<string, string | undefined>>; appName?: string | undefined; translate: (name: string) => string;
+}) {
+  const page = shellPage(path);
+  const name = page === 'workspace' && appName ? appName : translate(navNames[page] ?? unlistedPageNames[page] ?? 'Dashboard');
+  return name + ' · Jenzi';
+}

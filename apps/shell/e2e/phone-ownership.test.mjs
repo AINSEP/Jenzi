@@ -118,6 +118,9 @@ test('a second browser app identifies the busy phone preview and waits for an ex
   await assertBrowserRequest(attempt);
   const panel = tab.getByRole('region', { name: 'Real phone preview' });
   await panel.getByRole('alert').waitFor({ timeout: 10_000 });
+  // One error block with Retry, and no QR placeholder beside it.
+  assert.deepEqual([await panel.getByRole('alert').count(), await panel.getByRole('button', { name: 'Retry', exact: true }).count(),
+    await panel.getByText(/QR code appears here/).count()], [1, 1, 0]);
   assert.equal(await (await status(port)).text(), 'packager-status:running');
   assert.equal((await fx.launches()).length, 1);
   assert.equal(Number((await readQr(fx.tab, 5000)).port), port);
@@ -132,7 +135,7 @@ test('a second browser app identifies the busy phone preview and waits for an ex
   await expectRelease(phone, pid);
   await qr(fx.tab).waitFor({ state: 'hidden', timeout: 5000 });
   // The owner can now start this app, either as part of the confirmed switch or separately.
-  const start = panel.getByRole('button', { name: /start phone preview/i });
+  const start = panel.getByRole('button', { name: /start phone preview|^retry$/i });
   await qr(tab).or(start).first().waitFor({ timeout: 15_000 });
   if (await start.isVisible()) await start.click();
   await readQr(tab, 20_000);

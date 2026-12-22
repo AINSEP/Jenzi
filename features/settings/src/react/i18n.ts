@@ -4,6 +4,7 @@ const spanish: Record<string, string> = {
   Dashboard: 'Inicio', 'Agent chat': 'Chat del agente', Studio: 'Estudio', 'Add-ons': 'Complementos',
   Administration: 'Administración', Observability: 'Observabilidad', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
   Design: 'Diseño', Templates: 'Plantillas',
+  Main: 'Principal',
   Settings: 'Ajustes', Appearance: 'Apariencia', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
   'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
   'Jenzi navigation': 'Navegación de Jenzi', 'Open navigation': 'Abrir navegación',
@@ -17,18 +18,26 @@ const spanish: Record<string, string> = {
   'Not found': 'No encontrado', 'Rescan local agents': 'Volver a buscar agentes locales',
   'Secret name': 'Nombre del secreto', 'Secret value': 'Valor del secreto', Scope: 'Ámbito',
   'Save secret': 'Guardar secreto', Replace: 'Reemplazar', Delete: 'Eliminar', Cancel: 'Cancelar',
-  'Design system': 'Sistema de diseño', 'Color mode': 'Modo de color', Font: 'Fuente', 'Accent colour': 'Color de acento',
+  'Design system': 'Sistema de diseño', 'Color mode': 'Modo de color', Font: 'Fuente', 'Accent color': 'Color de acento',
   'Theme default': 'Predeterminada del tema', 'Theme files': 'Archivos de tema', 'Theme name': 'Nombre del tema',
-  'Theme CSS': 'CSS del tema', 'Upload theme.css': 'Subir theme.css', 'Import theme.css': 'Importar theme.css',
+  'Theme file contents': 'Contenido del archivo de tema', 'Upload theme.css': 'Subir theme.css', 'Import theme.css': 'Importar theme.css',
   'Export theme.css': 'Exportar theme.css', Duplicate: 'Duplicar', Remove: 'Quitar', 'Reset accent': 'Restablecer acento',
   'Your accent': 'Tu acento', 'The design system’s own accent': 'El acento del sistema de diseño', 'Open Appearance': 'Abrir Apariencia',
   'How Jenzi looks on this computer. Every change applies at once.': 'Cómo se ve Jenzi en este equipo. Cada cambio se aplica al instante.',
-  'Design system, color mode, font and accent colour live on the Appearance page.': 'El sistema de diseño, el modo de color, la fuente y el color de acento están en la página Apariencia.',
+  'Design system, color mode, font and accent color live on the Appearance page.': 'El sistema de diseño, el modo de color, la fuente y el color de acento están en la página Apariencia.',
+  'Colors, fonts and shapes for every page and the assistant.':
+    'Colores, fuentes y formas para todas las páginas y el asistente.',
+  'Upload your own folder of colors and fonts.': 'Sube tu propia carpeta de colores y fuentes.',
+  'A design system is a folder that holds your own colors and fonts for light and dark. Upload the folder, or pick its files together.':
+    'Un sistema de diseño es una carpeta con tus propios colores y fuentes para claro y oscuro. Sube la carpeta o elige sus archivos juntos.',
+  'A theme file (theme.css) holds colors, fonts and shapes. Export or duplicate the current theme to get a starting point.':
+    'Un archivo de tema (theme.css) contiene colores, fuentes y formas. Exporta o duplica el tema actual para tener un punto de partida.',
   'Access Tokens': 'Tokens de acceso', Operations: 'Administración',
   'Jenzi settings': 'Ajustes de Jenzi', 'Settings sections': 'Secciones de ajustes',
   'Language, interface and the local AI agent for Jenzi on this computer.':
     'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
   Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',
+  'Instructions for your assistant. Type /sk in chat to use one.': 'Instrucciones para tu asistente. Escribe /sk en el chat para usar una.',
   'Plugin sections': 'Secciones de complementos', 'Agent plugin sections': 'Secciones de complementos de agente',
   Downloaded: 'Descargados', 'Add a plugin': 'Añadir un complemento', Marketplace: 'Mercado', Integrations: 'Integraciones',
   'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.':

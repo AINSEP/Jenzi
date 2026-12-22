@@ -1,0 +1,19 @@
+/* Each app's own colour and direction, from theme tokens only, so light and dark both stay readable. */
+.app-look { --app-tone: var(--highlight); --app-angle: 135deg; }
+.app-look[data-tone="1"] { --app-tone: color-mix(in srgb, var(--ok) 65%, var(--highlight)); }
+.app-look[data-tone="2"] { --app-tone: var(--muted); }
+.app-look[data-tone="3"] { --app-tone: color-mix(in srgb, var(--highlight) 50%, var(--fg)); }
+.app-look[data-angle="1"] { --app-angle: 45deg; }
+.app-look[data-angle="2"] { --app-angle: 225deg; }
+.app-look[data-angle="3"] { --app-angle: 315deg; }
+.jini-site-card.app-look { position: relative; }
+.jini-site-card.app-look .jini-site-card__tile, .app-icon.app-look {
+  background: linear-gradient(var(--app-angle), color-mix(in srgb, var(--app-tone) 34%, var(--surface-2)), var(--surface-2));
+}
+.jini-site-card.app-look .jini-site-card__placeholder { display: none; }
+.app-look-mark {
+  position: absolute; inset: 0 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--space-1); aspect-ratio: 16 / 10; color: var(--fg); font: var(--weight-heading) var(--text-xl)/1.2 var(--font-display);
+}
+.app-look-mark::before, .app-icon.app-look::before { content: attr(data-mark); }
+.app-icon.app-look { color: var(--fg); font-size: var(--text-xs); font-weight: var(--weight-strong); }

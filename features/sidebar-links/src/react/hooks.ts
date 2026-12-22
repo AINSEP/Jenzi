@@ -66,7 +66,21 @@ export function useJenziSidebarCustomization(agent: SidebarAgentOptions | undefi
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  return useMemo(() => createSidebarCustomization({ port: preferencePort, translate, ...(agent && { agent }) }, { kit }),
+  useEffect(() => {
+    // The options open below the sidebar's fold on a short window; `toggle` does not bubble.
+    const reveal = ({ target }: Event) => {
+      if (target instanceof HTMLDetailsElement && target.open && target.matches('.jini-admin-sidebar-links')) {
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    document.addEventListener('toggle', reveal, true);
+    return () => document.removeEventListener('toggle', reveal, true);
+  }, []);
+
+  return useMemo(() => createSidebarCustomization({
+    // Jini heads the rows without a group "Ungrouped"; in Jenzi they are the main rows.
+    port: preferencePort, translate: (key, vars) => translate(key === 'Ungrouped' ? 'Main' : key, vars), ...(agent && { agent }),
+  }, { kit }),
     [agent, preferencePort, translate]);
 }
 

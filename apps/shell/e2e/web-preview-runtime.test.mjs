@@ -35,6 +35,31 @@ function action(tab, tool, accept = () => true) {
   }, { timeout: 15_000 });
 }
 
+// Says, only when the wait for a report fails, whether the report was sent, refused or left unanswered.
+// Kind and HTTP status only: report messages never reach the log.
+async function diagnoseReports(t, tab, wait) {
+  const sent = new Map();
+  const note = (request, status) => {
+    if (!request.url().endsWith('/api/tools/call')) return;
+    const body = request.postDataJSON();
+    if (body?.tool === 'workspace.preview_errors') sent.set(request, { kind: body.input.report.kind, status });
+  };
+  const listeners = {
+    request: request => note(request, 'unanswered'),
+    response: response => note(response.request(), response.status()),
+    requestfailed: request => note(request, 'failed'),
+  };
+  for (const [event, listener] of Object.entries(listeners)) tab.on(event, listener);
+  try {
+    return await wait();
+  } catch (error) {
+    t.diagnostic('preview_errors requests during the wait: ' + JSON.stringify([...sent.values()]));
+    throw error;
+  } finally {
+    for (const [event, listener] of Object.entries(listeners)) tab.off(event, listener);
+  }
+}
+
 async function fixture(t) {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Web runtime', platform: 'react' });
@@ -47,7 +72,7 @@ async function fixture(t) {
   await shown;
   const click = async (button, accept) => {
     const [response] = await Promise.all([
-      action(tab, 'workspace.preview_errors', input => accept(input.report)),
+      diagnoseReports(t, tab, () => action(tab, 'workspace.preview_errors', input => accept(input.report))),
       frame(tab).getByRole('button', { name: button, exact: true }).click(),
     ]);
     return response.request().postDataJSON().input.report;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createBrowserViewerClipboard, useCopyToClipboard, useFocusTrap, useI18n, useTabbedDialog,
 } from '@jini-ai/ui';
@@ -16,6 +16,7 @@ import { useObservabilityTab, type ObservabilityTabArgs } from '@jini-ai/admin/s
 import { useQueriesTab } from '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks';
 import { t as translate } from '@jini-ai/admin/screens/observability/observability-i18n';
 import { observabilityWorkspaceId } from '../index.ts';
+import { plainErrorRow } from './error-wording.ts';
 import type { MemorySnapshot } from '../server/memory-snapshot.ts';
 
 type Request = Parameters<typeof createObservabilityApi>[0]['request'];
@@ -77,7 +78,14 @@ export function bindObservabilityHooks({ request, describeError, replaceRoute }:
           ? localize('Export is off. Durable capture is unavailable.', copy.locale) : copy.t(key),
       } : controller;
     },
-    useRecentServerErrorsHook() { return useRecentServerErrors({ ...useCopy(), port: errorPort, describeError }); },
+    useRecentServerErrorsHook() {
+      const copy = useCopy();
+      const view = useRecentServerErrors({ ...copy, port: errorPort, describeError });
+      // Only the headline and pill change: the detail and Copy keep the logged text for support.
+      const rows = useMemo(() => view.rows.map(row => ({ ...row, ...plainErrorRow(row.message, copy.locale) })),
+        [view.rows, copy.locale]);
+      return { ...view, rows };
+    },
     useRecentErrorItemHook(input: Omit<RecentErrorItemArgs, 'useCopyToClipboardHook'>) {
       return useRecentErrorItem({ ...input, useCopyToClipboardHook: useCopyToClipboard });
     },

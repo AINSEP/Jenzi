@@ -430,7 +430,7 @@ test('Appearance 2: shell and page weights follow the theme heading, strong and 
 
 test('Appearance 2: the accent swatch shows the effective accent and resets to the design system accent', { timeout: 60_000 }, async t => {
   const { tab, call } = await appearancePage(t);
-  const swatch = tab.getByLabel('Accent colour', { exact: true });
+  const swatch = tab.getByLabel('Accent color', { exact: true });
   const reset = tab.getByRole('button', { name: 'Reset to default accent' });
   await choice(tab, 'Color mode', 'Dark').check();
   await call('appearance.import', { name: 'Pink dark', css: ':root[data-color-scheme="dark"] { --highlight: #ff00aa; }' });
@@ -640,6 +640,12 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
     return { nav: Math.round(navBox.bottom), foot: Math.round(foot.bottom) };
   });
   assert.ok(Math.abs(bottoms.nav - bottoms.foot) <= 12, `Sidebar links are not pinned to the bottom (${JSON.stringify(bottoms)})`);
+  await links.click();
+  const scroll = await nav.locator('.jini-admin-sidebar-link-options').evaluate(options => ({
+    overflow: getComputedStyle(options).overflowY, maxHeight: getComputedStyle(options).maxHeight,
+  }));
+  assert.deepEqual(scroll, { overflow: 'visible', maxHeight: 'none' }, 'Sidebar links scroll inside the scrolling sidebar');
+  await links.click();
   await tab.setViewportSize({ width: 1440, height: 950 });
   await links.click();
   await nav.getByRole('checkbox', { name: 'Trash', exact: true }).check();

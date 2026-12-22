@@ -22,7 +22,7 @@ describe('appKind', () => {
   it('labels each existing app the way the sidebar shows it', () => {
     const label = (platform: AppPlatform) => appKindLabels[appKind(platformFaces(platform))];
     expect(['react', 'vue', 'expo', 'linked'].map(platform => label(platform as AppPlatform)))
-      .toEqual(['Web', 'Web', 'Mobile', 'Both']);
+      .toEqual(['Web', 'Web', 'Mobile', 'Web and mobile']);
   });
 
   it('rejects an app with no face, so a broken manifest is never shown as Web', () => {

@@ -14,6 +14,8 @@ import { delegatedFailure } from '../server/delegated-diagnostics.ts';
 import { createApi } from '../server/api.ts';
 import { createPortPlan, listenTcp } from '../server/port-plan.ts';
 import { sandboxShell } from './sandbox-shell.mjs';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
+import { expoDependencies } from '../server/starter.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const scratch = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(repoRoot, 'ADS-memory/.local-artifacts/obs-scratch');
@@ -53,6 +55,45 @@ async function fixture(t, options = {}) {
   async function restart() { await api.close(); await start(); }
   return { dataDir, origin, client, restart };
 }
+
+test('recent errors retain the renderer route and the tool step', async t => {
+  const { origin, client } = await fixture(t);
+  const headers = { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
+  const relay = '/api/admin/v1/telemetry/renderer-fault';
+  const report = route => fetch(origin + relay, {
+    method: 'POST', headers, body: JSON.stringify({ type: 'error', route }),
+  });
+  assert.equal((await report('/admin/observability?query=private')).status, 400);
+  const faultReply = await report('/admin/observability');
+  assert.equal(faultReply.status, 202);
+  const { errorId: rendererId } = await faultReply.json();
+  const toolReply = await client('folders.pick', {});
+  assert.equal(toolReply.status, 500);
+  const { errorId: toolId } = await toolReply.json();
+  const response = await fetch(origin + '/api/admin/v1/workspaces/jenzi/system/server-logs', { headers });
+  assert.equal(response.status, 200);
+  const { entries } = await response.json();
+  assert.match(entries.find(row => row.errorId === rendererId)?.message ?? '', /error.*\/admin\/observability/i);
+  assert.match(entries.find(row => row.errorId === toolId)?.message ?? '', /Choose a folder/);
+  assert.doesNotMatch(JSON.stringify(entries), /query=private|fixture-observability-token/);
+});
+
+test('phone start reference names the Metro startup failure', async t => {
+  const { client, dataDir } = await fixture(t);
+  const created = await client('apps.create', { name: 'Phone fixture', platform: 'expo', phoneStarter: true });
+  assert.equal(created.status, 200);
+  const { id } = await created.json();
+  await fakeExpoInstall(join(dataDir, 'expo', 'sdk-' + expoDependencies.expo), {
+    cli: 'console.error("Failed: fixture startup detail"); process.exit(1);',
+  });
+  const reply = await client('workspace.phone_preview', { id });
+  assert.equal(reply.status, 500);
+  const { errorId } = await reply.json();
+  assert.match(errorId, incidentId);
+  const row = (await incidentRows(dataDir)).find(entry => entry.errorId === errorId);
+  assert.match(row?.message ?? '', /Start Expo Metro.*PHONE_METRO_START_FAILED/);
+  assert.doesNotMatch(row.message, /fixture startup detail/);
+});
 
 test('incident survives restart and rotation', async t => {
   const { dataDir, client, restart, origin } = await fixture(t);

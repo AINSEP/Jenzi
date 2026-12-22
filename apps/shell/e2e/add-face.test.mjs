@@ -76,7 +76,7 @@ test('Greeting grows in either direction, keeping its original face and shared c
     await add.click();
     const tabs = page.getByRole('tablist', { name: 'Preview face' });
     await tabs.getByRole('tab', { name: web ? 'Phone' : 'Web', selected: true }).waitFor();
-    await page.locator('.jenzi-app-nav-kind').filter({ hasText: 'Both' }).waitFor();
+    await page.locator('.jenzi-app-nav-kind').filter({ hasText: 'Web and mobile' }).waitFor();
     await page.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor();
     const after = await f.call('workspace.read_source', { id });
     assert.equal(after.platform, platform);

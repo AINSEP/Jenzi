@@ -86,7 +86,7 @@ export function RecordAdminPane({ appId, record, signOut, navigate, request, hre
     <section className="owner-collections">
       {record === undefined ? <RecordList href={href} Header={Header} port={ports.list} signOut={signOut} />
         : <RecordEditor href={href} record={record} port={ports.editor} signOut={signOut} navigate={navigate} />}
-      {ports.question && <ConfirmDialog open className="jenzi-record-confirm" title={ports.question} confirmLabel="Confirm" cancelLabel="Cancel"
+      {ports.question && <ConfirmDialog open title={ports.question} confirmLabel="Confirm" cancelLabel="Cancel"
         tone="warning" agentMayConfirm={false} actionAccessibleNames={{ confirm: 'Confirm', cancel: 'Cancel' }}
         onConfirm={() => ports.answer(true)} onCancel={() => ports.answer(false)} />}
     </section>

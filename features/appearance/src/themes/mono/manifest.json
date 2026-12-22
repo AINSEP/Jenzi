@@ -1,7 +1,7 @@
 {
   "id": "mono",
   "name": "Mono",
-  "description": "Pure black and white with hard lines and no accent colour.",
+  "description": "Pure black and white with hard lines and no accent color.",
   "schemes": ["light", "dark"],
   "stylesheets": { "theme": "./theme.css" },
   "fonts": ["Geist", "Geist Mono"],

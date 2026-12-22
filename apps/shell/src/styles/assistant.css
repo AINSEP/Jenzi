@@ -132,6 +132,20 @@
   transition: opacity 0.14s, right 0.2s ease, bottom 0.2s ease;
 }
 .chat-fab.chat-fab-dock-open { display: none; }
+/* Room under a page's last control to scroll it clear of the button. The full-page chat and the
+   workspace size themselves, so they keep the whole height. */
+.jini-admin-content:not(:has(> .admin-chat-dock.is-page, > .workspace-page)) {
+  --admin-content-pad-end: calc(var(--admin-chat-fab-size) + var(--space-8, 2rem));
+  padding-block-end: var(--admin-content-pad-end);
+}
+/* Bottom room only helps once a page is scrolled to its end. Where the window has width to spare, the
+   same pages also keep the button's column empty, so it covers no control wherever the page stands.
+   On a phone that column would cost too much width. */
+@media (min-width: 641px) {
+  body:has(.chat-fab:not(.chat-fab-dock-open)) .jini-admin-content:not(:has(> .admin-chat-dock.is-page, > .workspace-page)) {
+    padding-inline-end: calc(var(--admin-chat-fab-size) + var(--space-6, 1.5rem));
+  }
+}
 
 .jini-assistant-empty-state { padding: var(--space-4); color: var(--muted); font-size: var(--text-sm); }
 .jini-assistant-empty-state p { margin: 0; }
@@ -267,7 +281,7 @@
   padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: start; color: var(--fg); cursor: pointer;
 }
 .jini-conv-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.jini-conv-item-meta { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.jini-conv-item-meta { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .jini-conv-item :is(.jini-conv-item-delete, .jini-conv-item-rename) {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;
   padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;

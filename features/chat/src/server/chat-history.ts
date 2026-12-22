@@ -232,7 +232,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
   }
   async function dispatch(tool: string, input: Record<string, unknown>) {
     if (tool === 'chat.recent') {
-      const limit = typeof input.limit === 'number' && Number.isInteger(input.limit) ? Math.min(Math.max(input.limit, 1), 50) : 20;
+      const limit = typeof input.limit === 'number' && Number.isInteger(input.limit) ? Math.max(input.limit, 1) : 20;
       return recentChats(limit);
     }
     const appId = input.appId === undefined ? undefined : chatId(input.appId);

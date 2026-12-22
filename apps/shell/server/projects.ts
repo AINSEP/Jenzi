@@ -515,7 +515,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
         // Keep empty planning workspaces empty until the first actual starter save.
         const firstSave = !hasFiles && !face && !restoring;
-        const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
+        const missing = Object.fromEntries(Object.entries(firstSave && Object.keys(scaffold).length ? prepareStarter(scaffold) : scaffold)
           .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
         // A package may be approved before the first save, or before a second
@@ -557,10 +557,21 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         });
         try {
           committing.set(id, { files: previous, platform: current.platform });
-          const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
-          if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
-          // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection.
-          if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
+          // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection,
+          // and a second save cannot switch a workspace that has files. So switch first: a save never commits without it.
+          const switching = platform !== current.platform;
+          const result = await (async () => {
+            if (switching) await setPlatform(id, platform, lifecycle.signal);
+            const applied = await project.applyTurn({ expectedRevision, changes: operations }, { signal });
+            if (applied.status === 'rejected') throw new Error(applied.diagnostics.map(({ message }) => message).join('\n'));
+            return applied;
+          })().catch(async error => {
+            // Put the old platform back only while the files are still the old ones.
+            if (switching) await (async () => {
+              if ((await project.getRevision()).revisionId === currentRevision.revisionId) await setPlatform(id, current.platform, lifecycle.signal);
+            })().catch(failure => reporter.record({ error: failure, step: 'Restore the platform after a failed save', operation: 'jenzi.workspace' }));
+            throw error;
+          }).finally(() => committing.delete(id));
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
@@ -568,7 +579,15 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);
           if (!next.web && present.web) preview.evict(id);
-          else if (next.web && !editorSave && !addChecks && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
+          else if (next.web && !editorSave && !addChecks && !awaitingSetup) {
+            await preview.rememberBuild(id, result.revision, projectPreview).catch(async error => {
+              // The source is already saved. A failed write here would make the caller write it again.
+              preview.rememberBuildFailure(id, result.revision.revisionId, error);
+              // The next open rebuilds, also over a preview restored at startup.
+              preview.sourceChanged(id);
+              await projectPreview.reservation?.release().catch(() => {});
+            });
+          }
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {

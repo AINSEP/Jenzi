@@ -126,7 +126,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   assert.equal(await show.count(), 0, 'The QR starts without a Show click');
   await phone.getByText(/Use the same Wi-Fi/).waitFor();
   // Spec: the QR appears only after the bundle check, and Jenzi says "bundle checked", never "tested on a device".
-  await phone.getByText(/Bundle checked/).waitFor();
+  await phone.getByText(/Checked: the app builds/).waitFor();
   assert.doesNotMatch(await phone.innerText(), /tested on a (?:device|phone)/i);
   for (const store of ['App Store', 'Google Play']) await phone.getByRole('link', { name: store, exact: true }).waitFor();
   await assertNoPhoneWebBox();
@@ -194,13 +194,13 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
     // Owner 12-14: the compile takes minutes, and the button looked dead. The click must show progress at once and keep it until the QR.
     await page.evaluate(() => { window.phoneHold = true; });
     await start.click();
-    await phone.getByRole('status').filter({ hasText: 'Starting… compiling Android and iPhone bundles' }).waitFor();
+    await phone.getByRole('status').filter({ hasText: 'Starting… building the app for Android and iPhone' }).waitFor();
     await phone.getByRole('button', { name: 'Cancel starting', exact: true }).waitFor();
-    assert.equal(await phone.getByText('The QR code appears here when the phone bundle compiles').count(), 0, 'The idle hint must give way to the progress state');
+    assert.equal(await phone.getByText('The QR code appears here when the phone app is built').count(), 0, 'The idle hint must give way to the progress state');
     assert.equal(await qr.count(), 0);
     await page.evaluate(() => window.releasePhone());
     await qr.waitFor();
-    assert.equal(await phone.getByText('Starting… compiling Android and iPhone bundles').count(), 0, 'The progress state must end when the QR shows');
+    assert.equal(await phone.getByText('Starting… building the app for Android and iPhone').count(), 0, 'The progress state must end when the QR shows');
     await phone.getByRole('button', { name: 'Stop phone preview' }).click();
     await qr.waitFor({ state: 'hidden' });
   }

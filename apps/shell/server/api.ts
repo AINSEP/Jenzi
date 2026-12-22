@@ -5,7 +5,7 @@ import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfa
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindSkills } from './composition/slices/skills.ts';
-import { ExpoSetupRequired, expoRegistry, observePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
+import { ExpoSetupRequired, expoRegistry, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
@@ -1506,8 +1506,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const refused = refusal(error);
         const snapshot = !refused && failedApp ? await projects.readSource(failedApp, signal).catch(() => undefined) : undefined;
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
-          revision: snapshot.revision.revisionId } : undefined, () => incident(error, 'Execute action', 'jenzi.tools',
-          toolFailureMessage(failedTool, engineToolCatalog(true, true, true)), 'Try the action again.'));
+          revision: snapshot.revision.revisionId } : undefined, () => {
+          const { step, message } = toolFailureMessage(failedTool, engineToolCatalog(true, true, true));
+          return incident(error, failedTool === phonePreviewOperation ? phoneStartStep(error) : step,
+            'jenzi.tools', message, 'Try the action again.');
+        });
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
       }

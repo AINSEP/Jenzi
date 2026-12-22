@@ -31,7 +31,7 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
     interface: <section className="jini-settings-section">
       <div className="jini-settings-section-card">
         <span className="jini-field-label">{t('Theme')}</span>
-        <p>{t('Design system, color mode, font and accent colour live on the Appearance page.')}</p>
+        <p>{t('Design system, color mode, font and accent color live on the Appearance page.')}</p>
         <a className="text-link" href="/appearance">{t('Open Appearance')} <RemixIcon name="arrow-right-line" size={16} /></a>
       </div>
       <UserInterfaceSettingsPanel slice={interfaceSettings} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />

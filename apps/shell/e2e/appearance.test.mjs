@@ -160,7 +160,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
   assert.equal(await checked(fresh, 'Design system'), 'Classic');
   assert.equal(await checked(fresh, 'Color mode'), 'Dark');
   assert.equal(await checked(fresh, 'Font'), 'Geist');
-  assert.equal(await fresh.getByLabel('Accent colour').inputValue(), '#99bb55');
+  assert.equal(await fresh.getByLabel('Accent color').inputValue(), '#99bb55');
   proveTool(t, 'appearance.set', 'lobby');
   proveTool(t, 'appearance.get', 'lobby');
   assert.match(await fresh.locator('body').evaluate(el => getComputedStyle(el).fontFamily), /Geist/);
@@ -173,7 +173,7 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   await tab.emulateMedia({ colorScheme: 'light' });
   await tab.getByRole('link', { name: 'Settings', exact: true }).waitFor();
-  const css = tab.getByLabel('Theme CSS');
+  const css = tab.getByLabel('Theme file contents');
   assert.equal(await css.count(), 1, 'The Appearance page has no theme.css import');
   const submit = tab.getByRole('button', { name: 'Import theme.css', exact: true });
   const themes = tab.getByRole('radiogroup', { name: 'Design system' }).getByRole('radio');
@@ -210,7 +210,7 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   await choice(fresh, 'Design system', 'Mint test').waitFor({ state: 'detached' });
   assert.equal(await checked(fresh, 'Design system'), 'Glide');
   await fresh.getByRole('button', { name: 'Duplicate', exact: true }).click();
-  assert.match(await fresh.getByLabel('Theme CSS').inputValue(), /--font-ui/);
+  assert.match(await fresh.getByLabel('Theme file contents').inputValue(), /--font-ui/);
   assert.equal(await fresh.getByLabel('Theme name').inputValue(), 'Glide copy');
   await fresh.getByRole('button', { name: 'Import theme.css', exact: true }).click();
   await choice(fresh, 'Design system', 'Glide copy').waitFor();
@@ -288,7 +288,7 @@ test('Appearance audit rejects malformed UTF-8 in the HTTP theme import', { time
 test('Appearance audit rejects a non-UTF-8 theme upload before populating the editor', { timeout: 60_000 }, async t => {
   const { page } = await actionFixture(t, { scratchRoot });
   const tab = await page('/appearance');
-  const editor = tab.getByLabel('Theme CSS');
+  const editor = tab.getByLabel('Theme file contents');
   await editor.fill(':root { --font-ui: serif; }');
   await tab.getByLabel('Upload theme.css').setInputFiles({ name: 'broken.css', mimeType: 'text/css',
     buffer: Buffer.concat([Buffer.from(':root { --font-ui: "'), Buffer.from([0xff]), Buffer.from('"; }')]) });
@@ -368,7 +368,7 @@ test('Appearance audit round-trips an active custom theme independently of the r
   await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'light');
   const expectedLight = await tokens();
   await tab.getByRole('button', { name: 'Duplicate', exact: true }).click();
-  const copy = { name: await tab.getByLabel('Theme name').inputValue(), css: await tab.getByLabel('Theme CSS').inputValue() };
+  const copy = { name: await tab.getByLabel('Theme name').inputValue(), css: await tab.getByLabel('Theme file contents').inputValue() };
   const exportEvent = tab.waitForEvent('download');
   await tab.getByRole('button', { name: 'Export theme.css' }).click();
   const download = await exportEvent;
@@ -378,7 +378,7 @@ test('Appearance audit round-trips an active custom theme independently of the r
   await choice(tab, 'Font', 'Theme default').check();
   await tab.getByRole('button', { name: 'Reset to default accent' }).click();
   await tab.getByLabel('Theme name').fill('Round trip');
-  await tab.getByLabel('Theme CSS').fill(exported);
+  await tab.getByLabel('Theme file contents').fill(exported);
   await tab.getByRole('button', { name: 'Import theme.css', exact: true }).click();
   await choice(tab, 'Design system', 'Round trip').waitFor();
   const actualLight = await tokens();
@@ -416,7 +416,7 @@ test('Appearance audit shares a saved owner or agent change with another open wi
 test('Appearance audit saves an accent even when the owner immediately leaves Appearance', { timeout: 65_000 }, async t => {
   const { page, call } = await actionFixture(t, { scratchRoot });
   const tab = await page('/appearance');
-  await tab.getByLabel('Accent colour').waitFor();
+  await tab.getByLabel('Accent color').waitFor();
   await tab.evaluate(() => {
     const input = document.querySelector('input[type=color]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#526a94');

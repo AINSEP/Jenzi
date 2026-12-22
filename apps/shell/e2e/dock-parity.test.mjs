@@ -257,6 +257,7 @@ test('a form built on a blank React workspace submits by click and Enter in the 
     try { return !!parent.document; } catch { return false; }
   }), false, 'Allowing form events must not grant the frame access to the shell');
   assert.match(await preview.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /form-action 'none'/);
+  assert.match(await preview.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /media-src data: blob:;/);
   await page.reload();
   await visible(first);
   await visible(second);

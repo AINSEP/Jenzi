@@ -190,5 +190,7 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     const tab = await page('/workspace?app=' + id + '&tab=diff');
     const summary = tab.getByRole('region', { name: 'Recent AI turns' });
     await summary.getByRole('button', { name: 'Undo', exact: true }).waitFor();
+    await summary.getByRole('button', { name: file, exact: true }).click();
+    assert.ok((await tab.getByRole('tabpanel', { name: 'Diff' }).locator('pre').allTextContents()).includes(initial));
   });
 });

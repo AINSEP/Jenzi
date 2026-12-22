@@ -20,6 +20,25 @@ export function redactPreviewMessage(text, limit) {
     .trim().slice(0, limit);
 }
 
+const blockedThings = {
+  'connect-src': 'a connection to another address', 'img-src': 'a picture',
+  'media-src': 'a sound or video', 'font-src': 'a font',
+  'script-src': 'some code', 'style-src': 'a style sheet',
+};
+
+/**
+ * The owner-facing wording for a blocked resource. The report itself keeps the browser's directive
+ * name, which the repair turn and workspace.preview_status read.
+ * @param {string} message
+ */
+export function plainPreviewMessage(message) {
+  const blocked = /^CSP blocked ([a-z-]+)/.exec(message)?.[1];
+  if (!blocked) return message;
+  const directive = blocked.replace(/-(?:elem|attr)$/, '');
+  const thing = Reflect.get(blockedThings, directive) ?? 'something the app tried to load';
+  return 'The preview blocked ' + thing + '. Ask Jenzi to fix it so the app works without it.';
+}
+
 /**
  * Preserve the browser's actual generated coordinates without copying absolute
  * source paths, query strings, the thrown value, or a forged multiline message.

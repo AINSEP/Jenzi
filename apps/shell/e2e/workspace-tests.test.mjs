@@ -127,7 +127,7 @@ test('saved app tests require one owner decision per revision in Workbench and c
   await run.click();
   const dialog = page.getByRole('dialog', { name: 'Run this app’s tests?' });
   await dialog.getByText(path, { exact: true }).waitFor();
-  await dialog.getByText(/Only run code you trust.*can use the network.*not a security sandbox/).waitFor();
+  await dialog.getByText(/Only run code you trust.*can use the network.*not walled off from your other files/).waitFor();
   const { windowId } = (await review).postDataJSON().input;
   await assertBrowserRequest(await review);
   assert.ok(windowId && windowId !== id);

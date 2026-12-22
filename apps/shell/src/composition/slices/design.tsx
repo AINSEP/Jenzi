@@ -1,7 +1,7 @@
 import { lazy, type ComponentProps } from 'react';
 import type { DesignHost } from '@jenzi/design/react';
 import { usePageDetails } from '../../app/page-context';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { invoke } from '../../shared/api';
 import { designPath, referencePath } from '../../shared/design';
 

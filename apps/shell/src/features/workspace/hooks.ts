@@ -8,6 +8,17 @@ export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
 
+type ChangeGroup = { id: string; changes: WorkspaceSource['changes'] };
+
+/** Diff shows one file at a time: the picked one, else the first file of the newest change. */
+export function useChangedFile(groups: ChangeGroup[]) {
+  const [picked, setPicked] = useState<{ group: string; path: string }>();
+  const pickedChange = groups.find(group => group.id === picked?.group)?.changes.find(({ path }) => path === picked?.path);
+  const first = groups.find(group => group.changes.length);
+  return { group: pickedChange ? picked?.group : first?.id, change: pickedChange ?? first?.changes[0],
+    pick: (group: string, path: string) => setPicked({ group, path }) };
+}
+
 /** The Code tab lists exactly the files in the current snapshot. */
 export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
   return useMemo(() => Object.keys(files ?? {}), [files]);
@@ -100,6 +111,9 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const readOnce = useRef(false);
   const pickedTab = useRef(Boolean(landingTab));
+  // With no tab in the route, the landing tab depends on whether the app has files.
+  const [tabKnown, setTabKnown] = useState(Boolean(landingTab));
+  const landing = !tabKnown && !landingTab;
   const files = snapshot?.files ?? {};
   // Both apps made before slice 2 keep their core in packages/core.
   const preferredPath = snapshot?.platform === 'linked' ? (Object.hasOwn(files, 'packages/core/logic.ts') ? 'packages/core/logic.ts' : 'core/logic.ts')
@@ -126,6 +140,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
 
   const setTab = useCallback((next: Tab) => {
     pickedTab.current = true;
+    setTabKnown(true);
     showTab(next);
     if (landingTab && landingTab !== next) replaceRoute?.(workspaceLandingPath(id));
   }, [id, landingTab, replaceRoute]);
@@ -147,7 +162,8 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
       applySnapshot(workspace);
       if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
       readOnce.current = true;
-    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+      setTabKnown(true);
+    }).catch((failure: Error) => { if (!controller.signal.aborted) { setTabKnown(true); setError(failure.message); } });
     return () => controller.abort();
   }, [applySnapshot, id, invoke, previewRevision]);
 
@@ -341,7 +357,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     disabled: saving || busy || undoing || drafts.size > 0 };
   // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
   const loading = snapshot === null && !error;
-  return { snapshot, loading, faceControls, tab, setTab, path, select, treeKey, lines: landingFile === path ? query.get('lines') : null,
+  return { snapshot, loading, landing, faceControls, tab, setTab, path, select, treeKey, lines: landingFile === path ? query.get('lines') : null,
     checkCode, checkStatus, hasChecks,
     draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,

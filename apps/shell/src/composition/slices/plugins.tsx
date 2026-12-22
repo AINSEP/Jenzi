@@ -1,7 +1,7 @@
 import { PluginsPage, type PluginsClient, type PluginsPanelOptions } from '@jenzi/plugins/react';
 import { useT } from '@jini-ai/ui';
 import { PluginKit } from './plugin-kit';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { ApiError, invoke } from '../../shared/api';
 
 const client: PluginsClient = {
@@ -28,7 +28,7 @@ const surfaces: PluginsPanelOptions['surfaces'] = {
     surfaceRequest(surfacePath(pluginId) + '/' + encodeURIComponent(surfaceId) + '/action', { action, payload }),
 };
 
-export function PluginsPanel(props: Pick<PluginsPanelOptions, 'focusedId' | 'onRefresh'>) {
+export function PluginsPanel(props: Pick<PluginsPanelOptions, 'focusedId' | 'onRefresh' | 'requestedTab' | 'onTabChange'>) {
   const t = useT();
   return <section className="jini-page jenzi-plugins-page">
     <PageHeader kicker={t('Add-ons')} title={t('Plugins')} description={t('Install and switch on local plugins with sandboxed views.')} />

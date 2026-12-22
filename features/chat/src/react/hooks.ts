@@ -1,6 +1,6 @@
 import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
-import type { ChatDockPorts, Landing } from './ports';
+import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
@@ -15,13 +15,45 @@ import { appendComposerDiscovery, createAssistantChatsClient, createLastConversa
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
+import { newestIdleChat } from './newest-chat.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
-export type DraftTarget = { current: ((text: string, image?: File) => Promise<void>) | null };
+
+type ChatGate = { appId: string | undefined; open: boolean; waiting: { appId: string; resolve: (sameApp: boolean) => void }[] };
+/** What each of the shell's message refs reaches. Keyed by the ref, which outlives a chat pane. */
+const chatGates = new WeakMap<object, ChatGate>();
+function chatGate(ref: object) {
+  const gate = chatGates.get(ref) ?? { appId: undefined, open: false, waiting: [] };
+  chatGates.set(ref, gate);
+  return gate;
+}
+/** Holds a message until the assistant shows a chat, then says whether it is still this app's.
+ * The click that sends may also open the dock, so that commit has to happen first. */
+async function chatOpened(ref: object, appId: string) {
+  await new Promise(resolve => setTimeout(resolve));
+  const gate = chatGate(ref);
+  if (gate.appId !== appId) return false;
+  return gate.open || new Promise<boolean>(resolve => gate.waiting.push({ appId, resolve }));
+}
+function useChatGate(ref: object | null | undefined, appId: string | undefined, opening: boolean) {
+  useLayoutEffect(() => {
+    if (!ref) return;
+    const gate = chatGate(ref);
+    gate.appId = appId;
+    gate.open = !opening;
+    // A held message is dropped as soon as the dock moves on, so returning later cannot send it.
+    gate.waiting = gate.waiting.filter(held => {
+      if (held.appId === appId && !gate.open) return true;
+      held.resolve(held.appId === appId);
+      return false;
+    });
+    return () => { gate.open = false; };
+  }, [ref, appId, opening]);
+}
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
 type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
@@ -90,6 +122,12 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  // Opening a stored chat remounts the pane, which refuses every send until its own agent is listed.
+  useChatGate(repairSender, appId, !!opening || (!!options.agentsLoading && pane.activity === 'unavailable'));
+  useChatGate(draftTarget, appId, !!opening);
+  useLayoutEffect(() => {
+    if (draftTarget) draftTarget.opened = id => chatOpened(draftTarget, id);
+  }, [draftTarget]);
   useLayoutEffect(() => {
     if (!appId || !draftTarget || opening) return;
     // Keep the callback stable while the owner types. Switching threads invalidates pending captures.
@@ -107,9 +145,15 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
       // Wait for this dock's write before the server takes its single
       // committed execution snapshot for the repair.
       await waitForSave();
-      if (repairSender.current !== sendRepair) throw new Error('Open the current app chat before repairing Preview.');
+      const sameApp = await chatOpened(repairSender, appId);
+      const registered = repairSender.current;
+      // A chat still being found has no id yet, so the pane that opens it takes the message.
+      if (!sameApp || !registered || (registered !== sendRepair && threadId != null)) {
+        throw new Error('Open the current app chat before repairing Preview.');
+      }
+      if (registered !== sendRepair) return registered(viewId, offer);
       const current = latest.current;
-      if (opening || repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
+      if (repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
         throw new Error('Wait for the current chat activity to finish before repairing Preview.');
       }
       if (current.composer.attachments.length || current.composer.folders?.length || current.isUploadingAttachments) {
@@ -127,7 +171,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     };
     repairSender.current = sendRepair;
     return () => { if (repairSender.current === sendRepair) repairSender.current = null; };
-  }, [appId, opening, repairSender, waitForSave]);
+  }, [appId, repairSender, threadId, waitForSave]);
   const { draft } = pane.composer;
   useLayoutEffect(() => {
     if (options.conversationId != null) {
@@ -341,6 +385,34 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
+type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
+
+/** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
+ * A closed dock waits: looking reads a transcript. Returns true while the lookup is still pending. */
+function useNewestAppChat({ scope, wanted, port, chats }: {
+  scope: string; wanted: boolean; port: ThreadPort; chats: UseAssistantChats;
+}) {
+  const [checked, setChecked] = useState<string>();
+  const current = useRef(chats);
+  current.current = chats;
+  // Once any chat is open the lookup is over, so deleting the last chat cannot restart it.
+  useLayoutEffect(() => { if (chats.activeId !== null) setChecked(scope); }, [chats.activeId, scope]);
+  const [asked, setAsked] = useState<string>();
+  useEffect(() => { if (wanted) setAsked(scope); }, [scope, wanted]);
+  useEffect(() => {
+    if (asked !== scope) return;
+    let alive = true;
+    const settle = () => { setAsked(undefined); setChecked(scope); };
+    newestIdleChat(port).then(id => {
+      if (!alive) return;
+      // Stay in the opening state until the chosen transcript is the open one.
+      if (id && current.current.activeId === null) current.current.select({ id });
+      else settle();
+    }, () => { if (alive) settle(); });
+    return () => { alive = false; };
+  }, [scope, asked, port]);
+  return (wanted || asked === scope) && checked !== scope && chats.activeId === null;
+}
 
 /** The header and history menu share the same durable creation and restore controller. */
 export function useNewChatAction({ activeId, create }: Pick<UseAssistantChats, 'activeId' | 'create'>) {
@@ -360,7 +432,6 @@ export function mergeAppChats({ own, recent, names }: {
   const shown: DockChat[] = [];
   for (const chat of recent) {
     if (chat.appId === null || !names.has(chat.appId) || own.some(({ id }) => id === chat.id)) continue;
-    if (shown.length >= 8) break;
     foreign.set(chat.id, chat.appId);
     shown.push({ id: chat.id, title: `${names.get(chat.appId)} · ${chat.title ?? 'New chat'}${chat.running ? ' (running)' : ''}`,
       titleSource: 'fallback', messageCount: 1, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
@@ -424,7 +495,7 @@ function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const load = () => { invoke('chat.recent', { limit: 20 }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
+    const load = () => { invoke('chat.recent', { limit: Number.MAX_SAFE_INTEGER }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
     load();
     const timer = setInterval(load, 8000);
     return () => { alive = false; clearInterval(timer); };
@@ -459,7 +530,8 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       try { await chats.create(); }
       finally { setCreating(false); }
     }, [chats.create]);
-    const restoring = rememberedId !== null && !restored && chats.activeId === null;
+    const looking = useNewestAppChat({ scope, wanted: visible && appId !== undefined && rememberedId === null, port, chats });
+    const restoring = looking || (rememberedId !== null && !restored && chats.activeId === null);
     const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
     const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
       names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
@@ -576,16 +648,6 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
   return { prompt, previousReplyId };
 }
 
-function replySources({ input, previewRepair, previousReplyId }: {
-  input: StartRunInput; previewRepair: PreviewRepairIntent | undefined; previousReplyId: string | undefined;
-}) {
-  return {
-    previousReplyId: previewRepair ? undefined : previousReplyId,
-    folders: previewRepair ? undefined : input.folders,
-    attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
-  };
-}
-
 function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
@@ -599,14 +661,14 @@ function buildReplyInput({ ports, config, input, message }: {
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
   const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
-  const sources = replySources({ input, previewRepair, previousReplyId });
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
-    previousReplyId: sources.previousReplyId, replyId: input.assistantMessageId,
+    previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
-    folders: sources.folders, attachmentRefs: sources.attachmentRefs,
+    folders: previewRepair ? undefined : input.folders,
+    attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
     selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
   };
 }
@@ -703,25 +765,6 @@ async function requestRunReceipt(input: {
   }
 }
 
-async function persistAcceptedTurn({ input, conversationId, persistUserTurn }: {
-  input: StartRunInput; conversationId: string | null | undefined; persistUserTurn: UseAssistantChats['persistUserTurn'];
-}) {
-  const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
-  if (conversationId && user) {
-    if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
-    const { inputPending: _pending, ...accepted } = user;
-    await persistUserTurn({ conversationId, message: accepted });
-  }
-  return user;
-}
-
-function assertScopedStart({ user, conversationId, replyId }: {
-  user: ChatMessage | undefined; conversationId: string | null | undefined; replyId: string | undefined;
-}) {
-  if (!user?.content || !conversationId || !replyId) throw new Error('Enter a message in an open chat.');
-  return { message: user.content, conversationId };
-}
-
 function bindStartRun({ config, transport, replyInput, follow }: {
   config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
 }): ChatTransport['startRun'] {
@@ -737,7 +780,12 @@ function bindStartRun({ config, transport, replyInput, follow }: {
       const plainText = !input.context?.previewRepair && !input.attachments?.length && !input.folders?.length;
       if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId,
         typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
-      const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+      const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
+      if (thread && user) {
+        if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
+        const { inputPending: _pending, ...accepted } = user;
+        await persistUserTurn({ conversationId: thread, message: accepted });
+      }
       gate.throwIfAborted();
       if (thread) recordPendingSave(appId, thread);
       return { thread, user };
@@ -756,12 +804,12 @@ function bindStartRun({ config, transport, replyInput, follow }: {
     const turn = { ...input, conversationId: thread };
     if (input.context?.previewRepair) return transport.startRun(turn, handlers);
     input.signal.throwIfAborted();
-    const { message, conversationId } = assertScopedStart({ user, conversationId: thread, replyId: input.assistantMessageId });
-    const payload = replyInput({ input: turn, message });
-    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
+    if (!user?.content || !thread || !input.assistantMessageId) throw new Error('Enter a message in an open chat.');
+    const payload = replyInput({ input: turn, message: user.content });
+    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId: thread });
     if (!receipt?.runId) throw new Error('Start not confirmed');
     const { runId } = receipt;
-    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
+    void follow({ runId, threadId: thread, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
       .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
     return { runId };
   };

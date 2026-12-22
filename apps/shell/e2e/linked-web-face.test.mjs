@@ -33,26 +33,61 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-async function budgetFixture(t) {
+async function budgetFixture(t, ports = {}, apps = {}) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
   const signal = new AbortController().signal;
   let builds = 0;
-  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
+  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }), ...apps },
     () => ({
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
-      build: async () => { builds++; return { preview: null }; },
+      forgetPhone: () => {}, build: async () => { builds++; return { preview: null }; },
       rememberBuild: async () => ({ artifact: null }),
-    }), () => {});
+      ...ports,
+    }), () => {}, { record: () => {} });
   t.after(async () => {
     try { await projects.close(); }
     finally { await rm(app, { recursive: true, force: true }); }
   });
   await mkdir(join(files, 'core'), { recursive: true });
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
-    update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
+    update: (expectedRevision, patch, editorSave = false, more = {}) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave, ...more }) };
 }
+
+test('a save stays a save when the preview cannot be activated', async t => {
+  const failures = [];
+  let released = 0;
+  const { projects, update } = await budgetFixture(t, {
+    build: async () => ({ preview: null, reservation: { release: async () => { released++; } } }),
+    rememberBuild: async () => { throw new Error('The Expo preview index could not be read.'); },
+    rememberBuildFailure: (id, revision, error) => failures.push({ revision, error: error.message }),
+  });
+  const before = await projects.readSource('fixture');
+  const saved = await update(before.revision, { 'core/logic.ts': 'export const saved = true;' });
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
+  assert.deepEqual(failures, [{ revision: saved.revision.revisionId, error: 'The Expo preview index could not be read.' }]);
+  assert.equal(released, 1);
+});
+
+test('a first save that cannot switch to Expo saves nothing, so it can be tried again', async t => {
+  let platform = 'react';
+  let failing = true;
+  const { projects, update } = await budgetFixture(t, { evict: () => {} }, {
+    summary: async () => ({ platform }),
+    setPlatform: async (id, next) => {
+      if (failing) throw new Error('The app record could not be written.');
+      platform = next;
+    },
+  });
+  const save = async () => update((await projects.readSource('fixture')).revision, { 'core/logic.ts': 'export const saved = true;' }, false, { requestedPlatform: 'expo' });
+  await assert.rejects(save(), /app record could not be written/);
+  assert.deepEqual((await projects.readSource('fixture')).files, {});
+  failing = false;
+  await save();
+  assert.equal(platform, 'expo');
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
+});
 
 test('only the generated root lock has a larger workspace read budget', async t => {
   const { files, projects, read } = await budgetFixture(t);
@@ -242,7 +277,7 @@ test('A Both web face that imports lucide-react waits for the Expo download', { 
 test('Apps grid shows the same Web, Mobile and Both kinds as the sidebar, including a grown app', async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  const cases = [['Browser', 'react', 'Web'], ['Handset', 'expo', 'Mobile'], ['Paired', 'linked', 'Both'], ['Expanded', 'react', 'Both']];
+  const cases = [['Browser', 'react', 'Web'], ['Handset', 'expo', 'Mobile'], ['Paired', 'linked', 'Web and mobile'], ['Expanded', 'react', 'Web and mobile']];
   for (const [name, platform] of cases) {
     const { id } = await f.call('apps.create', { name, platform });
     if (name === 'Expanded') {

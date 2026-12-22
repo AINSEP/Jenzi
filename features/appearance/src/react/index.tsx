@@ -43,7 +43,7 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
       <p>{t('A design system is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
-        <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colours. If you specify schemes, list both light and dark.')}</dd>
+        <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colors. If you specify schemes, list both light and dark.')}</dd>
         <dt><code>theme.css</code></dt>
         <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every design system needs. Do not use selectors, url() or scripts.')}</dd>
         <dt><code>fonts/</code></dt>
@@ -88,7 +88,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
       <header className="appearance-panel-head appearance-panel-head-row">
         <span>
           <h2 id="appearance-theme-title">{t('Design system')}</h2>
-          <p>{t('Colours, type and shape for every page, the assistant and Jini components.')}</p>
+          <p>{t('Colors, fonts and shapes for every page and the assistant.')}</p>
         </span>
         <span className="appearance-carousel-controls" hidden={carousel.start && carousel.end}>
           <IconButton label={t('Previous design systems')} variant="ghost" disabled={carousel.start} onPress={() => carousel.step(-1)}>
@@ -119,7 +119,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
           <button type="button" className="appearance-add-card" onClick={add.focusAdd}>
             <RemixIcon name="add-line" size={22} />
             <strong>{t('Add design system')}</strong>
-            <small>{t('Upload a folder with manifest.json and theme.css.')}</small>
+            <small>{t('Upload your own folder of colors and fonts.')}</small>
           </button>
         </div>
       </div>
@@ -137,10 +137,10 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
         </div>
       </section>
       <section className="appearance-panel">
-        <header className="appearance-panel-head"><h2 id="appearance-accent-title">{t('Accent colour')}</h2></header>
+        <header className="appearance-panel-head"><h2 id="appearance-accent-title">{t('Accent color')}</h2></header>
         <div className="appearance-accent">
           <label className="appearance-swatch">
-            <input type="color" aria-label="Accent colour" value={accent}
+            <input type="color" aria-label="Accent color" value={accent}
               onChange={event => changeAccent(event.currentTarget.value)} />
           </label>
           <span className="appearance-accent-copy">
@@ -175,7 +175,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
             <RemixIcon name="information-line" size={18} />
           </IconButton>
         </span>
-        <p>{t('A design system is a folder with manifest.json, theme.css with light and dark tokens, and optional WOFF2 fonts. Upload the folder, or pick its files together.')}</p>
+        <p>{t('A design system is a folder that holds your own colors and fonts for light and dark. Upload the folder, or pick its files together.')}</p>
       </header>
       {packages.error && <Notice tone="danger">{packages.error}</Notice>}
       {packages.note && <p className="appearance-note" role="status">{packages.note}</p>}
@@ -199,7 +199,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
     <section className="appearance-panel">
       <header className="appearance-panel-head">
         <h2 id="appearance-files-title">{t('Theme files')}</h2>
-        <p>{t('A theme.css sets only custom properties (--tokens) in :root blocks. Export or duplicate the current theme to start one.')}</p>
+        <p>{t('A theme file (theme.css) holds colors, fonts and shapes. Export or duplicate the current theme to get a starting point.')}</p>
       </header>
       <div className="appearance-file-actions">
         <Button variant="secondary" onPress={importer.exportTheme}><RemixIcon name="download-2-line" size={15} /> {t('Export theme.css')}</Button>
@@ -208,7 +208,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
       <div className="appearance-import">
         <TextField label={t('Theme name')} value={importer.name} onValueChange={({ value }) => importer.setName(value)}
           placeholder={t('My theme')} disabled={busy} />
-        <TextArea label={t('Theme CSS')} className="appearance-css" rows={8} value={importer.css}
+        <TextArea label={t('Theme file contents')} className="appearance-css" rows={8} value={importer.css}
           onValueChange={({ value }) => importer.setCss(value)} placeholder={':root {\n  --surface: #ffffff;\n}'} disabled={busy} />
         {importer.error && <Notice tone="danger">{importer.error}</Notice>}
         <div className="appearance-import-actions">

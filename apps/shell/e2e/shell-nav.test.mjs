@@ -226,7 +226,7 @@ test('Skills Add-ons links and bookmarks preserve the active project dock', { ti
   await composer.fill('Keep this project draft on Add-ons');
   await nav.getByRole('link', { name: 'Skills', exact: true }).click();
   await tab.waitForURL(url + '/addons/skills');
-  await tab.getByRole('heading', { name: 'Skills', exact: true }).waitFor();
+  await tab.getByRole('heading', { level: 1, name: 'Skills', exact: true }).waitFor();
   assert.equal(await composer.inputValue(), 'Keep this project draft on Add-ons');
   await tab.getByRole('button', { name: 'Go back', exact: true }).click();
   await tab.waitForURL(url + workspace);

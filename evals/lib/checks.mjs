@@ -137,9 +137,9 @@ async function startPhonePanel(panel, { prompted, recovered, restart }, timeout)
     assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
     assert.equal(await panel.getByRole('img').count(), 0);
     await button('Start phone preview').click(timeout);
-  } else if (recovered) await button('Show phone preview').click(timeout);
+  } else if (recovered) await button('Show phone preview').or(button('Retry')).click(timeout);
   else if (restart) {
-    await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
+    await button('Restart phone preview').or(button('Start phone preview')).or(button('Retry')).click(timeout);
   }
 }
 

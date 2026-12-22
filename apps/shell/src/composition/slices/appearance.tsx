@@ -1,5 +1,5 @@
 import { Appearance as AppearanceScreen, bootAppearance as boot, useColorModeToggle as useToggle, type AppearancePort } from '@jenzi/appearance/react';
-import { PageHeader } from '../../shared/PageHeader';
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { invoke } from '../../shared/api';
 
 export { getAppearance, useColorMode } from '@jenzi/appearance/react';

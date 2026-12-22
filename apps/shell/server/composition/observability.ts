@@ -117,12 +117,12 @@ export async function createObservability(dataDir: string) {
     return tracker ? tracker.run(enter) : enter();
   }
   // jini-first: glue — Correlate the renderer receipt with the private Jenzi incident log.
-  function recordRendererFault({ requireStored = true } = {}) {
+  function recordRendererFault({ route, requireStored = true }: { route?: string; requireStored?: boolean } = {}) {
     const ingressId = randomBytes(16).toString('hex');
     const spanId = randomBytes(8).toString('hex');
     const { errorId } = activeTrace.run({ traceId: ingressId, spanId }, () => ingress(() =>
       reporter.record({ error: new Error('Renderer fault'),
-        step: 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' })));
+        step: route ? `Run Jenzi renderer (type: error, route: ${route})` : 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' })));
     if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
     return { ingressId, errorId };
   }

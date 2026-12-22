@@ -122,7 +122,7 @@ test('Phone marks stale QR, checks both bundles, repairs the saved failure once 
   assert.doesNotMatch(overlay, /Available Expo skills:/);
   const after = await f.read();
   assert.match(after.files[path], /recovered/);
-  await panel.getByRole('button', { name: /Show phone preview|Restart phone preview/ }).click();
+  await panel.getByRole('button', { name: /Show phone preview|Restart phone preview|^Retry$/ }).click();
   await qr.waitFor();
   assert.equal(await panel.getAttribute('data-checked-revision'), after.revision.revisionId);
   assert.equal((await f.call('workspace.turns', { id })).filter(row => row.previewRepair).length, 1);
