@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
@@ -41,11 +42,17 @@ export type PhoneBuild = {
  * iPhone Expo Go only opens a manifest signed by the same Expo account, and only an online Expo CLI
  * that can see this login signs it.
  */
-export function hostExpoLogin(home = homedir()): { home: string } | undefined {
+export function hostExpoLogin(home = homedir(), reporter?: Pick<ErrorReporter, 'record'>): { home: string } | undefined {
   try {
     const state = JSON.parse(readFileSync(join(home, '.expo', 'state.json'), 'utf8')) as { auth?: unknown };
     return state.auth && typeof state.auth === 'object' ? { home } : undefined;
-  } catch { return undefined; }
+  } catch (error) {
+    // No file only means nobody signed in. The parser's own message would quote the file, so it is not kept.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      reporter?.record({ error: new Error('The saved Expo sign-in could not be read.'), step: 'Read the Expo sign-in', operation: 'jenzi.preview' });
+    }
+    return undefined;
+  }
 }
 
 export const expiredLoginNotice = 'Your Expo sign-in on this Mac has expired. Run npx expo login, then reopen the phone preview.';
@@ -147,8 +154,9 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, clearCache, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
+export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, clearCache, reporter, hostLogin = () => hostExpoLogin(undefined, reporter), verifyLogin = expoWhoami }: {
   clearCache?: boolean;
+  reporter?: Pick<ErrorReporter, 'record'>;
   hostLogin?: () => { home: string } | undefined;
   verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
   signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string, metroOrigin?: string) => void;

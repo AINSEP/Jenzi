@@ -130,7 +130,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
   managedServer.onOriginChange(onChanged);
-  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter);
   const androidPhone = createAndroidPhone(expo.phone.androidShare, androidPhoneRun);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },

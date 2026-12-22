@@ -1,4 +1,5 @@
 import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
@@ -44,9 +45,10 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster, reporter }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
   mcpRoster?: PluginMcpRoster;
+  reporter?: Pick<ErrorReporter, 'record'>;
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
 }): Promise<AgentPluginStore & {
   refreshMcp(): Promise<void>;
@@ -144,18 +146,23 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
     async list() {
+      // The row is still listed without the part that failed; only the log learns which read it was.
+      const unread = <T>(what: string, fallback: T) => () => {
+        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.'), step: 'List installed plugins', operation: 'jenzi.plugins' });
+        return fallback;
+      };
       const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
         lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
       const rows: AgentPluginRow[] = [];
       for (const plugin of plugins) {
-        const manifest = await readManifest(plugin.packageRoot).catch(() => ({}));
+        const manifest = await readManifest(plugin.packageRoot).catch(unread('manifest', {}));
         const record = activations.plugins[plugin.pluginId];
         const link = readProviderPlugin(manifest);
-        const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(() => []);
+        const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(unread('server list', []));
         const skills = await Promise.all(plugin.skills.map(async ({ name, skillPath }) => {
           const markdown = readSkillSummary && await lifecycle.readInstalledSkillMarkdown({
             packageRoot: plugin.packageRoot, skillPath,
-          }).catch(() => undefined);
+          }).catch(unread('skill file', undefined));
           const summary = markdown ? readSkillSummary?.({ markdown, key: 'description' }) : undefined;
           return summary ? { name, summary } : { name };
         }));

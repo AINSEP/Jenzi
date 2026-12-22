@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
@@ -63,11 +64,12 @@ config.resolver.resolveRequest = (context, name, platform) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {} }: {
+export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
   expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
+  reporter?: Pick<ErrorReporter, 'record'>;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
     viewers: number; release?: ReturnType<typeof setTimeout>; pinned: boolean;
@@ -188,7 +190,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         send(url, notice);
         if (update) active.listeners.add(update);
         if (origin) {
-          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge });
+          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge, reporter });
           transport.connect(origin);
           if (onChecked && refresh) {
             active.queue = phoneRefreshQueue(signal, () => refresh!(origin), error => {

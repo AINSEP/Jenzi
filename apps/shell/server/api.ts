@@ -227,11 +227,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
     isPluginEnabled: id => checkPlugin(id) });
-  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster);
+  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter);
   checkPlugin = agentPlugins.isEnabled;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
-  const execution = await openExecutionSettings(dataDir, operator);
+  const execution = await openExecutionSettings(dataDir, operator, reporter);
   const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   // The owner is host identity, never a caller-selected field on a delegated read.
   const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
