@@ -306,13 +306,15 @@ test('Dashboard → Design → Workspace → Secrets reviews and pushes only the
   const secretValue = 'fixture-jenzi-value-' + randomBytes(12).toString('hex');
   const scope = caller.getByRole('combobox', { name: 'Scope', exact: true });
   await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+  await scope.selectOption(id);
   await caller.getByLabel('Secret name').fill(secretName);
   await caller.getByLabel('Secret value', { exact: true }).fill(secretValue);
   await caller.getByRole('button', { name: 'Save secret' }).click();
   await caller.getByRole('row', { name: new RegExp(secretName) }).waitFor(wait);
   await reloadCaller();
-  await scope.locator(`option[value="${id}"]:checked`).waitFor({ state: 'attached', ...wait });
-  assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
+  await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+  assert.equal(new URL(caller.url()).searchParams.get('app'), id, 'Secrets reload retains the selected app');
+  assert.equal(await scope.inputValue(), 'global');
   const destination = secrets;
   let receiptSubscriptions = 0;
   let failedSubscription = 0;
@@ -491,6 +493,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   await secretRow.waitFor(wait);
   assert.ok((await secretRow.innerText()).includes(app.name));
   assert.equal(await caller.getByRole('row', { name: /Sibling app/ }).count(), 0);
+  assert.ok((await caller.getByRole('row', { name: /GLOBAL_TOKEN/ }).innerText()).includes('Jenzi (all projects)'));
   const secretContext = { route: secrets, page: 'secrets', appId: id };
   function noRaw(value) {
     for (const privateValue of raw) assert.ok(!JSON.stringify(value).includes(privateValue), 'No raw value in tool results or card events');
@@ -545,7 +548,7 @@ test('Reloading app Secrets keeps the selected app in the next assistant turn.',
   const scope = caller.getByRole('combobox', { name: 'Scope', exact: true });
   const selected = async () => {
     await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
-    assert.equal(await scope.inputValue(), id);
+    assert.equal(new URL(caller.url()).searchParams.get('app'), id);
   };
   await selected();
   await caller.reload({ waitUntil: 'domcontentloaded' });

@@ -9,6 +9,8 @@ import { globalScope, SecretScope, useAdminLocale, useSecretPermissions, useSecr
 export type { SecretsPort } from './hooks';
 
 const description = 'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.';
+const reconnectNote = 'Apps connected to Cloudflare will need to reconnect.';
+
 function Vault() {
   const t = useT();
   const s = useSecrets();
@@ -40,8 +42,10 @@ function Vault() {
         </label>}
         <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button>
           {s.scope && <span>{token.target === 'app' ? t('Will be saved for this app only.')
-            : token.own ? t('Will be saved for all apps. This app keeps using its own token.')
-              : token.wide ? t('Will replace the token every app uses.') : t('Will be saved for all apps.')}</span>}
+            : token.wide ? token.own ? t('Will replace the token other apps use. This app keeps its own.')
+              : t('Will replace the token every app without its own uses.')
+              : token.own ? t('Will be saved for all apps. This app keeps using its own token.') : t('Will be saved for all apps.')}</span>}
+          {token.reconnect && <span>{t(reconnectNote)}</span>}
         </div>
       </form>
     </section>)}</div>
@@ -86,9 +90,11 @@ function Vault() {
         <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
         {!s.editing && s.hasScope && <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>}
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
+        {s.editing?.cloudflare && <span>{t(reconnectNote)}</span>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
     </form>
+    {s.shareError && <p className="page-error" role="alert">{t(s.shareError)}</p>}
     {s.rows.length > 0 && <div className="table-scroll">
       <table className="list-table">
         <thead><tr><th>{t('Secret name')}</th><th>{t('Scope')}</th><th>{t('Value')}</th><th>{t('Actions')}</th></tr></thead>
@@ -108,11 +114,13 @@ function Vault() {
     </div>}
     <ConfirmDialog open={!!s.removal} title={`${t('Delete')} ${s.removal?.name ?? ''} · ${scopeName(s.removal?.appId)}?`}
       agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Cancel'), confirm: t('Delete') }}
-      consequence={t('The saved value and additional fields will be permanently deleted.')}
+      consequence={(s.removal && !s.removal.appId ? t('This removes it for every app.') + ' ' : '')
+        + t('The saved value and additional fields will be permanently deleted.')}
       confirmLabel={t('Delete')} cancelLabel={t('Cancel')} tone="danger" onConfirm={s.remove} onCancel={() => s.setRemoval(undefined)} />
     <ConfirmDialog open={!!s.replacing} title={`${s.replacing?.row.name ?? ''}: ${t('a token for all apps already exists')}`}
       agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Keep both'), confirm: t('Replace the all-apps one') }}
-      consequence={t('Replacing deletes the saved all-apps token and every app then uses this one. Keeping both changes nothing.')}
+      consequence={t('Replacing deletes the saved all-apps token and every app without its own then uses this one. Keeping both changes nothing.')
+        + (s.replacing?.reconnect ? ' ' + t(reconnectNote) : '')}
       confirmLabel={t('Replace the all-apps one')} cancelLabel={t('Keep both')} tone="danger"
       onConfirm={() => { if (s.replacing) void s.share(s.replacing.row, s.replacing.replaceId); }} onCancel={() => s.setReplacing(undefined)} />
   </>;

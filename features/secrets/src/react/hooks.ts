@@ -18,6 +18,8 @@ export const useSecretPermissions = () => ({ canManageSiteKey: false });
 /** The app tab's Secrets page names one app: show what that app can use, and save for all apps unless told otherwise. */
 export const SecretScope = createContext<{ appId?: string; port: SecretsPort } | undefined>(undefined);
 
+const chooseAgain = 'Choose an available app or explicitly select Jenzi for all projects.';
+
 // The empty value is an unanswered choice, including while the project list
 // loads. Only selecting this distinct option requests an all-project secret.
 export const globalScope = 'global';
@@ -33,7 +35,8 @@ export function useSecrets() {
   const [removal, setRemoval] = useState<SecretMetadata>();
   const [selection, setSelection] = useState(scope ? globalScope : '');
   const [tokenScopes, setTokenScopes] = useState<Partial<Record<WellKnownKey, 'app' | 'all'>>>({});
-  const [replacing, setReplacing] = useState<{ row: SecretMetadata; replaceId: string }>();
+  const [replacing, setReplacing] = useState<{ row: SecretMetadata; replaceId: string; reconnect: boolean }>();
+  const [shareError, setShareError] = useState('');
   const [invalid, setInvalid] = useState<'appId' | 'name' | 'value'>();
   const [fieldCount, setFieldCount] = useState(0);
   const [error, setError] = useState('');
@@ -42,6 +45,7 @@ export function useSecrets() {
   const hasScope = available && (selection === globalScope || !!selected);
   function clearError() {
     setError('');
+    setShareError('');
     setInvalid(undefined);
   }
   function edit(row?: SecretMetadata) {
@@ -74,7 +78,7 @@ export function useSecrets() {
     const fields = new FormData(form);
     if (!editing && (!hasScope || fields.get('appId') !== selection)) {
       setInvalid('appId');
-      setError('Choose an available app or explicitly select Jenzi for all projects.');
+      setError(chooseAgain);
       return;
     }
     const value = String(fields.get('value') ?? '');
@@ -97,8 +101,11 @@ export function useSecrets() {
       const message = (failure as Error).message;
       if (message === secretSaveErrors.appId) {
         setInvalid('appId');
+        setError(chooseAgain);
         await refresh();
-      } else if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
+        return;
+      }
+      if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
       else if (message === secretSaveErrors.value) setInvalid('value');
       setError(message);
     }
@@ -125,20 +132,25 @@ export function useSecrets() {
     try {
       await port.save({ id: row.id, useForAllApps: true, ...(replaceId ? { replaceId } : {}) });
       await refresh();
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) {
+      setShareError((error as Error).message);
+      // The list is out of date when this fails: reload it so the next try asks about the right token.
+      await refresh();
+    }
     finally { setBusy(false); }
   }
   /** Ask first when an all-apps token of this name exists; it is never overwritten silently. */
   function useForAllApps(row: SecretMetadata) {
     const prior = rows.find(other => !other.appId && other.name === row.name);
-    if (prior) setReplacing({ row, replaceId: prior.id });
+    if (prior) setReplacing({ row, replaceId: prior.id, reconnect: !!prior.cloudflare });
     else void share(row);
   }
   const tokens = wellKnownSecrets.map(entry => {
     const own = !!scope && rows.some(row => row.name === entry.name && row.appId === scope);
     const wide = rows.some(row => row.name === entry.name && !row.appId);
     const target: 'app' | 'all' = scope && (tokenScopes[entry.key] ?? (own ? 'app' : 'all')) === 'app' ? 'app' : 'all';
-    return { ...entry, own, wide, target, saved: target === 'app' ? own : wide };
+    const reconnect = rows.some(row => row.cloudflare && row.name === entry.name && row.appId === (target === 'app' ? scope : undefined));
+    return { ...entry, own, wide, target, reconnect, saved: target === 'app' ? own : wide };
   });
   /** Saving or replacing a well-known token: fixed name, the scope shown beside the button. The value is read from the form and never kept. */
   async function saveWellKnown(key: WellKnownKey, event: FormEvent<HTMLFormElement>) {
@@ -155,12 +167,18 @@ export function useSecrets() {
       await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId, value });
       form.reset();
       await refresh();
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) {
+      const message = (error as Error).message;
+      if (message !== secretSaveErrors.appId) { setError(message); return; }
+      // The app is gone: never save this anywhere else by itself.
+      setError(chooseAgain);
+      await refresh();
+    }
     finally { setBusy(false); }
   }
   const chooseTokenScope = (key: WellKnownKey, next: 'app' | 'all') => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
-    removal, setRemoval, remove, chooseTokenScope, useForAllApps, share, replacing, setReplacing };
+    removal, setRemoval, remove, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

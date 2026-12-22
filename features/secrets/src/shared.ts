@@ -1,5 +1,5 @@
 export type SecretField = { name: string; value: string };
-export type SecretMetadata = { id: string; name: string; appId?: string };
+export type SecretMetadata = { id: string; name: string; appId?: string; cloudflare?: true };
 
 /** Keep field association consistent with the vault's value-free refusals. */
 export const secretSaveErrors = {

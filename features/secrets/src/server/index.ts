@@ -36,8 +36,12 @@ function selected(rows: Row[], name: string, appId?: string) {
     .map(row => ({ providerId: row.name, isDefault: row.appId === appId, row }));
   return defaultCredentialForProvider({ credentials, providerId: name })?.row;
 }
+// Pages may use the GitHub token, but an app's own token of either name comes before any all-apps one.
 function lookup(rows: Row[], name: string, appId?: string) {
-  return selected(rows, name, appId) ?? (name === 'GITHUB_PAGES_TOKEN' ? selected(rows, 'GITHUB_TOKEN', appId) : undefined);
+  if (name !== 'GITHUB_PAGES_TOKEN') return selected(rows, name, appId);
+  const own = rows.filter(row => appId && row.appId === appId);
+  return selected(own, name, appId) ?? selected(own, 'GITHUB_TOKEN', appId)
+    ?? selected(rows, name) ?? selected(rows, 'GITHUB_TOKEN');
 }
 
 /** No route or agent registration can return a plaintext value. Only a server-side consumer can open it. */
@@ -50,7 +54,11 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
   const available = async (appId: string) => isId(appId) && (await active()).has(appId);
   async function list() {
     const [rows, ids] = await Promise.all([read(), active()]);
-    return rows.filter(row => !row.appId || ids.has(row.appId)).filter(row => !row.shipping && !reserved(row.name)).map(metadata);
+    const listed = rows.filter(row => !row.appId || ids.has(row.appId));
+    // A Cloudflare connection keeps its token's ID: the page warns before an action that changes it.
+    const connected = new Set(listed.map(row => row.secretId));
+    return listed.filter(row => !row.shipping && !reserved(row.name))
+      .map(row => connected.has(row.id) ? { ...metadata(row), cloudflare: true as const } : metadata(row));
   }
   async function share(input: Record<string, unknown>, signal: AbortSignal) {
     const key = requireId(input.id, 'secret');
