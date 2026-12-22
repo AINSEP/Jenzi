@@ -25,8 +25,9 @@ const request = z.strictObject({
   value: z.string().min(1).max(16_384).optional(),
 });
 
-export function createStorePublishing({ host, vault, ownerId, resolve }: {
+export function createStorePublishing({ host, vault, ownerId, resolve, reporter }: {
   host: StoreFixture; vault: Vault; ownerId: string; resolve(appId: string): Promise<string>;
+  reporter?: { record(input: { error: Error; step: string; operation: string }): unknown };
 }) {
   const signingKey = randomBytes(32);
   return async function run(input: unknown, signal: AbortSignal, ask: (card: Card) => Promise<'confirm' | 'deny'>): Promise<StoreView> {
@@ -76,7 +77,10 @@ export function createStorePublishing({ host, vault, ownerId, resolve }: {
             throw new Error('Store action declined.');
           }
           const approved = approval.claim(await plan(await refresh(current, save)), decision);
-          const result = await dispatch(approved, host, broker.open, save);
+          const result = await dispatch(approved, host, broker.open, save, () => {
+            // Record a fixed message: the thrown error can quote the store's response.
+            reporter?.record({ error: new Error('Store submission outcome is unknown.'), step: 'Submit to store', operation: 'jenzi.store-publishing' });
+          });
           return (await snapshot(result)).view;
         });
       } finally {

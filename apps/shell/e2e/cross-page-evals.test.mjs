@@ -265,7 +265,7 @@ test('Dashboard → Design → Workspace → Secrets reviews and pushes only the
     tools('workspace.write_files', { files: [{ path: sourcePath, content: broken }] }),
   ]);
   const original = toolOutput(edit.results[1], 'workspace.read');
-  assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
+  assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files), assets: {} });
   const output = toolOutput(edit.results[2], 'workspace.write_files');
   assert.equal(output.built, true);
   assert.deepEqual([...output.changed].sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',

@@ -169,7 +169,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location, maxTreeBytes);
+  const turns = createTurnChanges(location, maxTreeBytes, reporter);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
@@ -599,7 +599,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
         // Keep empty planning workspaces empty until the first actual starter save.
         const firstSave = !hasFiles && !face && !restoring && !assetOnly;
-        const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
+        const missing = Object.fromEntries(Object.entries(firstSave && Object.keys(scaffold).length ? prepareStarter(scaffold) : scaffold)
           .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
         // A package may be approved before the first save, or before a second

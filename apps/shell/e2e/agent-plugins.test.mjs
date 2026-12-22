@@ -66,6 +66,13 @@ test('the in-app agent reads contained installed skills independently of activat
   assert.ok(missing.isError, 'An unknown skill must not fall back');
   assert.ok(escaped.isError, 'The plugin manifest must not be read as skill guidance');
   assert.equal(toolOutput(bundled, toolId).skillName, 'how-jenzi-works');
+  const fileTool = 'agent_plugins.read_file';
+  const pluginFile = file => ({ toolId: fileTool, input: { id, file }, read: true });
+  const { results: [manifest, outside] } = await app.turn([pluginFile('plugin.json'), pluginFile('../../plugin.json')],
+    undefined, { message: 'Read the manifest of the installed Zip Demo plugin.' });
+  assert.match(toolOutput(manifest, fileTool).content, /zip-demo/);
+  assert.ok(outside.isError, 'A path outside the package must be refused');
+  proveTool(t, fileTool, 'lobby');
 
   await row.getByRole('switch', { checked: true }).click();
   await row.getByRole('switch', { checked: false }).waitFor();
@@ -434,12 +441,10 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   await skill.press('Enter');
   const body = files.locator('.jini-agent-plugin-source-content');
   await body.getByRole('heading').filter({ hasText: path }).waitFor();
-  await body.getByRole('status').filter({ hasText: /file names only/i }).waitFor();
+  await body.getByText(/A local test skill|Test skill/).first().waitFor();
   assert.equal(await body.getByRole('heading').textContent(), path);
   assert.equal(await skill.getAttribute('aria-selected'), 'true');
   assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);
-  assert.equal(await body.locator('.code-viewer, code').count(), 0);
-  assert.doesNotMatch(await files.innerText(), /A local test skill|# Test skill/);
   await nested.focus();
   await nested.press('ArrowLeft');
   await skill.waitFor({ state: 'detached' });

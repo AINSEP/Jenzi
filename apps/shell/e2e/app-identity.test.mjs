@@ -71,7 +71,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
   assert.equal(await scope.inputValue(), 'global');
   assert.ok(await scope.isEnabled());
   assert.ok(await token.isEnabled());
-  assert.match(await tab.locator('[data-jini-part="security.header"] .jini-page-kicker').textContent(), label(first));
+  assert.match(await tab.locator('.jenzi-secrets .page-kicker').textContent(), label(first));
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
   await tab.locator('[data-jini-part="security.header"] .jini-page-kicker').filter({ hasText: label(second) }).waitFor();

@@ -4,7 +4,7 @@ import { isAgentPluginName } from '@jini-ai/agent-plugins/lifecycle';
 import { ToolInputError } from '@jini-ai/core';
 import { AgentPluginError } from './errors.ts';
 import { maxZipBytes, readLocalZip, zipSizeError } from './zip.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
 
 export type AgentPluginToolId = keyof typeof agentPluginCapabilities;
 type Effect = 'read' | 'write' | 'delete';
@@ -38,6 +38,20 @@ export const agentPluginCapabilities = {
     risk: 'read', required: ['id'], inputExample: { id: 'ui-ux-design' }, properties: { id: pluginId,
       skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.' },
       file: { type: 'string', description: 'A supporting text file relative to the skill folder. Omit to read SKILL.md.' } },
+  },
+  'agent_plugins.read_file': {
+    description:
+      'Read one file of an installed Agent plugin package.\n' +
+      'Use when: the user asks what a file in an Agent plugin contains, including plugin.json or a file outside its skills.\n' +
+      'Don\'t use when: loading a skill\'s instructions — use agent_plugins.read_skill instead; listing a plugin\'s files — use agent_plugins.list instead.\n' +
+      'Arguments: id (required string, from agent_plugins.list); file (required string, up to 4096 chars — a path from that row\'s files); archiveDigest (optional string — the row\'s archiveDigest, when more than one version is installed).\n' +
+      'Returns: { relativePath, sizeBytes, content, omitted }. content is null when omitted is binary, too-large, symlink or unreadable.\n' +
+      'Side effects: None; read-only and never executes plugin code.\n' +
+      'Fails when: the plugin is not installed, the file is not one of its files, or its folder cannot be read (ToolInputError).\n' +
+      'Keywords: view plugin file, open package file, plugin source. Example requests: "Show me plugin.json in that agent plugin"; "What is in this skill pack\'s script?".',
+    risk: 'read', required: ['id', 'file'], inputExample: { id: 'ui-ux-design', file: 'plugin.json' }, properties: { id: pluginId,
+      file: { type: 'string', description: 'A file path from the plugin\'s row in agent_plugins.list.' },
+      archiveDigest: { type: 'string', description: 'The row\'s archiveDigest. Omit to read the first installed version.' } },
   },
   'agent_plugins.install': {
     description:
@@ -90,7 +104,7 @@ export const agentPluginCapabilities = {
 } as const;
 
 export const agentPluginEffects: Record<AgentPluginToolId, readonly Effect[]> = {
-  'agent_plugins.list': ['read'], 'agent_plugins.read_skill': ['read'], 'agent_plugins.install': ['write'], 'agent_plugins.enable': ['write'],
+  'agent_plugins.list': ['read'], 'agent_plugins.read_skill': ['read'], 'agent_plugins.read_file': ['read'], 'agent_plugins.install': ['write'], 'agent_plugins.enable': ['write'],
   'agent_plugins.disable': ['write'], 'agent_plugins.uninstall': ['delete'],
 };
 
@@ -109,7 +123,8 @@ function text(value: unknown, field: string, max: number) {
   return value;
 }
 
-export function createAgentPluginTools(service: AgentPluginsService, readSkill: (input: AgentPluginSkillInput) => Promise<AgentPluginSkillContent>) {
+export function createAgentPluginTools(service: AgentPluginsService, readSkill: (input: AgentPluginSkillInput) => Promise<AgentPluginSkillContent>,
+  readFile: (input: AgentPluginFileInput) => Promise<AgentPluginFile>) {
   return {
     async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>) {
       switch (tool) {
@@ -122,6 +137,9 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
           return readSkill({ id, ...(skill === undefined ? {} : { skill: text(skill, 'skill name', 256) }),
             ...(file === undefined ? {} : { file: text(file, 'skill file', 4096) }) });
         }
+        case 'agent_plugins.read_file':
+          return readFile({ id: text(input.id, 'id', 64), file: text(input.file, 'file', 4096),
+            ...(input.archiveDigest === undefined ? {} : { archiveDigest: text(input.archiveDigest, 'archiveDigest', 256) }) });
         case 'agent_plugins.install': {
           if (typeof input.zipBase64 === 'string') {
             if (input.zipBase64.length > Math.ceil(maxZipBytes / 3) * 4) throw zipSizeError();

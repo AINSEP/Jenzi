@@ -216,7 +216,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   listeners?: LinkedPreviewListeners; expoVersion: string; host: ExpoHost<Board>;
   sharedSdk: { installed: () => Promise<boolean>; installApproved: (signal: AbortSignal) => Promise<void> };
 }) {
-  const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript } = host;
+  const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript, reporter } = host;
   const { initialBoard, maxTitleLength, reduceBoard } = linkedBoard;
   const staticHost = listeners?.staticHost ?? '127.0.0.1';
   const apiHost = listeners?.apiHost ?? '127.0.0.1';
@@ -404,7 +404,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const ready: [string, ActiveLinkedExport][] = [];
     const tokenCounts = new Map<string, number>();
     // An unreadable index cannot prove any identity. Do not prevent the shell itself from opening.
-    const rows = await cache.activeLinked().catch(() => []);
+    const rows = await cache.activeLinked().catch(() => {
+      reporter?.record({ error: new Error('The saved preview index could not be read.'), step: 'Read the saved previews', operation: 'jenzi.preview' });
+      return [];
+    });
     for (const [id, record] of rows) {
       if (!host.isAppId(id)) continue;
       // Never trust a persisted port, key, app ID or token as proof of ownership.
@@ -444,6 +447,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
           nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + apiOrigin + '/' + record.token + ' npm run ios' } });
       }
     } catch {
+      reporter?.record({ error: new Error('The saved preview addresses could not be opened.'), step: 'Restore the saved previews', operation: 'jenzi.preview' });
       pair = undefined;
       for (const [id] of eligible) outcomes.set(id, { error: conflict });
     }

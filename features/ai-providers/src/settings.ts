@@ -1,4 +1,5 @@
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,7 +77,8 @@ async function preserveInheritedSelection(deps: SettingsWriteServiceDeps, princi
     workspaceId, principalId, callerPrincipalId: principalId } });
 }
 
-export async function openExecutionSettings(dataDir: string, operator: Principal) {
+export async function openExecutionSettings(dataDir: string, operator: Principal,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   mkdirSync(dataDir, { mode: 0o700, recursive: true });
   const name = join(dataDir, 'execution-settings.sqlite');
   const db = new DatabaseSync(name);
@@ -102,7 +104,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     ensureCredentialSchema(db);
     // Both adapters borrow one kernel so their transactions share one connection owner.
     const kernel = sqliteKernel<SecretsVaultDatabase>({ source: client });
-    const credentials = bindCredentials(dataDir, kernel, operator.id);
+    const credentials = bindCredentials(dataDir, kernel, operator.id, reporter);
     const repo = new SqlSettingsRepo({ kernel: kernel as unknown as ConstructorParameters<typeof SqlSettingsRepo>[0]['kernel'], tables: {
       definitions: 'setting_definitions', valuesGlobal: 'setting_values_global',
       valuesWorkspace: 'setting_values_workspace', valuesUser: 'setting_values_user', revisions: 'setting_revisions',

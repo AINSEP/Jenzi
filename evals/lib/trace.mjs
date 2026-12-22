@@ -37,13 +37,13 @@ export function openTrace(path, scenario) {
   };
 }
 
-export function verifyTrace(runs, { engine, model }) {
+export function verifyTrace(runs, { engine, model }, outcome = 'succeeded') {
   assert.ok(runs.length, 'No AI run in the SQLite trace');
   for (const row of runs) {
     assert.equal(row.agent_id, engine, 'Trace engine differs from picker');
     assert.equal(row.model, model, 'Trace model differs from picker');
     for (const turn of row.turns) assert.equal(turn.model, model, 'Model turn differs from picker');
   }
-  assert.equal(runs.at(-1).outcome, 'succeeded');
-  assert.ok(runs.at(-1).turns.length, 'Missing model turn in trace');
+  assert.equal(runs.at(-1).outcome, outcome);
+  if (outcome === 'succeeded') assert.ok(runs.at(-1).turns.length, 'Missing model turn in trace');
 }

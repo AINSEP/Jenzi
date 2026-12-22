@@ -78,7 +78,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
     const store = history(id);
     const last = await store.lock(() => reconcile(id, store));
     if (last?.pending) return refusePages('The previous request needs reconciliation. Check Pages status before a new review.');
-    const remote = await inspectPages(id, connection, opened.token, signal, transport);
+    const remote = await inspectPages(id, connection, opened.token, signal, transport, ports.reporter);
     if (remote && (last?.accountId !== accountId || last.project !== project || last.projectId !== remote.projectId)) {
       return refusePages('This project is not recorded as owned by this app.');
     }

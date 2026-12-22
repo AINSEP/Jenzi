@@ -32,6 +32,7 @@ import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
+import { mergeRunFailure, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -428,6 +429,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     let failure = '';
     let stderr = '';
     let sessionRef: string | undefined;
+    let runFailure: ReturnType<typeof mergeRunFailure>;
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
       // Send the engine's words as they are. Jini's assistantContentFromEvents decides where a tool step breaks a paragraph.
@@ -446,6 +448,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
+      runFailure = mergeRunFailure(runFailure, event);
       if (kind === 'agent') {
         // The daemon already emits the delegated bridge’s tool_use and tool_result here.
         scope.trace?.observe(payload);
@@ -459,7 +462,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (kind === 'error' && payload.message) failure = payload.message;
       if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
     }
-    return { record, read: () => ({ text, sessionRef, failure, stderr }) };
+    return { record, read: () => ({ text, sessionRef, failure, stderr, runFailure }) };
   }
 
   function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
@@ -477,14 +480,15 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }) {
     const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
     signal.throwIfAborted();
-    const { text, sessionRef, failure, stderr } = output.read();
+    const { text, sessionRef, failure, stderr, runFailure } = output.read();
     if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
     // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
     }
-    const detail = nativeRunError({ failure, stderr });
-    throw new Error(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`);
+    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr });
+    throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`,
+      runFailure, detail || status.detail);
   }
 
   async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
