@@ -9,14 +9,17 @@ import { PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/site/provider-plugin
 import { ToolInputError } from '@jini-ai/core';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { PLUGIN_PACKAGE_FILE_LIMITS, PluginPackagePathError, readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
 import { withValidatedZip } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
+// Jini's per-file limit stays; the whole-package limits cover anything that can be installed.
+const viewLimits = { ...PLUGIN_PACKAGE_FILE_LIMITS, maxFiles: installLimits.maxFiles, maxEntries: 5000, maxTotalBytes: installLimits.maxTotalBytes };
 
 const installCodes: Record<string, AgentPluginErrorCode> = {
   MANIFEST_MISSING: 'AGENT_PLUGIN_INVALID_MANIFEST', MANIFEST_INVALID: 'AGENT_PLUGIN_INVALID_MANIFEST',
@@ -52,6 +55,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   refreshMcp(): Promise<void>;
   isEnabled(pluginId: string): Promise<boolean>;
   readSkill(input: AgentPluginSkillInput): Promise<AgentPluginSkillContent>;
+  readFile(input: AgentPluginFileInput): Promise<AgentPluginFile>;
 }> {
   const layout = createAgentPluginLayout({ root });
   const workspaceRoot = layout.forWorkspace({ workspaceId }).root;
@@ -142,6 +146,22 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
         return { pluginId: id, skillName: selected.name, guidance: text, files, ...(note ? { note } : {}) };
       }
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
+    },
+    async readFile({ id, file, archiveDigest }) {
+      const plugin = (await listInstalled()).find(entry => entry.pluginId === id
+        && (archiveDigest === undefined || entry.archiveDigest === archiveDigest));
+      if (!plugin) throw new ToolInputError({ message: 'Choose a plugin from agent_plugins.list.' });
+      // Jini walks the package without following links, so only a file inside it can match.
+      const listing = await readPluginPackageFiles({ input: { rootDir: plugin.packageRoot, containerDir: dirname(plugin.packageRoot) } },
+        { limits: viewLimits }).catch(error => {
+        // Jini's message names folders on this computer.
+        if (error instanceof PluginPackagePathError) throw new ToolInputError({ message: 'This plugin folder cannot be read.' });
+        throw error;
+      });
+      const found = listing.files.find(entry => entry.relativePath === file);
+      if (!found) throw new ToolInputError({ message: listing.truncated && plugin.files.includes(file)
+        ? 'This plugin is too large to read this file here.' : 'Choose a file listed by agent_plugins.list.' });
+      return found;
     },
     async list() {
       const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),

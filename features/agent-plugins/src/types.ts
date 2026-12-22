@@ -1,9 +1,14 @@
 import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { PluginPackageFile } from '@jini-ai/core/contracts/site/host-node';
 
 export type AgentPluginOrigin = 'bundled' | 'operator-installed';
 
 export type AgentPluginSkillInput = { id: string; skill?: string; file?: string };
 export type AgentPluginSkillContent = { pluginId: string; skillName: string; guidance: string; files: readonly string[]; note?: string };
+
+export type AgentPluginFileInput = { id: string; file: string; archiveDigest?: string };
+/** One package file: its text, or why there is none (binary, too large, a link, unreadable). */
+export type AgentPluginFile = PluginPackageFile;
 
 export interface AgentPluginRow {
   pluginId: string;
@@ -50,6 +55,7 @@ export interface AgentPluginsService {
 
 /** What the page talks to: the service over HTTP in the app, a fake in tests. */
 export interface AgentPluginsClient {
+  readFile(pluginId: string, file: string, archiveDigest: string): Promise<AgentPluginFile>;
   list(): Promise<AgentPluginRow[]>;
   installFolder(path: string): Promise<void>;
   installZip(fileName: string, bytes: Uint8Array): Promise<void>;

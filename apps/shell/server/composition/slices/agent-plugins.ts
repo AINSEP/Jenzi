@@ -7,5 +7,5 @@ export async function bindAgentPlugins(dataDir: string, providers: ProviderActiv
   const store = await createJiniAgentPluginStore({ root: guidanceRoot(dataDir), workspaceId: guidanceWorkspaceId, productName: 'Jenzi',
     readSkillSummary: frontmatterField, mcpRoster });
   const service = createAgentPluginsService({ store, providers });
-  return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp, ...createAgentPluginTools(service, input => store.readSkill(input)) };
+  return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp, ...createAgentPluginTools(service, input => store.readSkill(input), input => store.readFile(input)) };
 }
