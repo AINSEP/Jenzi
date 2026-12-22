@@ -31,6 +31,10 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
     });
   }
   watch(tab);
+  const fonts = [];
+  tab.on('response', response => {
+    if (/excalidraw.*\/fonts\//.test(response.url())) fonts.push([new URL(response.url()).origin, response.headers()['content-type']]);
+  });
   // Keep the optional stylesheet offline. Other failures, including every shell 400, still fail the case.
   await tab.context().route(url => url.origin === 'https://fonts.googleapis.com' && url.pathname === '/css2',
     route => route.request().resourceType() === 'stylesheet'
@@ -60,6 +64,9 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   await tab.locator('.design-canvas').getByTestId('toolbar-selection').waitFor();
   await tab.getByRole('button', { name: 'Fit board' }).click();
   await tab.waitForFunction(labels => labels.every(label => window.sampleCanvasText.has(label)), directions.map(([label]) => label));
+  assert.ok(fonts.length, 'The board labels load the drawing font');
+  assert.deepEqual(fonts.filter(([origin, type]) => origin !== new URL(tab.url()).origin || type !== 'font/woff2'), [],
+    'Jenzi serves the drawing fonts itself');
 
   const evidence = join(scratchRoot, 'evidence');
   await mkdir(evidence, { recursive: true });

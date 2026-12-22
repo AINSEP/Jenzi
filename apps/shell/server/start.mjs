@@ -1,5 +1,6 @@
 import { basename, dirname } from 'node:path';
 import { channel } from 'node:diagnostics_channel';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,15 @@ function validateEvalProfile(evalSession, scopedWorkspace, dataDir) {
       !basename(dirname(dataDir)).startsWith('jenzi-eval-')) {
     throw Object.assign(new Error('Eval session reset requires a disposable, scoped profile.'), { code: 'JENZI_SHELL_EVAL_PROFILE_REQUIRED' });
   }
+}
+
+const sketchFonts = join(dirname(createRequire(import.meta.url).resolve('@excalidraw/excalidraw')), 'fonts');
+
+/** Jini's drawing canvas asks for its fonts under /excalidraw/fonts. Point Vite at the installed ones; nothing is copied.
+ * @type {import('vite').Connect.NextHandleFunction} */
+function serveSketchFonts(request, _response, next) {
+  request.url = request.url?.replace(/^\/excalidraw\/fonts\//, `/@fs${sketchFonts}/`);
+  next();
 }
 
 /** @typedef {Awaited<ReturnType<typeof createApi>>} ShellApi */
@@ -174,7 +184,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
-    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
+    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts); } }],
   })).catch(async error => {
     markStartup('vite', 'error');
     // The API can already own restored listeners before Vite creates the shell server.
