@@ -18,7 +18,8 @@ function Vault() {
       : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
-      <p>{t(token.lead)} <span role="status">{token.saved ? t('Saved') : t('Not saved yet')}</span></p>
+      <p>{t(token.lead)}</p>
+      <p role="status">{token.saved ? t('Saved') : t('Not saved yet')}</p>
       <details><summary>{t('How to get it')}</summary>
         <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
         <p><a className="text-link" href={token.link.href} target="_blank" rel="noopener noreferrer">{t(token.link.label)}</a></p>
@@ -70,7 +71,7 @@ function Vault() {
         <Button variant="secondary" disabled={s.busy || s.fieldCount >= 32} onPress={() => s.setFieldCount(s.fieldCount + 1)}>{t('Add value')}</Button>
         {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
           onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
-        <Button type="submit" variant="primary" disabled={s.busy || (!s.editing && !s.hasScope)}>{t('Save secret')}</Button>
+        <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
