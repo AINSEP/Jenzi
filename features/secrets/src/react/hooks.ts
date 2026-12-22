@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
+import { reconnectsOnSave } from './reconnect';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared';
 
 type Project = { id: string; name: string };
@@ -149,7 +150,7 @@ export function useSecrets() {
     const own = !!scope && rows.some(row => row.name === entry.name && row.appId === scope);
     const wide = rows.some(row => row.name === entry.name && !row.appId);
     const target: 'app' | 'all' = scope && (tokenScopes[entry.key] ?? (own ? 'app' : 'all')) === 'app' ? 'app' : 'all';
-    const reconnect = rows.some(row => row.cloudflare && row.name === entry.name && row.appId === (target === 'app' ? scope : undefined));
+    const reconnect = reconnectsOnSave(rows, { name: entry.name, appId: target === 'app' ? scope : undefined });
     return { ...entry, own, wide, target, reconnect, saved: target === 'app' ? own : wide };
   });
   /** Saving or replacing a well-known token: fixed name, the scope shown beside the button. The value is read from the form and never kept. */
