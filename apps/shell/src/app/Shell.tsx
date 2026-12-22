@@ -24,6 +24,7 @@ import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { usePageAppId } from './page-context';
 import { PageHeader } from '../shared/PageHeader';
+import { appDisplayName } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
@@ -196,7 +197,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
         : <>
-          <Secrets appId={routeApp?.id ?? appRef} />
+          <Secrets appId={routeApp?.id ?? appRef} appName={routeApp && appDisplayName(routeApp, apps.apps)} />
           {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}

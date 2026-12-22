@@ -105,8 +105,9 @@ const adminKit = { components: { SecretInput: KitSecretInput } } satisfies { [Ke
 const securityKit = { TabBar: tabs, AccessTokensIcon: keyIcon, SiteKeyIcon: keyIcon };
 const securityPanels = { AccessTokens: Vault, SiteKey: absent, Totp: absent, RecoveryCodes: absent, Passkeys: absent };
 // Use the bound screen's underlying layout without requiring unused CMS access-token and site-key controllers.
-export function Secrets({ appId, translate, port }: { appId?: string; translate: (copy: { locale: string; key: string }) => string; port: SecretsPort }) {
+export function Secrets({ appId, appName, translate, port }: { appId?: string; appName?: string; translate: (copy: { locale: string; key: string }) => string; port: SecretsPort }) {
   function securityCopy({ locale, key }: { locale: string; key: string }) {
+    if (key === 'Operations' && appName) return appName;
     const copyKey = key === 'Operations' ? 'Administration' : key.startsWith('One place to see') ? description : key;
     return translate({ locale, key: copyKey });
   }

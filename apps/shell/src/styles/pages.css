@@ -149,14 +149,14 @@
 @container admin-content (max-width: 430px) { .app-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Tovu admin table and legacy Security page selectors. */
-.jenzi-secrets .page { display: flex; flex-direction: column; gap: var(--space-6); }
-.jenzi-secrets .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
+.jenzi-secrets [data-jini-part="security.page"] { display: flex; flex-direction: column; gap: var(--space-6); }
+.jenzi-secrets [data-jini-part="security.header"] { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-secrets .jini-page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
   margin: 0; color: var(--muted); font-size: var(--text-2xs); font-weight: var(--weight-strong);
   letter-spacing: .08em; text-transform: uppercase;
 }
-.jenzi-secrets .page-title { font: var(--weight-display) var(--text-display)/1.08 var(--font-display); letter-spacing: var(--tracking-display); color: var(--fg); margin: 0; }
-.jenzi-secrets .page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
+.jenzi-secrets [data-jini-part="security.header"] h1 { font: var(--weight-display) var(--text-display)/1.08 var(--font-display); letter-spacing: var(--tracking-display); color: var(--fg); margin: 0; }
+.jenzi-secrets .jini-page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
 .table-scroll { overflow-x: auto; }
 .list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
 .list-table th, .list-table td { text-align: start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2); }
