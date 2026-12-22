@@ -78,7 +78,7 @@ for (const lost of ['start', 'follow', 'answer']) {
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     const step = { toolId: 'workspace.add_package', input: { packages }, target: randomUUID() };
     const prompt = 'Add date-fns and zustand, ask me first.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
-    await dock.getByPlaceholder('Message Jenzi…').fill(prompt);
+    await dock.locator('textarea.jini-composer-input').fill(prompt);
     if (lost !== 'answer') await interrupt(tab, lost);
     const starts = [];
     tab.on('request', req => { if (posted('agent.reply.start')(req)) starts.push(req); });

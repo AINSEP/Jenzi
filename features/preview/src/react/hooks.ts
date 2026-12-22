@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
+import type { BuildTarget } from '../expo-readiness.ts';
 import type { CloudBuild, PreviewApp, PreviewHost, PreviewKind } from './host.ts';
 import { type FaceControls, useAddFace, useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import type { usePreviewWindow } from './preview-window.hooks';
@@ -222,7 +223,7 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
   return { app, error };
 }
 
-/** Starts an Expo cloud development build after the owner confirms, and shows its status and link. */
+/** Starts an Expo cloud build after the owner confirms, and shows its status and link. */
 function firstTestSuggestion(id: string) {
   const key = 'jenzi.test-suggestion.' + id;
   try {
@@ -234,6 +235,7 @@ function firstTestSuggestion(id: string) {
 
 export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const [build, setBuild] = useState<CloudBuild>();
+  const [target, setTarget] = useState<BuildTarget>({ platform: 'android', profile: 'development' });
   const [usage, setUsage] = useState<Awaited<ReturnType<PreviewHost['cloudBuildUsage']>>>();
   const [suggestTests, setSuggestTests] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -267,7 +269,7 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
     setBusy(true);
     setError('');
     try {
-      setBuild(await host.startCloudBuild(app.id, new AbortController().signal, usage.pending));
+      setBuild(await host.startCloudBuild(app.id, new AbortController().signal, target, usage.pending));
     } catch (reason) {
       setError(failure(reason));
     } finally {
@@ -286,5 +288,5 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
       setBusy(false);
     }
   }
-  return { build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
+  return { target, setTarget, build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
 }

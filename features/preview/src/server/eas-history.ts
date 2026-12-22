@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import type { BuildTarget } from '../expo-readiness.ts';
 
 export class EasBuildInputError extends Error {}
-export type EasBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
+export type EasBuildStarted = { buildId: string; url: string; startedAt: string } & BuildTarget;
 type Saved = { projectId?: string; last?: EasBuildStarted; confirmedStarts?: number; pending?: string };
 
 const month = (timestamp: string) => timestamp.slice(0, 7);

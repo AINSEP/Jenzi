@@ -22,7 +22,7 @@ async function workspaces(fx, count) {
     await tab.getByRole('region', { name: 'Workbench' }).waitFor();
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-    await dock.getByPlaceholder('Message Jenzi…').waitFor();
+    await dock.locator('textarea.jini-composer-input').waitFor();
     rows.push({ id, tab });
   }
   return rows;
@@ -55,7 +55,7 @@ test('a stalled user save before start leaves a recoverable message across reloa
       });
     };
   }, text);
-  await dock.getByPlaceholder('Message Jenzi…').fill(text);
+  await dock.locator('textarea.jini-composer-input').fill(text);
   const [save] = await Promise.all([
     tab.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().method() === 'POST'
       && res.request().postDataJSON()?.tool === 'chat.save' && res.request().postDataJSON().input.message.content === text,

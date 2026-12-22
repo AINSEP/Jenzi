@@ -11,3 +11,4 @@ export { runPhonePreview } from './expo-phone-lan.ts';
 export { phonePng } from './phone-diagnostics.ts';
 export type { PreviewPhoneRunner } from './expo-host.ts';
 export { createEasBuilds, EasBuildInputError, missingExpoToken, type EasBuildStarted, type EasBuildStatus, type EasRunner } from './eas-build.ts';
+export { buildName, buildTarget, buildTargetChoices, platformNames } from '../expo-readiness.ts';

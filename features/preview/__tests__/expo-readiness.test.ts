@@ -4,10 +4,10 @@ import { buildProfiles, expoReadiness, inspectProfile } from '../src/expo-readin
 describe('saved Expo readiness', () => {
   it.each(['mobile/', 'apps/mobile/', ''])('checks %s and root dependencies without revealing project data', root => {
     const settings = expoReadiness({
-      [root + 'app.json']: JSON.stringify({ expo: { android: { package: 'private-package' }, extra: { eas: { projectId: 'private-id' } } } }),
+      [root + 'app.json']: JSON.stringify({ expo: { android: { package: 'private-package' }, ios: { bundleIdentifier: 'private-bundle' }, extra: { eas: { projectId: 'private-id' } } } }),
       'package.json': JSON.stringify({ dependencies: { 'expo-dev-client': '1.0', 'expo-updates': '1.0' } }),
     });
-    expect(settings).toEqual({ root: root || 'project root', androidPackage: true, projectId: true,
+    expect(settings).toEqual({ root: root || 'project root', androidPackage: true, iosBundleIdentifier: true, projectId: true,
       development: true, updates: true, notifications: false });
   });
 
@@ -15,7 +15,7 @@ describe('saved Expo readiness', () => {
     expect(expoReadiness({ 'app.config.js': 'throw new Error()' })).toBeUndefined();
     expect(expoReadiness({ 'mobile/app.json': '{' })).toBeUndefined();
     expect(expoReadiness({ 'mobile/app.json': '{"expo":{}}', 'mobile/package.json': '{"dependencies":{"expo-notifications":"1"}}' }))
-      .toMatchObject({ notifications: true, projectId: false, androidPackage: false });
+      .toMatchObject({ notifications: true, projectId: false, androidPackage: false, iosBundleIdentifier: false });
   });
 });
 

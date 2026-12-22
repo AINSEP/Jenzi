@@ -414,7 +414,7 @@ test('Reloaded in-flight reply reconnects without canceling', timeout, async t =
 if (scripted || repairSteps) {`));
   const page = await f.page();
   const dock = page.getByRole('complementary', { name: 'Assistant' });
-  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const composer = dock.locator('textarea.jini-composer-input');
   const requests = [];
   page.on('request', request => {
     const tool = request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool;
@@ -428,7 +428,7 @@ if (scripted || repairSteps) {`));
     await composer.fill('Keep this unsent draft');
     await page.reload();
     await dock.getByText('Partial held reply.', { exact: true }).waitFor({ timeout: 8000 });
-    await page.waitForFunction(() => document.querySelector('[placeholder="Message Jenzi…"]')?.value === 'Keep this unsent draft');
+    await page.waitForFunction(() => document.querySelector('textarea.jini-composer-input')?.value === 'Keep this unsent draft');
     assert.equal(await dock.getByText('Partial held reply.', { exact: true }).count(), 1);
     assert.ok(requests.filter(({ tool }) => tool === 'agent.reply.follow').at(-1)?.input.after > 0);
     // Complete while disconnected, then restore the authoritative result.

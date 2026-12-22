@@ -37,6 +37,25 @@ function waitForPreviewAction(tab, tool, message) {
   });
 }
 
+test('a refused preview request shows its reason and Try again instead of the empty-app prompt', { timeout: 60_000 }, async t => {
+  const { url, call, page } = await actionFixture(t);
+  const { route } = await reactPreview(call, `document.getElementById('root').textContent = 'Recovered frame';`);
+  const tab = await page();
+  const reason = 'Reconnect the preview view and try again.';
+  let refuse = true;
+  await tab.route(url + '/api/tools/call', request => refuse && request.request().postDataJSON()?.tool === 'workspace.preview'
+    ? request.fulfill({ status: 400, json: { error: reason } }) : request.fallback());
+  await tab.goto(url + route);
+  const pane = tab.getByRole('tabpanel', { name: 'Preview', exact: true });
+  await pane.getByRole('alert').filter({ hasText: reason }).waitFor();
+  await pane.getByText('Preview failed. The reason is shown above.').waitFor();
+  assert.equal(await pane.getByText('Build an app to see a preview.').count(), 0, 'A failed request is not an empty app');
+  refuse = false;
+  await pane.getByRole('button', { name: 'Try again', exact: true }).click();
+  await tab.frameLocator('iframe[title="React app preview"]').getByText('Recovered frame').waitFor();
+  assert.equal(await pane.getByRole('alert').count(), 0);
+});
+
 async function chatStatus(send, tab) {
   return toolOutput((await send(tab, [inspect])).results[0], inspect.toolId);
 }

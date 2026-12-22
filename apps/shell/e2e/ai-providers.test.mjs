@@ -544,7 +544,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
       };
     });
   });
-  await dock.getByPlaceholder('Message Jenzi…').fill('Remove the FIXTURE_TOKEN secret after approval and rename this project to Updated provider project.');
+  await dock.locator('textarea.jini-composer-input').fill('Remove the FIXTURE_TOKEN secret after approval and rename this project to Updated provider project.');
   await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
   const allow = approvalOption(tab, 'Allow once');
   await allow.waitFor(visible).catch(async error => {
@@ -633,7 +633,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
   assert.equal((await fixture.request('settings_set_value', selectTool.args.input)).ok, false, 'The protected tool was callable outside an active, authorized turn');
   const tab = await fixture.page('/agent-chat');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  await dock.getByPlaceholder('Message Jenzi…').fill('Switch my hosted model and open AI agent Settings.');
+  await dock.locator('textarea.jini-composer-input').fill('Switch my hosted model and open AI agent Settings.');
   const start = tab.waitForResponse(response => response.url().endsWith('/api/tools/call')
     && response.request().method() === 'POST' && response.request().postDataJSON()?.tool === 'agent.reply.start', { timeout: 15_000 });
   void start.catch(() => {});

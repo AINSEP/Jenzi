@@ -53,11 +53,11 @@ install_expo_go() {
     url=$(node -e 'try{console.log(JSON.parse(process.argv[1]).data.sdkVersions["58.0.0"].iosClientUrl||"")}catch{console.log("")}' "$versions")
     url=${url:-https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.9/Expo-Go-58.0.9.tar.gz}
     file=$cache/$(basename "$url")
-    [ -s "$file" ] || curl -fsSL "$url" -o "$file"
+    [ -s "$file" ] || curl -fsSL "$url" -o "$file" || { log "could not download $url"; return 1; }
     rm -rf "$work/ExpoGo" && mkdir -p "$work/ExpoGo/Expo Go.app"
-    tar -xzf "$file" -C "$work/ExpoGo/Expo Go.app"
+    tar -xzf "$file" -C "$work/ExpoGo/Expo Go.app" || { log "could not unpack $file"; return 1; }
     local nested; nested=$(find "$work/ExpoGo/Expo Go.app" -maxdepth 2 -name '*.app' -type d | head -1)
-    xcrun simctl install "$DEVICE" "${nested:-$work/ExpoGo/Expo Go.app}"
+    xcrun simctl install "$DEVICE" "${nested:-$work/ExpoGo/Expo Go.app}" || { log "could not install Expo Go"; return 1; }
     # Skip Expo Go's first-run developer menu sheet and hide its floating gear button, which cover the app's screens.
     # The keys are Expo Go's own (apps/expo-go/ios/Exponent/DevMenu/DevMenuPreferences.swift); they live in the app's
     # data container, so Expo Go is launched once to create it.
@@ -70,18 +70,20 @@ install_expo_go() {
     url=$(node -e 'try{console.log(JSON.parse(process.argv[1]).data.sdkVersions["58.0.0"].androidClientUrl||"")}catch{console.log("")}' "$versions")
     url=${url:-https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk}
     file=$cache/$(basename "$url")
-    [ -s "$file" ] || curl -fsSL "$url" -o "$file"
-    adb -s "$DEVICE" install -r -g "$file" >/dev/null
+    [ -s "$file" ] || curl -fsSL "$url" -o "$file" || { log "could not download $url"; return 1; }
+    adb -s "$DEVICE" install -r -g "$file" >/dev/null || { log "could not install Expo Go"; return 1; }
   fi
   log "Expo Go installed from $url"
   echo "$url" > "$out_root/expo-go.txt"
 }
 
 maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's exit code
-  local flow=$1 dir=$2; shift 2
+  # With debug_dir set, Maestro saves its own record of the run (commands.json, screenshots) there.
+  local flow=$1 dir=$2 debug=(); shift 2
+  [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   return $code
@@ -136,11 +138,12 @@ start_vanilla() { # start_vanilla <out dir> ; sets url
   # Wait for Metro, then ask for both bundles once so the device does not time out on a cold compile.
   local waited=0
   until curl -fsS "http://127.0.0.1:8090/status" 2>/dev/null | grep -q running; do
-    sleep 3; waited=$((waited + 3)); [ $waited -gt 240 ] && break
+    sleep 3; waited=$((waited + 3)); [ $waited -gt 240 ] && { log "plain Expo: Metro not up after ${waited}s"; return 1; }
   done
-  curl -fsS -H "expo-platform: $platform" "http://127.0.0.1:8090/" -o "$dir/manifest.json" || true
+  curl -fsS -H "expo-platform: $platform" "http://127.0.0.1:8090/" -o "$dir/manifest.json" || { log "plain Expo: no manifest"; return 1; }
   local bundle; bundle=$(node -e 'try{const m=require(process.argv[1]);console.log((m.launchAsset||{}).url||m.bundleUrl||"")}catch{console.log("")}' "$dir/manifest.json")
-  [ -n "$bundle" ] && curl -fsS --max-time 600 "${bundle/$ip/127.0.0.1}" -o /dev/null -w 'bundle %{http_code} %{size_download} bytes\n' >> "$dir/metro.log" 2>&1 || true
+  [ -n "$bundle" ] && curl -fsS --max-time 600 "${bundle/$ip/127.0.0.1}" -o /dev/null -w 'bundle %{http_code} %{size_download} bytes\n' >> "$dir/metro.log" 2>&1 \
+    || { log "plain Expo: the bundle did not build; see metro.log"; return 1; }
   log "vanilla expo start: $url (metro up after ${waited}s)"
 }
 
@@ -194,7 +197,7 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
   case "$app" in
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
-      node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || log "probe install-only failed"
+      node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
       node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || true ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
@@ -244,41 +247,45 @@ stage_first_screen() { # wait for the first screen; for the probe apps, fail unl
   esac
 }
 
-probe_screen() { # probe_screen <id> : open one probe screen, read its OK/FAILED line, screenshot it, go back
+probe_flow() { # probe_flow <id> : print the Maestro flow that opens one probe screen, reads its status line and screenshots it
+  # Every probe screen ends on one line, "OK: ..." or "FAILED: ...". copyTextFrom reads it, and a no-op assert carries
+  # it in its label. Maestro prints that label unfilled; probe-verdict.mjs reads the filled one from commands.json.
+  # The clipboard is cleared first, so a screen without a status line cannot pass on text copied earlier.
+  local id=$1
+  echo "appId: $app_id"; echo '---'
+  echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'
+  echo "- tapOn: { id: \"open-$id\" }"
+  echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED): .*"'; echo '    timeout: 15000'; echo '    optional: true'
+  echo '- setClipboard: "none"'
+  echo '- copyTextFrom: { text: "(OK|FAILED): .*", optional: true }'
+  echo '- assertTrue: { condition: "${true}", label: "VERDICT ${maestro.copiedText}" }'
+  echo '- waitForAnimationToEnd: { timeout: 4000 }'
+  echo "- takeScreenshot: probe-$id"
+  if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
+    echo '- tapOn: { text: "Show glass sheet", optional: true }'
+    echo '- waitForAnimationToEnd: { timeout: 3000 }'
+    echo "- takeScreenshot: probe-$id-sheet"
+    echo '- tapOn: { text: "Close sheet", optional: true }'
+  fi
+  if [ "$id" = glass ] || [ "$id" = flash-list ]; then
+    echo '- scroll'; echo '- waitForAnimationToEnd: { timeout: 3000 }'; echo "- takeScreenshot: probe-$id-scrolled"
+  fi
+}
+probe_screen() { # probe_screen <id> : run one probe screen's flow, record what it said, go back; fails unless it said OK
   local id=$1 t0; t0=$(date +%s)
   # The flow lives in the shots folder, so its screenshots land there whether Maestro resolves them from the flow or
-  # from the working directory. It reads the screen's OK/FAILED line itself: copyTextFrom, then a no-op assert whose
-  # label carries the copied text, which Maestro prints as "VERDICT <text>... COMPLETED".
-  local flow=$shots/.probe-$id.yaml
-  {
-    echo "appId: $app_id"; echo '---'
-    echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'
-    echo "- tapOn: { id: \"open-$id\" }"
-    echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED).*"'; echo '    timeout: 15000'; echo '    optional: true'
-    echo '- setClipboard: "none"'
-    echo '- copyTextFrom: { text: "(OK|FAILED).*", optional: true }'
-    echo '- assertTrue: { condition: "${true}", label: "VERDICT ${maestro.copiedText}" }'
-    echo '- waitForAnimationToEnd: { timeout: 4000 }'
-    echo "- takeScreenshot: probe-$id"
-    if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
-      echo '- tapOn: { text: "Show glass sheet", optional: true }'
-      echo '- waitForAnimationToEnd: { timeout: 3000 }'
-      echo "- takeScreenshot: probe-$id-sheet"
-      echo '- tapOn: { text: "Close sheet", optional: true }'
-    fi
-    if [ "$id" = glass ] || [ "$id" = flash-list ]; then
-      echo '- scroll'; echo '- waitForAnimationToEnd: { timeout: 3000 }'; echo "- takeScreenshot: probe-$id-scrolled"
-    fi
-  } > "$flow"
+  # from the working directory. The debug folder is emptied first: an old commands.json must not answer for this run.
+  local flow=$shots/.probe-$id.yaml debug_dir=$work/maestro-$id
+  rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
+  probe_flow "$id" > "$flow"
   maestro_test "$flow" "$shots"; local code=$?
-  local status; status=$(node -e '
-    const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("VERDICT "));
-    const text = lines.length ? lines[lines.length - 1].slice(8).replace(/\.\.\. *(COMPLETED|WARNED|FAILED|SKIPPED)\s*$/, "").trim() : "";
-    console.log(JSON.stringify({ verdict: /^(OK|FAILED)/.test(text) ? text : null }));' "$shots/.last.log" 2>/dev/null)
-  [ -n "$status" ] || status='{"verdict":null}'
-  echo "{\"id\":\"$id\",\"maestro\":$code,\"status\":$status}" >> "$dir/probe.jsonl"
-  local verdict; verdict=$(node -e 'console.log(JSON.parse(process.argv[1]).verdict || "no verdict read")' "$status" 2>/dev/null)
-  log "probe $id: maestro=$code $verdict"
+  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
+  [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
+  echo "$row" >> "$dir/probe.jsonl"
+  local summary passed=1
+  summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
+  [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  log "probe $id: $summary"
   write_result partial
   # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
   if ! common back "$shots"; then
@@ -286,16 +293,20 @@ probe_screen() { # probe_screen <id> : open one probe screen, read its OK/FAILED
     common dismiss "$shots"
     sleep 15
   fi
-  local kind=notice; [ $code = 0 ] || kind=error
-  notice $kind "screen $id" "$(echo "$verdict" | cut -c1-120) (maestro exit $code, $(( $(date +%s) - t0 ))s)"
+  local kind=notice; [ $passed = 0 ] || kind=error
+  notice $kind "screen $id" "$(echo "$summary" | tr '\n' ' ' | cut -c1-200) ($(( $(date +%s) - t0 ))s)"
+  return $passed
 }
 
-stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, the named ones or all but the named ones
-  local ids
+stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, the named ones or all but the named ones.
+  # Runs every screen, then fails unless every one said OK. No screens at all is a failure too.
+  local ids failed=0
   if [ "${1:-}" = --rest ]; then shift; ids=$(probe_ids | grep -vxF -f <(printf '%s\n' "$@" '__none__'))
   elif [ $# -gt 0 ]; then ids=$*
   else ids=$(probe_ids); fi
-  for id in $ids; do probe_screen "$id"; done
+  [ -n "$ids" ] || { log "$app has no probe screens to run"; return 1; }
+  for id in $ids; do probe_screen "$id" || failed=1; done
+  return $failed
 }
 
 stage_tabs() { # probe-vanilla: expo-router native tabs; open the Glass tab, which shows the tab bar over the glass screen
@@ -306,19 +317,22 @@ stage_tabs() { # probe-vanilla: expo-router native tabs; open the Glass tab, whi
   return $code
 }
 
-stage_flows() { # the other apps: their own flows, then the generic crawler
+stage_flows() { # the other apps: their own flows, then the generic crawler; runs them all, then fails if any failed
+  local failed=0
   if [ -d "$qa/flows/$app" ]; then
     for flow in "$qa/flows/$app"/*.yaml; do
       maestro_test "$flow" "$shots"; local code=$?
       echo "{\"flow\":\"$(basename "$flow" .yaml)\",\"exit\":$code}" >> "$dir/flows.jsonl"
       log "flow $(basename "$flow"): exit $code"
+      [ $code = 0 ] || failed=1
     done
   fi
   # Then the generic crawler: tap every labeled control and record which changed nothing.
   stop_go; open_url "$url"; sleep 4
   common dismiss "$shots"
   sleep 20
-  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl || true
+  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl || failed=1
+  return $failed
 }
 
 stage_finish() { # device log, stop the server, gather screenshots, write result.json; safe after any failed stage
@@ -345,15 +359,17 @@ stage() { # stage <name> <app> [args] : run one stage, then annotate it with its
   return $code
 }
 
-run_app() { # every stage of one app, in a row
-  stage prepare "$1" && stage serve "$1" || { [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"; return; }
-  stage open "$1" && stage first-screen "$1"
+run_app() { # every stage of one app, in a row; returns 1 if any stage failed
+  local failed=0
+  stage prepare "$1" && stage serve "$1" || { [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"; return 1; }
+  stage open "$1" && stage first-screen "$1" || failed=1
   case "$1" in
-    probe) stage screens "$1" ;;
-    probe-vanilla) stage screens "$1"; stage tabs "$1" ;;
-    *) stage flows "$1" ;;
+    probe) stage screens "$1" || failed=1 ;;
+    probe-vanilla) stage screens "$1" || failed=1; stage tabs "$1" || failed=1 ;;
+    *) stage flows "$1" || failed=1 ;;
   esac
-  stage finish "$1"
+  stage finish "$1" || failed=1
+  return $failed
 }
 
 # ---- Device -------------------------------------------------------------------------------------------------------
@@ -407,6 +423,8 @@ if [ "${1:-}" = --stage ]; then
 fi
 setup_device || exit 1
 export DEVICE
-install_expo_go
-for app in "$@"; do run_app "$app"; done
+install_expo_go || exit 1
+failed_apps=''
+for a in "$@"; do run_app "$a" || failed_apps="$failed_apps $a"; done
+[ -z "$failed_apps" ] || { log "failed:$failed_apps"; exit 1; }
 log "all done"

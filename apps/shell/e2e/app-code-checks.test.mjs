@@ -109,6 +109,28 @@ test('new app code checks run on the saved revision in the workspace, delegated 
     }
   });
 
+test('layout findings are warnings the assistant can act on and never fail the check',
+  { timeout: 110_000 }, async t => {
+    const fx = await actionFixture(t, { sandbox: true });
+    const { id } = await fx.call('apps.create', { name: 'Layout', platform: 'react' });
+    const { revision } = await fx.call('workspace.read_source', { id });
+    await fx.call('workspace.write_files', { id, revision, files: {
+      ...initial,
+      'core/tasks/logic.ts': 'import "react-native"; export const none = 0;',
+      'web/src/Screen.jsx': 'import { useState } from "react"; export default function Screen() { const [n] = useState(0); return <p>{n}</p>; }',
+    } });
+    const result = await fx.call(toolId, { id });
+    assert.equal(result.ok, true, result.output);
+    assertPassed(result.output);
+    for (const finding of [
+      'core/tasks/logic.ts:1 warning core-platform-import',
+      'core/tasks warning feature-hooks',
+      'web/src/Screen.jsx:1 warning screen-state',
+      'web/src/Screen.jsx warning jsx-file',
+    ]) assert.ok(result.output.includes(finding), result.output);
+    assert.ok(!result.output.includes(entry + ' warning jsx-file'), result.output);
+  });
+
 test('shape, type-only cycle and complexity failures survive inline suppressions and hostile app configuration',
   { timeout: 110_000 }, async t => {
     const fx = await actionFixture(t, { sandbox: true });

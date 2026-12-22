@@ -445,7 +445,7 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   await apps.waitFor();
   const assistant = page.getByRole('complementary', { name: 'Assistant' });
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await assistant.getByPlaceholder('Message Jenzi…').fill('Still mounted');
+  await assistant.locator('textarea.jini-composer-input').fill('Still mounted');
   assert.doesNotMatch(await fallback.innerText(), incidentId);
   await shot('jenzi-page-recovery');
   const retry = fallback.getByRole('button', { name: 'Try again', exact: true });
@@ -453,7 +453,7 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   await page.evaluate(() => { window.__obsPageCrash = false; });
   await retry.click();
   await page.getByRole('heading', { name: 'Jenzi settings', exact: true }).waitFor();
-  assert.equal(await assistant.getByPlaceholder('Message Jenzi…').inputValue(), 'Still mounted');
+  assert.equal(await assistant.locator('textarea.jini-composer-input').inputValue(), 'Still mounted');
   await apps.click();
   await page.waitForURL('**/apps');
   assertStyledRetry('Page', style);

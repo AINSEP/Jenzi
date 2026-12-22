@@ -49,7 +49,7 @@ test('owner Stop during a running delegated command is cancellation, not an inci
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   const steps = [{ toolId: 'workspace.run_tests', input: {} }];
-  await dock.getByPlaceholder('Message Jenzi…').fill('Run tests. Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  await dock.locator('textarea.jini-composer-input').fill('Run tests. Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'));
   const posted = tool => res => res.request().method() === 'POST' && res.url().endsWith('/api/tools/call')
     && res.request().postDataJSON()?.tool === tool;
   const [start] = await Promise.all([tab.waitForResponse(posted('agent.reply.start')),

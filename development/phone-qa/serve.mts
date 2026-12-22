@@ -8,7 +8,6 @@
 // fieldnotes = the Web + Expo ("Both") template in examples/linked-task-list, served the linked way with its Board.
 // dir:<path> = any app folder laid out like a Jenzi workspace (jenzi.json, core/, mobile/src/, optional web/), with an
 //              optional phone-qa.json {name, platform}.
-import type { Server } from 'node:net';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { createExpoPreview } from '../../features/preview/src/server/expo-preview.ts';
 import { runPhonePreview } from '../../features/preview/src/server/expo-phone-lan.ts';
 import { linkedStarterFiles } from '../../features/preview/src/server/linked.ts';
+import { createPortPlan, listenTcp } from '../../apps/shell/server/port-plan.ts';
 import { expoAppFiles, expoDependencies, expoFacesFiles, phoneStarter } from '../../apps/shell/server/starter.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../examples/linked-task-list/core/logic.ts';
 
@@ -61,23 +61,8 @@ async function appUnderTest(): Promise<{ name: string; files: Files; linked: boo
   throw new Error('Unknown --app ' + args.app);
 }
 
-function listenTcp(server: Server | import('node:http').Server, port: number, host: string) {
-  return new Promise<void>((done, fail) => {
-    server.once('error', fail);
-    server.listen(port, host, () => { server.off('error', fail); done(); });
-  });
-}
-
-// Jenzi's port plan hands each role a free port. Here: the first free one from 8081 (Metro) or 5414 (Board).
-const portPlan = {
-  async bind<T>(role: string, start: (port: number) => T | Promise<T>, exact?: number) {
-    let port = exact ?? (role === 'Metro' ? 8081 : 5414);
-    for (;; port++) {
-      try { return { port, value: await start(port), release: () => {} }; }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || exact) throw error; }
-    }
-  },
-};
+// Jenzi's real port plan and listener, not a copy, so a change to their contract reaches this harness too.
+const portPlan = createPortPlan();
 
 const unused = () => { throw new Error('Not used by the phone QA harness.'); };
 const expo = createExpoPreview(data, 'http://127.0.0.1:1', portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {

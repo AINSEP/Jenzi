@@ -50,7 +50,7 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 
 test('Trash restores apps, boards and screens and gates an agent’s permanent deletion', { timeout: 120_000 }, async t => {
-  const { page, call, send, turn: agent, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { page, call, send, turn: agent, url, sessionHeaders } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Trash fixture', platform: 'react' });
   const { id: boardId } = await call('design.board.create', { id, title: 'Deleted board' });
   const screen = await call('design.screen.add', { id, boardId, title: 'Deleted screen', frame: 'phone', html: '<h1>Restore me</h1>' });
@@ -112,6 +112,11 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await call('apps.delete', { id });
   await tab.reload();
   const { items: [{ id: trashId }] } = await call('trash.list', {});
+  const outside = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { ...sessionHeaders(), 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: 'trash.purge', input: { ids: [trashId] } }) });
+  assert.equal(outside.status, 403, 'Only the Jenzi window may purge without an approval card');
+  assert.equal((await call('trash.list', {})).items.length, 1);
   const turn = send(tab, [{ toolId: 'trash.purge', input: { ids: [trashId] } }]);
   void turn.catch(() => {});
   const card = approvalCard(tab);

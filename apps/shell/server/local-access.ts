@@ -34,7 +34,7 @@ function jsonRequired(request: IncomingMessage, path: string) {
   return path === '/api/tools/call' || !!request.headers['transfer-encoding'] || Number(request.headers['content-length']) > 0;
 }
 
-/** Replace this adapter when http-kit ships the two-mode local access policy. */
+/** App-local: Jini's http-kit/local-access does not yet cover the launcher header credential and sandboxed plugin module scripts. */
 export async function localAccessPolicy(dataDir: string, origin: string, ownerId: string,
   { scopedWorkspace = false }: { scopedWorkspace?: boolean } = {}): Promise<LocalAccessPolicy> {
   const { host, port } = new URL(origin);

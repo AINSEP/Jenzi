@@ -73,7 +73,7 @@ test('a detected-only inventory cannot start a dock turn', { timeout: 60_000 }, 
   await picker.click();
   await menu.getByRole('radio', { name: /^Nebula CLI/, disabled: true }).waitFor();
   await picker.click();
-  assert.equal(await dock.getByPlaceholder('Message Jenzi…').isDisabled(), true);
+  assert.equal(await dock.locator('textarea.jini-composer-input').isDisabled(), true);
   assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).isDisabled(), true);
   assert.equal(await picker.isEnabled(), true);
   await picker.click();
@@ -94,7 +94,7 @@ test('a saved but unsupported CLI cannot silently switch a turn to another provi
   });
   await open();
   await dock.getByRole('alert').filter({ hasText: /Nebula CLI.*No launch adapter/ }).waitFor();
-  assert.equal(await dock.getByPlaceholder('Message Jenzi…').isDisabled(), true);
+  assert.equal(await dock.locator('textarea.jini-composer-input').isDisabled(), true);
   assert.deepEqual(changes, []);
   await picker.click();
   const saved = page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST');

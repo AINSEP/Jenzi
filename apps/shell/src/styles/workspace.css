@@ -57,6 +57,7 @@
   flex: none; max-height: 32%; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
   margin: 0; padding: var(--space-2) var(--space-3); background: var(--danger-bg); font-size: var(--text-sm);
 }
+.preview-retry { flex: none; padding: var(--space-2) var(--space-3); }
 .preview-render { flex: 1; min-width: 0; min-height: 0; }
 .preview-render iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--jini-admin-site-preview-bg, #fff); }
 .live-preview-window { height: 100dvh; }

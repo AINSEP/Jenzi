@@ -92,7 +92,7 @@ test('a stale Antigravity selection cannot launch a full-access turn or register
   await page.goto(shell.url + '/agent-chat');
   const chat = page.getByRole('complementary', { name: 'Assistant' });
   const send = async () => {
-    await chat.getByPlaceholder('Message Jenzi…').fill('List my Jenzi apps');
+    await chat.locator('textarea.jini-composer-input').fill('List my Jenzi apps');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
   };
   assert.equal(await readFile(registry, 'utf8'), registryBefore, 'Nothing is written before the first Antigravity turn');

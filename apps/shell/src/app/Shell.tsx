@@ -203,7 +203,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
-        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} />
+        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} renameApp={apps.rename} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="App admin" /> },
     { id: 'observability', description: 'Read local incidents and tool gaps',
       nav: { label: 'Observability', group: administration, order: 25 },

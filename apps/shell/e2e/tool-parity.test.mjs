@@ -119,7 +119,7 @@ test('Skills parity maps the owner controls and shell.open_page lands only in th
   const repoRoot = new URL('./fixtures/', import.meta.url).pathname;
   const { url, page, send } = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true, shellOptions: { repoRoot } });
   const tab = await page('/agent-chat', { waitUntil: 'commit' });
-  await tab.getByPlaceholder('Message Jenzi…').waitFor();
+  await tab.locator('textarea.jini-composer-input').waitFor();
   const other = await page('/apps', { waitUntil: 'commit' });
   for (const [id, destination, heading] of [
     ['skills', '/addons/skills', 'Skills'], ['integrations', '/addons/integrations', 'Integrations'],

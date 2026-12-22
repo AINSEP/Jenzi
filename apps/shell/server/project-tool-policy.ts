@@ -13,7 +13,7 @@ import { appEntryRegistrations } from './composition/slices/app-backend.ts';
 import type { bindAppDirectory } from './composition/slices/apps.ts';
 import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import type { ExecutionSettings } from './composition/slices/execution.ts';
-import type { bindExpoBuild } from './composition/slices/expo-build.ts';
+import { buildName, buildTarget, buildTargetChoices, platformNames, type bindExpoBuild } from './composition/slices/expo-build.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { bindPlugins } from './composition/slices/plugins.ts';
 import { ExpoSetupRequired, type bindExpoPreview } from './composition/slices/preview.ts';
@@ -155,9 +155,11 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
         details: [{ label: 'Action', value: action }] };
     }
     if (tool === 'expo.dev_build') {
+      const target = buildTarget(object(args));
+      if (!target) throw new ToolInputError({ message: buildTargetChoices });
       return { title: 'Start an Expo cloud build?',
         description: 'Expo builds this app’s mobile face in the cloud with your Expo access token. It uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.',
-        details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' },
+        details: [{ label: 'Platform', value: platformNames[target.platform] }, { label: 'Build', value: buildName(target) },
           { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }

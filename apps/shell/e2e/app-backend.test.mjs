@@ -181,6 +181,15 @@ test('owner signs in to only their app', { timeout: 120_000 }, async t => {
   const signOut = adminA.getByRole('button', { name: 'Sign out', exact: true });
   await signOut.waitFor();
   await shot(adminA, 'owner-admin');
+  await adminA.goto(fx.url + appAdmin(a, 'settings') + '&local=1');
+  await signOut.waitFor();
+  await adminA.locator('main').getByRole('button', { name: 'Owner A', exact: true }).click({ timeout: 10_000 });
+  const appName = adminA.getByRole('textbox', { name: 'Rename app' });
+  await appName.fill('Renamed A');
+  await appName.press('Enter');
+  await adminA.locator('main').getByRole('button', { name: 'Renamed A', exact: true }).waitFor();
+  assert.equal((await fx.call('apps.list', {})).find(app => app.id === a).name, 'Renamed A');
+  await shot(adminA, 'owner-app-settings');
   const sameBrowserB = await adminA.context().newPage();
   await sameBrowserB.goto(bAdminUrl);
   await sameBrowserB.getByText('Sign in to your workspace', { exact: true }).waitFor();

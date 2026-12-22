@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
-import { speechSampleLimit, speechSampleRate } from '@jenzi/voice-input';
+import { isSpeechFailure, speechFailureCode, speechFailures, speechSampleLimit, speechSampleRate } from '@jenzi/voice-input';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import { encodeMonoWav, type TranscriptionPort } from '@jini-ai/voice/desktop';
 import { buildDefaultTranscriptionPort } from '@jini-ai/voice/macos';
@@ -18,11 +18,12 @@ export function localSpeechPort(dataDir: string, supplied?: TranscriptionPort): 
     mac: {
       binaryPath: join(dataDir, '.speech', 'jenzi-speech'), tempFilePrefix: 'jenzi-speech-',
       messages: {
-        compilerMissing: 'Swift is required for on-device speech recognition.',
-        compilerFailed: () => 'Could not prepare the on-device speech helper.',
-        invalidOutput: () => 'Invalid response from the on-device speech helper.',
-        cannotTranscribe: () => 'On-device speech recognition is unavailable.',
-        recognitionFailed: () => 'Could not recognize this recording on the device.',
+        // These reach the user as availability reasons, so use the codes Jini has copy for.
+        compilerMissing: 'swiftc-not-found',
+        compilerFailed: () => 'swiftc-failed',
+        invalidOutput: () => 'recognition-failed',
+        cannotTranscribe: ({ reason }) => speechFailureCode(reason),
+        recognitionFailed: ({ reason }) => speechFailureCode(reason),
       },
     },
   } });
@@ -37,9 +38,12 @@ export function localSpeechPort(dataDir: string, supplied?: TranscriptionPort): 
 }
 
 const maxPcm = 4 * Math.ceil(speechSampleLimit * Float32Array.BYTES_PER_ELEMENT / 3);
-const tooLarge = { status: 413, body: { error: 'Use up to one minute of audio.' } };
-const invalid = { status: 400, body: { error: 'Invalid local speech request.' } };
-const unavailable = { status: 503, body: { error: 'On-device speech recognition is unavailable.' } };
+function failed(status: number, reason: string) {
+  const code = speechFailureCode(reason);
+  return { status, body: { code, error: isSpeechFailure(code) ? speechFailures[code] : 'On-device speech recognition is unavailable.' } };
+}
+const tooLarge = failed(413, 'audio-too-long');
+const invalid = failed(400, 'audio-invalid');
 
 /** Audio exceeds the generic tool body limit. Bound it here without raising that limit for other requests. */
 export async function browserSpeech(request: IncomingMessage, port: TranscriptionPort, active: () => boolean) {
@@ -52,7 +56,7 @@ export async function browserSpeech(request: IncomingMessage, port: Transcriptio
   let input: { action?: unknown; pcm?: unknown } | null;
   try { input = JSON.parse(Buffer.from(result.bytes).toString('utf8')); }
   catch { return invalid; }
-  if (!active()) return unavailable;
+  if (!active()) return failed(503, 'recognition-failed');
   try {
     if (input?.action === 'availability') return { status: 200, body: await port.isAvailable() };
     if (input?.action !== 'transcribe' || typeof input.pcm !== 'string' || !input.pcm) return invalid;
@@ -61,11 +65,12 @@ export async function browserSpeech(request: IncomingMessage, port: Transcriptio
     if (bytes.length % 4 || bytes.toString('base64') !== input.pcm) return invalid;
     const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
     if (!samples.every(Number.isFinite)) return invalid;
-    if (!(await port.isAvailable()).available || !active()) return unavailable;
+    const status = await port.isAvailable();
+    if (!status.available || !active()) return failed(503, status.reason ?? 'recognition-failed');
     const wavBuffer = encodeMonoWav({ samples, sampleRate: speechSampleRate });
     return { status: 200, body: await port.transcribe({ wavBuffer }) };
-  } catch {
-    // The helper's diagnostics can contain recognized speech. Keep them out of telemetry and HTTP errors.
-    return unavailable;
+  } catch (error) {
+    // The helper's diagnostics can contain recognized speech. Only a known code reaches telemetry and HTTP errors.
+    return failed(503, error instanceof Error ? error.message : 'recognition-failed');
   }
 }

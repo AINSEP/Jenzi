@@ -79,15 +79,8 @@ test('a first speech request can reach macOS consent while denial and missing la
   assert.equal(transcriptions, 1);
 });
 
-test('browser push to talk stages one local transcript and discards late microphone permission', options, async t => {
-  const calls = [];
-  const speechPort = {
-    async isAvailable() { return { available: true }; },
-    async transcribe({ wavBuffer }) { calls.push(Buffer.from(wavBuffer)); return { text: 'local speech', elapsedMs: 2 }; },
-  };
-  const fx = await actionFixture(t, { ...sandbox, shellOptions: { speechPort }, selectFixtureModel: true });
-  const tab = await browserTab(fx);
-  // Replace hardware only. The browser decodes real mono WAV data and the shell receives the resulting samples.
+/** Replace hardware only. The browser decodes real mono WAV data and the shell receives the resulting samples. */
+async function fakeMicrophone(tab) {
   const samples = Float32Array.from({ length: 1600 }, (_, index) => index % 32 < 16 ? .25 : -.25);
   await tab.addInitScript(wav => {
     const probe = window.micProbe = { starts: 0, stops: 0, recordings: 0 };
@@ -107,8 +100,19 @@ test('browser push to talk stages one local transcript and discards late microph
       }
     };
   }, Array.from(encodeMonoWav({ samples, sampleRate: 16_000 })));
+}
+
+test('browser push to talk stages one local transcript and discards late microphone permission', options, async t => {
+  const calls = [];
+  const speechPort = {
+    async isAvailable() { return { available: true }; },
+    async transcribe({ wavBuffer }) { calls.push(Buffer.from(wavBuffer)); return { text: 'local speech', elapsedMs: 2 }; },
+  };
+  const fx = await actionFixture(t, { ...sandbox, shellOptions: { speechPort }, selectFixtureModel: true });
+  const tab = await browserTab(fx);
+  await fakeMicrophone(tab);
   await tab.reload();
-  const draft = tab.getByPlaceholder('Message Jenzi…');
+  const draft = tab.locator('textarea.jini-composer-input');
   if (!await draft.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await draft.fill('Typed first');
   const mic = tab.locator('button.jini-push-to-talk');
@@ -143,4 +147,43 @@ test('browser push to talk stages one local transcript and discards late microph
   assert.equal(calls.length, 1);
   assert.equal(uploads.length, 1);
   assert.deepEqual(unexpected, []);
+});
+
+test('each hold that produces no text shows its own reason beside the composer', options, async t => {
+  const failures = ['speech-recognition-not-authorized:denied', 'No speech detected', 'Unclear: my private words'];
+  const speechPort = {
+    async isAvailable() { return { available: true }; },
+    async transcribe() { throw new Error(failures.shift()); },
+  };
+  const fx = await actionFixture(t, { ...sandbox, shellOptions: { speechPort }, selectFixtureModel: true });
+  const tab = await browserTab(fx);
+  await fakeMicrophone(tab);
+  await tab.reload();
+  const draft = tab.locator('textarea.jini-composer-input');
+  if (!await draft.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const mic = tab.locator('button.jini-push-to-talk');
+  await mic.waitFor(visible);
+  const reason = text => tab.getByRole('alert').filter({ hasText: text });
+  const hold = async recordings => {
+    await mic.dispatchEvent('pointerdown');
+    await tab.waitForFunction(count => window.micProbe.recordings === count, recordings, visible);
+    await mic.dispatchEvent('pointerup');
+  };
+  await hold(1);
+  await reason('Jenzi is not allowed to use speech recognition.').waitFor(visible);
+  // The second microphone request stays open, as it does behind the browser's permission prompt.
+  await mic.dispatchEvent('pointerdown');
+  await tab.waitForFunction(() => Boolean(window.micProbe.grant), null, visible);
+  await mic.dispatchEvent('pointerup');
+  await reason('the button was released before the microphone opened').waitFor(visible);
+  await tab.evaluate(() => window.micProbe.grant());
+  await tab.waitForFunction(() => window.micProbe.stops === 2, null, visible);
+  await hold(2);
+  await reason('No speech was heard.').waitFor(visible);
+  await hold(3);
+  const last = reason('macOS could not recognize that recording.');
+  await last.waitFor(visible);
+  assert.equal(await tab.getByText('my private words').count(), 0, 'Recognized speech reached the page through an error');
+  await last.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await last.waitFor({ ...visible, state: 'detached' });
 });

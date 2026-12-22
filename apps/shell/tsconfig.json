@@ -13,6 +13,6 @@
       "react/*": ["./node_modules/@types/react/*"]
     }
   },
-  "include": ["src", "server", "composition/desktop", "desktop.mjs"],
+  "include": ["src", "server", "composition/desktop", "desktop.mjs", "../../development/phone-qa/*.mts"],
   "exclude": ["assets/vue"]
 }

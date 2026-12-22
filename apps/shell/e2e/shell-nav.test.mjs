@@ -79,7 +79,7 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   const assistant = tab.getByRole('button', { name: 'Toggle assistant' });
   await assistant.click();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  await dock.getByPlaceholder('Message Jenzi…').fill('Keep this draft across history');
+  await dock.locator('textarea.jini-composer-input').fill('Keep this draft across history');
   await nav.getByRole('link', { name: 'Apps', exact: true }).click();
   await nav.getByRole('link', { name: 'Appearance', exact: true }).click();
   await back.click();
@@ -88,7 +88,7 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await tab.waitForURL(url + '/appearance');
   await tab.keyboard.press('Meta+[');
   await tab.waitForURL(url + '/apps');
-  assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this draft across history');
+  assert.equal(await dock.locator('textarea.jini-composer-input').inputValue(), 'Keep this draft across history');
   await tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Settings', exact: true }).click();
   await tab.waitForURL(url + '/settings');
   assert.equal(await forward.isDisabled(), true);
@@ -113,14 +113,14 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await nav.getByRole('link', { name: 'Apps', exact: true }).click();
   await tab.getByRole('link', { name: app.name, exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=' + app.slug);
-  await dock.getByPlaceholder('Message Jenzi…').fill('Keep this workspace draft');
+  await dock.locator('textarea.jini-composer-input').fill('Keep this workspace draft');
   await tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Settings', exact: true }).click();
   await tab.waitForURL(url + '/settings');
-  assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this workspace draft',
+  assert.equal(await dock.locator('textarea.jini-composer-input').inputValue(), 'Keep this workspace draft',
     'Opening Settings from a workspace must retain the open project chat');
   await back.click();
   await tab.waitForURL(url + '/workspace?app=' + app.slug);
-  assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this workspace draft');
+  assert.equal(await dock.locator('textarea.jini-composer-input').inputValue(), 'Keep this workspace draft');
   await assistant.click();
   // On an app page the sidebar shows the app tab; Dashboard is in the Jenzi tab.
   await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
@@ -142,7 +142,7 @@ test('workspace drafts stay with their project across Apps and Jenzi Back', { ti
   } };
   const back = tab.getByRole('button', { name: 'Go back', exact: true });
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  const field = dock.getByPlaceholder('Message Jenzi…');
+  const field = dock.locator('textarea.jini-composer-input');
   const open = async app => {
     await tab.getByRole('link', { name: app.name, exact: true }).click();
     await tab.waitForURL(url + '/workspace?app=' + app.slug);
@@ -202,7 +202,7 @@ test('the page bar right-aligns the app controls on the history row, sits tight 
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   await toggle.click();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  await dock.locator('textarea.jini-composer-input').waitFor();
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   await toggle.click();
   await dock.waitFor({ state: 'hidden' });
@@ -222,7 +222,7 @@ test('Skills Add-ons links and bookmarks preserve the active project dock', { ti
   assert.deepEqual((await addOns.allTextContents()).map(text => text.replace(/(?:Coming )?Soon$/i, '').trim()),
     ['Plugins', 'Agent plugins', 'Skills', 'Integrations'], 'Skills belongs between Agent plugins and Integrations');
   await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  const composer = tab.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  const composer = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await composer.fill('Keep this project draft on Add-ons');
   await nav.getByRole('link', { name: 'Skills', exact: true }).click();
   await tab.waitForURL(url + '/addons/skills');

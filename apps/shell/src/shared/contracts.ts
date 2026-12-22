@@ -89,7 +89,8 @@ export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
 export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
 export type MemoryStop = { id: string; token: string };
-type ExpoBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
+type ExpoBuildStarted = { buildId: string; url: string; startedAt: string;
+  platform: 'android' | 'ios'; profile: 'development' | 'preview' | 'production' };
 export type Operations = DesignOperations & ChatOperations & {
   'settings.chat_edits.get': { input: Record<string, never>; output: { enabled: boolean } };
   'settings.chat_edits.set': { input: { enabled: boolean; previous: boolean }; output: { enabled: boolean } };
@@ -170,7 +171,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
   'workspace.run_tests': { input: { id: string; windowId: string; token?: string; cancel?: true }; output: AppTestReview | AppTestOutcome };
-  'expo.dev_build': { input: { id: string; acknowledged?: string }; output: ExpoBuildStarted };
+  'expo.dev_build': { input: { id: string; acknowledged?: string; platform?: ExpoBuildStarted['platform']; profile?: ExpoBuildStarted['profile'] }; output: ExpoBuildStarted };
   'expo.dev_build_usage': { input: { id: string }; output: { used: number; pending?: string; hasTests: boolean } };
   'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };

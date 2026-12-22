@@ -677,26 +677,29 @@ const capabilities = {
   },
   'expo.dev_build': {
     description:
-      'Start an Expo cloud Android development build (APK) of this app\'s mobile face after owner approval.\n' +
-      'Use when: the user explicitly asks to kick off a cloud Android APK development build using their saved Expo access token on the Secrets page.\n' +
-      'Don\'t use when: checking progress or download link of an existing build — use expo.dev_build_status instead; previewing locally in Expo Go — use workspace.phone_qr instead; never ask for an Expo token in chat.\n' +
-      'Arguments: None.\n' +
-      'Returns: Build receipt with buildId and the expo.dev link. Poll progress with expo.dev_build_status.\n' +
-      'Side effects: Prompts the owner with a quota/spend confirmation card and, if confirmed, starts an EAS cloud Android APK build using the owner\'s Expo build quota (may incur Expo charges); publishes nothing to app stores and edits no files.\n' +
-      'Fails when: the app has no mobile face, expo.android.package is missing in app.json, expo-dev-client is missing from dependencies, the Expo access token is missing from Secrets (tell the owner to create one at expo.dev → Account settings → Access tokens and save it on Secrets), owner declines confirmation, or EAS rejects the request (ToolInputError).\n' +
-      'Keywords: android apk build, expo cloud build, eas dev build. Example requests: "Start an Expo cloud Android build for my mobile app"; "Build a development APK on Expo".',
-    risk: 'write', properties: {},
+      'Start an Expo cloud build of this app\'s mobile face for Android or iPhone after owner approval.\n' +
+      'Use when: the user explicitly asks for a cloud phone build (development, internal test or store build) using their saved Expo access token on the Secrets page.\n' +
+      'Don\'t use when: checking progress or download link of an existing build — use expo.dev_build_status instead; previewing locally in Expo Go — use workspace.phone_qr instead; never ask for an Expo token or an Apple password in chat.\n' +
+      'Arguments: platform is "android" (default) or "ios"; profile is "development" (default), "preview" (internal test build) or "production" (store build).\n' +
+      'Returns: Build receipt with buildId, platform, profile and the expo.dev link. Poll progress with expo.dev_build_status.\n' +
+      'Side effects: Prompts the owner with a quota/spend confirmation card naming platform and profile and, if confirmed, starts an EAS cloud build using the owner\'s Expo build quota (may incur Expo charges); uploads nothing to app stores and edits no files.\n' +
+      'Fails when: the app has no mobile face, expo.android.package (Android) or expo.ios.bundleIdentifier (iOS) is missing in app.json, expo-dev-client is missing for a development build, signing credentials are not set up in the owner\'s Expo account (relay the steps in the error), the Expo access token is missing from Secrets (tell the owner to create one at expo.dev → Account settings → Access tokens and save it on Secrets), owner declines confirmation, or EAS rejects the request (ToolInputError).\n' +
+      'Keywords: android apk build, iphone ios build, store build, expo cloud build, eas build. Example requests: "Start an Expo cloud Android build for my mobile app"; "Make an iPhone test build on Expo".',
+    risk: 'write', properties: {
+      platform: { type: 'string', enum: ['android', 'ios'] },
+      profile: { type: 'string', enum: ['development', 'preview', 'production'] },
+    },
   },
   'expo.dev_build_status': {
     description:
-      'Read the status, expo.dev link, and install link (when finished) of the latest Expo cloud build for this app.\n' +
-      'Use when: checking progress or retrieving the APK install URL of a previously started Expo cloud build.\n' +
+      'Read the status, expo.dev link, and download link (when finished) of the latest Expo cloud build for this app.\n' +
+      'Use when: checking progress or retrieving the download URL of a previously started Expo cloud build.\n' +
       'Don\'t use when: starting a new Expo cloud build — use expo.dev_build instead; checking local web/Metro build errors — use workspace.preview_status instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Latest Expo cloud build status, expo.dev URL, and finished install link when available.\n' +
+      'Returns: Latest Expo cloud build status, platform, profile, expo.dev URL, and the finished file link when available. Only an Android development or test APK installs by opening that file; an iPhone test build is installed from the expo.dev link on a registered iPhone, and no store build installs directly.\n' +
       'Side effects: None; read-only, starts nothing, and spends no Expo quota.\n' +
       'Fails when: no app is open, no build/token is available, or Expo status lookup fails (ToolInputError).\n' +
-      'Keywords: expo build status, apk download link, cloud build progress. Example requests: "Is my Expo Android build done yet?"; "Get the install link for my latest cloud APK build".',
+      'Keywords: expo build status, apk ipa download link, cloud build progress. Example requests: "Is my Expo Android build done yet?"; "Get the install link for my latest cloud build".',
     risk: 'read', properties: {},
   },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk']; inputExample?: CapabilityDef['inputExample'] } & Omit<CapabilityInputSchema, 'type'>>;
