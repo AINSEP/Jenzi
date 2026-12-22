@@ -640,6 +640,12 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
     return { nav: Math.round(navBox.bottom), foot: Math.round(foot.bottom) };
   });
   assert.ok(Math.abs(bottoms.nav - bottoms.foot) <= 12, `Sidebar links are not pinned to the bottom (${JSON.stringify(bottoms)})`);
+  await links.click();
+  const scroll = await nav.locator('.jini-admin-sidebar-link-options').evaluate(options => ({
+    overflow: getComputedStyle(options).overflowY, maxHeight: getComputedStyle(options).maxHeight,
+  }));
+  assert.deepEqual(scroll, { overflow: 'visible', maxHeight: 'none' }, 'Sidebar links scroll inside the scrolling sidebar');
+  await links.click();
   await tab.setViewportSize({ width: 1440, height: 950 });
   await links.click();
   await nav.getByRole('checkbox', { name: 'Trash', exact: true }).check();
