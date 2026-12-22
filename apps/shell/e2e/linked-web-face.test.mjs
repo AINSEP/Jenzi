@@ -45,7 +45,7 @@ async function budgetFixture(t, ports = {}, apps = {}) {
       forgetPhone: () => {}, build: async () => { builds++; return { preview: null }; },
       rememberBuild: async () => ({ artifact: null }),
       ...ports,
-    }), () => {});
+    }), () => {}, { record: () => {} });
   t.after(async () => {
     try { await projects.close(); }
     finally { await rm(app, { recursive: true, force: true }); }

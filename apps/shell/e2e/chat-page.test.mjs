@@ -197,7 +197,8 @@ test('a hot client recognizes an older chat server once and keeps normal chats a
     await tab.waitForURL(url => url.pathname === '/workspace');
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByText(/restart Jenzi/i).first().waitFor({ timeout: 8_000 });
-    assert.equal(await dock.locator('textarea.jini-composer-input').isEditable(), true);
+    // The composer is held briefly while the dock looks for this app's newest chat.
+    await dock.locator('textarea.jini-composer-input:enabled:not([readonly])').waitFor({ timeout: 8_000 });
     assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
     await tab.goBack();
     await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
