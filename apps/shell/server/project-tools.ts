@@ -4,7 +4,7 @@ import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning, isBinaryAssetPath, maxSourcePathLength } from '../src/shared/contracts.ts';
+import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -38,6 +38,7 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
+import { assetFiles, type ChatFile } from './asset-sources.ts';
 import { offlineTodoFiles, phoneSwitch, unusedPhoneStarterHooks } from './starter.ts';
 import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
@@ -51,7 +52,7 @@ export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: 
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -106,17 +107,6 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
       throw new BadRequest(`Each source file can contain up to ${maxSourceBytes} bytes.`);
     }
     return [path, content];
-  }));
-}
-
-function assetFiles(value: unknown): Record<string, Uint8Array> {
-  if (value === undefined) return {};
-  return Object.fromEntries(Object.entries(object(value)).map(([path, encoded]) => {
-    if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
-    if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-      throw new BadRequest('Send asset bytes as standard base64.');
-    }
-    return [path, Buffer.from(encoded, 'base64')];
   }));
 }
 
@@ -276,11 +266,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued: false };
   }
 
-  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
+  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
-    const assetPatch = editorSave ? {} : assetFiles(input.assets);
+    const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
     // A new phone screen takes the starter's now unused sample hook with it, in the same revision.
     const deletePaths = !editorSave && Object.hasOwn(patch, 'mobile/src/App.tsx')
@@ -879,7 +869,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         ? await structureFor('mobile-ui') : '';
       const previousAssets = workspace.snapshot.assets;
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
-        : await save(scopedInput, signal, false, workspace.turnId);
+        : await save(scopedInput, signal, false, workspace.turnId, scope.chatFiles);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length || input.assets !== undefined) workspace.updated = output;

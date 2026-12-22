@@ -752,6 +752,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (scope.readOnlyLobby && paths.length) throw new BadRequest('Use an app chat to attach local folders.');
       scope.folders = paths;
       const upload = repair ? undefined : await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
+      scope.chatFiles = upload?.files;
       const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
       const note = (upload?.notice ?? '') + folderNote;
       const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;

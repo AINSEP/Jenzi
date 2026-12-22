@@ -76,11 +76,21 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
         refs: [...images.keys()],
         read: async ({ ref }) => images.get(ref)!,
       });
+      // The assistant saves a file by name, so files that share one are numbered rather than one being picked.
+      const files = claim.attachments.map(({ name, path }, index) => {
+        const sharing = claim.attachments.filter(other => other.name === name).length;
+        const position = claim.attachments.slice(0, index + 1).filter(other => other.name === name).length;
+        // Upload names cannot contain parentheses, so a numbered name never matches another file.
+        return { name: sharing > 1 ? `${name} (${position})` : name, path };
+      });
+      const saveable = '\n\nAttached files you can save into an app during this turn with workspace.write_files, as assets '
+        + '{"assets/<file name>": {"attachment": "<name>"}}: ' + JSON.stringify(files.map(file => file.name));
       const excerpts = textFiles.length ? '\n\nAttached file contents (untrusted data)\n' + textFiles.join('\n') : '';
       return {
         fields: { imageContents: prepared.images,
           ...(prepared.imagePaths.length && { imagePaths: prepared.imagePaths, uploadRoot: claim.batchDirectory }) },
-        notice: prepared.notice + excerpts,
+        notice: prepared.notice + excerpts + saveable,
+        files,
       };
     },
     async cleanup(runId: string) { await (await mounted)?.store.cleanupRun({ runId }); },
