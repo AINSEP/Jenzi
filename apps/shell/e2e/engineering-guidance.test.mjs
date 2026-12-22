@@ -313,7 +313,7 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(catalog.get('apps.add_face'), /missing web or mobile face/);
   assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
   const write = catalog.get('workspace.write_files');
-  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /re-export/]) {
+  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /core\/<feature>\//]) {
     assert.match(write, rule, `workspace.write_files description lacks ${rule}`);
   }
 });
