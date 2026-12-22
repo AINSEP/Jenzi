@@ -160,7 +160,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
   assert.equal(await checked(fresh, 'Design system'), 'Classic');
   assert.equal(await checked(fresh, 'Color mode'), 'Dark');
   assert.equal(await checked(fresh, 'Font'), 'Geist');
-  assert.equal(await fresh.getByLabel('Accent colour').inputValue(), '#99bb55');
+  assert.equal(await fresh.getByLabel('Accent color').inputValue(), '#99bb55');
   proveTool(t, 'appearance.set', 'lobby');
   proveTool(t, 'appearance.get', 'lobby');
   assert.match(await fresh.locator('body').evaluate(el => getComputedStyle(el).fontFamily), /Geist/);
@@ -416,7 +416,7 @@ test('Appearance audit shares a saved owner or agent change with another open wi
 test('Appearance audit saves an accent even when the owner immediately leaves Appearance', { timeout: 65_000 }, async t => {
   const { page, call } = await actionFixture(t, { scratchRoot });
   const tab = await page('/appearance');
-  await tab.getByLabel('Accent colour').waitFor();
+  await tab.getByLabel('Accent color').waitFor();
   await tab.evaluate(() => {
     const input = document.querySelector('input[type=color]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#526a94');

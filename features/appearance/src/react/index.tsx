@@ -43,7 +43,7 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
       <p>{t('A design system is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
-        <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colours. If you specify schemes, list both light and dark.')}</dd>
+        <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colors. If you specify schemes, list both light and dark.')}</dd>
         <dt><code>theme.css</code></dt>
         <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every design system needs. Do not use selectors, url() or scripts.')}</dd>
         <dt><code>fonts/</code></dt>
@@ -88,7 +88,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
       <header className="appearance-panel-head appearance-panel-head-row">
         <span>
           <h2 id="appearance-theme-title">{t('Design system')}</h2>
-          <p>{t('Colours, type and shape for every page, the assistant and Jini components.')}</p>
+          <p>{t('Colors, type and shape for every page, the assistant and Jini components.')}</p>
         </span>
         <span className="appearance-carousel-controls" hidden={carousel.start && carousel.end}>
           <IconButton label={t('Previous design systems')} variant="ghost" disabled={carousel.start} onPress={() => carousel.step(-1)}>
@@ -137,10 +137,10 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
         </div>
       </section>
       <section className="appearance-panel">
-        <header className="appearance-panel-head"><h2 id="appearance-accent-title">{t('Accent colour')}</h2></header>
+        <header className="appearance-panel-head"><h2 id="appearance-accent-title">{t('Accent color')}</h2></header>
         <div className="appearance-accent">
           <label className="appearance-swatch">
-            <input type="color" aria-label="Accent colour" value={accent}
+            <input type="color" aria-label="Accent color" value={accent}
               onChange={event => changeAccent(event.currentTarget.value)} />
           </label>
           <span className="appearance-accent-copy">

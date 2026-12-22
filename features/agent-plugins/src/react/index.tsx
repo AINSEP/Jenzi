@@ -44,7 +44,7 @@ export function AgentPluginsPanel({ client, onRefresh }: { client: AgentPluginsC
         </div>
       </form> : <>
         <p id={uninstallNoteId} className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
-        {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.rows.length === 0 ? <p className="plugin-panel-status">{t('No plugins installed yet.')}</p>
+        {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.rows.length === 0 ? <p className="plugin-panel-status">{t(view.tab === 'downloaded' ? 'Nothing downloaded yet.' : 'No plugins installed yet.')}</p>
           : <ul className="agent-plugin-rows">{view.rows.map(row => <JiniAgentPluginRow key={`${row.pluginId}:${row.archiveDigest}`}
               plugin={toListRow(row)} t={t} locale={locale} expanded={view.expanded === row.pluginId} busy={view.busyId !== null}
               onToggleExpanded={() => view.toggleExpanded(row.pluginId)} onInspect={() => view.inspect(row)}

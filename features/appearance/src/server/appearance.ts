@@ -199,7 +199,7 @@ export function createAppearance(dataDir: string) {
       if (mode !== undefined) stored.mode = isMode(mode) ? mode : fail('Color mode must be light, dark or system.');
       if (font !== undefined) stored.font = isFont(font) ? font : fail('Font must be theme, inter-tight, geist, manrope or dm-sans.');
       if (accent !== undefined) stored.accent = accent === null || accent === '' ? null
-        : isAccent(accent) ? accent.toLowerCase() : fail('Accent colour must be a hex colour such as #c6de4a.');
+        : isAccent(accent) ? accent.toLowerCase() : fail('Accent color must be a hex color such as #c6de4a.');
     } });
   }
   function migrateMode(input: Record<string, unknown>, signal: AbortSignal) {

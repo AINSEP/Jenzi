@@ -430,7 +430,7 @@ test('Appearance 2: shell and page weights follow the theme heading, strong and 
 
 test('Appearance 2: the accent swatch shows the effective accent and resets to the design system accent', { timeout: 60_000 }, async t => {
   const { tab, call } = await appearancePage(t);
-  const swatch = tab.getByLabel('Accent colour', { exact: true });
+  const swatch = tab.getByLabel('Accent color', { exact: true });
   const reset = tab.getByRole('button', { name: 'Reset to default accent' });
   await choice(tab, 'Color mode', 'Dark').check();
   await call('appearance.import', { name: 'Pink dark', css: ':root[data-color-scheme="dark"] { --highlight: #ff00aa; }' });

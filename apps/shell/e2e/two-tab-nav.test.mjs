@@ -185,7 +185,7 @@ test('two-tab sidebar: the kind label sits beside the app name and the Expo row 
   const { apps, tab, tabs, panel, switcher, url, call } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
   const vue = await call('apps.create', { name: 'Recipe Cards', platform: 'vue' });
   const expo = await call('apps.create', { name: 'Dock Check', platform: 'expo' });
-  const cases = [[apps.react, 'Web', false], [vue, 'Web', false], [expo, 'Mobile', true], [apps.linked, 'Both', true]];
+  const cases = [[apps.react, 'Web', false], [vue, 'Web', false], [expo, 'Mobile', true], [apps.linked, 'Web and mobile', true]];
   for (const [app, kind, expoRow] of cases) {
     await tab.goto(url + '/workspace?app=' + app.id);
     await tabs.getByRole('tab', { name: app.name, exact: true, selected: true }).waitFor(visible);

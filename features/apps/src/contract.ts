@@ -21,7 +21,7 @@ export function appDisplayName(app: AppSummary, apps: readonly AppSummary[]) {
 /** Which faces the manifest or legacy platform supplies. */
 export type AppFaces = { web: boolean; mobile: boolean };
 export type AppKind = 'web' | 'mobile' | 'both';
-export const appKindLabels: Record<AppKind, string> = { web: 'Web', mobile: 'Mobile', both: 'Both' };
+export const appKindLabels: Record<AppKind, string> = { web: 'Web', mobile: 'Mobile', both: 'Web and mobile' };
 
 export function platformFaces(platform: AppPlatform): AppFaces {
   return { web: platform !== 'expo', mobile: platform === 'expo' || platform === 'linked' };

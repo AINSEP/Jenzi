@@ -242,7 +242,7 @@ test('A Both web face that imports lucide-react waits for the Expo download', { 
 test('Apps grid shows the same Web, Mobile and Both kinds as the sidebar, including a grown app', async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  const cases = [['Browser', 'react', 'Web'], ['Handset', 'expo', 'Mobile'], ['Paired', 'linked', 'Both'], ['Expanded', 'react', 'Both']];
+  const cases = [['Browser', 'react', 'Web'], ['Handset', 'expo', 'Mobile'], ['Paired', 'linked', 'Web and mobile'], ['Expanded', 'react', 'Web and mobile']];
   for (const [name, platform] of cases) {
     const { id } = await f.call('apps.create', { name, platform });
     if (name === 'Expanded') {

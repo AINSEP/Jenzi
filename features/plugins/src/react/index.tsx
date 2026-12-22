@@ -38,7 +38,7 @@ export function PluginsPage(options: PluginsPanelOptions) {
         </div>
       </form> : <>
         {view.status === 'loading' && <p className="plugin-panel-status" role="status">{t('Loading…')}</p>}
-        {view.status === 'ready' && view.plugins.length === 0 && <p className="plugin-panel-status">{t('No plugins installed yet.')}</p>}
+        {view.status === 'ready' && view.plugins.length === 0 && <p className="plugin-panel-status">{t(view.tab === 'downloaded' ? 'Nothing downloaded yet.' : 'No plugins installed yet.')}</p>}
         {view.plugins.length > 0 && <ul className="plugin-rows">{view.plugins.map(plugin => {
           const dto: AdminPluginDto = { id: plugin.id, name: plugin.name, version: plugin.version, source: 'site',
             tier: 'tier-3', status: 'valid', enabled: plugin.enabled, quarantine: null, errors: [], conflicts: [] };
