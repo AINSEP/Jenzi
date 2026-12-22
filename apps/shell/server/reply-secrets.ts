@@ -2,8 +2,23 @@
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 
+const keyHeader = /-----BEGIN ([A-Z ]*)PRIVATE KEY-----/g;
+// Key material right after a header: a long base64 run, past line breaks, code quoting and encryption headers.
+const keyLines = /^(?:\s|\\[rnt]|["'`+,])*(?:(?:Proc-Type|DEK-Info|Version|Comment):[^\r\n\\]*(?:\s|\\[rn])+)*[A-Za-z0-9+/]{32}/;
+
 // Vendor key shapes only: label and personal-data rules would blank ordinary code and preview addresses.
-const clean = (text: string) => redactSecretShapes({ text, policy: { vendorOnly: true } }).text;
+function clean(text: string): string {
+  // Jini's key block rule runs to the end of the text when there is no END line. A header that is only
+  // mentioned (no END of its own, no key lines) is hidden from that rule and then put back.
+  const marked = text.replace(keyHeader, (header: string, type: string, at: number) => {
+    const after = text.slice(at + header.length);
+    const end = after.indexOf(`-----END ${type}PRIVATE KEY-----`);
+    const next = after.indexOf('-----BEGIN ');
+    const complete = end !== -1 && (next === -1 || end < next);
+    return complete || keyLines.test(after) ? header : header.replace('PRIVATE KEY', 'PRIVATE\0KEY');
+  });
+  return redactSecretShapes({ text: marked, policy: { vendorOnly: true } }).text.replaceAll('PRIVATE\0KEY', 'PRIVATE KEY');
+}
 
 export const withoutResultSecrets = (event: AgentEvent): AgentEvent =>
   event.kind === 'tool_result' ? { ...event, content: clean(event.content) } : event;

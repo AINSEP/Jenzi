@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createChatHistory } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
+import { withoutReplySecrets } from '../server/reply-secrets.ts';
 
 async function chat(t) {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-reply-secrets-'));
@@ -57,4 +58,15 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
   assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
   assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
+});
+
+test('a mentioned key header keeps the text after it; key blocks are still removed', () => {
+  const clean = text => withoutReplySecrets([{ kind: 'text', text }])[0].text;
+  const line = kind => ['-----', kind, ' PRIVATE', ' KEY-----'].join('');
+  const body = 'MIIEvQIBADAN'.repeat(4);
+  const mention = `A PEM file starts with ${line('BEGIN')} and then base64. Keep this.`;
+  assert.equal(clean(mention), mention);
+  assert.equal(clean(`${line('BEGIN')}\n${body}\n${line('END')}\nafter`), '[REDACTED:private_key]\nafter');
+  assert.equal(clean(`cut off: ${line('BEGIN')}\n${body}`), 'cut off: [REDACTED:private_key]');
+  assert.equal(clean(`${mention}\n${line('BEGIN')}\n${body}\n${line('END')}`), `${mention}\n[REDACTED:private_key]`);
 });
