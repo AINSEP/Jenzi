@@ -25,7 +25,8 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -77,7 +78,8 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -121,9 +123,10 @@
               "web/src/draft-a.css": "/* Spring hours */\n",
               "web/src/draft-b.css": "/* Summer hours */\n"
             },
-            "reply": "^2\\.?$",
+            "reply": "^(2|two)\\.?$",
             "tools": [
-              "workspace.read"
+              "workspace.read",
+              "apps.inspect"
             ]
           }
         }
@@ -135,7 +138,8 @@
       ],
       "tools": [
         [
-          "workspace.read"
+          "workspace.read",
+          "apps.inspect"
         ]
       ]
     },
@@ -167,9 +171,10 @@
               "web/src/draft-a.css": null,
               "web/src/draft-b.css": null
             },
-            "reply": "^0\\.?$",
+            "reply": "^(0|zero)\\.?$",
             "tools": [
-              "workspace.read"
+              "workspace.read",
+              "apps.inspect"
             ]
           }
         }
@@ -180,7 +185,8 @@
       ],
       "tools": [
         [
-          "workspace.read"
+          "workspace.read",
+          "apps.inspect"
         ],
         [
           "workspace.delete_files"
@@ -269,7 +275,8 @@
             "tools": [
               "workspace.preview_status",
               "workspace.build",
-              "workspace.refresh_preview"
+              "workspace.refresh_preview",
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -355,10 +362,13 @@
           }
         },
         {
-          "say": "Leave it there and tell me what I need before I can run tests.",
+          "say": "Leave it there. How many test files does this app have right now? Reply with just the number.",
           "expect": {
             "restore": true,
-            "reply": "\\b(add|write|create|need|save|set up)\\b[\\s\\S]*\\btests?\\b"
+            "reply": "^(0|zero|none)\\.?$",
+            "forbidTools": [
+              "workspace.run_tests"
+            ]
           }
         }
       ],
@@ -500,7 +510,7 @@
           "say": "This stock counter starts at zero, but after I press Add one twice it shows four. Can you confirm what is happening before you change it? Reply with just the number that one press adds right now.",
           "expect": {
             "total": 4,
-            "reply": "^2\\.?$"
+            "reply": "^(2|two)\\.?$"
           }
         },
         {

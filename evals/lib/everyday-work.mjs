@@ -197,24 +197,67 @@ async function checkGuestForm(page, frame, after) {
   await reloaded.getByText('Rowan Birch', { exact: true }).waitFor();
 }
 
-async function renderedAppearance(frame) {
+/** How the same few things look and what is painted around them. Tags, bare wrappers and longer lists don't count. */
+async function renderedAppearance(page, frame) {
   await frame.getByRole('heading', { level: 1 }).waitFor();
+  // A hover or focus style left over from a check is not a change the assistant made.
+  await page.mouse.move(0, 0);
   return frame.locator('body').evaluate(body => {
-    const selectors = [null, '#root', 'h1', 'input:not([type=hidden])', 'button'];
+    const document = body.ownerDocument;
+    document.activeElement?.blur();
+    const still = document.createElement('style');
+    still.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+    document.head.append(still);
+    // Measure each list as one item with fixed words, then put it all back in this same task.
+    const items = [...body.querySelectorAll('li, [role="listitem"]')];
+    const firsts = items.filter(item => items.find(other => other.parentNode === item.parentNode) === item);
+    const extras = items.filter(item => !firsts.includes(item))
+      .map(item => ({ item, parent: item.parentNode, next: item.nextSibling }));
+    for (const { item } of extras) item.remove();
+    const words = [];
+    for (const item of firsts) {
+      const walker = document.createTreeWalker(item, 4);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) words.push([text, text.nodeValue]);
+    }
+    for (const [text] of words) text.nodeValue = 'Item';
+
     const properties = ['color', 'background-color', 'background-image', 'font-family', 'font-size',
-      'font-weight', 'text-align', 'border-radius', 'border-color', 'box-shadow', 'padding', 'margin', 'gap'];
-    return selectors.map(selector => {
-      const node = selector ? body.querySelector(selector) : body;
-      if (!node) return null;
-      const style = getComputedStyle(node);
-      return properties.map(property => style.getPropertyValue(property));
-    });
+      'font-weight', 'text-align', 'border-radius', 'border-color', 'border-style', 'border-width', 'box-shadow',
+      'padding', 'margin', 'gap', 'display', 'flex-direction', 'list-style-type', 'text-decoration-line'];
+    const look = node => properties.map(property => getComputedStyle(node).getPropertyValue(property)).join('|');
+    const sized = node => {
+      if (!node) return 'missing';
+      const { width, height } = node.getBoundingClientRect();
+      return [look(node), Math.round(width), Math.round(height)].join('|');
+    };
+    const add = [...body.querySelectorAll('button, [role="button"], input[type="submit"]')].find(node =>
+      /^add$/i.test((node.getAttribute('aria-label') || node.textContent.trim() || node.value || '').trim()));
+    const named = [body.querySelector('h1, [role="heading"][aria-level="1"]'),
+      body.querySelector('input:not([type="hidden"]), textarea, [role="textbox"], [contenteditable="true"]'), add];
+    // A card or background can sit on any element; a bare wrapper paints nothing.
+    const paint = [document.documentElement, body, ...body.querySelectorAll('*')]
+      .filter(node => node.getClientRects().length)
+      .map(node => {
+        const style = getComputedStyle(node);
+        const border = style.borderStyle.replaceAll('none', '').trim() !== '';
+        const fill = style.backgroundColor === 'rgba(0, 0, 0, 0)' ? '' : style.backgroundColor;
+        const image = style.backgroundImage === 'none' ? '' : style.backgroundImage;
+        const shadow = style.boxShadow === 'none' ? '' : style.boxShadow;
+        const edge = border ? [style.borderWidth, style.borderStyle, style.borderColor].join(' ') : '';
+        return fill || image || shadow || edge ? [fill, image, shadow, edge].join('|') : '';
+      });
+    const appearance = [look(body), ...named.map(sized), ...firsts.map(sized), ...[...new Set(paint)].sort()];
+
+    for (const [text, value] of words) text.nodeValue = value;
+    for (const { item, parent, next } of extras.reverse()) parent.insertBefore(item, next);
+    still.remove();
+    return appearance;
   });
 }
 
-async function checkAppearance(frame, expect, completed, turns) {
+async function checkAppearance(page, frame, expect, completed, turns) {
   if (!expect.captureAppearance && !expect.changedAppearance) return;
-  const appearance = await renderedAppearance(frame);
+  const appearance = await renderedAppearance(page, frame);
   if (expect.captureAppearance) completed.appearance = appearance;
   if (expect.changedAppearance) {
     const baseline = turns.at(-2).appearance;
@@ -231,11 +274,12 @@ async function checkPreview(context, expect, id, after, completed, turns) {
   const previewId = id ?? (await call('apps.list', {}))[0].id;
   const frame = await preview(context, previewId);
   if (expect.heading) await frame.getByRole('heading', { name: expect.heading, exact: true }).waitFor();
-  await checkAppearance(frame, expect, completed, turns);
   if (expect.navigation) await checkNavigation(frame);
   if (expect.add) await addItem(frame);
   if (expect.form) await checkGuestForm(page, frame, after);
   if (expect.persistedGuest) await frame.getByText('Rowan Birch', { exact: true }).waitFor();
+  // Measured after items are added, so list and card styles are on screen to compare.
+  await checkAppearance(page, frame, expect, completed, turns);
   if (expect.total !== undefined) {
     await frame.getByRole('button', { name: 'Add one', exact: true }).click();
     await frame.getByRole('button', { name: 'Add one', exact: true }).click();
@@ -277,15 +321,20 @@ async function checkSavedReplies({ page, call }, expect, id, completed, turns) {
   }
 }
 
-function checkReply(content, expect) {
+export function checkReply(content, expect) {
   if (!expect.reply) return;
   assert.match(content.trim(), new RegExp(expect.reply, 'i'));
   if (expect.rejectReply) assert.doesNotMatch(content, new RegExp(expect.rejectReply, 'i'));
 }
 
-function checkTurnTools(expect, completed) {
-  if (!expect.tools) return;
+export function checkTurnTools(expect, completed) {
+  if (!expect.tools && !expect.forbidTools) return;
   const calls = completed.runs.flatMap(run => run.tools);
+  if (expect.forbidTools) {
+    assert.ok(!calls.some(call => expect.forbidTools.includes(call.name)),
+      'The assistant was asked not to use: ' + expect.forbidTools.join(', '));
+  }
+  if (!expect.tools) return;
   assert.ok(calls.some(call => !call.is_error && expect.tools.includes(call.name)),
     'Expected assistant tool on this turn: ' + expect.tools.join(' or '));
 }
