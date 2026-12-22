@@ -1,6 +1,6 @@
 import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
-import type { ChatDockPorts, Landing } from './ports';
+import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
@@ -22,10 +22,6 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
-export type DraftTarget = {
-  current: ((text: string, image?: File) => Promise<void>) | null;
-  opened?: (appId: string) => Promise<boolean>;
-};
 
 type ChatGate = { appId: string | undefined; open: boolean; waiting: { appId: string; resolve: (sameApp: boolean) => void }[] };
 /** What each of the shell's message refs reaches. Keyed by the ref, which outlives a chat pane. */
