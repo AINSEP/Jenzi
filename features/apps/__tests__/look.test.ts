@@ -15,4 +15,10 @@ describe('appLook', () => {
     }));
     expect(colours.size).toBeGreaterThan(3);
   });
+
+  it('takes initials from letters and digits, never half an emoji', () => {
+    expect(appLook(app(1), '🚀 Launch').initials).toBe('La');
+    expect(appLook(app(1), '🚀✨').initials).toBe('We');
+    expect(appLook(app(1), 'Список дел').initials).toBe('СД');
+  });
 });

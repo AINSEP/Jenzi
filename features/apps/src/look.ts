@@ -1,6 +1,6 @@
 // jini-first: glue — picks a Jenzi app's card look from Jini's logo initials and palette hash.
 import { fallbackLogoInitials, fallbackLogoPaletteIndex } from '@jini-ai/ui';
-import { appKind, summaryFaces, type AppKind, type AppSummary } from './contract';
+import { appKind, appKindLabels, summaryFaces, type AppKind, type AppSummary } from './contract';
 
 const kindIcons: Record<AppKind, string> = { web: 'computer-line', mobile: 'smartphone-line', both: 'layout-2-line' };
 
@@ -9,9 +9,12 @@ const kindIcons: Record<AppKind, string> = { web: 'computer-line', mobile: 'smar
  * four theme colours in one of four directions picked by its id, so renaming keeps the colour.
  */
 export function appLook(app: AppSummary, shownName: string) {
+  const kind = appKind(summaryFaces(app));
+  // Emoji and punctuation make no initials; a name with nothing else borrows its kind's label.
+  const words = shownName.replace(/[^\p{L}\p{M}\p{N}\s]+/gu, '').trim() || appKindLabels[kind].split(' ')[0]!;
   const index = fallbackLogoPaletteIndex({ seed: app.id, paletteSize: 16 });
   return {
-    initials: fallbackLogoInitials({ name: shownName }), icon: kindIcons[appKind(summaryFaces(app))],
+    initials: fallbackLogoInitials({ name: words }), icon: kindIcons[kind],
     tone: index % 4, angle: Math.floor(index / 4),
   };
 }
