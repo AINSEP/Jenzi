@@ -54,6 +54,28 @@ async function fixture(t, options = {}) {
   return { dataDir, origin, client, restart };
 }
 
+test('recent errors retain the renderer route and the tool step', async t => {
+  const { origin, client } = await fixture(t);
+  const headers = { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
+  const relay = '/api/admin/v1/telemetry/renderer-fault';
+  const report = route => fetch(origin + relay, {
+    method: 'POST', headers, body: JSON.stringify({ type: 'error', route }),
+  });
+  assert.equal((await report('/admin/observability?query=private')).status, 400);
+  const faultReply = await report('/admin/observability');
+  assert.equal(faultReply.status, 202);
+  const { errorId: rendererId } = await faultReply.json();
+  const toolReply = await client('folders.pick', {});
+  assert.equal(toolReply.status, 500);
+  const { errorId: toolId } = await toolReply.json();
+  const response = await fetch(origin + '/api/admin/v1/workspaces/jenzi/system/server-logs', { headers });
+  assert.equal(response.status, 200);
+  const { entries } = await response.json();
+  assert.match(entries.find(row => row.errorId === rendererId)?.message ?? '', /error.*\/admin\/observability/i);
+  assert.match(entries.find(row => row.errorId === toolId)?.message ?? '', /Choose a folder/);
+  assert.doesNotMatch(JSON.stringify(entries), /query=private|fixture-observability-token/);
+});
+
 test('incident survives restart and rotation', async t => {
   const { dataDir, client, restart, origin } = await fixture(t);
   const file = incidents(dataDir);

@@ -99,7 +99,7 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
       return handleRendererFaultV1(request, {
         admit: () => true, // Node admission below runs before the dispatcher.
         isAllowedRoute: route => allowedRoutes.has(route),
-        record: async () => observability.recordRendererFault(),
+        record: async ({ route }) => observability.recordRendererFault({ route }),
       });
     },
   });
