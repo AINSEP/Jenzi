@@ -67,3 +67,7 @@ export type BuiltPreview = { preview: string | null; reservation?: {
   linked: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };
+
+// Vite's default resolve order (it does not export the list), so Preview, the export check and the exported app pick
+// the same file. .css, .cjs and .cts follow: Vite does not try them, Preview always has.
+export const webImportExtensions: readonly string[] = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json', '.css', '.cjs', '.cts'];

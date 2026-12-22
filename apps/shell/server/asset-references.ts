@@ -2,8 +2,12 @@
 import { posix } from 'node:path';
 import { build, transform, type Loader } from 'esbuild';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { resolveConfig } from 'vite';
+import { webImportExtensions } from '@jenzi/preview/contract';
 import type { Files } from '../src/shared/contracts.ts';
+
+// TypeScript source may name the JavaScript file it compiles to.
+const typescriptSources: Record<string, readonly string[]> =
+  { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
 
 export function referencedAsset(files: ReadonlySet<string>, importer: string, specifier: string,
   extensions: readonly string[] = []) {
@@ -17,6 +21,13 @@ export function referencedAsset(files: ReadonlySet<string>, importer: string, sp
     if (files.has(location)) return location;
     if (files.has(clean)) return clean;
     if (!clean) continue;
+    if (/\.(?:[cm]?ts|tsx)$/.test(importer)) {
+      const written = posix.extname(clean);
+      for (const extension of typescriptSources[written] ?? []) {
+        const candidate = clean.slice(0, -written.length) + extension;
+        if (files.has(candidate)) return candidate;
+      }
+    }
     for (const stem of [clean, posix.join(clean, 'index')]) {
       for (const extension of extensions) {
         const candidate = stem + extension;
@@ -42,20 +53,17 @@ function* htmlResources(node: DefaultTreeAdapterTypes.Node): Generator<{ specifi
 const expoSourceExtensions = ['.ts', '.tsx', '.mjs', '.js', '.jsx', '.json', '.cjs', '.scss', '.sass', '.css'];
 const expoDeviceExtensions = ['ios', 'android'].map(platform => expoSourceExtensions.flatMap(extension =>
   ['.' + platform + extension, '.native' + extension, extension]));
-let viteExtensions: Promise<readonly string[]> | undefined;
 
 type Reference = { specifier: string; module: boolean };
 
 export async function importedOmission(source: Files, omitted: ReadonlySet<string>, included: ReadonlySet<string>) {
   if (!omitted.size) return;
   const known = new Set([...included, ...omitted]);
-  const webExtensions = await (viteExtensions ??= resolveConfig({ configFile: false, envFile: false }, 'build')
-    .then(config => config.resolve.extensions));
   const webEntries = new Set<string>();
   for (const document of ['index.html', 'web/index.html', 'apps/web/index.html']) {
     if (!included.has(document) || !source[document]) continue;
     for (const { specifier, module } of htmlResources(parse(source[document]))) {
-      const target = referencedAsset(known, document, specifier, module ? webExtensions : []);
+      const target = referencedAsset(known, document, specifier, module ? webImportExtensions : []);
       if (target && omitted.has(target)) return target;
       if (target) webEntries.add(target);
     }
@@ -104,7 +112,7 @@ export async function importedOmission(source: Files, omitted: ReadonlySet<strin
     if (target) return target;
   }
   for (const path of entries) if (!nativeFiles.has(path)) webEntries.add(path);
-  return findOmission(webEntries, webExtensions, new Set());
+  return findOmission(webEntries, webImportExtensions, new Set());
 }
 
 /** Asset strings can survive a move without esbuild reporting them as dependencies. */

@@ -4,6 +4,7 @@ import { pathContains } from '@jini-ai/core/primitives';
 import { readFile, realpath } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
+import { webImportExtensions } from '../contract.ts';
 type WebRenderHost = {
   root: string;
   resolveRuntime: (specifier: string) => string;
@@ -18,10 +19,6 @@ type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalon
 const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', '@jini-ai/ui']);
-
-// Vite's default resolve order (it does not export the list), so Preview and the exported app pick the same file.
-// .css, .cjs and .cts follow: Vite does not try them, Preview always has.
-const extensions = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json', '.css', '.cjs', '.cts'];
 
 function inside(directory: string, path: string) {
   return pathContains({ root: directory, target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })
@@ -111,8 +108,8 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
         const resolved = path.startsWith('.') ? posix.join(posix.dirname(importer), path) : importer ? '' : path;
         if (Object.hasOwn(assetBytes, resolved)) return { path: resolved, namespace: 'workspace-asset' };
         if ((entry.platform === 'react' ? webRoots[entry.layout] : webRoots.src).some((root) => resolved.startsWith(root))) {
-          const candidates = [resolved, ...extensions.map((ext) => resolved + ext),
-            ...extensions.map((ext) => `${resolved}/index${ext}`)];
+          const candidates = [resolved, ...webImportExtensions.map((ext) => resolved + ext),
+            ...webImportExtensions.map((ext) => `${resolved}/index${ext}`)];
           const match = candidates.find((candidate) => Object.hasOwn(files, candidate));
           if (match) return { path: match, namespace: 'workspace' };
         }
