@@ -67,11 +67,6 @@ const replyGuidance = {
   detailed: 'Give a thorough answer with relevant context and concrete details.',
 };
 
-/** Preserve streamed tokens and separate prose blocks interrupted by a tool call. */
-export function joinAssistantDelta(text: string, delta: string, afterTool: boolean) {
-  return afterTool && text && !/\s$/.test(text) && !/^\s/.test(delta) ? '\n\n' + delta : delta;
-}
-
 function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   return buildToolCatalogQuery({
     source: { list: () => registry.list({}) },
@@ -432,21 +427,17 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     let text = '';
     let failure = '';
     let stderr = '';
-    let afterTool = false;
     let sessionRef: string | undefined;
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
-      const delta = joinAssistantDelta(text, chunk, afterTool).slice(0, 64_000 - text.length);
-      afterTool = false;
+      // Send the engine's words as they are. Jini's assistantContentFromEvents decides where a tool step breaks a paragraph.
+      const delta = chunk.slice(0, 64_000 - text.length);
       text += delta;
       if (delta) onEvent({ kind: 'text', text: delta });
     }
     function recordAgent({ payload, ts }: Extract<NativeRunEvent, { kind: 'agent' }>) {
       if (payload.type === 'tool_use' || payload.type === 'tool_result') observeNativeTool?.(payload);
-      if (['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) {
-        afterTool = true;
-        onToolActivity();
-      }
+      if (['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) onToolActivity();
       if (payload.type === 'text_delta' && payload.delta) recordText({ chunk: payload.delta, ts });
       else {
         const shown = chatEvent(payload);
@@ -784,19 +775,16 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   function collectHostedReply({ onEvent, onProgress }: Pick<Turn, 'onEvent' | 'onProgress'>) {
     let text = '';
-    let afterTool = false;
     function record(event: Parameters<HostedTurn['onEvent']>[0]) {
       onProgress();
       if (event.type === 'end' || event.type === 'error') return;
-      if (event.type === 'tool_use' || event.type === 'tool_result') afterTool = true;
       if (event.type !== 'text_delta') {
         const translated = translateRunAgentPayload({ payload: event });
         if (translated) onEvent(translated);
         return;
       }
-      const delta = joinAssistantDelta(text, event.delta, afterTool).slice(0, 64_000 - text.length);
+      const delta = event.delta.slice(0, 64_000 - text.length);
       text += delta;
-      afterTool = false;
       if (delta) onEvent({ kind: 'text', text: delta });
     }
     return { record, text: () => text };
