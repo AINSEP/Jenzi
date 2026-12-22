@@ -19,6 +19,7 @@ import {
   CredentialInputError, credentialTokenHint, normalizeCredentialToken,
 } from '@jini-ai/platform/secrets/credential-token';
 import { integrationsSchema } from './schema.ts';
+import { isLanHttpUrl, lanHttpUrlProblem } from './lan-http.ts';
 import { mcpHttpSession } from './mcp-http-session.ts';
 import { integrationsWorkspaceId } from './scope.ts';
 
@@ -37,6 +38,8 @@ const ports: HostedMcpStorePorts = {
   credential: { normalize: normalizeCredentialToken, assert: assertCredentialToken, hint: credentialTokenHint,
     messages: CREDENTIAL_MESSAGES, limit: CREDENTIAL_TOKEN_LIMIT, InputError: CredentialInputError },
   settingsLink, reauthRequiredCode: 'EXTERNAL_MCP_REAUTH_REQUIRED',
+  // Jini asks only for credential-free http, both when a server is saved and when it is used.
+  allowLanHttp: isLanHttpUrl,
 };
 
 export class McpEndpointUnavailable extends ToolInputError {
@@ -124,6 +127,9 @@ export function openIntegrationsStore(dataDir: string, testOrigin?: string) {
       }
       try { return await saveExternalMcpServer(deps, { ...input, authMode: 'none' }); }
       catch (error) {
+        const lanProblem = error instanceof ExternalMcpValidationError && error.field === 'url'
+          ? lanHttpUrlProblem({ url: input.url ?? '' }) : undefined;
+        if (lanProblem) throw new ExternalMcpValidationError(lanProblem, 'url');
         if (error instanceof ExternalMcpValidationError && error.field === 'id') {
           throw new ExternalMcpValidationError('Use 1 to 40 lowercase letters, numbers or hyphens for the ID. Start with a letter or number.', 'id');
         }
