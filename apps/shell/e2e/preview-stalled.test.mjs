@@ -54,9 +54,13 @@ test('a preview request that never answers leaves a way to retry', { timeout: 60
   assert.equal(await build.isDisabled(), true);
   assert.equal(await refresh.isDisabled(), true);
 
-  await page.clock.fastForward(31_000);
+  // A late first change event starts a new request, and with it a new 30 s wait. One jump can land before that.
   const retry = page.getByRole('button', { name: 'Try again' });
-  await retry.waitFor();
+  for (let jump = 0; jump < 5 && !await retry.isVisible(); jump++) {
+    await page.clock.fastForward(31_000);
+    await retry.waitFor({ timeout: 3_000 }).catch(() => {});
+  }
+  await retry.waitFor({ timeout: 3_000 });
   assert.equal(await build.isDisabled(), false);
   assert.equal(await refresh.isDisabled(), false);
 
