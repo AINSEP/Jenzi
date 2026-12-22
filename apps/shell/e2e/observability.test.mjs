@@ -216,7 +216,7 @@ test('browser observability accepts an authenticated batch', async t => {
   assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
   const accepted = await request({ origin });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(await accepted.json(), { accepted: 1 });
+  assert.deepEqual(await accepted.json(), { accepted: 1, receipts: [] });
 });
 
 test('system logs reject invalid filters', async t => {
@@ -459,7 +459,7 @@ test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 
   assertStyledRetry('Page', style);
 });
 
-test('a stale Skills chunk reloads once then offers Reload', { timeout: 90_000 }, async t => {
+test('a stale Skills chunk offers Reload and never reloads the tab by itself', { timeout: 90_000 }, async t => {
   const { page, origin } = await browserFixture(t);
   let failedLoads = 0;
   await page.route(url => url.origin === origin && url.pathname === '/src/composition/slices/skills.tsx', route => {
@@ -469,8 +469,10 @@ test('a stale Skills chunk reloads once then offers Reload', { timeout: 90_000 }
   await page.goto(origin + '/skills', { waitUntil: 'commit' });
   const reload = page.getByTestId('kit-error-boundary').getByRole('button', { name: 'Reload', exact: true });
   await reload.waitFor();
-  await page.waitForFunction(() => document.readyState === 'complete' &&
-    performance.getEntriesByType('navigation')[0]?.type === 'reload');
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.type), 'navigate', 'The tab reloaded without being asked, which discards unsaved work');
+  assert.equal(failedLoads, 1);
+  await reload.click();
+  await page.waitForFunction(() => performance.getEntriesByType('navigation')[0]?.type === 'reload');
   await reload.waitFor();
   assert.equal(failedLoads, 2);
 });
