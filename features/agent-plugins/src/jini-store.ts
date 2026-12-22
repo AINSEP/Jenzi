@@ -85,8 +85,8 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     return lifecycle.isAgentPluginActive({ activations, pluginId });
   }
 
-  async function provisionMcp(pluginId: string) {
-    const servers = await resolveAgentPluginMcpServers({ agentPluginLayout, lifecycle, workspaceId, pluginId });
+  async function provisionMcp(pluginId: string, reads: typeof lifecycle = lifecycle) {
+    const servers = await resolveAgentPluginMcpServers({ agentPluginLayout, lifecycle: reads, workspaceId, pluginId });
     const plan = planAgentPluginMcpFederation({ servers,
       classifyTrust: server => lifecycle.classifyAgentPluginMcpServerTrust({ server }),
       messages: { sseTransportUnsupported: () => 'Use streamable HTTP.', headersUnsupported: () => 'Use a server without embedded headers.' },
@@ -150,8 +150,13 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   return {
     isEnabled,
     async refreshMcp() {
-      const ids = new Set((await listInstalled()).map(plugin => plugin.pluginId));
-      for (const pluginId of ids) if (await isEnabled(pluginId)) await provisionMcp(pluginId);
+      // One listing for the whole pass: Jini's server lookup would otherwise list every package again per plugin.
+      const installed = await listInstalled();
+      const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot });
+      const pass = { ...lifecycle, listInstalledPlugins: async () => installed };
+      for (const pluginId of new Set(installed.map(plugin => plugin.pluginId))) {
+        if (lifecycle.isAgentPluginActive({ activations, pluginId })) await provisionMcp(pluginId, pass);
+      }
       await mcpRoster.refresh();
     },
     async readSkill({ id, skill, file }) {
