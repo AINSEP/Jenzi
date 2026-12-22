@@ -134,9 +134,9 @@
   --chat-user-bubble: color-mix(in srgb, var(--highlight) 34%, transparent);
   --chat-user-bubble-ink: #ffffff;
   --shell-tint: #3a3330;
-  --shell-opacity: 62%;
+  --shell-opacity: 65%;
   --shell-saturate: 1.45;
-  --shell-brightness: 0.64;
+  --shell-brightness: 0.6;
   --shell-shadow: 0 14px 44px rgb(0 0 0 / 0.28);
   --shell-border: rgb(255 255 255 / 0.6);
   --float-tint: #3b3431;
