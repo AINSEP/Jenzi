@@ -112,7 +112,7 @@ function assetFiles(value: unknown): Record<string, Uint8Array> {
   if (value === undefined) return {};
   return Object.fromEntries(Object.entries(object(value)).map(([path, encoded]) => {
     if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
-    if (typeof encoded !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
       throw new BadRequest('Send asset bytes as standard base64.');
     }
     return [path, Buffer.from(encoded, 'base64')];

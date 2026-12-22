@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
@@ -255,9 +256,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   }
 
   /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
-  async function readWorkspace(id: string, signal: AbortSignal, revisioned = false) {
+  async function readWorkspace(id: string, signal: AbortSignal) {
     signal.throwIfAborted();
-    const before = revisioned ? undefined : committing.get(id);
+    const before = committing.get(id);
     if (before) return before;
     const history = join(location(id), 'history');
     const hasJournal = () => lstat(history).then(() => true, (error: NodeJS.ErrnoException) => {
@@ -538,6 +539,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           || deletePaths.some(path => !Object.hasOwn(previousAssets, path) && (face ? !sourcePolicy({ relativePath: path, platform }) : !editable(path)))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
         }
+        if (Object.values(assetPatch).some(isUtf8)) {
+          throw new ToolInputError({ message: 'Jini treats UTF-8 data as text. This asset needs a file type Jini recognizes as binary.' });
+        }
         if (deletePaths.some(path => !Object.hasOwn(previous, path) && !Object.hasOwn(previousAssets, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
@@ -638,7 +642,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     let changed = false;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
-      const { files, platform, revision } = await readSource(id, signal);
+      const { files, assets, platform, revision } = await readSource(id, signal);
       const stale = () => new ToolInputError({ message: 'The app changed. Read the current revision and request package approval again.' });
       if (revision.generation !== expectedRevision.generation || revision.revisionId !== expectedRevision.revisionId) throw stale();
       const faces = appFaces(platform, files);
@@ -663,7 +667,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const result = await project.applyTurn({ expectedRevision, changes: changes.map(({ path, after }) =>
             ({ op: 'replace', id: path, content: after })) }, { signal });
           if (result.status === 'rejected') throw stale();
-          saved = { platform, files: next, revision: result.revision, changes };
+          saved = { platform, files: next, assets, revision: result.revision, changes };
         } catch (error) {
           if (error instanceof ProjectError && error.code === 'CONFLICT') throw stale();
           throw error;

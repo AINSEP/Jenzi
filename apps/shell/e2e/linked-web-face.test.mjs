@@ -82,8 +82,10 @@ test('the project saves, replaces and deletes binary assets as revision changes'
   await assert.rejects(update(added, { assetPatch: { 'assets/../outside.jpg': Buffer.from([255]) } }), /outside the editable/);
   const replaced = await update(added, { assetPatch: { [path]: Buffer.from([255, 216, 128, 255, 217]) } });
   assert.equal(replaced.assets[path].size, 5);
+  const saved = await projects.readOutputSource(id, signal);
   const removed = await update(replaced, { deletePaths: [path] });
   assert.deepEqual(removed.assets, {});
+  assert.deepEqual(Buffer.from(saved.assetBytes[path]), Buffer.from([255, 216, 128, 255, 217]));
 });
 
 test('undo refuses the whole turn when it changed a binary asset and text', async t => {
@@ -252,6 +254,7 @@ test('a Both web preview serves saved JPEG bytes and replaces them on rebuild', 
   const f = await actionFixture(t, fixtureOptions);
   const { id } = await f.call('apps.create', { name: 'Both with an image', platform: 'linked' });
   const path = 'assets/photo.jpg';
+  const tab = await f.page();
   async function check(name) {
     const bytes = await readFile(new URL('./fixtures/' + name, import.meta.url));
     const { revision } = await f.call('workspace.read_source', { id });
@@ -263,6 +266,8 @@ test('a Both web preview serves saved JPEG bytes and replaces them on rebuild', 
     const reply = await fetch(new URL(path, view.artifact.webUrl));
     assert.equal(reply.headers.get('content-type'), 'image/jpeg');
     assert.deepEqual(Buffer.from(await reply.arrayBuffer()), bytes);
+    await tab.goto(view.artifact.webUrl);
+    await tab.waitForFunction(() => document.querySelector('img[alt="Photo"]')?.naturalWidth === 2);
     return view.artifact.webUrl;
   }
   assert.notEqual(await check('asset-red.jpg'), await check('asset-blue.jpg'));

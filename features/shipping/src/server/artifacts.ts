@@ -56,6 +56,9 @@ const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes
 /** Same allowed files as the ZIP. Retain the reviewed byte buffers for the uploader. */
 export function sourceInventory(source: Record<string, string>, appId: string, revision: string,
   assets?: AssetBytes, assetMetadata?: AssetMetadata) {
+  if (Object.keys(assets ?? {}).some(path => !assetMetadata?.[path]?.sha256)) {
+    throw new ToolInputError({ message: 'A saved asset is missing its revision digest.' });
+  }
   if (Object.values(assets ?? {}).some(bytes => bytes.length > githubFileBytes)) {
     throw new ToolInputError({ message: 'GitHub accepts files up to 100 MiB each.' });
   }
