@@ -160,7 +160,7 @@ export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
   const html = artifact && 'html' in artifact ? artifact.html : null;
   const connect = reportScope.serverOrigin ?? "'none'";
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
-    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src " + connect,
+    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; connect-src " + connect,
   }) : null, [html, connect]);
   return { errorFrame, storageFailure, srcDoc };
 }
