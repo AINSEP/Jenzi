@@ -36,12 +36,9 @@ function selected(rows: Row[], name: string, appId?: string) {
     .map(row => ({ providerId: row.name, isDefault: row.appId === appId, row }));
   return defaultCredentialForProvider({ credentials, providerId: name })?.row;
 }
-// Pages may use the GitHub token, but an app's own token of either name comes before any all-apps one.
+// Pages may use the GitHub token, but only when no token made for Pages is saved for this app or for all apps.
 function lookup(rows: Row[], name: string, appId?: string) {
-  if (name !== 'GITHUB_PAGES_TOKEN') return selected(rows, name, appId);
-  const own = rows.filter(row => appId && row.appId === appId);
-  return selected(own, name, appId) ?? selected(own, 'GITHUB_TOKEN', appId)
-    ?? selected(rows, name) ?? selected(rows, 'GITHUB_TOKEN');
+  return selected(rows, name, appId) ?? (name === 'GITHUB_PAGES_TOKEN' ? selected(rows, 'GITHUB_TOKEN', appId) : undefined);
 }
 
 /** No route or agent registration can return a plaintext value. Only a server-side consumer can open it. */

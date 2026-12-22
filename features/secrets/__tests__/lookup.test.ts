@@ -16,13 +16,16 @@ async function vault() {
     isId: (value): value is string => typeof value === 'string' && /^[\da-f-]{36}$/.test(value) });
 }
 
-it('gives Pages an app’s own token of either name before any all-apps token', async () => {
+it('gives Pages a Pages token, the app’s own or the all-apps one, before any GitHub token', async () => {
   const secrets = await vault();
   const pages = (appId: string) => secrets.openForTool({ appId, name: 'GITHUB_PAGES_TOKEN' });
-  await secrets.save({ name: 'GITHUB_PAGES_TOKEN', value: 'wide-pages' }, signal);
   await secrets.save({ name: 'GITHUB_TOKEN', value: 'wide-github' }, signal);
   await secrets.save({ name: 'GITHUB_TOKEN', appId: first, value: 'own-github' }, signal);
   expect(await pages(first)).toBe('own-github');
+  expect(await pages(second)).toBe('wide-github');
+  // The app's GitHub token may be for its private source only.
+  await secrets.save({ name: 'GITHUB_PAGES_TOKEN', value: 'wide-pages' }, signal);
+  expect(await pages(first)).toBe('wide-pages');
   expect(await pages(second)).toBe('wide-pages');
   await secrets.save({ name: 'GITHUB_PAGES_TOKEN', appId: first, value: 'own-pages' }, signal);
   expect(await pages(first)).toBe('own-pages');
