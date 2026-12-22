@@ -509,7 +509,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   function unpublished(id: string, { revision: { revisionId } }: WorkspaceSource) {
     const build = projects.lastBuild(id);
     if (!build || build.ok || build.revision !== revisionId) return;
-    return { built: false, checked: `Saved. The preview is not updated yet: ${build.error} Do not write these files again; workspace.build retries the preview.` };
+    return { built: false, checked: `Saved. The preview is not updated yet: ${build.error} The change is saved; do not repeat it. workspace.build retries the preview.` };
   }
 
   function checked(id: string, source: WorkspaceSource) {
@@ -770,7 +770,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         workspace.snapshot = restored;
         workspace.updated = restored;
       }
-      return { ...output, revision: restored?.revision };
+      return { ...output, revision: restored?.revision, ...(restored && unpublished(workspace.id, restored)) };
     }
     if (tool === 'expo.dev_build') {
       return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
