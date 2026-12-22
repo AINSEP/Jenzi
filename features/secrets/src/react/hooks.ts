@@ -38,6 +38,7 @@ export function useSecrets() {
   const [tokenScopes, setTokenScopes] = useState<Partial<Record<WellKnownKey, 'app' | 'all'>>>({});
   const [replacing, setReplacing] = useState<{ row: SecretMetadata; replaceId: string; reconnect: boolean }>();
   const [shareError, setShareError] = useState('');
+  const [newName, setNewName] = useState('');
   const [invalid, setInvalid] = useState<'appId' | 'name' | 'value'>();
   const [fieldCount, setFieldCount] = useState(0);
   const [error, setError] = useState('');
@@ -52,6 +53,7 @@ export function useSecrets() {
   function edit(row?: SecretMetadata) {
     clearError();
     setEditing(row);
+    setNewName('');
     setFieldCount(0);
   }
   const [busy, setBusy] = useState(false);
@@ -146,6 +148,8 @@ export function useSecrets() {
     if (prior) setReplacing({ row, replaceId: prior.id, reconnect: !!prior.cloudflare });
     else void share(row);
   }
+  // A custom secret can be a token Jenzi reads, typed by name.
+  const newReconnects = !!selection && reconnectsOnSave(rows, { name: newName, appId: selection === globalScope ? undefined : selection });
   const tokens = wellKnownSecrets.map(entry => {
     const own = !!scope && rows.some(row => row.name === entry.name && row.appId === scope);
     const wide = rows.some(row => row.name === entry.name && !row.appId);
@@ -181,5 +185,5 @@ export function useSecrets() {
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
-    removal, setRemoval, remove, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
+    removal, setRemoval, remove, setNewName, newReconnects, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

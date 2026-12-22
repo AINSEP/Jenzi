@@ -63,7 +63,8 @@ function Vault() {
           </select>
         </div>
         <label className="jini-field"><span className="jini-field-label">{t('Secret name')}</span>
-          <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} aria-invalid={s.invalid === 'name'} />
+          <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} aria-invalid={s.invalid === 'name'}
+            onChange={event => s.setNewName(event.currentTarget.value)} />
         </label>
       </>}
       <div className="jini-field" data-agent-ignore="">
@@ -90,7 +91,7 @@ function Vault() {
         <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
         {!s.editing && s.hasScope && <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>}
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
-        {s.editing?.cloudflare && <span>{t(reconnectNote)}</span>}
+        {(s.editing ? s.editing.cloudflare : s.newReconnects) && <span>{t(reconnectNote)}</span>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
     </form>

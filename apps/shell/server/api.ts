@@ -218,7 +218,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       view.notify?.();
     }
   };
-  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
+  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
+    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     return undefined;
   })]);
