@@ -1,42 +1,63 @@
 /* Themes that carry a picture. Everything here needs html[data-backdrop], which the appearance runtime
    sets only when the active theme package has one, so themes without a picture are untouched.
-   The theme gives the values (--sheet, --float, --glass-*, --shell-*); this file says where they go.
+   The manifest's "backdrop" names the picture files inside the package; they arrive as --canvas-image.
+   The theme sets the tokens below, and this file says where they go. All are optional. Ranges are
+   enforced here, and with no token set every panel is solid, as in a theme without a picture.
+
+   --shell-tint        solid colour             var(--bg)       colour of the big panels
+   --shell-opacity     percentage, 0% to 100%   100%            how much of that colour covers the picture
+   --shell-blur        length, 0px to 40px      0px             how far the picture blurs behind a panel
+   --shell-saturate    number, 0.5 to 2         1               colour strength of the picture behind a panel
+   --shell-brightness  number, 0.4 to 1.5       1               evens out the picture so text stays readable
+   --shell-gap         length, 0px to 24px      0px             space around the panels
+   --shell-radius      length, 0px to 32px      0px             panel corners
+   --shell-border      colour                   transparent     panel outline
+   --shell-shadow      shadow                   none            panel shadow
+   --float-tint        solid colour             var(--surface)  colour of dialogs, menus and pickers
+   --float-opacity     percentage, 0% to 100%   100%            how solid those are
+
    Blur is limited to three sheets (sidebar, page, chat) plus whatever floats above them. */
 :root:root[data-backdrop] {
-  --glass-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness));
-  --float-filter: blur(var(--glass-blur));
-  --float-bg: color-mix(in srgb, var(--float) var(--float-opacity), transparent);
+  --shell-blur-used: blur(clamp(0px, var(--shell-blur, 0px), 40px));
+  --shell-filter: var(--shell-blur-used) saturate(clamp(0.5, var(--shell-saturate, 1), 2)) brightness(clamp(0.4, var(--shell-brightness, 1), 1.5));
+  --shell-space: clamp(0px, var(--shell-gap, 0px), 24px);
+  --shell-corner: clamp(0px, var(--shell-radius, 0px), 32px);
+  --float-filter: var(--shell-blur-used);
+  --float-fill: color-mix(in srgb, var(--float-tint, var(--surface)) var(--float-opacity, 100%), transparent);
   --jini-theme-app-bg: var(--canvas-image) center / cover no-repeat fixed var(--bg);
-  --jini-theme-shell-bg: var(--sheet);
+  --jini-theme-shell-bg: color-mix(in srgb, var(--shell-tint, var(--bg)) var(--shell-opacity, 100%), transparent);
   /* The dock is already a sheet; a second tint from the pane inside it would make chat paler than the page. */
   --jini-theme-chat-panel: transparent;
 }
 @media (max-width: 900px) {
-  :root:root[data-backdrop] { --shell-gap: 6px; --shell-radius: 18px; }
+  :root:root[data-backdrop] {
+    --shell-space: clamp(0px, var(--shell-gap, 0px), 6px);
+    --shell-corner: clamp(0px, var(--shell-radius, 0px), 18px);
+  }
 }
 /* Less transparency asked for, more contrast asked for, or no blur support: solid colours, no picture. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root:root[data-backdrop] {
-    --glass-filter: none; --float-filter: none; --float-opacity: 100%;
+    --shell-filter: none; --float-filter: none; --float-fill: var(--float-tint, var(--surface));
     --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root:root[data-backdrop] {
-    --glass-filter: none; --float-filter: none; --float-opacity: 100%;
+    --shell-filter: none; --float-filter: none; --float-fill: var(--float-tint, var(--surface));
     --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
   }
 }
 
 /* The picture, and the three sheets that float over it. */
 [data-backdrop] body { background: var(--jini-theme-app-bg); }
-[data-backdrop] .jini-admin-layout { gap: var(--shell-gap); padding: var(--shell-gap); background: none; }
+[data-backdrop] .jini-admin-layout { gap: var(--shell-space); padding: var(--shell-space); background: none; }
 [data-backdrop] :is(.cms-nav, .jini-admin-main-col, .admin-chat-dock:not(.is-page)) {
-  border: 1px solid var(--border); border-radius: var(--shell-radius); box-shadow: var(--sheet-shadow);
+  border: 1px solid var(--shell-border, transparent); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
 }
 [data-backdrop] .cms-nav {
   height: auto; background: var(--jini-theme-shell-bg);
-  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
 }
 /* The page and chat hold position: fixed dialogs. A filter on the box itself would trap those inside
    it, so the blur sits on a layer behind the content. */
@@ -45,7 +66,7 @@
 [data-backdrop] :is(.jini-admin-main-col, .admin-chat-dock:not(.is-page))::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: var(--jini-theme-shell-bg);
-  -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
 }
 [data-backdrop] .jini-admin-topbar { background: none; }
 
@@ -54,13 +75,13 @@
 [data-backdrop] :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .settings-dialog,
   .jini-ui-select-panel, .jini-conv-menu, .jini-runtime-popover, .jini-tooltip-layer, .cms-tooltip-portal,
   .design-popover, .jenzi-app-reviews, .jini-admin-skip-link) {
-  --surface: var(--float-bg);
-  --jini-surface: var(--float-bg);
-  --jini-bg-panel: var(--float-bg);
-  --jini-bg-elevated: var(--float-bg);
-  --jini-panel-bg: var(--float-bg);
-  --jini-theme-chat-panel: var(--float-bg);
-  --jini-chat-panel: var(--float-bg);
+  --surface: var(--float-fill);
+  --jini-surface: var(--float-fill);
+  --jini-bg-panel: var(--float-fill);
+  --jini-bg-elevated: var(--float-fill);
+  --jini-panel-bg: var(--float-fill);
+  --jini-theme-chat-panel: var(--float-fill);
+  --jini-chat-panel: var(--float-fill);
 }
 [data-backdrop] :is(dialog[open], [role="menu"], .settings-dialog, .jini-ui-select-panel, .jini-conv-menu,
   .jini-runtime-popover, .design-popover, .jenzi-app-reviews) {
@@ -78,9 +99,9 @@
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
   [data-backdrop] .cms-nav {
-    background: var(--float-bg); -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+    background: var(--float-fill); -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
   }
 }
 @media (max-width: 640px) {
-  [data-backdrop] .admin-chat-dock:not(.is-page)::before { background: var(--float-bg); }
+  [data-backdrop] .admin-chat-dock:not(.is-page)::before { background: var(--float-fill); }
 }

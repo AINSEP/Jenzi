@@ -7,12 +7,12 @@ import classicCss from './classic/theme.css?raw';
 import classicManifest from './classic/manifest.json';
 import glassCss from './glass/theme.css?raw';
 import glassManifest from './glass/manifest.json';
-import glassDay from './glass/backdrop-light.webp';
-import glassNight from './glass/backdrop-dark.webp';
+import glassDay from './glass/images/day.webp';
+import glassNight from './glass/images/night.webp';
 
 type Swatch = { bg: string; surface: string; text: string; accent: string; border: string };
 export type ThemeManifest = { id: string; name: string; description: string; fonts: string[]; preview: { light: Swatch; dark: Swatch } };
-/** `backdrop` is a picture behind the whole app, one per scheme (apps/shell/src/styles/backdrop.css). */
+/** `backdrop` is the picture behind the whole app, one per scheme: the files the manifest names (apps/shell/src/styles/backdrop.css). */
 export type ThemePackage = { manifest: ThemeManifest; css: string; backdrop?: { light: string; dark: string } };
 
 /** Built-in theme packages, one folder each: manifest.json describes it, theme.css holds its tokens. */
