@@ -4,7 +4,7 @@ import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -102,26 +102,41 @@ const FileComparison = memo(function FileComparison({ path, before, after }: { p
   </section>;
 });
 
+function ChangedFiles({ group, changes, selected }: {
+  group: string; changes: { path: string }[]; selected: ReturnType<typeof useChangedFile>;
+}) {
+  return <ul className="diff-file-list">{changes.map(({ path }) => <li key={path}>
+    <button type="button" aria-pressed={selected.group === group && selected.change?.path === path}
+      onClick={() => selected.pick(group, path)}>{path}</button>
+  </li>)}</ul>;
+}
+
 function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
-  // Reopening Workspace has no in-session diff. The existing repair checkpoint
-  // still has the prior bytes, even when restoring them would fail the build.
-  const changes = model.snapshot?.changes.length ? model.snapshot.changes
-    : model.turns.find(turn => turn.previewRepair && !turn.undone)?.changes ?? [];
-  if (!changes.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
+  const session = model.snapshot?.changes ?? [];
+  // A save or build outside an AI turn has no turn to list it under.
+  const latest = session.every(change => model.turns[0]?.changes.some(row => row.path === change.path && row.after === change.after))
+    ? [] : session;
+  const selected = useChangedFile([{ id: 'latest', changes: latest },
+    ...model.turns.map(turn => ({ id: turn.turnId, changes: turn.changes }))]);
+  if (!latest.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
   return <div className="diff-pane">
     {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}
+    {!!latest.length && <section aria-label="Latest changes">
+      <h2>Latest changes</h2>
+      <ChangedFiles group="latest" changes={latest} selected={selected} />
+    </section>}
     {!!model.turns.length && <section aria-label="Recent AI turns">
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
         <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
-        {' · '}{turn.changes.length ? turn.changes.map(({ path }) => path).join(', ') + ' ' : ''}
-        {turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
+        {' · '}{turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
           ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
           onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
+        <ChangedFiles group={turn.turnId} changes={turn.changes} selected={selected} />
       </li>)}</ul>
     </section>}
     {model.turnStatus && <p role="status">{model.turnStatus}</p>}
-    {changes.map(change => <FileComparison key={change.path} {...change} />)}</div>;
+    {selected.change && <FileComparison key={selected.group + ':' + selected.change.path} {...selected.change} />}</div>;
 }
 
 export function AppName({ app, renameApp, as: Name = 'h1' }: {

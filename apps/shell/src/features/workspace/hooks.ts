@@ -8,6 +8,17 @@ export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
 
+type ChangeGroup = { id: string; changes: WorkspaceSource['changes'] };
+
+/** Diff shows one file at a time: the picked one, else the first file of the newest change. */
+export function useChangedFile(groups: ChangeGroup[]) {
+  const [picked, setPicked] = useState<{ group: string; path: string }>();
+  const pickedChange = groups.find(group => group.id === picked?.group)?.changes.find(({ path }) => path === picked?.path);
+  const first = groups.find(group => group.changes.length);
+  return { group: pickedChange ? picked?.group : first?.id, change: pickedChange ?? first?.changes[0],
+    pick: (group: string, path: string) => setPicked({ group, path }) };
+}
+
 /** The Code tab lists exactly the files in the current snapshot. */
 export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
   return useMemo(() => Object.keys(files ?? {}), [files]);

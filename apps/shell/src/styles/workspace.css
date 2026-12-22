@@ -147,6 +147,13 @@
 }
 .diff-pane .jini-revision-diff-card__head h2 { margin: 0; }
 .diff-pane .jini-revision-diff-card__head small { flex: none; color: var(--muted); }
+.diff-file-list { list-style: none; margin: var(--space-1) 0 var(--space-2); padding: 0; }
+.diff-file-list button {
+  display: block; width: 100%; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--r-sm);
+  background: none; color: var(--fg); font: var(--text-xs)/1.6 var(--font-mono); text-align: start;
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.diff-file-list button:is(:hover, [aria-pressed="true"]) { background: var(--surface-2); }
 .diff-files { display: flex; gap: var(--space-2); }
 .diff-files > div { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
 .diff-files pre { overflow: auto; margin: 0; padding: var(--space-2); font: var(--text-xs)/1.6 var(--font-mono); }
