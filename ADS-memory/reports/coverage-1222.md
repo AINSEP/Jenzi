@@ -1,42 +1,42 @@
 # Jenzi test coverage, December 22
 
-Partial run on `4c1c3766` using Node `v24.22.3`. CI planned 218 files across 4 shards. 132 files started, 114 returned a test summary, and **42 distinct files recorded a failure or interruption**. The failure list below uses that file count. It groups case names, nested results, and repeat attempts under their file.
+Partial run on `4c1c3766` using Node `v24.22.3`. CI planned 218 files across 4 shards. 142 files started, 123 returned a test summary, and **42 distinct files recorded a failure or interruption**. The failure list below uses that file count. It groups case names, nested results, and repeat attempts under their file.
 
-The test-case counters from one completed summary per file are 528 passed, 45 failed, 0 skipped, and 12 cancelled. These counters omit attempts without a final summary. The earlier headline’s “24 failed” was a test-case counter from completed summaries. The 75 were distinct diagnostic labels across 84 entries under 25 files, including repeated labels across files and entries from interrupted runs. Neither number was a count of failed files.
+The test-case counters from one completed summary per file are 555 passed, 45 failed, 0 skipped, and 12 cancelled. These counters omit attempts without a final summary. The earlier headline’s “24 failed” was a test-case counter from completed summaries. The 75 were distinct diagnostic labels across 84 entries under 25 files, including repeated labels across files and entries from interrupted runs. Neither number was a count of failed files.
 
 ## Coverage
 
 | Area | Files with records / all | LCOV lines | LCOV branches | All executable lines | All branches, estimated | Executable lines uncovered |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Total** | 250/397 | 22,541/27,748 (81.23%) | 6,093/7,118 (85.60%) | 15,267/27,573 (55.37%) | 6,093/10,193 (59.78%) | 12,306 |
-| Server | 79/83 | 8,646/10,576 (81.75%) | 2,317/2,642 (87.70%) | 6,227/7,993 (77.91%) | 2,317/2,665 (86.94%) | 1,766 |
-| Shell UI | 14/57 | 780/1,035 (75.36%) | 188/217 (86.64%) | 418/2,722 (15.36%) | 188/1,068 (17.60%) | 2,304 |
+| **Total** | 251/397 | 23,274/28,007 (83.10%) | 6,933/8,011 (86.54%) | 15,879/27,573 (57.59%) | 6,933/11,076 (62.59%) | 11,694 |
+| Server | 80/83 | 9,357/10,835 (86.36%) | 2,897/3,278 (88.38%) | 6,819/7,993 (85.31%) | 2,897/3,291 (88.03%) | 1,174 |
+| Shell UI | 14/57 | 780/1,035 (75.36%) | 207/236 (87.71%) | 418/2,722 (15.36%) | 207/1,087 (19.04%) | 2,304 |
 | Desktop entry points | 0/2 | 0/0 (—) | 0/0 (—) | 0/267 (0.00%) | 0/138 (0.00%) | 267 |
 | Examples | 2/20 | 334/453 (73.73%) | 75/117 (64.10%) | 234/728 (32.14%) | 75/188 (39.89%) | 494 |
 | agent-plugins | 10/12 | 671/796 (84.30%) | 198/239 (82.85%) | 470/632 (74.37%) | 198/259 (76.45%) | 162 |
-| ai-providers | 8/14 | 434/507 (85.60%) | 108/134 (80.60%) | 304/711 (42.76%) | 108/258 (41.86%) | 407 |
+| ai-providers | 8/14 | 434/507 (85.60%) | 114/140 (81.43%) | 304/711 (42.76%) | 114/264 (43.18%) | 407 |
 | app-backend | 7/11 | 547/752 (72.74%) | 98/118 (83.05%) | 308/810 (38.02%) | 98/255 (38.43%) | 502 |
 | appearance | 5/12 | 299/558 (53.58%) | 43/59 (72.88%) | 188/1,021 (18.41%) | 43/277 (15.52%) | 833 |
-| apps | 2/5 | 309/309 (100.00%) | 142/149 (95.30%) | 194/376 (51.60%) | 142/184 (77.17%) | 182 |
-| chat | 25/32 | 2,050/3,148 (65.12%) | 627/713 (87.94%) | 1,278/2,690 (47.51%) | 627/939 (66.77%) | 1,412 |
-| design | 8/14 | 1,184/1,346 (87.96%) | 224/298 (75.17%) | 885/1,576 (56.15%) | 224/579 (38.69%) | 691 |
+| apps | 2/5 | 309/309 (100.00%) | 156/163 (95.71%) | 194/376 (51.60%) | 156/198 (78.79%) | 182 |
+| chat | 25/32 | 2,070/3,148 (65.76%) | 696/787 (88.44%) | 1,296/2,690 (48.18%) | 696/1,013 (68.71%) | 1,394 |
+| design | 8/14 | 1,184/1,346 (87.96%) | 248/317 (78.23%) | 885/1,576 (56.15%) | 248/598 (41.47%) | 691 |
 | integrations | 7/9 | 433/532 (81.39%) | 47/63 (74.60%) | 310/507 (61.14%) | 47/69 (68.12%) | 197 |
-| observability | 6/9 | 487/511 (95.30%) | 154/173 (89.02%) | 265/474 (55.91%) | 154/249 (61.85%) | 209 |
-| plugins | 12/13 | 707/841 (84.07%) | 227/261 (86.97%) | 430/612 (70.26%) | 227/279 (81.36%) | 182 |
-| preview | 30/46 | 3,452/3,761 (91.78%) | 1,100/1,284 (85.67%) | 2,171/3,561 (60.97%) | 1,100/1,835 (59.95%) | 1,390 |
-| secrets | 3/6 | 398/398 (100.00%) | 221/246 (89.84%) | 293/507 (57.79%) | 221/320 (69.06%) | 214 |
+| observability | 6/9 | 487/511 (95.30%) | 156/175 (89.14%) | 265/474 (55.91%) | 156/251 (62.15%) | 209 |
+| plugins | 12/13 | 709/841 (84.30%) | 246/285 (86.32%) | 432/612 (70.59%) | 246/303 (81.19%) | 180 |
+| preview | 30/46 | 3,452/3,761 (91.78%) | 1,170/1,348 (86.80%) | 2,171/3,561 (60.97%) | 1,170/1,899 (61.61%) | 1,390 |
+| secrets | 3/6 | 398/398 (100.00%) | 256/280 (91.43%) | 293/507 (57.79%) | 256/354 (72.32%) | 214 |
 | settings | 0/3 | 0/0 (—) | 0/0 (—) | 0/102 (0.00%) | 0/8 (0.00%) | 102 |
 | shipping | 11/15 | 1,171/1,401 (83.58%) | 202/252 (80.16%) | 861/1,205 (71.45%) | 202/299 (67.56%) | 344 |
 | sidebar-links | 0/1 | 0/0 (—) | 0/0 (—) | 0/51 (0.00%) | 0/20 (0.00%) | 51 |
 | skills | 5/7 | 179/225 (79.56%) | 11/11 (100.00%) | 142/291 (48.80%) | 11/34 (32.35%) | 149 |
 | store-publishing | 11/13 | 285/375 (76.00%) | 78/99 (78.79%) | 176/297 (59.26%) | 78/121 (64.46%) | 121 |
-| terminal | 1/4 | 30/30 (100.00%) | 7/9 (77.78%) | 18/167 (10.78%) | 7/70 (10.00%) | 149 |
+| terminal | 1/4 | 30/30 (100.00%) | 9/10 (90.00%) | 18/167 (10.78%) | 9/71 (12.68%) | 149 |
 | trash | 2/4 | 113/160 (70.62%) | 22/29 (75.86%) | 72/144 (50.00%) | 22/31 (70.97%) | 72 |
 | voice-input | 2/5 | 32/34 (94.12%) | 4/5 (80.00%) | 23/129 (17.83%) | 4/48 (8.33%) | 106 |
 
 Node’s LCOV columns use its own line and branch totals on files with records. The all-file line columns count lines with runtime syntax in tracked JS and TS and non-comment SQL lines. A missing record contributes zero hits. The branch estimate adds static branch outcomes for files without LCOV, including conditionals, short-circuit expressions, optional chains, loops and switch cases. Static branches and V8 ranges count different things. LCOV-only is the comparison column for the earlier run.
 
-The run uses CI’s per-file commands, skip patterns, profiles and ports, with `--experimental-test-coverage` and `lcov` for Node tests. I merged 1,188 V8 snapshots by source and range using Node’s coverage merger, including children, Vitest workers and reruns used to recover interrupted files, then emitted merged LCOV. The exported checker is mapped back to its tracked source because the test writes an exact copy. 20 snapshots came from stranded or still-active Node coverage directories. 0 JSON snapshots could not be read and 0 script records could not be mapped in this tally. Vitest used the repo config plus an external coverage hook. Playwright’s pinned download returned `403 Domain forbidden`, so the run used Cloud Chromium `156.0.8078.79` with a short browser socket directory. Later shards used separate loopback namespaces to keep their original ports. CI’s separate desktop, linked starter and eval jobs were outside this suite command.
+The run uses CI’s per-file commands, skip patterns, profiles and ports, with `--experimental-test-coverage` and `lcov` for Node tests. I merged 1,755 V8 snapshots by source and range using Node’s coverage merger, including children, Vitest workers and reruns used to recover interrupted files, then emitted merged LCOV. The exported checker is mapped back to its tracked source because the test writes an exact copy. 45 snapshots came from stranded or still-active Node coverage directories. 0 JSON snapshots could not be read and 0 script records could not be mapped in this tally. Vitest used the repo config plus an external coverage hook. Playwright’s pinned download returned `403 Domain forbidden`, so the run used Cloud Chromium `156.0.8078.79` with a short browser socket directory. Later shards used separate loopback namespaces to keep their original ports. CI’s separate desktop, linked starter and eval jobs were outside this suite command.
 
 ### Scope
 
@@ -58,12 +58,10 @@ The run uses CI’s per-file commands, skip patterns, profiles and ports, with `
 | `apps/shell/src/features/workspace/hooks.ts` | 0.00% | 292 | Keeps editor drafts, source selection and builds in sync and sends undo, test and face-change requests. |
 | `features/appearance/src/react/hooks.ts` | 0.00% | 239 | Loads and edits themes, applies and persists changes and imports and exports theme packages. |
 | `apps/shell/desktop.mjs` | 0.00% | 223 | Starts the Electron owner window, opens preview windows and handles focus, capture and shutdown. |
-| `apps/shell/server/tool-parity.ts` | 0.00% | 215 | Checks the registered, advertised and callable tool sets and records differences. |
 | `features/preview/src/react/hooks.ts` | 0.00% | 215 | Connects preview views to workspace state and handles refresh, opening and repair. |
 | `apps/shell/src/app/Shell.tsx` | 0.00% | 212 | Composes routes, dashboard, top bar, assistant and app panels, and routes preview repair. |
 | `features/appearance/src/react/index.tsx` | 0.00% | 203 | Renders theme previews, package import and export, and the package guide. |
 | `apps/shell/src/app/hooks.ts` | 0.00% | 202 | Connects shell navigation, selected app state and actions to shell APIs. |
-| `apps/shell/server/api.ts` | 84.47% | 191 | Admits owner and agent requests and handles reply streams, workspace approvals, Expo setup and preview lifecycle. Zero-hit functions include `oversizedJson`, `ReplyExecutionError`, `chatIncident`. |
 | `features/preview/src/react/expo-page.tsx` | 0.00% | 169 | Renders phone and Expo readiness, signing and build controls for the selected app. |
 | `apps/shell/src/features/workspace/index.tsx` | 0.00% | 167 | Renders Code, Diff and Preview, app tests, file editing and the undo review dialog. |
 | `features/chat/src/react/approval-hooks.ts` | 0.00% | 164 | Binds approval cards to the current window, watches offers and sends or cancels owner decisions. |
@@ -71,20 +69,22 @@ The run uses CI’s per-file commands, skip patterns, profiles and ports, with `
 | `features/preview/src/react/preview.tsx` | 0.00% | 156 | Renders web and phone preview surfaces and their loading, failure and recovery controls. |
 | `features/app-backend/src/react/hooks.ts` | 0.00% | 150 | Handles owner setup, login and logout, member provisioning and backend controls. |
 | `features/ai-providers/src/react/hooks.ts` | 0.00% | 149 | Loads and saves execution settings, resolves the current model and streams agent inventory. |
+| `apps/shell/server/api.ts` | 88.70% | 139 | Admits owner and agent requests and handles reply streams, workspace approvals, Expo setup and preview lifecycle. Zero-hit functions include `oversizedJson`, `ReplyExecutionError`, `checkPlugin`. |
 | `features/appearance/src/server/appearance.ts` | 45.56% | 135 | Reads, validates and stores themes and fonts, including assets imported in theme packages. Zero-hit functions include `themeFile`, `decodeThemeFont`, `decodeThemeFonts`. |
 | `features/design/src/react/index.tsx` | 0.00% | 134 | Renders the canvas, board and screen controls, local capture and undo. |
 | `features/preview/src/react/preview.hooks.ts` | 0.00% | 130 | Tracks the displayed preview artifact, connects update streams and reports runtime faults. |
 | `features/terminal/src/react/hooks.ts` | 0.00% | 122 | Opens, streams, interrupts and closes the workspace terminal from the browser. |
 | `features/preview/src/react/phone-preview.hooks.ts` | 0.00% | 109 | Opens and closes the phone preview, handles busy sessions and last-good links, and requests restart or cache clearing. |
 | `features/secrets/src/react/hooks.ts` | 0.00% | 108 | Tracks secret editor state and submits scoped edits, delete confirmations and provider credentials. |
+| `features/secrets/src/react/index.tsx` | 0.00% | 105 | See the uncovered source in this file. |
 
 Rank and percentage use executable lines. Named zero-hit functions were matched by name to the source using FN/FNDA data. Mapped line and branch offsets can drift after TypeScript transforms.
 
 ## Files with no Node coverage record
 
-147 files have no Node record, including 122 browser-only files. 43 had no recorded Node load or browser request, including 18 browser-only files. **B** means browser-only in the runtime import graph. **M** means mobile-only. **W/M** means shared by the web and mobile example. **seen** means a successful browser source request was observed, which shows loading but gives no execution counts. An unmarked path has no observed Node record or browser request. Files can also be read as data, bundled, or loaded before HTTP observation began, so a missing record alone cannot prove no test loaded a file.
+146 files have no Node record, including 122 browser-only files. 42 had no recorded Node load or browser request, including 18 browser-only files. **B** means browser-only in the runtime import graph. **M** means mobile-only. **W/M** means shared by the web and mobile example. **seen** means a successful browser source request was observed, which shows loading but gives no execution counts. An unmarked path has no observed Node record or browser request. Files can also be read as data, bundled, or loaded before HTTP observation began, so a missing record alone cannot prove no test loaded a file.
 - `apps/shell/` `desktop-brand.mjs`, `desktop.mjs`
-- `apps/shell/server/` `ainsep-agy.mjs`, `browser.mjs`, `mcp-observer.mjs`, `tool-parity.ts`
+- `apps/shell/server/` `ainsep-agy.mjs`, `browser.mjs`, `mcp-observer.mjs`
 - `apps/shell/src/app/` `Shell.tsx` B/seen, `browser-telemetry.ts` B/seen, `history.hooks.ts` B/seen, `hooks.ts` B/seen, `main.tsx` B/seen
 - `apps/shell/src/composition/` `add-ons.tsx` B/seen, `sidebar.tsx` B/seen
 - `apps/shell/src/composition/app-nav/` `index.tsx` B/seen
@@ -179,7 +179,7 @@ Case names below are diagnostic detail. Local checkout paths and generated fixtu
 - `package-management.test.mjs` workspace.update_package needs one approval and commits only the reviewed change 2.1.0 — `(empty error message)` | `preview-repair.test.mjs` Fix it consumes repeated clicks and stops after the same or a new repair error — `test timed out after 95000ms`
 - `preview-restart.test.mjs` Two active linked apps regain the same preview pairs when the isolated shell restarts. — `(empty error message)` · Restart refuses a stale preview record or a foreign listener on a recorded port. — `test timed out after 90000ms` · An inconsistent saved linked export cannot hide a healthy app on restart. — `Jenzi shell port 5690 is in use. Set JENZI_PORT to a free port in the range.` · A failed shell startup releases both restored linked listeners. — `Jenzi shell port 5690 is in use. Set JENZI_PORT to a free port in the range.` · Quitting immediately after a deliberate native preview close does not restore it. — `Jenzi shell port 5690 is in use. Set JENZI_PORT to a free port in the range.` · React restart sweeps a saved frame whose app no longer exists — `Jenzi shell port 5690 is in use. Set JENZI_PORT to a free port in the range.` · React restart does not keep a closed checkpoint if saving the surviving view fails — `test timed out after 45000ms` · React reopens the last shown frame after a newer unseen edit — `Jenzi shell port 5690 is in use. Set JENZI_PORT to a free port in the range.` · File interrupted — `# Interrupted while running: apps/shell/e2e/preview-restart.test.mjs` | `shell-nav.test.mjs` the retired Board bookmark opens the same app workspace without a Board sidebar entry — `locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Build', exact: true }) to be visible` · keyboard skip-to-content marks the page heading without framing the page column — `locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for getByRole('main').getByRole('heading', { level: 1 }) to be visible` · page history stays in Jenzi and is shared by chrome, shortcuts and agent tools — `test timed out after 120000ms` · the page bar right-aligns the app controls on the history row, sits tight over the heading, and the sparkle opens the assistant — `locator.waitFor: Timeout 30000ms exceeded. Call log:   - waiting for getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Dashboard' }) to be visible` · File interrupted — `# Interrupted while running: apps/shell/e2e/shell-nav.test.mjs`
 - `shipping.test.mjs` connects and reloads a verified GitHub credential without exposing it — `page.waitForResponse: Timeout 25000ms exceeded while waiting for event "response"` · Ship asks for the GitHub token on the Secrets page when none is saved, then uses the saved one — `page.goto: Timeout 30000ms exceeded. Call log:   - navigating to "[local fixture URL]", waiting until "load"` · replaces a saved GitHub slot twice without reloading — `page.waitForResponse: Timeout 25000ms exceeded while waiting for event "response"` · push approval is one unclipped card with a plain summary and optional technical details — `page.waitForEvent: Timeout 30000ms exceeded while waiting for event "console" =========================== logs =========================== waiting for event "console" ============================================================` · File interrupted — `# Interrupted while running: apps/shell/e2e/shipping.test.mjs` | `two-tab-nav.test.mjs` app links use unique readable slugs and old ID links still open the same app — `page.goto: Timeout 30000ms exceeded. Call log:   - navigating to "[local fixture URL]", waiting until "load"` · two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard, the top bar and a bookmark — `page.goto: Timeout 30000ms exceeded. Call log:   - navigating to "[local fixture URL]", waiting until "load"` · two-tab sidebar: the kind label sits beside the app name and the Expo row shows only for Mobile and Both — `test timed out after 120000ms` · File interrupted — `# Interrupted while running: apps/shell/e2e/two-tab-nav.test.mjs`
-- 104 planned files have no completed Cloud count in this snapshot.
+- 95 planned files have no completed Cloud count in this snapshot.
 
 ## Test batches in priority order
 1. Cover irreversible and paid actions with fixture-backed tests for stale approval, window close and reconnect, conflicts, repeat submission, revocation, and an unchanged destination after refusal.
