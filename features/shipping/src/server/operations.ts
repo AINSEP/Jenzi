@@ -221,7 +221,7 @@ export function createShippingOperations(ports: ShippingPorts) {
   }
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal, 'github-source');
-    return sourceInventory(saved.files, id, saved.revision);
+    return sourceInventory(saved.files, id, saved.revision, saved.assetBytes, saved.assetMetadata);
   }
   async function planPush(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const principalId = windowBinding(scope ? scope.windowId : input.windowId);
@@ -429,8 +429,8 @@ export function createShippingOperations(ports: ShippingPorts) {
     if (tool === 'shipping.download') {
       if (input.webOnly !== undefined && typeof input.webOnly !== 'boolean') return refuse('Choose a source ZIP or a web-only ZIP.');
       const stem = sourceStem(name, id);
-      const { files: source, revision } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
-      const archive = await packageSource(source, stem + (input.webOnly ? '-web' : ''));
+      const { files: source, revision, assetBytes } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
+      const archive = await packageSource(source, stem + (input.webOnly ? '-web' : ''), assetBytes);
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);

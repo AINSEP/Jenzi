@@ -281,7 +281,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return bytes;
   }
 
-  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean) {
+  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean, publishing = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       try {
@@ -289,7 +289,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const revision = await project.getRevision();
           const { parts, binaries } = await project.readRevision({ revisionId: revision.revisionId });
           const { platform } = await summary(id);
-          const files = Object.fromEntries(Object.entries(parts).filter(([path]) => !isBinaryAssetPath(path)));
+          const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
           if (Object.entries(files).some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
               || Object.values(files).reduce((total, text) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
             throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
@@ -301,6 +301,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         });
         if (snapshot) return snapshot;
       } catch (error) {
+        if (error instanceof ProjectError && error.code === 'SNAPSHOT_EXPIRED' && publishing) {
+          throw new ToolInputError({ message: 'The saved source or dependency pins changed. Plan again.' });
+        }
         if (!(error instanceof ProjectError && (error.code === 'CONFLICT' || error.code === 'SNAPSHOT_EXPIRED'))) throw error;
       }
     }
@@ -345,8 +348,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     download?: { title: string; stem: string }) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
-      const snapshot = await readSource(id, signal);
-      const { files, platform, revision } = snapshot;
+      const snapshot = await readSavedSource(id, signal, true, publish === 'github-source' || publish === true || publish === 'assets');
+      const { files, platform, revision, assets, assetBytes } = snapshot;
+      const binary = { assetMetadata: assets, assetBytes };
       const layout = sourceLayout(Object.keys(files));
       const faces = appFaces(platform, files);
       // Linked archives preserve the reviewed package/lock pair. They have no
@@ -354,16 +358,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (publish === 'source-zip' && platform === 'linked') {
         const archive = { ...files };
         delete archive[facesManifestPath];
-        return { files: archive, revision: revision.revisionId };
+        return { files: archive, revision: revision.revisionId, ...binary };
       }
-      if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
+      if (publish !== 'github-source' && !(publish === 'source-zip' && faces.mobile) && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
         throw new ToolInputError({ message: 'Save a React web app before shipping.' });
       }
       if (publish === 'github-source' || publish === 'source-zip' && faces.mobile) {
         const pins = await dependencyPins(deps);
         if (faces.mobile) {
           if (Object.keys(pins).length) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
-          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId };
+          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId, ...binary };
         }
         if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
         // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
@@ -374,7 +378,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           manifest.dependencies = { ...pins, ...manifest.dependencies };
           backup['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
         }
-        return { files: backup, revision: revision.revisionId };
+        return { files: backup, revision: revision.revisionId, ...binary };
       }
       const base = layout === 'faces' ? appFacesFiles : appFiles;
       const scaffold = files[checkEntry] ? withCodeChecks(base) : { ...base };
@@ -398,7 +402,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         prepareWebArchive(web, { escapedTitle: escapeHtml({ text: download.title }), stem: download.stem },
           { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
       }
-      return { files: web, revision: revision.revisionId, ...(publish === 'assets'
+      return { files: web, revision: revision.revisionId, ...binary, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
@@ -503,7 +507,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
         }
         const { parts, binaries } = await project.readRevision({ revisionId: currentRevision.revisionId });
-        const previous = Object.fromEntries(Object.entries(parts).filter(([path]) => !isBinaryAssetPath(path)));
+        const previous = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path })));
         const previousAssets = savedAssets(binaries);
         if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'Open an existing source file to save it.' });

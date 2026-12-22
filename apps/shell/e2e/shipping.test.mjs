@@ -61,6 +61,28 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
 const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
 const repo = 'octo/backups';
 
+const assetPath = 'assets/photo.jpg';
+const assetFixture = new URL('./fixtures/asset-blue.jpg', import.meta.url);
+
+test('a Both source ZIP preserves the saved JPEG', { timeout: 120_000 }, async t => {
+  const { fx } = await fixture(t);
+  const { id } = await fx.call('apps.create', { name: 'Both with source assets', platform: 'linked' });
+  const bytes = await readFile(assetFixture);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, assets: { [assetPath]: bytes.toString('base64') } });
+  const output = await fx.call('shipping.download', { id, webOnly: false });
+  const tab = await fx.page('/workspace?app=' + id);
+  const url = new URL(output.url, fx.url).href;
+  const archive = await tab.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], url);
+  const dir = await mkdtemp(join(scratchRoot, 'asset-zip-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'source.zip');
+  await writeFile(path, Buffer.from(archive));
+  const { execFileSync } = await import('node:child_process');
+  const saved = execFileSync('/usr/bin/unzip', ['-p', path, '*/' + assetPath]);
+  assert.equal(createHash('sha256').update(saved).digest('hex'), createHash('sha256').update(bytes).digest('hex'));
+});
+
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   const { fx, id, github } = await fixture(t);
   const other = (await fx.call('apps.create', { name: 'Other fixture', platform: 'react' })).id;
@@ -333,9 +355,10 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
     providerId: 'github', repository: repo,
   });
   assert.equal(save.status, 200);
+  const asset = await readFile(assetFixture);
   async function setSource(label) {
     const { revision } = await fx.call('workspace.read_source', { id });
-    await fx.call('workspace.write_files', { id, revision, files: entry(label) });
+    await fx.call('workspace.write_files', { id, revision, files: entry(label), assets: { [assetPath]: asset.toString('base64') } });
     return entry(label)['web/src/main.jsx'];
   }
   await setSource('Source at plan time');
@@ -469,6 +492,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   assert.equal(github.state.tip, github.commitSha);
   const prefix = github.folder + '/';
   assert.equal(github.files.get(prefix + 'web/src/main.jsx').toString(), approvedBytes);
+  assert.equal(createHash('sha256').update(github.files.get(prefix + assetPath)).digest('hex'), createHash('sha256').update(asset).digest('hex'));
   assert.equal(github.files.get('README.md').toString(), 'Outside the backup folder');
   const { files, digest, revision, appId } = JSON.parse(github.files.get(prefix + 'jenzi-source.json'));
   assert.equal(appId, id);
@@ -476,7 +500,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   assert.equal(revision, fresh.revision);
   assert.match(JSON.parse(github.files.get(prefix + 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
   assert.deepEqual(files.map(({ path }) => path), ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
-    'core/ports.ts', 'jenzi-check.mjs', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
+    assetPath, 'core/ports.ts', 'jenzi-check.mjs', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
   assert.deepEqual([...github.files.keys()], ['README.md', ...files.map(({ path }) => prefix + path), prefix + 'jenzi-source.json']);
   for (const { path, bytes, sha256 } of files) {
     const actual = github.files.get(prefix + path);

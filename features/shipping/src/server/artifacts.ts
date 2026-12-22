@@ -6,25 +6,29 @@ import { createShareFilePolicy } from '@jini-ai/devops/backup/site/share-file-po
 import { checkTreePath } from '@jini-ai/cms/publish/content/file-tree-policy';
 import { toSlug } from '@jini-ai/cms/html/site/slug';
 
-const maxBytes = 4 * 1024 * 1024;
+// Jini's folder ZIP writes 32-bit sizes and offsets.
+const zip32MaxBytes = 0xffffffff;
+const githubFileBytes = 100 * 1024 * 1024;
+type AssetBytes = Readonly<Record<string, Uint8Array>>;
+type AssetMetadata = Readonly<Record<string, { sha256: string }>>;
 const filePolicy = createShareFilePolicy({
   checkTreePath, maxPathSegments: 32,
   redactSecretShapes: ({ text }, options) => redactSecretShapes({ text, policy: options ?? {} }),
 });
 
-function checkedFiles(source: Record<string, string>) {
+function checkedFiles(source: Record<string, string>, assets: AssetBytes = {}, metadata: AssetMetadata = {}) {
   const aliases = new Map<string, string>();
   const files = new Set<string>();
   try {
-    return Object.entries(source).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).flatMap(([path, text]) => {
+    return [...Object.keys(source), ...Object.keys(assets)].sort().flatMap(path => {
       if (path.split('/').some(part => part.startsWith('.')) ||
           filePolicy.secretSharePath({ path }) || filePolicy.excludedSharePath({ path })) return [];
       filePolicy.claimSharePath({ path, directory: false, aliases, files });
-      const bytes = Buffer.from(text);
+      const bytes = assets[path] ?? Buffer.from(source[path]!);
       const credentialWarnings: { path: string; kind: string }[] = [];
       filePolicy.requireShareSecretFree({ path, bytes }, { credentialWarnings });
       if (credentialWarnings.length) throw new Error('Credential material in export.');
-      return [{ path, bytes }];
+      return [{ path, bytes, sha256: metadata[path]?.sha256 }];
     });
   } catch {
     throw new ToolInputError({ message: 'Shipping blocked by the export file or credential policy.' });
@@ -38,30 +42,30 @@ export function sourceStem(name: string, id: string) {
   return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|node-modules|favicon)$/i.test(slug) ? 'jenzi-' + slug : slug;
 }
 
-export function packageSource(source: Record<string, string>, name: string) {
-  const entries = checkedFiles(source);
-  const files = entries.map(({ path, bytes }) => Object.defineProperty(new File([bytes], path), 'webkitRelativePath', {
+export function packageSource(source: Record<string, string>, name: string, assets?: AssetBytes) {
+  const entries = checkedFiles(source, assets);
+  const files = entries.map(({ path, bytes }) => Object.defineProperty(new File([bytes as Uint8Array<ArrayBuffer>], path), 'webkitRelativePath', {
     value: name + '/' + path,
   }));
-  return zipFolderFiles({ files, maxBytes });
+  return zipFolderFiles({ files, maxBytes: zip32MaxBytes });
 }
 
 export const sourceManifestPath = 'jenzi-source.json';
 const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 
-/** Same allowed files as the ZIP. File copies own the immutable bytes exposed to the uploader. */
-export function sourceInventory(source: Record<string, string>, appId: string, revision: string) {
-  const entries = checkedFiles(source);
+/** Same allowed files as the ZIP. Retain the reviewed byte buffers for the uploader. */
+export function sourceInventory(source: Record<string, string>, appId: string, revision: string,
+  assets?: AssetBytes, assetMetadata?: AssetMetadata) {
+  if (Object.values(assets ?? {}).some(bytes => bytes.length > githubFileBytes)) {
+    throw new ToolInputError({ message: 'GitHub accepts files up to 100 MiB each.' });
+  }
+  const entries = checkedFiles(source, assets, assetMetadata);
   const bytesTotal = entries.reduce((total, { bytes }) => total + bytes.length, 0);
-  if (bytesTotal > maxBytes) throw new ToolInputError({ message: 'The source exceeds the 4 MiB Ship limit.' });
-  const metadata = entries.map(({ path, bytes }) => ({ path, bytes: bytes.length, sha256: sha256(bytes) }));
+  const metadata = entries.map(entry => ({ path: entry.path, bytes: entry.bytes.length, sha256: entry.sha256 ?? sha256(entry.bytes) }));
   const digest = sha256(JSON.stringify(metadata));
   const manifest = JSON.stringify({ format: 'jenzi-source-v1', appId, revision, digest, files: metadata }, null, 2) + '\n';
-  const files = Object.freeze(entries.map(({ path, bytes }) => {
-    const content = new File([bytes], path);
-    return Object.freeze({ path, async load() {
-      return { ok: true as const, bytes: new Uint8Array(await content.arrayBuffer()) };
-    } });
-  }));
+  const files = Object.freeze(entries.map(({ path, bytes }) => Object.freeze({ path, async load() {
+    return { ok: true as const, bytes };
+  } })));
   return Object.freeze({ revision, digest, bytesTotal, files, manifest });
 }

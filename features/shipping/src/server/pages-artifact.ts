@@ -5,7 +5,8 @@ import type { PublishExportReport } from '@jini-ai/devops/deploy/site/static-pub
 import { sourceInventory } from './artifacts.ts';
 
 export type SavedWeb = {
-  files: Record<string, string>; revision: string; html?: string | null; assets?: { script: string; style: string } | null;
+  files: Record<string, string>; revision: string; assetBytes?: Record<string, Uint8Array>;
+  assetMetadata?: Record<string, { sha256: string; size: number }>; html?: string | null; assets?: { script: string; style: string } | null;
 };
 // Both providers hold the complete reviewed build in memory. Match the preview frame budget because bundled dependencies can outweigh source.
 export const maxCompiledPageBytes = 8 * 1024 * 1024;
