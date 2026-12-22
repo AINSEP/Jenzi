@@ -78,8 +78,8 @@
      padding, so take it back to sit on the bottom edge. */
   position: sticky; bottom: calc(-1 * var(--admin-content-pad-end, 0px)); z-index: 1; border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
-/* In a narrow page the form reaches under the chat button. */
-@container admin-content (max-width: 48rem) {
+/* On a phone the form reaches under the chat button; wider windows keep its column clear. */
+@media (max-width: 640px) {
   body:has(.chat-fab:not(.chat-fab-dock-open)) .new-app-actions { padding-inline-end: calc(var(--admin-chat-fab-size) + var(--space-6)); }
 }
 /* On a phone the open chat covers the lower 58dvh of the page. */
