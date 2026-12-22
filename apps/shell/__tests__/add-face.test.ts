@@ -86,6 +86,21 @@ it('saves the real screens it is given instead of the placeholder', () => {
   expect(rollback.deletePaths).toEqual(expect.arrayContaining(['mobile/src/App.tsx', 'mobile/src/features/home/HomeView.tsx']));
 });
 
+it('accepts Expo Router routes under mobile/app/ for a new phone face and a moved feature, but not phone config', async () => {
+  const route = 'mobile/app/(tabs)/[id].tsx';
+  const screens = { 'mobile/src/App.tsx': phoneEntry, [route]: 'export default () => null;' };
+  expect(planFaceAddition('react', withCore, 'mobile', screens).patch[route]).toBe(screens[route]);
+  expect(() => planFaceAddition('react', withCore, 'mobile', { ...screens, 'mobile/package.json': '{}' })).toThrow(/mobile\/src/);
+  const source = {
+    'core/mix.ts': 'export const mix = 1;',
+    'web/src/App.jsx': "import { mix } from '../../core/mix'; export default () => mix;",
+    'mobile/src/App.tsx': "import { mix } from '../../core/mix'; export default () => mix;",
+    [route]: "import App from '../../src/App'; export default App;",
+  };
+  const files = Object.keys(source).map(path => ({ from: path, path }));
+  await expect(planFeature(source, files)).resolves.toHaveProperty([route]);
+});
+
 it.each([
   ['a screen outside the new face', { 'mobile/src/App.tsx': phoneEntry, 'web/src/App.jsx': 'x' }, /mobile\/src/],
   ['no entry screen', { 'mobile/src/features/a.tsx': phoneEntry }, /mobile\/src\/App\.tsx/],

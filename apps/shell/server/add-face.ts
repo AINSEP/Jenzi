@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { buildSync } from 'esbuild';
+import { isExpoProjectPath } from '../src/shared/contracts.ts';
 import { appFacesFiles, corePorts, expoFacesFiles, webStarter } from './starter.ts';
 
 type Files = typeof appFacesFiles;
@@ -57,8 +58,9 @@ function importsCore([path, contents]: [string, string]) {
 /** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
 function faceScreens(face: Face, screens: Files): Files {
   const entry = face === 'web' && Object.hasOwn(screens, 'web/src/App.jsx') ? 'web/src/App.jsx' : faceEntry[face];
-  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/'));
-  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src; shared code stays in core/.` });
+  const route = (path: string) => face === 'mobile' && path.startsWith('mobile/app/') && isExpoProjectPath(path, 'faces');
+  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/') && !route(path));
+  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src${face === 'mobile' ? ' and Expo Router routes under mobile/app' : ''}; shared code stays in core/.` });
   if (!Object.hasOwn(screens, entry)) throw new ToolInputError({ message: `Send ${entry} too: it is the new ${face} face's entry screen.` });
   if (!Object.entries(screens).some(importsCore)) {
     throw new ToolInputError({ message: `None of these screens imports from core/. Build the ${face} face on the shared rules in core/ (for example import from '../../core/...'), not on logic copied into ${face}/src.` });
