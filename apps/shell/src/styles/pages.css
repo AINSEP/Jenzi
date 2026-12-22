@@ -179,6 +179,9 @@
 .jenzi-secrets .jini-secret-toggle:is(:hover:not(:disabled), :focus-visible) { color: var(--accent-text); }
 .jenzi-secrets .jini-secret-toggle:focus-visible { outline-offset: -5px; }
 .jenzi-secret-tokens { display: grid; gap: var(--space-6); }
+.jenzi-secret-tokens > section { display: flex; flex-direction: column; gap: var(--space-2); }
+.jenzi-secret-tokens :is(h3, p) { margin: 0; }
+.jenzi-secret-tokens [role="status"] { color: var(--muted); }
 .jenzi-secret-tokens form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
 .jenzi-secret-tokens form .jini-field { align-self: stretch; }
 .jenzi-secrets .jini-secret-toggle:disabled { opacity: .5; cursor: not-allowed; }
