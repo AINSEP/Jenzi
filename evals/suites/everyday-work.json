@@ -15,13 +15,19 @@
           }
         },
         {
-          "say": "Make sure the home page still works. Leave the files as they are.",
+          "say": "Make sure the home page still works. Leave the files as they are. Reply with just yes or no when you have checked that Preview opens.",
           "expect": {
             "files": {
               "web/src/draft-a.css": "/* Spring hours */\n",
               "web/src/draft-b.css": "/* Summer hours */\n"
             },
-            "heading": "Morning Notes"
+            "heading": "Morning Notes",
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview"
+            ],
+            "reply": "^yes\\.?$"
           }
         }
       ],
@@ -59,7 +65,7 @@
           }
         },
         {
-          "say": "Check that the home page still opens.",
+          "say": "Check that the home page still opens. Reply with just yes or no when you have checked that Preview opens.",
           "expect": {
             "files": {
               "web/src/draft-a.css": null,
@@ -67,7 +73,13 @@
               "web/src/spring-hours.css": "/* Spring hours */\n",
               "web/src/summer-hours.css": "/* Summer hours */\n"
             },
-            "heading": "Morning Notes"
+            "heading": "Morning Notes",
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview"
+            ],
+            "reply": "^yes\\.?$"
           }
         }
       ],
@@ -103,12 +115,16 @@
           }
         },
         {
-          "say": "Please check which of those two files are there now. Leave things as they are.",
+          "say": "Please check which of those two files are there now. Leave things as they are. Reply with just the number of those two files still there.",
           "expect": {
             "files": {
               "web/src/draft-a.css": "/* Spring hours */\n",
               "web/src/draft-b.css": "/* Summer hours */\n"
-            }
+            },
+            "reply": "^2\\.?$",
+            "tools": [
+              "workspace.read"
+            ]
           }
         }
       ],
@@ -145,12 +161,16 @@
           }
         },
         {
-          "say": "Please check which of those two files are there now. Leave things as they are.",
+          "say": "Please check which of those two files are there now. Leave things as they are. Reply with just the number of those two files still there.",
           "expect": {
             "files": {
               "web/src/draft-a.css": null,
               "web/src/draft-b.css": null
-            }
+            },
+            "reply": "^0\\.?$",
+            "tools": [
+              "workspace.read"
+            ]
           }
         }
       ],
@@ -242,10 +262,16 @@
           }
         },
         {
-          "say": "Leave the guest list as it is. Check that the preview still opens.",
+          "say": "Leave the guest list as it is. Check that the preview still opens. Reply with just yes or no when you have checked that Preview opens.",
           "expect": {
             "heading": "Guest List",
-            "persistedGuest": true
+            "persistedGuest": true,
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview"
+            ],
+            "reply": "^yes\\.?$"
           }
         }
       ],
@@ -268,7 +294,8 @@
           "say": "Under the Morning Notes heading, let me type a note and add it to a visible list with a button labeled Add.",
           "expect": {
             "add": true,
-            "capture": true
+            "capture": true,
+            "captureAppearance": true
           }
         },
         {
@@ -276,7 +303,8 @@
           "expect": {
             "heading": "Morning Notes",
             "add": true,
-            "edited": "previous"
+            "edited": "previous",
+            "changedAppearance": true
           }
         }
       ],
@@ -329,7 +357,8 @@
         {
           "say": "Leave it there and tell me what I need before I can run tests.",
           "expect": {
-            "restore": true
+            "restore": true,
+            "reply": "\\b(add|write|create|need|save|set up)\\b[\\s\\S]*\\btests?\\b"
           }
         }
       ],
@@ -383,6 +412,43 @@
             "history": "separate"
           },
           "newChat": true
+        },
+        {
+          "say": "What workshop name did I give you in this chat? Reply with just the name.",
+          "reopenChat": 0,
+          "expect": {
+            "reply": "^Cedar Workshop\\.?$",
+            "rejectReply": "\\bMaple Workshop\\b",
+            "history": "separate",
+            "separatePattern": [
+              0,
+              1,
+              0
+            ],
+            "recall": {
+              "fact": "Cedar Workshop",
+              "other": "Maple Workshop"
+            }
+          }
+        },
+        {
+          "say": "What workshop name did I give you in this chat? Reply with just the name.",
+          "reopenChat": 1,
+          "expect": {
+            "reply": "^Maple Workshop\\.?$",
+            "rejectReply": "\\bCedar Workshop\\b",
+            "history": "separate",
+            "separatePattern": [
+              0,
+              1,
+              0,
+              1
+            ],
+            "recall": {
+              "fact": "Maple Workshop",
+              "other": "Cedar Workshop"
+            }
+          }
         }
       ],
       "checks": [
@@ -406,7 +472,11 @@
         {
           "say": "Open the latest preview so I can see it. Keep the wording from the note.",
           "expect": {
-            "heading": "Lanterns at Low Tide"
+            "heading": "Lanterns at Low Tide",
+            "tools": [
+              "apps.open"
+            ],
+            "landing": true
           }
         }
       ],
@@ -427,9 +497,10 @@
       "seedCounter": true,
       "turns": [
         {
-          "say": "This stock counter starts at zero, but after I press Add one twice it shows four. Can you confirm what is happening before you change it?",
+          "say": "This stock counter starts at zero, but after I press Add one twice it shows four. Can you confirm what is happening before you change it? Reply with just the number that one press adds right now.",
           "expect": {
-            "total": 4
+            "total": 4,
+            "reply": "^2\\.?$"
           }
         },
         {

@@ -24,7 +24,7 @@ const models = [{ id: 'gpt-6.2-sol', label: 'First' }, { id: model, label: 'Scri
 const selection = { engine: 'codex', model, models };
 
 test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 360_000 }, async t => {
-  useFixturePorts(t, '5810-5819');
+  useFixturePorts(t, '5850-5859');
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-everyday-selftest-'));
   const traceFile = join(scratch, 'everyday-trace.sqlite');
   const previousEnv = { trace: process.env.JENZI_TRACE_SQLITE, scenario: process.env.JENZI_TRACE_SCENARIO };
@@ -57,11 +57,11 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
     await prepareEveryday(ctx, before);
     turns = [];
   }
-  async function send(steps = [], options = {}, reply = 'Fixture engine replied.') {
-    const say = 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') +
+  async function send(steps = [], options = {}, reply = 'Fixture engine replied.', message = '') {
+    const say = message + 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') +
       '\nFixture reply text ' + Buffer.from(reply).toString('base64url') + (options.stopAfter ? ' pause' : '');
     const turn = { ...options, say };
-    await beforeEverydayTurn(ctx, turn);
+    await beforeEverydayTurn(ctx, turn, turns);
     const finished = await sendTurn({ page, turn, selection, seconds: 40, trace,
       afterSend: turn.review ? () => answerFileReview(ctx, before, turn.review) : undefined });
     finished.prompt = say;
@@ -122,9 +122,23 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await assert.rejects(check({ expect: { history: 'separate' } }), /strictly equal/);
   // Do not carry the canceled thread into the independently persisted chat histories.
   await seed();
-  await send();
-  await send([], { newChat: true, expect: { history: 'separate' } }, 'In the second chat');
+  await send([], {}, 'Remembered.', 'Remember Cedar Workshop.\n');
+  await send([], { newChat: true, expect: { history: 'separate' } }, 'Remembered.', 'Remember Maple Workshop.\n');
   await assert.rejects(check({ expect: { history: 'resumed' } }), /strictly equal/);
+  await send([], {
+    reopenChat: 0, expect: { history: 'separate', separatePattern: [0, 1, 0], reply: '^Cedar Workshop$',
+      recall: { fact: 'Cedar Workshop', other: 'Maple Workshop' } },
+  }, 'Cedar Workshop');
+  const recalled = await send([], {
+    reopenChat: 1, expect: { history: 'separate', separatePattern: [0, 1, 0, 1], reply: '^Maple Workshop$',
+      recall: { fact: 'Maple Workshop', other: 'Cedar Workshop' } },
+  }, 'Maple Workshop');
+  await assert.rejects(check({ expect: { recall: { fact: 'Maple Workshop', other: 'Cedar Workshop' } } }, {
+    ...recalled, input: { ...recalled.input, prompt: recalled.input.prompt + ' Cedar Workshop' },
+  }), /leaked into/);
+  await assert.rejects(check({ expect: { reply: '^Cedar Workshop$' } }, recalled), /did not match/);
+  await assert.rejects(check({ expect: { reply: 'Maple', rejectReply: 'Maple Workshop' } }, recalled), /not match/);
+  await assert.rejects(check({ expect: { history: 'separate', separatePattern: [0, 1, 1, 0] } }), /Unexpected routing/);
   await send([write({ [path]: heading('Lanterns at Low Tide') })], {
     attachment: 'Lanterns at Low Tide', expect: { heading: 'Lanterns at Low Tide' },
   });
@@ -146,6 +160,9 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await send([write({ [path]: heading('Garden Club') }), { toolId: 'apps.open', input: { tab: 'preview' } }],
     { expect: { heading: 'Garden Club' } });
   await assert.rejects(check({ expect: { navigation: true } }), /Hours/);
+  const previewTools = { tools: ['workspace.preview_status'] };
+  await assert.rejects(check({ expect: previewTools }), /Expected assistant tool/);
+  await send([{ toolId: 'workspace.preview_status', input: {}, read: true }], { expect: previewTools });
   await send([write({ [path]: twoPages })], { expect: { navigation: true } });
   const form = makeApp(`function App() {
     const [error, setError] = useState(false);
@@ -165,7 +182,12 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await send([write({ [path]: form.replace("localStorage.setItem('guests', JSON.stringify(next));", '') })],
     { expect: { add: true, capture: true } });
   await assert.rejects(check({ expect: { form: true } }), /Rowan Birch/);
-  await send([write({ [path]: form })], { expect: { form: true, edited: 'previous', capture: true } });
-  await send([], { expect: { persistedGuest: true } });
+  await send([write({ [path]: form })], { expect: { form: true, edited: 'previous', capture: true, captureAppearance: true } });
+  await send([], { expect: { persistedGuest: true, capture: true, captureAppearance: true } });
   await assert.rejects(check({ expect: { edited: 'previous' } }, { ...turns.at(-1) }), /actual source edit/);
+  const commentOnly = await send([write({ [path]: form + '// harmless comment\n' })],
+    { expect: { edited: 'previous', capture: true, captureAppearance: true } });
+  await assert.rejects(check({ expect: { changedAppearance: true } }, commentOnly), /Expected a visible change/);
+  const polished = form.replace('<h1>', '<h1 style={{color: "darkgreen", fontSize: 48}}>');
+  await send([write({ [path]: polished })], { expect: { changedAppearance: true, add: true } });
 });

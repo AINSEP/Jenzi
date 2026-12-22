@@ -98,7 +98,7 @@ async function prepareCase(context) {
 
 async function runPrompt(context, { before, everyday, turns, ...options }) {
   const { turn } = options;
-  if (everyday) await beforeEverydayTurn(context, turn);
+  if (everyday) await beforeEverydayTurn(context, turn, turns);
   const afterSend = everyday && turn.review ? () => answerFileReview(context, before, turn.review) : undefined;
   const finished = await exerciseTurn(context, { ...options, afterSend });
   if (everyday) finished.prompt = turn.say;
