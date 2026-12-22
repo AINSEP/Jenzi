@@ -207,6 +207,18 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         return { row: byId(key.owner, runId, key.scope, key.thread)!, won: true };
       });
     },
+    /** Rewrite saved reply events in place; sequence numbers, and so follower cursors, do not move. */
+    rewrite(runId: string, change: (events: AgentEvent[]) => AgentEvent[]) {
+      transaction(db => {
+        const rows = db.prepare("SELECT seq, data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq").all(runId);
+        const changed = change(rows.map(row => JSON.parse(String(row.data)) as AgentEvent));
+        const update = db.prepare('UPDATE jenzi_chat_run_frames SET data = ? WHERE runId = ? AND seq = ?');
+        rows.forEach((row, index) => {
+          const data = JSON.stringify(changed[index]);
+          if (data !== row.data) update.run(data, runId, Number(row.seq));
+        });
+      });
+    },
     checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>) {
       transaction(db => {
         db.prepare('UPDATE jenzi_chat_runs SET seq = seq + 1, status = COALESCE(?, status) WHERE runId = ?').run(status ?? null, runId);
