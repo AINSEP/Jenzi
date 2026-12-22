@@ -40,10 +40,11 @@ export function slot(value: unknown): ProviderId {
   return value;
 }
 
-export function createShippingGitHub(transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>) {
-  const http = transport?.http ?? createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/Ship',
+export function createShippingGitHub(transport?: ShippingTransport, reporter?: Pick<ErrorReporter, 'record'>,
+  trackClient: (client: HttpClientPort) => HttpClientPort = client => client) {
+  const http = trackClient(transport?.http ?? createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/Ship',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
-      connectTimeoutMs: 10_000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 } });
+      connectTimeoutMs: 10_000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 } }));
   const send: SourceControlKitHttpClient['send'] = (request, options) => {
     if (request.method !== 'GET' || new URL(request.url).origin !== git!.apiOrigin) return Promise.reject(new Error('Shipping egress origin refused.'));
     return http.send({ request }, { ...options, redirect: 'error' });

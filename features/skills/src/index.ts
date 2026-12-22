@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import type { SkillInstallPayload } from '@jini-ai/core/contracts/site/skill-install';
 import { SKILL_STATE_FILE_NAME } from '@jini-ai/agentic/skills/install';
 import { installSkill, listManagedSkills, setSkillEnabled, uninstallSkill } from '@jini-ai/agentic/skills/site/install-service';
@@ -10,7 +11,9 @@ import { createSkillFetch, skillLayoutForProfile } from './site-host.ts';
 export { skillsWorkspaceId } from './scope.ts';
 import { skillsWorkspaceId as workspaceId } from './scope.ts';
 
-export async function createSkillsService(dataDir: string, skillFetch = createSkillFetch()) {
+export async function createSkillsService(dataDir: string, fetchOverride?: typeof fetch,
+  trackClient?: (client: HttpClientPort) => HttpClientPort) {
+  const skillFetch = fetchOverride ?? createSkillFetch(trackClient);
   const skillLayout = skillLayoutForProfile(dataDir);
   await mkdir(skillLayout.root, { recursive: true, mode: 0o700 });
   const context = { skillLayout, workspaceId, siteBinding: { dir: dataDir } };

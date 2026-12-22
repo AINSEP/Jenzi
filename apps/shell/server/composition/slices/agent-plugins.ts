@@ -5,10 +5,10 @@ import { guidanceRoot, guidanceWorkspaceId, frontmatterField } from '../../agent
 export { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from '@jenzi/agent-plugins';
 
 export async function bindAgentPlugins(dataDir: string, providers: ProviderActivationPort, mcpRoster: PluginMcpRoster,
-  reporter?: Pick<ErrorReporter, 'record'>) {
+  reporter?: Pick<ErrorReporter, 'record'>, trackClient?: Parameters<typeof createJiniAgentPluginStore>[0]['trackClient']) {
   const store = await createJiniAgentPluginStore({ root: guidanceRoot(dataDir), workspaceId: guidanceWorkspaceId, productName: 'Jenzi',
     readSkillSummary: frontmatterField, mcpRoster, reporter,
-    faceOf: providers.faceOf });
+    faceOf: providers.faceOf, trackClient });
   const service = createAgentPluginsService({ store, providers });
   return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp, ...createAgentPluginTools(service, input => store.readSkill(input), input => store.readFile(input)) };
 }

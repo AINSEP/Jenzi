@@ -2,6 +2,7 @@ import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import type { ExternalMcpServerRepoPort, SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { VaultError, type VaultMeta } from '@jini-ai/core/contracts/vault';
@@ -46,9 +47,10 @@ export class McpEndpointUnavailable extends ToolInputError {
   constructor() { super({ message: 'Could not reach the MCP server. Check the URL and that the server accepts anonymous connections.' }); }
 }
 
-function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalMcpServerRepoPort; close: () => void } {
-  const connect = mcpHttpSession(testOrigin);
-  const pluginConnect = mcpHttpSession(undefined, { plugin: true });
+function openRepository(dataDir: string, testOrigin: string | undefined,
+  trackClient: (client: HttpClientPort) => HttpClientPort): { repo: ExternalMcpServerRepoPort; close: () => void } {
+  const connect = mcpHttpSession(testOrigin, { trackClient });
+  const pluginConnect = mcpHttpSession(undefined, { plugin: true, trackClient });
   async function verify(url: string | null, pluginId?: string | null) {
     if (!url) throw new ExternalMcpValidationError('Enter the MCP server URL.', 'url');
     try {
@@ -107,15 +109,16 @@ function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalM
     close: () => db.close() };
 }
 
-export function openIntegrationsStore(dataDir: string, testOrigin?: string) {
-  const { repo, close } = openRepository(dataDir, testOrigin);
+export function openIntegrationsStore(dataDir: string, testOrigin?: string,
+  trackClient: (client: HttpClientPort) => HttpClientPort = client => client) {
+  const { repo, close } = openRepository(dataDir, testOrigin, trackClient);
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_INTEGRATIONS_KEY',
     keyFilePath: join(dataDir, '.jenzi-integrations-key'), hkdfSalt: 'jenzi-integrations-v1',
     allowFileFallback: true, allowFileAutoGenerate: true });
   const sealer = new AesGcmSecretSealer({ keyring });
   const deps = { ...ports, repo, keyring, sealer, clock: integrationsClock };
   return {
-    repo, close, keyring, sealer, assertFreeField: ports.assertFreeField,
+    repo, close, keyring, sealer, trackClient, assertFreeField: ports.assertFreeField,
     list: ({ workspaceId }: { workspaceId: string }) => listExternalMcpServerViews({ workspaceId, deps }),
     configs: () => readEnabledExternalMcpConfigs({ workspaceId: integrationsWorkspaceId, deps }),
     delete: (input: { serverId: string; workspaceId: string }) => deleteExternalMcpServer({ repo }, input),

@@ -26,8 +26,9 @@ export interface ShippingSlice {
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
-export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport, reporter }: {
+export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport, reporter, trackClient }: {
   reporter: Pick<ErrorReporter, 'record'>;
+  trackClient?: Parameters<typeof createShippingOperations>[0]['trackClient'];
   secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'resolveForTool' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
@@ -48,7 +49,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     if (typeof windowId !== 'string' || !appIdPattern.test(windowId)) throw new ToolInputError({ message: 'Open this app in the owning Jenzi window.' });
     return JSON.stringify([ownerId, windowId]);
   }
-  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, reporter, resolveApp: app, readSource: projects.readShippingSource, importedOmission,
+  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, reporter, trackClient, resolveApp: app, readSource: projects.readShippingSource, importedOmission,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
     secrets,
