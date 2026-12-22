@@ -1,4 +1,5 @@
 import type { PhoneControlResult, PhoneDevice, PhoneRuntimeUpdate } from '../contract.ts';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { PhoneBridge, PhoneBridgeEvent } from './phone-bridge.ts';
 import { createPhoneDiagnostics, phonePng } from './phone-diagnostics.ts';
 import { observePhone, phoneTargets } from './phone-inspector.ts';
@@ -10,7 +11,8 @@ type Connected = {
   diagnostics: ReturnType<typeof createPhoneDiagnostics>; closed: AbortController; capturing: boolean;
 };
 
-async function captureApp(device: Connected, bridge: PhoneBridge, request: AbortSignal, usbRun?: UsbRun) {
+async function captureApp(device: Connected, bridge: PhoneBridge, request: AbortSignal, usbRun?: UsbRun,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   if (device.capturing) throw new Error('A phone capture is in progress.');
   const signal = AbortSignal.any([device.closed.signal, request]);
   device.capturing = true;
@@ -19,8 +21,11 @@ async function captureApp(device: Connected, bridge: PhoneBridge, request: Abort
     const deadline = peer ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : signal;
     const image = phonePng(await bridge.capture(device.id, deadline).catch(() => undefined));
     if (signal.aborted) return;
-    if (image || !peer) return image;
-    return await captureAndroidUsb(peer, signal, usbRun);
+    const picture = image || !peer ? image : await captureAndroidUsb(peer, signal, usbRun);
+    if (!picture && !signal.aborted) {
+      reporter?.record({ error: new Error('No screen capture came back from the phone.'), step: 'Capture the phone screen', operation: 'jenzi.preview' });
+    }
+    return picture;
   } finally {
     device.capturing = false;
   }
@@ -28,9 +33,9 @@ async function captureApp(device: Connected, bridge: PhoneBridge, request: Abort
 
 /** This session owns its Metro listener, inspector sockets and opaque target ids.
  * Only the runner supplies an origin. No phone data or UI input chooses a network destination. */
-export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun }: {
+export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, reporter }: {
   origin: string; signal: AbortSignal; emit: (event: PhoneRuntimeUpdate) => void;
-  bridge?: PhoneBridge; usbRun?: UsbRun;
+  bridge?: PhoneBridge; usbRun?: UsbRun; reporter?: Pick<ErrorReporter, 'record'>;
 }) {
   const phones = new Map<string, ReturnType<typeof observePhone>>();
   const connected = new Map<string, Connected>();
@@ -120,7 +125,7 @@ export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun }: {
     const device = typeof target === 'string' ? connected.get(target) : undefined;
     if (connected.size && !device) throw new Error('The selected phone disconnected.');
     if (device && bridge && action === 'capture') {
-      const screenshot = await captureApp(device, bridge, lifetime, usbRun);
+      const screenshot = await captureApp(device, bridge, lifetime, usbRun, reporter);
       if (device.closed.signal.aborted) throw new Error('The selected phone disconnected.');
       return { screenshot };
     }

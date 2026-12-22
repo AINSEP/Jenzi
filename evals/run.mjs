@@ -151,7 +151,10 @@ function scrubCredentials() {
 
 function printSuite(scenario, runtime, plan) {
   console.log('Dry run · ' + scenario + ' · ' + runtime + ' · one profile and one Chromium · ' + plan.seconds + 's per turn');
-  for (const item of plan.cases) console.log(item.id + ' · ' + item.turns.length + ' turns · ' + item.tools.map(group => group.join(' or ')).join(', '));
+  for (const item of plan.cases) {
+    const tools = item.tools.map(group => group.join(' or ')).join(', ');
+    console.log(item.id + ' · ' + item.turns.length + ' turns' + (tools ? ' · ' + tools : ''));
+  }
   for (const item of plan.skipped) console.log(item.id + ' · Mac or phone-QA only · ' + item.macOnly);
 }
 
