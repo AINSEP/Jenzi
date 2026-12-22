@@ -19,8 +19,8 @@ describe('export dependency check', () => {
 
   it('counts a platform file for a phone app and not for a web app', async () => {
     const source = { 'theme.ts': 'export default 1;', 'theme.ios.ts': 'export default 2;' };
-    const phone = { ...source, 'app.json': '{}', 'App.tsx': "import theme from './theme';" };
-    const web = { ...source, 'index.html': '<script type="module" src="/main.ts"></script>', 'main.ts': "import theme from './theme';" };
+    const phone = { ...source, 'app.json': '{}', 'App.tsx': "import theme from './theme'; export default theme;" };
+    const web = { ...source, 'index.html': '<script type="module" src="/main.ts"></script>', 'main.ts': "import theme from './theme'; console.log(theme);" };
     expect(await check(phone, 'theme.ios.ts')).toBe('theme.ios.ts');
     expect(await check(web, 'theme.ios.ts')).toBeUndefined();
   });

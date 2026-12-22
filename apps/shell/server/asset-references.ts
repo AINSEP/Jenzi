@@ -2,7 +2,7 @@
 import { posix } from 'node:path';
 import { build, transform, type Loader } from 'esbuild';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { viteImportExtensions } from '@jenzi/preview/contract';
+import { viteImportExtensions } from '../composition/preview-contract.ts';
 import type { Files } from '../src/shared/contracts.ts';
 
 // TypeScript source may name the JavaScript file it compiles to.
