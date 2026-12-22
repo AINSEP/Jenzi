@@ -51,7 +51,8 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     if (result.ok) return { status: 'passed', message: 'Tests passed' };
     const output = (result.stderr + '\n' + result.stdout).trim() || result.error?.message || '';
     const detail = redactSecrets({ input: output.replaceAll(cwd, '<app>').replaceAll(dirname(root), '<project>') }).slice(-900);
-    const exit = result.error?.signal ? 'signal ' + result.error.signal
+    const endedBy = (result.error as (Error & { signal?: string | null }) | null)?.signal;
+    const exit = endedBy ? 'signal ' + endedBy
           : typeof result.code === 'number' ? 'exit code ' + result.code
           : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'npm could not be started';
     return { status: 'failed', message: 'Tests failed (' + exit + '). ' + (detail || 'The runner stopped or exceeded its time or output limit.') };

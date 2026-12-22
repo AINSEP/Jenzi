@@ -41,9 +41,10 @@ function signingStep({ platform, profile }: BuildTarget) {
 /** The real CLI. EAS reads the token from EXPO_TOKEN, so it never appears in an argument. */
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {
   const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+  const endedBy = (result.error as (Error & { signal?: string | null }) | null)?.signal;
   return { ok: result.ok, stdout: result.stdout, stderr: result.stderr || result.error?.message || '',
     missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT',
-    ...(result.ok ? {} : { exit: result.error?.signal ? 'signal ' + result.error.signal
+    ...(result.ok ? {} : { exit: endedBy ? 'signal ' + endedBy
       : typeof result.code === 'number' ? 'exit code ' + result.code
       : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'eas could not be started' }) };
 };
