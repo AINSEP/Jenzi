@@ -6,6 +6,26 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
+// jini-first: glue — Jenzi's Expo startup stages are safe to attach to local incidents.
+const phoneStartSteps = {
+  network: 'Find phone preview LAN address (PHONE_LAN_UNAVAILABLE)',
+  port: 'Reserve Metro port (PHONE_METRO_PORT_FAILED)',
+  stage: 'Stage Expo source (PHONE_STAGE_FAILED)',
+  board: 'Start the phone Board API (PHONE_BOARD_START_FAILED)',
+  login: 'Check the Expo session (PHONE_EXPO_SESSION_FAILED)',
+  metro: 'Start Expo Metro (PHONE_METRO_START_FAILED)',
+  bundle: 'Check phone bundles (PHONE_BUNDLE_CHECK_FAILED)',
+  share: 'Share the phone preview (PHONE_SHARE_FAILED)',
+} as const;
+
+// Keep the original error identity for bundle classification, cancellation, and existing UI copy.
+const phoneStartFailures = new WeakMap<Error, keyof typeof phoneStartSteps>();
+
+export function phoneStartStep(error: unknown): string {
+  const stage = error instanceof Error ? phoneStartFailures.get(error) : undefined;
+  return stage ? phoneStartSteps[stage] : 'Prepare the Expo session (PHONE_SESSION_PREPARE_FAILED)';
+}
+
 export class PhoneBundleError extends Error {}
 
 const loopback = '127.0.0.1';
@@ -138,14 +158,16 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   stage: (input: { signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
   signal.throwIfAborted();
-  const lan = lanAddress();
   const stop = new AbortController();
   const lifetime = AbortSignal.any([signal, stop.signal]);
   const reserve = createServer();
   let child: ReturnType<typeof spawn> | undefined;
   let exited: Promise<unknown> | undefined;
   const closeListeners: (() => Promise<void>)[] = [];
+  let step: keyof typeof phoneStartSteps = 'network';
   try {
+    const lan = lanAddress();
+    step = 'port';
     // Hold Metro's port until Expo CLI takes it, so another Jenzi service cannot claim it meanwhile.
     const metroLease = await portPlan.bind('Metro', {
       start: port => listenTcp(reserve, port, '0.0.0.0'),
@@ -159,10 +181,12 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     });
     closeListeners.push(metroLease.stop);
     const metroPort = metroLease.port;
+    step = 'stage';
     const build = await stage({ signal: lifetime });
     lifetime.throwIfAborted();
     let boardApi: string | undefined;
     if (build.board) {
+      step = 'board';
       const server = boardServer(build.board, () => boardApi!);
       const boardLease = await portPlan.bind('phone board', {
         start: port => listenTcp(server, port, lan),
@@ -175,6 +199,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
     // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
     // A saved login can be dead: ask Expo's own whoami, and treat an expired one like no login.
+    step = 'login';
     const saved = hostLogin();
     const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime }) : undefined;
     lifetime.throwIfAborted();
@@ -183,6 +208,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     const expoAccount = login
       ? { HOME: login.home }
       : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
+    step = 'metro';
     await close(reserve);
     lifetime.throwIfAborted();
     child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2',
@@ -222,6 +248,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       throw new Error('Expo could not start the phone preview.' + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.'));
     }
     starting.throwIfAborted();
+    step = 'bundle';
     // A first native bundle can take a minute or more on a cold Metro cache.
     await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
       .catch((error: unknown) => {
@@ -231,11 +258,15 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
         throw error;
       });
     lifetime.throwIfAborted();
+    step = 'share';
     send('exp://' + lan + ':' + metroPort, notice, 'http://' + loopback + ':' + metroPort);
     await new Promise<void>((resolve) => {
       if (lifetime.aborted) resolve();
       else lifetime.addEventListener('abort', () => resolve(), { once: true });
     });
+  } catch (error) {
+    if (error instanceof Error && !signal.aborted) phoneStartFailures.set(error, step);
+    throw error;
   } finally {
     stop.abort();
     await Promise.all(closeListeners.map(closeListener => closeListener()));

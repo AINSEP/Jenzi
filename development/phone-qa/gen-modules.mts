@@ -17,7 +17,7 @@ if (args.sdk) {
   names = Object.keys(JSON.parse(await readFile(args.package!, 'utf8')).dependencies ?? {});
 }
 // Build tools and type-only packages have no phone entry; requiring them breaks the bundle, not the capability.
-const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'react-native-bootsplash']);
+const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash']);
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();
 const configPlugins = new Set(args.sdk ? await sdkConfigPlugins(args.sdk, names) : []);
 names = names.filter(name => !configPlugins.has(name));
