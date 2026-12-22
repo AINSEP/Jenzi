@@ -5,7 +5,8 @@ export { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from '
 
 export async function bindAgentPlugins(dataDir: string, providers: ProviderActivationPort, mcpRoster: PluginMcpRoster) {
   const store = await createJiniAgentPluginStore({ root: guidanceRoot(dataDir), workspaceId: guidanceWorkspaceId, productName: 'Jenzi',
-    readSkillSummary: frontmatterField, mcpRoster });
+    readSkillSummary: frontmatterField, mcpRoster,
+    faceOf: providers.faceOf });
   const service = createAgentPluginsService({ store, providers });
   return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp, ...createAgentPluginTools(service, input => store.readSkill(input)) };
 }

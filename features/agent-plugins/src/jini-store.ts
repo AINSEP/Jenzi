@@ -12,7 +12,7 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore } from './types.ts';
+import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
 import { withValidatedZip } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 
@@ -44,9 +44,11 @@ function mapError(error: unknown): never {
  * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
  * `bundled` is for hosts (and tests) that want this store to seed sources itself.
  */
-export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster }: {
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary, mcpRoster = detachedRoster, faceOf = async () => undefined }: {
   root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
   mcpRoster?: PluginMcpRoster;
+  /** The host's answer to which face a regular plugin names; without it no face is locked. */
+  faceOf?: ProviderActivationPort['faceOf'];
   readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
 }): Promise<AgentPluginStore & {
   refreshMcp(): Promise<void>;
@@ -110,9 +112,14 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
   const setAgentPluginEnabled = createSetAgentPluginEnabled({
     createLifecycle: () => lifecycle,
-    bindProviderFacePorts: () => ({ links: async () => new Map((await Promise.all((await listInstalled()).map(async plugin =>
-      [plugin.pluginId, readProviderPlugin(await readManifest(plugin.packageRoot))] as const)))
-      .flatMap(([id, provider]) => provider ? [[id, provider] as const] : [])) }),
+    bindProviderFacePorts: () => ({ links: async () => {
+      const links = new Map<string, string>();
+      for (const plugin of await listInstalled()) {
+        const provider = readProviderPlugin(await readManifest(plugin.packageRoot));
+        if (provider && await faceOf(provider) === plugin.pluginId) links.set(plugin.pluginId, provider);
+      }
+      return links;
+    } }),
     // The installed lifecycle also owns the maturity check for the activation write.
     assertAgentPluginReady: async () => {},
     AgentPluginLinkedError: class extends AgentPluginError {

@@ -134,9 +134,9 @@ function SwitchedOnNotice({ plugin }: { plugin: SwitchedOn }) {
   const { ports } = useDockHost();
   const { state, switchOff } = useSwitchOff(ports.invoke, plugin);
   return <div className="jenzi-chat-retry">
-    <span role="status">{state === 'off' ? `Switched off ${plugin.id}.` :
-      state === 'failed' ? `Couldn’t switch off ${plugin.id}.` : `Switched on ${plugin.id}.`}</span>
-    {state !== 'off' && <Button variant="secondary" agentHandle={false} disabled={state === 'busy'} onPress={switchOff}>Switch off</Button>}
+    <span role="status">{state === 'off' ? `Switched off ${plugin.name}.` :
+      state === 'failed' ? `Couldn’t switch off ${plugin.name}.` : `Switched on ${plugin.name}.`}</span>
+    {state !== 'off' && state !== 'checking' && <Button variant="secondary" agentHandle={false} disabled={state === 'busy'} onPress={switchOff}>Switch off</Button>}
   </div>;
 }
 

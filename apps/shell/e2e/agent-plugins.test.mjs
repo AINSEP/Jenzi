@@ -334,10 +334,13 @@ test('the regular switch mirrors the agent face and its lock focuses the regular
   await tab.getByRole('button', { name: 'Go back', exact: true }).click();
   await tab.waitForURL(app.url + '/agent-plugins');
   // The face and its regular plugin share one switch, so the assistant can use either tool.
+  const regularOn = async () => (await app.call('plugins.list', {})).plugins.find(plugin => plugin.id === 'probe-widget')?.enabled;
   await app.call('agent_plugins.disable', { id: target });
   assert.equal((await row()).enabled, false);
+  assert.equal(await regularOn(), false, 'Switching the face off must switch the regular plugin off');
   await app.call('agent_plugins.enable', { id: target });
   assert.equal((await row()).enabled, true);
+  assert.equal(await regularOn(), true, 'Switching the face on must switch the regular plugin on');
   await app.call('plugins.disable', { id: 'probe-widget' });
   assert.equal((await row()).enabled, false);
 });
@@ -477,7 +480,7 @@ test('the lobby agent installs and toggles a local skills-only plugin through th
   const row = installed.find(plugin => plugin.id === id);
   assert.equal(row.enabled, true);
   assert.deepEqual(row.skills, [id]);
-  assert.deepEqual(enabled, row);
+  assert.deepEqual(enabled, { ...row, changed: false });
   assert.deepEqual(disabled, { ...row, enabled: false });
   assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
@@ -496,20 +499,20 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
   const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   assert.equal(installed.id, id);
   assert.equal(installed.enabled, true);
-  assert.deepEqual(enabled, installed);
-  assert.deepEqual(list.plugins.find(plugin => plugin.id === id), enabled);
+  assert.deepEqual(enabled, { ...installed, changed: false });
+  assert.deepEqual(list.plugins.find(plugin => plugin.id === id), installed);
   assert.deepEqual(disabled, { ...installed, enabled: false });
   const saved = async () => (await app.call('plugins.list', {})).plugins.find(plugin => plugin.id === id);
   assert.deepEqual(await saved(), disabled);
   for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
   const toolId = 'plugins.remove';
-  assert.deepEqual(await app.call('plugins.enable', { id }), enabled);
+  assert.deepEqual(await app.call('plugins.enable', { id }), { ...installed, changed: true });
   for (const decision of ['deny', 'approve']) {
     const outcome = await app.turn([{ toolId, input: { id } }], undefined, {
-      onApproval: async () => { assert.deepEqual(await saved(), enabled); return decision; },
+      onApproval: async () => { assert.deepEqual(await saved(), installed); return decision; },
     });
     assert.equal(outcome.approvals, 1);
-    assert.deepEqual(await saved(), decision === 'deny' ? enabled : undefined);
+    assert.deepEqual(await saved(), decision === 'deny' ? installed : undefined);
     if (decision === 'approve') assert.deepEqual(toolOutput(outcome.results[0], toolId), { id, removed: true });
   }
   proveTool(t, toolId, 'lobby');

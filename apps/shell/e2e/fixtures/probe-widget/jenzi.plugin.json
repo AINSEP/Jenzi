@@ -3,6 +3,7 @@
   "id": "probe-widget",
   "name": "Probe widget",
   "version": "1.0.0",
+  "agentPlugin": "probe-face",
   "surfaces": [{
     "id": "main",
     "title": "Probe",

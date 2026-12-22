@@ -57,7 +57,7 @@ export const agentPluginCapabilities = {
       'Use when: the person\'s current request plainly needs an Agent plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message, while its skill text can be read now with agent_plugins.read_skill.\n' +
       'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
-      'Returns: Updated AgentPluginToolRow for id with enabled set to true.\n' +
+      'Returns: Updated AgentPluginToolRow for id with enabled set to true, plus changed (false when it was already on).\n' +
       'Side effects: Updates the plugin\'s enabled flag to true; a plugin with providerPlugin switches that regular plugin on too. Does not modify plugin files.\n' +
       'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: enable agent plugin, turn on skill pack, activate agent plugin. Example requests: "Turn on the UI design agent plugin"; "Enable this skill package".',
@@ -137,8 +137,11 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
         }
         case 'agent_plugins.enable': case 'agent_plugins.disable': {
           const id = text(input.id, 'id', 64);
-          await service.setEnabled(id, tool === 'agent_plugins.enable');
-          return (await service.list()).map(agentPluginToolRow).find(row => row.id === id);
+          const enabled = tool === 'agent_plugins.enable';
+          const before = (await service.list()).find(row => row.pluginId === id)?.enabled;
+          await service.setEnabled(id, enabled);
+          const after = (await service.list()).map(agentPluginToolRow).find(row => row.id === id);
+          return after && enabled ? { ...after, changed: !before } : after;
         }
         case 'agent_plugins.uninstall': {
           const id = text(input.id, 'id', 64);

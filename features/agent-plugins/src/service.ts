@@ -42,13 +42,20 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
   providers: ProviderActivationPort;
   readFolderManifest?: (folder: string) => Promise<string | undefined>;
 }): AgentPluginsService {
+  // A link counts only when the regular plugin names this face back; otherwise any installed package
+  // could claim a regular plugin and take over its switch.
+  const rows = async () => Promise.all((await store.list()).map(async row => {
+    if (!row.providerPlugin || await providers.faceOf(row.providerPlugin) === row.pluginId) return row;
+    const { providerPlugin: _claimed, ...unlinked } = row;
+    return unlinked as AgentPluginRow;
+  }));
   async function find(pluginId: string): Promise<AgentPluginRow> {
-    const row = onePerPlugin(await store.list()).find(item => item.pluginId === pluginId);
+    const row = onePerPlugin(await rows()).find(item => item.pluginId === pluginId);
     if (!row) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', `No agent plugin named "${pluginId}" is installed.`);
     return row;
   }
   const service: AgentPluginsService = {
-    list: async () => onePerPlugin(await store.list()),
+    list: async () => onePerPlugin(await rows()),
     async installFolder(path) {
       const { readFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
@@ -79,11 +86,10 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
       await store.remove(pluginId);
     },
     async isLinked(pluginId) {
-      return Boolean(onePerPlugin(await store.list()).find(item => item.pluginId === pluginId)?.providerPlugin);
+      return Boolean(onePerPlugin(await rows()).find(item => item.pluginId === pluginId)?.providerPlugin);
     },
     async syncLinked() {
-      const rows = await store.list();
-      const links = new Map(rows.filter(row => row.providerPlugin).map(row => [row.pluginId, row.providerPlugin!] as const));
+      const links = new Map((await rows()).filter(row => row.providerPlugin).map(row => [row.pluginId, row.providerPlugin!] as const));
       return [...await syncProviderFaces({
         ports: {
           links: async () => links,

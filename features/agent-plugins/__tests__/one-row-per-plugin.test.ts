@@ -15,7 +15,7 @@ const rows = [
   row('software-engineering', '0.4.0', 'bundled', 'g'), row('react', '0.1.1', 'bundled', 'h'),
 ];
 const store = { list: async () => rows } as unknown as AgentPluginStore;
-const service = createAgentPluginsService({ store, providers: { isEnabled: async () => false, setEnabled: async () => {} } });
+const service = createAgentPluginsService({ store, providers: { isEnabled: async () => false, setEnabled: async () => {}, faceOf: async () => undefined } });
 
 it('lists each agent plugin once, the bundled and newest copy', async () => {
   const listed = await service.list();
@@ -25,7 +25,7 @@ it('lists each agent plugin once, the bundled and newest copy', async () => {
 });
 
 it('prefers the newest version when no copy is bundled', async () => {
-  const owned = createAgentPluginsService({ providers: { isEnabled: async () => false, setEnabled: async () => {} },
+  const owned = createAgentPluginsService({ providers: { isEnabled: async () => false, setEnabled: async () => {}, faceOf: async () => undefined },
     store: { list: async () => [row('x', '1.9.0', 'operator-installed', '1'), row('x', '1.10.0', 'operator-installed', '2')] } as unknown as AgentPluginStore });
   expect((await owned.list()).map(item => item.version)).toEqual(['1.10.0']);
 });

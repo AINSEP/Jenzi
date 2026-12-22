@@ -35,6 +35,8 @@ export interface AgentPluginStore {
 export interface ProviderActivationPort {
   isEnabled(providerPluginId: string): Promise<boolean>;
   setEnabled(providerPluginId: string, enabled: boolean): Promise<void>;
+  /** The agent plugin the regular plugin names as its face. A face's manifest alone links nothing. */
+  faceOf(providerPluginId: string): Promise<string | undefined>;
 }
 
 export interface AgentPluginsService {
