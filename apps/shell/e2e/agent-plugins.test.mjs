@@ -193,6 +193,9 @@ test('the Plugins and Agent plugins tabs stay in the address across a reload', {
     await selected('Add a plugin').waitFor();
     await tab.goto(new URL(path + '?tab=nonsense', tab.url()).href);
     await selected('Installed').waitFor();
+    await tab.goto(new URL(path + '?plugin=kept', tab.url()).href);
+    await tab.getByRole('tab', { name: 'Add a plugin', exact: true }).click();
+    await tab.waitForURL('**' + path + '?plugin=kept&tab=add');
   }
 });
 

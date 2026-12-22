@@ -14,8 +14,11 @@ const group = 'Add-ons';
 
 /** Keeps a page's tab in its address. A change that finishes after the owner left the page is dropped. */
 const tabWriter = (path: string) => (tab: string) => {
-  if (navigation.readRoute({ base: '' }).split('?')[0] !== path) return;
-  navigation.navigate({ base: '', routePath: path + '?tab=' + tab }, { replace: true });
+  const [current, search] = navigation.readRoute({ base: '' }).split('?');
+  if (current !== path) return;
+  const query = new URLSearchParams(search);
+  query.set('tab', tab);
+  navigation.navigate({ base: '', routePath: path + '?' + query }, { replace: true });
 };
 const writePluginsTab = tabWriter(pagePaths.plugins);
 const writeAgentPluginsTab = tabWriter(pagePaths['agent-plugins']);
