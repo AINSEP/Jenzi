@@ -20,11 +20,17 @@
 .appearance-carousel-controls[hidden] { display: none; }
 .appearance-carousel-controls .jini-btn[disabled] { opacity: 0.35; }
 .appearance-themes {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(13.5rem, calc((100% - 3 * var(--space-3)) / 4));
+  display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 3 * var(--space-3)) / 4);
   gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
   scroll-padding-inline: 2px; padding: 3px 2px var(--space-2); margin: -3px -2px 0; scrollbar-width: thin;
 }
-@container admin-content (max-width: 46rem) { .appearance-themes { grid-auto-columns: minmax(13rem, 78%); } }
+@container admin-content (max-width: 46rem) { .appearance-themes { grid-auto-columns: calc((100% - 2 * var(--space-3)) / 3); } }
+@container admin-content (max-width: 36rem) {
+  .appearance-themes { grid-auto-columns: calc((100% - var(--space-3)) / 2); }
+}
+@container admin-content (max-width: 24rem) {
+  .appearance-themes { grid-auto-columns: 100%; }
+}
 .appearance-theme { display: grid; gap: var(--space-1); align-content: start; scroll-snap-align: start; }
 .appearance-add-card {
   display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-height: 100%; padding: var(--space-4);
