@@ -6,16 +6,41 @@ import { test } from 'node:test';
 import { createChatHistory } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
 
-test('a key repeated by the assistant is not kept in the saved reply', async t => {
+async function chat(t) {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-reply-secrets-'));
-  const history = await createChatHistory(dir, async () => undefined, {
-    isAppId: value => /^[\w-]+$/.test(value), invalidInput: message => new Error(message),
-    object: value => value, string: value => String(value ?? ''),
-  });
-  t.after(() => { history.close(); rmSync(dir, { recursive: true, force: true }); });
+  const opened = [];
+  const open = async cleanReply => {
+    const history = await createChatHistory(dir, async () => undefined, {
+      isAppId: value => /^[\w-]+$/.test(value), invalidInput: message => new Error(message),
+      object: value => value, string: value => String(value ?? ''), cleanReply,
+    });
+    opened.push(history);
+    return history;
+  };
+  const history = await open();
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
   const scope = 'app-a';
   const { id: thread } = await history.dispatch('chat.create', { appId: scope });
   const { row } = history.runs.claim({ owner: 'jenzi-operator', scope, thread, replyId: 'test-reply' }, 'test');
+  const messages = from => from.dispatch('chat.messages', { appId: scope, id: thread });
+  return { history, row, messages, open };
+}
+
+test('a failed clean-up still ends the reply', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const reported = [];
+  const store = { ...history.runs, rewrite: () => { throw new Error('disk'); } };
+  const runs = createChatRuns(store, new AbortController().signal, error => reported.push(error));
+  await runs.launch(row, undefined, async () => ({ text: 'Done.' }), () => {});
+  const [reply] = await messages(history);
+  assert.equal(reply.runStatus, 'succeeded');
+  assert.equal(reported.length, 1);
+});
+
+test('a key repeated by the assistant is not kept in the saved reply', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
   // Joined here so that no scanner takes the made-up key for a real one.
   const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
   const after = ' Then open http://192.168.1.20:8081 and set password={password}.';
@@ -28,7 +53,7 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
     event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key}`, isError: false });
     return { text: '' };
   }, () => {});
-  const [reply] = await history.dispatch('chat.messages', { appId: scope, id: thread });
+  const [reply] = await messages(history);
   assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
   assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');

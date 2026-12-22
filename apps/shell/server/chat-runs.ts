@@ -84,7 +84,9 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A completed approval card is never delivered to a late follower.
       live.reviews.clear();
       // Before 'end', which builds the saved message from these events; covers failed and stopped replies.
-      store.rewrite(key, withoutReplySecrets);
+      // A failed clean-up must still end the run. Report a fixed message: parse errors can quote reply text.
+      try { store.rewrite(key, withoutReplySecrets); }
+      catch { report(new Error('Jenzi could not clean keys from a saved reply.')); }
       persist('end', { status, error }, status);
     }).catch(report).finally(() => {
       release();
