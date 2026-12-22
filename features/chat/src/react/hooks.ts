@@ -345,7 +345,7 @@ type DockChat = UseAssistantChats['conversations'][number];
 type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
 
 /** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
- * Returns true while the lookup is still pending. */
+ * A closed dock waits: looking reads a transcript. Returns true while the lookup is still pending. */
 function useNewestAppChat({ scope, wanted, port, chats }: {
   scope: string; wanted: boolean; port: ThreadPort; chats: UseAssistantChats;
 }) {
@@ -484,7 +484,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       try { await chats.create(); }
       finally { setCreating(false); }
     }, [chats.create]);
-    const looking = useNewestAppChat({ scope, wanted: appId !== undefined && rememberedId === null, port, chats });
+    const looking = useNewestAppChat({ scope, wanted: visible && appId !== undefined && rememberedId === null, port, chats });
     const restoring = looking || (rememberedId !== null && !restored && chats.activeId === null);
     const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
     const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
