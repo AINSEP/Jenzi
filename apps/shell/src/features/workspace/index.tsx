@@ -166,10 +166,11 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
         {publication}
       </header>
       <section className="workbench" aria-label="Workbench">
-        <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"
+        <TabBar tabs={workbenchTabs} activeId={model.landing ? '' : model.tab} ariaLabel="Workbench views"
           onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
         {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
-        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
+        {model.landing && <div className="workbench-body"><p role="status">Loading…</p></div>}
+        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
         <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}>
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
