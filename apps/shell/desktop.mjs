@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell as systemShell } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -89,6 +89,12 @@ async function confirmCdp(url, targetId) {
   throw new Error(`Could not start CDP at ${url}. The port may already be in use. Set JENZI_CDP_PORT to a free port or off.`);
 }
 
+/** Jini keeps outside pages out of this window and hands over their web links. The system browser opens them. */
+/** @param {{url: string}} link */
+function openInBrowser({ url }) {
+  void systemShell.openExternal(url).catch(error => console.error('Could not open the link in the browser.', error));
+}
+
 /** Use the same window factory and navigation boundary for the shell and its preview. */
 /** @param {{url: string, title: string, width?: number, height?: number, minWidth?: number, minHeight?: number, preload?: string}} options */
 function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, minHeight = 700, preload = preloadPath }) {
@@ -97,7 +103,7 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
       return new BrowserWindow({ ...options, icon: desktopIconPath, width, height, minWidth, minHeight, useContentSize: true, webPreferences });
     },
     installNavigationPolicy({ contents, appOrigin }) {
-      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal() {} });
+      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal: openInBrowser });
     },
   } });
 }
