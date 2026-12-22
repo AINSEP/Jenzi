@@ -74,12 +74,21 @@
 .new-app-actions {
   display: flex; justify-content: flex-end; gap: var(--space-3); padding: var(--space-5) var(--space-6);
   background: var(--surface); border-top: 1px solid var(--border);
-  /* Create and Cancel stay in view on a short window. */
-  position: sticky; bottom: 0; z-index: 1; border-radius: 0 0 var(--r-lg) var(--r-lg);
+  /* Create and Cancel stay in view on a short window. Sticky offsets start inside the page's end
+     padding, so take it back to sit on the bottom edge. */
+  position: sticky; bottom: calc(-1 * var(--admin-content-pad-end, 0px)); z-index: 1; border-radius: 0 0 var(--r-lg) var(--r-lg);
+}
+/* In a narrow page the form reaches under the chat button. */
+@container admin-content (max-width: 48rem) {
+  body:has(.chat-fab:not(.chat-fab-dock-open)) .new-app-actions { padding-inline-end: calc(var(--admin-chat-fab-size) + var(--space-6)); }
+}
+/* On a phone the open chat covers the lower 58dvh of the page. */
+@media (max-width: 640px) {
+  .jini-admin-layout:has(.admin-chat-dock:not(.is-page):not([hidden])) .new-app-actions { bottom: calc(58dvh - var(--admin-content-pad-end, 0px)); }
 }
 @container admin-content (max-width: 30.5rem) {
   .new-app-section { padding: var(--space-5) var(--space-4); }
-  .new-app-actions { flex-direction: column-reverse; padding: var(--space-4); }
+  .new-app-actions { padding: var(--space-4); }
 }
 .cms-foot .theme-button { color: var(--muted); }
 .cms-tooltip-portal {
