@@ -111,6 +111,13 @@ export type WorkspacePreviewPort = {
   /** Without the app's files, a path in either Both layout counts. */
   isLinkedSourcePath: (path: string, appFiles?: Files) => boolean;
 };
+function savedAssets(binaries: readonly { path: string; sha256: string; size: number }[]) {
+  return Object.fromEntries(binaries.map(({ path, sha256, size }) => {
+    if (!isBinaryAssetPath(path)) throw new Error('Workspace source is not valid UTF-8: ' + path);
+    return [path, { sha256, size }];
+  }));
+}
+
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Cancel one caller's wait without cancelling work another view still needs. */
@@ -278,10 +285,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
               || Object.values(files).reduce((total, text) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
             throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
           }
-          const assets = Object.fromEntries(binaries.map(({ path, sha256, size }) => {
-            if (!isBinaryAssetPath(path)) throw new Error('Workspace source is not valid UTF-8: ' + path);
-            return [path, { sha256, size }];
-          }));
+          const assets = savedAssets(binaries);
           appFaces(platform, files);
           return { files, assets, platform, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
@@ -465,9 +469,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return output;
   }
 
-  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens, addChecks }: {
+  async function update({ id, expectedRevision, patch = {}, assetPatch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens, addChecks }: {
     face?: 'web' | 'mobile' | 'undo'; screens?: Files; addChecks?: true;
-    id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
+    id: string; expectedRevision: RevisionToken; patch?: Files; assetPatch?: Record<string, Uint8Array>; deletePaths?: string[]; requestedPlatform?: AppPlatform;
     signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current save to finish before writing again.' });
@@ -477,13 +481,13 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (building) await waitForWork(building.catch(() => {}), signal);
       return withProject(id, async (project) => {
         signal.throwIfAborted();
-        // Jini captures and decodes the bounded tree under one lock. Check the selected generation
-        // after capture too, so an external rewrite cannot silently replace the caller's base.
-        const { id: snapshotId, parts: previous } = await project.target.snapshot();
-        const currentRevision = await project.getRevision();
-        if (snapshotId !== currentRevision.revisionId || expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
+        const currentRevision = await project.capture();
+        if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
           throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
         }
+        const { parts, binaries } = await project.readRevision({ revisionId: currentRevision.revisionId });
+        const previous = Object.fromEntries(Object.entries(parts).filter(([path]) => !isBinaryAssetPath(path)));
+        const previousAssets = savedAssets(binaries);
         if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'Open an existing source file to save it.' });
         }
@@ -509,10 +513,11 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
         }
         if (Object.keys(patch).some(path => face || restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
-          || deletePaths.some(path => face ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))) {
+          || Object.keys(assetPatch).some(path => !isBinaryAssetPath(path))
+          || deletePaths.some(path => !Object.hasOwn(previousAssets, path) && (face ? !sourcePolicy({ relativePath: path, platform }) : !editable(path)))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
         }
-        if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
+        if (deletePaths.some(path => !Object.hasOwn(previous, path) && !Object.hasOwn(previousAssets, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
         // Only the reviewed owner action can synthesize non-editable tooling changes.
@@ -543,11 +548,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const next = appFaces(platform, files);
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
           .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
-        const removals = deletePaths.map(path => ({ path, before: previous[path], after: null }));
+        const removals = deletePaths.filter(path => Object.hasOwn(previous, path)).map(path => ({ path, before: previous[path], after: null }));
         const operations: FileChange[] = [
           ...changes.map(({ path, before, after }): FileChange => before === null
             ? { op: 'create', relativePath: path, content: after }
             : { op: 'replace', id: path, content: after }),
+          ...Object.entries(assetPatch).map(([path, bytes]): FileChange => ({
+            kind: Object.hasOwn(previousAssets, path) || Object.hasOwn(parts, path) ? 'replace' : 'create', path, bytes,
+          })),
           ...deletePaths.map((path): FileChange => ({ op: 'delete', id: path })),
         ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
@@ -571,7 +579,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
-          const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
+          const assets = Object.keys(assetPatch).length || deletePaths.some(path => Object.hasOwn(previousAssets, path))
+            ? savedAssets((await project.readRevision({ revisionId: result.revision.revisionId })).binaries) : previousAssets;
+          const source = { files, assets, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);

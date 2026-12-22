@@ -70,6 +70,22 @@ test('saved source lists binary assets separately from text and excludes protect
   });
 });
 
+test('the project saves, replaces and deletes binary assets as revision changes', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  await writeFile(join(files, 'core/logic.ts'), 'export {};');
+  const id = 'fixture';
+  const path = 'assets/photo.jpg';
+  const initial = await projects.readSource(id);
+  const update = (snapshot, edit) => projects.update({ id, signal, expectedRevision: snapshot.revision, ...edit });
+  const added = await update(initial, { assetPatch: { [path]: Buffer.from([255, 216, 255, 217]) } });
+  assert.equal(added.assets[path].size, 4);
+  await assert.rejects(update(added, { assetPatch: { 'assets/../outside.jpg': Buffer.from([255]) } }), /outside the editable/);
+  const replaced = await update(added, { assetPatch: { [path]: Buffer.from([255, 216, 128, 255, 217]) } });
+  assert.equal(replaced.assets[path].size, 5);
+  const removed = await update(replaced, { deletePaths: [path] });
+  assert.deepEqual(removed.assets, {});
+});
+
 test('only the generated root lock has a larger workspace read budget', async t => {
   const { files, projects, read } = await budgetFixture(t);
   const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');

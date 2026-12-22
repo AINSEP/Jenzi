@@ -4,7 +4,7 @@ import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
+import { appTestWarning, isBinaryAssetPath, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -106,6 +106,27 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
     }
     return [path, content];
   }));
+}
+
+function assetFiles(value: unknown): Record<string, Uint8Array> {
+  if (value === undefined) return {};
+  return Object.fromEntries(Object.entries(object(value)).map(([path, encoded]) => {
+    if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
+    if (typeof encoded !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+      throw new BadRequest('Send asset bytes as standard base64.');
+    }
+    return [path, Buffer.from(encoded, 'base64')];
+  }));
+}
+
+function retryAssetReads(scope: AgentToolScope, workspace: WorkspaceScope, paths: string[]) {
+  if (!scope.retryReads) return;
+  for (const path of paths) {
+    const asset = workspace.snapshot.assets?.[path];
+    if (asset && scope.retryReads.get(path) !== asset.sha256) {
+      throw new BadRequest(`Read ${path} with workspace.read before replacing or deleting it.`);
+    }
+  }
 }
 
 function revision(value: unknown) {
@@ -252,9 +273,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
-      : sourceFiles(fileEntries(input.files));
+      : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
+    const assetPatch = editorSave ? {} : assetFiles(input.assets);
+    if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
     const workspace = await projects.update({
-      id, expectedRevision: revision(input.revision), patch,
+      id, expectedRevision: revision(input.revision), patch, assetPatch,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);
@@ -703,12 +726,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.readSource(workspace.id, signal);
       if (typeof args.path === 'string') {
         const path = args.path;
+        const asset = output.assets?.[path];
+        if (asset) {
+          scope.retryReads?.set(path, asset.sha256);
+          return { path, ...asset };
+        }
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         scope.retryReads?.set(path, output.files[path]);
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
-      return { platform: output.platform, files: Object.keys(output.files),
+      return { platform: output.platform, files: Object.keys(output.files), assets: output.assets,
         ...(args.includeRevision === true && { id: workspace.id, revision: output.revision }) };
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
@@ -798,17 +826,20 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
       checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);
+      retryAssetReads(scope, workspace, deletePaths);
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }) };
+      return { revision: output.revision, deleted: deletePaths, ...(danger && { danger }) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {
-        checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.files !== undefined) checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.assets !== undefined) retryAssetReads(scope, workspace, Object.keys(object(input.assets)));
       }
       const repair = scope.previewRepair;
       if (repair) {
+        if (input.assets !== undefined) throw new BadRequest('Repair the failing face using source files.');
         if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
         if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
         repair.writeAttempted = true;
@@ -824,7 +855,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         : await save(scopedInput, signal, false, workspace.turnId);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
-      if (output.changes.length) workspace.updated = output;
+      if (output.changes.length || input.assets !== undefined) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
         ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),

@@ -372,7 +372,7 @@ const capabilities = {
       'Use when: inspecting the active app\'s file tree, refreshing its snapshot revision (with includeRevision: true for apps.move_feature), or reading a specific file before editing or deleting it.\n' +
       'Don\'t use when: searching or reading files across other apps from main chat — use apps.inspect instead; listing npm packages — use workspace.list_packages instead; reading Design board screens — use design.screen.read instead.\n' +
       'Arguments: path (optional relative project path — omit to list files, pass to read that file\'s content); includeRevision (optional boolean — when listing files, includes app id and { generation, revisionId } needed by apps.move_feature).\n' +
-      'Returns: { platform, files: string[], id?, revision? } when path is omitted, or { path, content } when path is provided.\n' +
+      'Returns: { platform, files: string[], assets, id?, revision? } when path is omitted. A path returns text content or saved asset metadata.\n' +
       'Side effects: Refreshes the turn\'s workspace snapshot when listing and records read file contents for retry safety; does not modify files on disk.\n' +
       'Fails when: no app is open, or path does not exist in the current project (ToolInputError).\n' +
       'Keywords: read file, list project files, read the project source code. Example requests: "Show me all files in this app"; "Read web/src/App.jsx so we can inspect it".',
@@ -380,15 +380,15 @@ const capabilities = {
   },
   'workspace.write_files': {
     description:
-      'Save one or more complete source files in the open app as a single build-gated revision.\n' +
+      'Save complete source files or binary assets in the open app as a single build-gated revision.\n' +
       'Use when: writing or replacing source files, tests (under __tests__/unit, __tests__/integration, or __tests__/e2e), or server modules (under server/, e.g. server/worker.ts) in the open app.\n' +
       'Don\'t use when: deleting files — use workspace.delete_files instead; installing npm packages — use workspace.add_package instead; adding a second face — use apps.add_face instead; editing Design board mockups — use design.screen.update instead.\n' +
-      'Arguments: files (required: array of 1–25 { path, content } entries, or legacy path-to-content object, up to ~48 KB total per call; replaces whole files — split large apps into batches starting with core/ and smallest screens, one component per file). Layout rules: new React/Both apps put shared platform-free logic in core/ (never importing react-dom/react-native/expo; pass services via core/ports.ts), web UI in web/src/App.jsx (import React for JSX; optional web/index.html & web/src/main.jsx), mobile UI in mobile/src/App.tsx + core/hooks.ts re-exporting the feature hooks; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
+      'Arguments: assets (optional path-to-base64 object for binary files under assets/); files (optional array of 1–25 { path, content } entries, or legacy path-to-content object, up to ~48 KB total per call; replaces whole files — split large apps into batches starting with core/ and smallest screens, one component per file). Layout rules: new React/Both apps put shared platform-free logic in core/ (never importing react-dom/react-native/expo; pass services via core/ports.ts), web UI in web/src/App.jsx (import React for JSX; optional web/index.html & web/src/main.jsx), mobile UI in mobile/src/App.tsx + core/hooks.ts re-exporting the feature hooks; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
       'Returns: { platform, files: string[], revision, built?, checked?, changed: string[], guidance? }.\n' +
       'Side effects: Compiles and validates the batch, saves files as one revision (sharing a revision with native edits — list with workspace.read first if you edited natively), and updates workspace snapshot.\n' +
       'Fails when: batch is empty/over 25 files/over ~48 KB (ToolInputNormalizationError), paths are invalid/duplicate/unsupported (such as core/ in a legacy src/ app), file wasn\'t re-read on retry, build fails, or during preview repair a second write is attempted or the wrong face is edited (ToolInputError).\n' +
       'Keywords: edit code, save files, update app source. Example requests: "Update the home screen to add a dark mode toggle"; "Write the new core calculation module and wire it into the app".',
-    risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'], inputExample: writeFilesExample,
+    risk: 'write', properties: { files: filesInput, platform: platformInput, assets: { type: 'object' } }, inputExample: writeFilesExample,
   },
   'workspace.local_server': localServerCapability,
   'workspace.terminal': {
@@ -429,7 +429,7 @@ const capabilities = {
   },
   'workspace.delete_files': {
     description:
-      'Delete one or more editable source files from the current app in a single build-gated revision after one owner confirmation.\n' +
+      'Delete one or more editable files or binary assets from the current app in a single build-gated revision after one owner confirmation.\n' +
       'Use when: removing unused files or cleaning up turn-created files after undo — gather every path to delete this turn into one call.\n' +
       'Don\'t use when: replacing file contents — use workspace.write_files instead; removing an npm dependency — use workspace.remove_package instead; trashing the whole app — use apps.trash instead.\n' +
       'Arguments: paths (required array of 1–48 distinct existing editable source paths inside the current app).\n' +
