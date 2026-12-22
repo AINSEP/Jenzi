@@ -1,8 +1,9 @@
 // jini-first: glue — which plain-http addresses count as this computer's local network; Jini's port asks the host.
 import { classifyAddressLiteral } from '@jini-ai/core/net';
 
-// Jini's `private` includes carrier-grade 100.64.0.0/10 (Tailscale). Multicast, reserved and tunnel ranges are not local.
-const localClasses = new Set(['loopback', 'private', 'link-local']);
+// Jini's `private` includes carrier-grade 100.64.0.0/10 (Tailscale). Link-local is left out because
+// cloud metadata services answer there; multicast, reserved and tunnel ranges are not local.
+const localClasses = new Set(['loopback', 'private']);
 
 /** An http URL whose host is a local-network IP address. Names are not accepted: nothing here resolves them, and
  * Jini's classifier answers null for them. */
