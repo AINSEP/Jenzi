@@ -166,7 +166,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location, maxTreeBytes);
+  const turns = createTurnChanges(location, maxTreeBytes, reporter);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,

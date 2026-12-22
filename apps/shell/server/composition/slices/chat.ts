@@ -105,7 +105,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }));
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }), reporter);
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);

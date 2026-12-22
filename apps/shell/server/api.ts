@@ -172,9 +172,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   });
   const chatEdits = await chatEditPolicy(dataDir);
   const speechPort = localSpeechPort(dataDir, suppliedSpeech);
-  const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
+  const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture, reporter);
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
     if (error instanceof ToolInputError && error.message.startsWith(staleCode + ':')) {
       return { status: 409, body: { error: error.message, code: staleCode } };
@@ -227,11 +227,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
     isPluginEnabled: id => checkPlugin(id) });
-  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster);
+  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter);
   checkPlugin = agentPlugins.isEnabled;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
-  const execution = await openExecutionSettings(dataDir, operator);
+  const execution = await openExecutionSettings(dataDir, operator, reporter);
   const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   // The owner is host identity, never a caller-selected field on a delegated read.
   const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
@@ -1378,6 +1378,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             const result = await runtime.control(input.action, input.target, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch {
+            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.'), step: 'Control phone preview', operation: 'jenzi.preview' });
             if (!response.destroyed) json(response, 400, { error: 'Could not reach that phone. Check the connection in Expo Go.' });
           }
           return;

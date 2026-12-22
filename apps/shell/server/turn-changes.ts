@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
@@ -90,7 +91,8 @@ function declaredEdit(edit: Extract<Pending, { kind: 'edit' }>, before: string |
   return text;
 }
 
-export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
+export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
   async function list(id: string): Promise<WorkspaceTurn[]> {
@@ -129,6 +131,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
           files[key] = content;
         }
       } catch {
+        reporter?.record({ error: new Error('The source files could not be read after an edit.'), step: 'Capture edits from disk', operation: 'jenzi.workspace' });
         return [{ kind: 'untracked' }];
       }
       return changedFiles(turn.observed, files).map(({ path, after }) => ({ kind: 'unverified', path, after }));
