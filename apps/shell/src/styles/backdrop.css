@@ -8,6 +8,8 @@
   --float-bg: color-mix(in srgb, var(--float) var(--float-opacity), transparent);
   --jini-theme-app-bg: var(--canvas-image) center / cover no-repeat fixed var(--bg);
   --jini-theme-shell-bg: var(--sheet);
+  /* The dock is already a sheet; a second tint from the pane inside it would make chat paler than the page. */
+  --jini-theme-chat-panel: transparent;
 }
 @media (max-width: 900px) {
   :root:root[data-backdrop] { --shell-gap: 6px; --shell-radius: 18px; }
@@ -69,6 +71,9 @@
   .jenzi-app-nav-panel > .cms-foot) {
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
 }
+/* These two only had a fill to hide what scrolls under them. The blur does that now, and a see-through
+   fill would add up with the one behind it and show as a box. */
+[data-backdrop] :is(.file-tree h2, .jenzi-app-nav-panel > .cms-foot) { background: none; }
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
   [data-backdrop] .cms-nav {

@@ -8,6 +8,6 @@
   "backdrop": { "light": "./backdrop-light.webp", "dark": "./backdrop-dark.webp" },
   "preview": {
     "light": { "bg": "#a9bd86", "surface": "#eef2e6", "text": "#171c10", "accent": "#943508", "border": "#ffffff" },
-    "dark": { "bg": "#4a3a17", "surface": "#2a2417", "text": "#f8f4ec", "accent": "#ffb55c", "border": "#5b4f36" }
+    "dark": { "bg": "#4a3a17", "surface": "#2a2417", "text": "#f8f4ec", "accent": "#ffbe6e", "border": "#5b4f36" }
   }
 }
