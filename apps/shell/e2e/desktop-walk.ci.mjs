@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -41,6 +41,9 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await mkdir(join(scratch, 'profile'));
   const electron = createRequire(import.meta.url)('electron');
   isolated = await sandboxShell(scratch);
+  // Electron hands outside links to xdg-open on Linux. This stand-in records them and opens nothing.
+  const openedLinks = join(scratch, 'opened-links.txt');
+  await writeFile(join(scratch, 'discovery-bin', 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${openedLinks}'\n`, { mode: 0o700 });
   // Only the display, fixture home and fake discovery CLIs reach the child.
   const keys = ['DISPLAY', 'XAUTHORITY', 'HOME', 'PATH', 'TMPDIR', 'SHELL', 'AGENT_RUNTIME_HOME',
     'AGENT_RUNTIME_RESOURCE_ROOT', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'];
@@ -118,6 +121,11 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   assert.deepEqual((await listing.json()).items, []);
   await empty.waitFor();
   await visit('/secrets');
+  const token = main.locator('.jenzi-secret-tokens section').filter({ has: page.getByRole('heading', { name: 'GitHub token', exact: true }) });
+  await token.locator('summary').click();
+  await token.locator('a[target="_blank"]').click();
+  await waitForLink(openedLinks, 'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(new URL(page.url()).pathname, '/secrets', 'An outside link must leave the Jenzi window where it was');
   const scope = main.getByRole('combobox', { name: 'Scope', exact: true });
   await scope.selectOption(id);
   assert.equal(await scope.inputValue(), id);
@@ -128,6 +136,15 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   assert.deepEqual(errors, []);
   await browserCaptures(t, page, shots, { id, boardId }, phone);
 });
+
+async function waitForLink(file, url) {
+  let opened = '';
+  for (let i = 0; i < 50 && !opened; i++) {
+    opened = await readFile(file, 'utf8').catch(() => '');
+    if (!opened) await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.equal(opened, url + '\n', 'The desktop window must open an outside link in the system browser');
+}
 
 async function verifyCodeLayout({ page, workbench, call, shots }) {
   await workbench.getByRole('tab', { name: 'Code', exact: true }).click();

@@ -26,7 +26,7 @@ mock.module('@jini-ai/registry/tool-catalog-builder', { namedExports: {
 } });
 
 test('a 300-tool MCP catalog reaches the assistant whole, and the allow-list filters it after discovery',
-  { timeout: 120_000, todo: 'Jini 0.7.16 caps MCP discovery; flip when the uncapped Jini release is installed' }, async t => {
+  { timeout: 120_000 }, async t => {
     const { actionFixture } = await import('./action-fixture.mjs');
     const { browserGate } = await import('../server/ainsep-tools.ts');
     const f = await actionFixture(t, { sandbox: true });

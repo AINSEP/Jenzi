@@ -30,6 +30,7 @@ import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai
 import { createTurnTrace } from './turn-trace.ts';
 import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
+import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
@@ -447,9 +448,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         onToolActivity();
       }
       if (payload.type === 'text_delta' && payload.delta) recordText({ chunk: payload.delta, ts });
-      else if (['tool_use', 'tool_result', 'thinking_delta', 'usage'].includes(payload.type)) {
-        const translated = translateRunAgentPayload({ payload });
-        if (translated) onEvent(translated);
+      else {
+        const shown = chatEvent(payload);
+        if (shown) onEvent(shown);
       }
     }
     function record(event: NativeRunEvent) {
