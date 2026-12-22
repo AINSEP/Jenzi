@@ -146,11 +146,14 @@ Hosted CI ran the same 218 planned files without the coverage hooks. It reported
 ### One-file reruns
 
 The reruns use the CI file commands and ports, one file at a time, with fresh loopback networks and coverage hooks disabled. The workspace had no listener on either reported port when this review began. Results are file outcomes.
-- **Passes alone** `add-face.test.mjs` (5 passed) · `app-code-checks.test.mjs` (6 passed) · `ainsep-tool-catalog.test.mjs` (1 passed) · `preview-restart.test.mjs` (11 passed, 1 skipped)
+8 of 32 requested file reruns have returned a file verdict.
+- **Passes alone** `add-face.test.mjs` (5 passed) · `app-code-checks.test.mjs` (6 passed) · `ainsep-tool-catalog.test.mjs` (1 passed) · `preview-restart.test.mjs` (11 passed, 1 skipped) · `agent-attachments.test.mjs` (1 passed) · `agent-launch-safety.test.mjs` (8 passed) · `agent-plugins.test.mjs` (22 passed)
 - **Fails alone** `dock-parity.test.mjs` — interrupted before the file summary (16 passes and 3 failures observed) — locator.waitFor: Timeout 3500ms exceeded.
-- **Pending** agent-attachments.test.mjs · agent-launch-safety.test.mjs · agent-plugins.test.mjs · ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
+- **Pending** ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
 
 The port-in-use messages on 5410 and 5690 did not recur in the four isolated reruns. The preview-restart skip requires a checkout inside verification scratch.
+
+The reviewed dock-parity entry listed 14 diagnostics. The isolated run recorded 3500 ms locator timeouts in legacy migration, multi-agent preference persistence, and native resume before the runner interrupted the file.
 
 ### Original and recovery diagnostics by file
 
