@@ -9,7 +9,7 @@ import { integrationsWorkspaceId, McpEndpointUnavailable, openIntegrationsStore 
 it('saves plain http only for a local network address with no credential in it', async () => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-lan-mcp-'));
   const store = openIntegrationsStore(data);
-  const save = (url: string) => store.save({ workspaceId: integrationsWorkspaceId, serverId: 'nas', transport: 'streamable_http',
+  const save = (url: string) => store.save({ workspaceId: integrationsWorkspaceId, principalId: 'owner', serverId: 'nas', transport: 'streamable_http',
     url, enabled: true, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '' });
   try {
     await expect(save('http://192.168.255.254:9/mcp')).rejects.toBeInstanceOf(McpEndpointUnavailable);
