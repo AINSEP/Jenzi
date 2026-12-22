@@ -55,7 +55,7 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
     await page.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: text, exact: true }).waitFor();
   };
 
-  // Web: the first save fills in web/index.html and web/src/main.jsx, and shared code in core/ previews too.
+  // Web: the first save fills in web/index.html and web/src/main.tsx, and shared code in core/ previews too.
   const web = (await call('apps.create', { name: 'Layout Web', platform: 'react' })).id;
   let source = await call('workspace.read_source', { id: web });
   await refused('workspace.write_files', { id: web, revision: source.revision, files: { 'src/App.jsx': heading('Old place') } },
@@ -66,8 +66,8 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
   } });
   assert.deepEqual(Object.keys(source.files).sort(),
     ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
-      'core/greeting.ts', 'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
-  assert.match(source.files['web/index.html'], /src="\/src\/main\.jsx"/);
+      'core/greeting.ts', 'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.tsx']);
+  assert.match(source.files['web/index.html'], /src="\/src\/main\.tsx"/);
   await preview(web, 'Hello from core');
   // core/ is shared with a phone face, so it may not import a browser or phone runtime (agent saves are build-gated).
   await refused('workspace.write_files', { id: web, revision: source.revision, files: {

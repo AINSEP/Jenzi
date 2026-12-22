@@ -247,7 +247,7 @@ test('an Expo web face reconciles a lost create and an unavailable journal witho
   const saved = await fx.call('workspace.read_source', { id });
   assert.equal(saved.platform, 'expo');
   assert.match(saved.files['mobile/src/App.tsx'], /Mobile-only marker/);
-  assert.ok(saved.files['web/src/main.jsx']);
+  assert.ok(saved.files['web/src/main.tsx']);
   await save();
   const first = await plan();
   const duplicate = await plan();

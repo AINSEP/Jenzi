@@ -494,7 +494,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       throw new ToolInputError({ message: 'App saved (' + app.id + '). Use apps.open and continue in its app chat. Do not create it again.' });
     }
     const starter = {
-      react: 'Empty React app. Write web/src/App.jsx or web/src/main.jsx and put shared logic in core/.',
+      react: 'Empty React app. Write web/src/App.tsx and put shared logic in core/.',
       expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] with useState(false) and put this inside Host: ' + phoneSwitch,
       linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',

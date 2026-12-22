@@ -7,12 +7,12 @@ import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles } from './starter.ts';
+import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles, webStarter } from './starter.ts';
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
@@ -327,7 +327,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         delete archive[facesManifestPath];
         return { files: archive, revision: revision.revisionId };
       }
-      if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
+      if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[reactSources(Object.keys(files)).entry])) {
         throw new ToolInputError({ message: 'Save a React web app before shipping.' });
       }
       if (publish === 'github-source' || publish === 'source-zip' && faces.mobile) {
@@ -347,7 +347,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         }
         return { files: backup, revision: revision.revisionId };
       }
-      const base = layout === 'faces' ? appFacesFiles : appFiles;
+      const base = layout === 'faces' ? webStarter(files) : appFiles;
       const scaffold = files[checkEntry] ? withCodeChecks(base) : { ...base };
       delete scaffold[facesManifestPath];
       const manifest = JSON.parse(scaffold['package.json']!);
@@ -511,7 +511,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         if (addChecks) patch = codeCheckPatch(previous);
         // Native editors can skip scaffold files. Only fill gaps during ordinary saves.
         const scaffold = addChecks || face || restoring || platform === 'linked' ? {}
-          : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous)
+          : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous, patch)
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
         // Keep empty planning workspaces empty until the first actual starter save.
         const firstSave = !hasFiles && !face && !restoring;

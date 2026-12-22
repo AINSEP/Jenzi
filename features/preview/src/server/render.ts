@@ -58,7 +58,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
   }) : undefined;
   const bundle = await build({
     absWorkingDir: root,
-    entryPoints: [entry.platform === 'vue' ? vueEntry(files['index.html']) : entry.layout === 'faces' ? 'web/src/main.jsx' : 'src/main.jsx'],
+    entryPoints: [entry.platform === 'vue' ? vueEntry(files['index.html']) : entry.layout !== 'faces' ? 'src/main.jsx' : Object.hasOwn(files, 'web/src/main.jsx') ? 'web/src/main.jsx' : 'web/src/main.tsx'],
     outdir: 'preview',
     bundle: true,
     jsx: entry.platform === 'react' ? 'automatic' : undefined,
