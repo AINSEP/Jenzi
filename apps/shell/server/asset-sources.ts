@@ -11,8 +11,26 @@ type Context = { files?: ChatFile[]; signal: AbortSignal; ports?: ReturnType<typ
 
 // The same ceiling as an asset sent through the tool route.
 const maxDownloadBytes = 48 * 1024 * 1024;
+// Jini's sniffer recognises the first group. It has no signature for the second.
+const sniffableImage = /\.(?:a?png|jpe?g|gif|webp|avif|svg)$/i;
+const otherImage = /\.(?:bmp|ico|tiff?|heic|heif)$/i;
 
-async function download(url: string, { signal, ports = createNodeGuardedHttpPorts({}) }: Context) {
+/** HTML, JSON and error messages are all UTF-8 without NUL bytes; binary image formats are not. */
+function isText(bytes: Buffer) {
+  try { return !new TextDecoder('utf-8', { fatal: true }).decode(bytes).includes('\0'); }
+  catch { return false; }
+}
+
+/** Whether a reply saved under an image name is something other than an image. */
+function notAnImage(path: string, type: string, bytes: Buffer) {
+  if (type.startsWith('image/')) return false;
+  if (otherImage.test(path)) return isText(bytes);
+  if (!sniffableImage.test(path)) return false;
+  // An SVG may open with a comment or doctype, which the sniffer does not look past.
+  return !(/\.svg$/i.test(path) && /^\s*<[!?][\s\S]*<svg[\s>]/.test(bytes.toString('utf8')));
+}
+
+async function download(path: string, url: string, { signal, ports = createNodeGuardedHttpPorts({}) }: Context) {
   const client = createHttpClient({ ...ports, userAgent: 'Jenzi',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 5,
       connectTimeoutMs: 10_000, maxResponseBytes: maxDownloadBytes, maxDecompressedBytes: maxDownloadBytes } });
@@ -26,6 +44,9 @@ async function download(url: string, { signal, ports = createNodeGuardedHttpPort
     && /^text\/html\b/i.test(response.headers.get('content-type') ?? '')) {
     throw new Error('That address returned a web page, not a file. Use a direct link to the file.');
   }
+  if (notAnImage(path, type, bytes)) {
+    throw new Error('That address did not return an image. Use a direct link to the image file.');
+  }
   return bytes;
 }
 
@@ -37,7 +58,7 @@ async function attached(name: string, { files = [], signal }: Context) {
     : 'No file is attached to this turn. An attachment lasts only for the turn it was sent in; ask the user to attach it again.');
 }
 
-function resolve(source: unknown, context: Context) {
+function resolve(path: string, source: unknown, context: Context) {
   if (typeof source === 'string') {
     if (source.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(source)) throw new Error('Send asset bytes as standard base64.');
     return Buffer.from(source, 'base64');
@@ -45,7 +66,7 @@ function resolve(source: unknown, context: Context) {
   const [entry, ...extra] = typeof source === 'object' && source !== null ? Object.entries(source) : [];
   if (entry && !extra.length && typeof entry[1] === 'string') {
     if (entry[0] === 'attachment') return attached(entry[1], context);
-    if (entry[0] === 'url') return download(entry[1], context);
+    if (entry[0] === 'url') return download(path, entry[1], context);
   }
   throw new Error('Send base64 text, {"attachment": "name"} or {"url": "https://..."}.');
 }
@@ -57,7 +78,7 @@ export async function assetFiles(value: unknown, context: Context): Promise<Reco
   const files: Record<string, Uint8Array> = {};
   for (const [path, source] of Object.entries(value)) {
     if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
-    try { files[path] = await resolve(source, context); }
+    try { files[path] = await resolve(path, source, context); }
     catch (error) {
       context.signal.throwIfAborted();
       throw new BadRequest(`${path}: ${(error as Error).message}`);

@@ -44,6 +44,42 @@ test('a web page is not saved as an image', async () => {
     .rejects.toThrow('assets/photo.jpg: That address returned a web page');
 });
 
+test('a reply that is not an image is refused under an image name', async () => {
+  const body = Buffer.from('{"error":"quota exceeded"}');
+  const net = ports({ 'https://images.example/api': { headers: { 'content-type': 'application/json' }, body } });
+  for (const path of ['assets/photo.jpg', 'assets/icon.ico', 'assets/logo.svg']) {
+    await expect(assetFiles({ [path]: { url: 'https://images.example/api' } }, { signal, ports: net.value }))
+      .rejects.toThrow(`${path}: That address did not return an image`);
+  }
+  const saved = await assetFiles({ 'assets/data.json': { url: 'https://images.example/api' } }, { signal, ports: net.value });
+  expect(Buffer.from(saved['assets/data.json']!)).toEqual(body);
+});
+
+test('a real AVIF or SVG saves, including an SVG that opens with a comment', async () => {
+  const images = {
+    'assets/photo.avif': Buffer.from('\0\0\0\x1cftypavif\0\0\0\0avifmif1miaf', 'latin1'),
+    'assets/logo.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    'assets/drawn.svg': Buffer.from('<!-- exported -->\n<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  };
+  for (const [path, body] of Object.entries(images)) {
+    const net = ports({ 'https://images.example/file': { body } });
+    const saved = await assetFiles({ [path]: { url: 'https://images.example/file' } }, { signal, ports: net.value });
+    expect(Buffer.from(saved[path]!)).toEqual(body);
+  }
+});
+
+test('a numbered name picks the right one of two same-named attachments', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-asset-source-'));
+  try {
+    const files = [1, 2].map(number => ({ name: `holiday.jpg (${number})`, path: join(dir, `upload-${number}`) }));
+    for (const [index, { path }] of files.entries()) await writeFile(path, Buffer.from([0xff, 0xd8, 0xff, index]));
+    for (const [index, { name }] of files.entries()) {
+      const saved = await assetFiles({ 'assets/photo.jpg': { attachment: name } }, { signal, files });
+      expect(Buffer.from(saved['assets/photo.jpg']!)).toEqual(Buffer.from([0xff, 0xd8, 0xff, index]));
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('an attachment gives its exact bytes and an unknown name lists what is attached', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'jenzi-asset-source-'));
   try {
