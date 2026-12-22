@@ -1,5 +1,6 @@
 /** @file ALL React state for the Plugins page. Components stay thin; the client port is injected. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { resolveActiveTabId } from '@jini-ai/core/text';
 import { preparePluginUpload } from '../upload.ts';
 import type { PluginPackage } from '../types.ts';
 import { useAdminSurfaceFrame } from '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks';
@@ -77,13 +78,17 @@ export interface PluginsPanelOptions {
   client: PluginsClient;
   surfaces: SurfacesPort;
   focusedId?: string;
+  /** The tab named in the page address; the host writes a chosen tab back there. */
+  requestedTab: string | null;
+  onTabChange: (tab: string) => void;
   onRefresh?: (listener: () => void) => () => void;
 }
 
-export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: PluginsPanelOptions) {
+export function usePluginsPanel({ client, surfaces, focusedId, requestedTab, onTabChange, onRefresh }: PluginsPanelOptions) {
   const controller = useMemo(() => createPluginsController({ client }), [client]);
   const state = usePlugins(controller);
-  const [tab, setTab] = useState('installed');
+  const tab = resolveActiveTabId({ tabId: requestedTab, validIds: pluginTabs.map(item => item.id), defaultId: 'installed' });
+  const setTab = (next: string) => { if (next !== tab) onTabChange(next); };
   const [expanded, setExpanded] = useState<string>();
   const [folder, setFolder] = useState('');
   const picker = useRef<HTMLInputElement>(null);
@@ -97,7 +102,6 @@ export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: Plug
     void controller.refresh();
     return onRefresh?.(() => void controller.refresh());
   }, [controller, onRefresh]);
-  useEffect(() => { if (focusedId) setTab('installed'); }, [focusedId]);
 
   const inspected = state.plugins.find(row => row.id === inspectedId);
   const enabledId = inspected?.enabled && tab !== 'add' ? inspected.id : undefined;

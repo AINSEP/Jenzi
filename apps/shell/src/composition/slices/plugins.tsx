@@ -28,7 +28,7 @@ const surfaces: PluginsPanelOptions['surfaces'] = {
     surfaceRequest(surfacePath(pluginId) + '/' + encodeURIComponent(surfaceId) + '/action', { action, payload }),
 };
 
-export function PluginsPanel(props: Pick<PluginsPanelOptions, 'focusedId' | 'onRefresh'>) {
+export function PluginsPanel(props: Pick<PluginsPanelOptions, 'focusedId' | 'onRefresh' | 'requestedTab' | 'onTabChange'>) {
   const t = useT();
   return <section className="jini-page jenzi-plugins-page">
     <PageHeader kicker={t('Add-ons')} title={t('Plugins')} description={t('Install and switch on local plugins with sandboxed views.')} />

@@ -188,7 +188,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
-    ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
+    ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, requestedTab: query.get('tab'), onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },

@@ -181,6 +181,21 @@ test('installed Agent plugin rows align the eye, hide unavailable uninstall and 
   });
 });
 
+test('the Plugins and Agent plugins tabs stay in the address across a reload', { timeout: 110_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  const tab = await browserTab(app, '/plugins', navigation);
+  const selected = name => tab.getByRole('tab', { name, exact: true, selected: true });
+  for (const path of ['/plugins', '/agent-plugins']) {
+    await tab.goto(new URL(path, tab.url()).href);
+    await tab.getByRole('tab', { name: 'Add a plugin', exact: true }).click();
+    await tab.waitForURL('**' + path + '?tab=add');
+    await tab.reload();
+    await selected('Add a plugin').waitFor();
+    await tab.goto(new URL(path + '?tab=nonsense', tab.url()).href);
+    await selected('Installed').waitFor();
+  }
+});
+
 test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the validated copy enabled', { timeout: 110_000 }, async t => {
   const app = await openPluginsApp(t, { outsideRepoAgent: false });
   const tab = await browserTab(app, '/plugins', navigation);

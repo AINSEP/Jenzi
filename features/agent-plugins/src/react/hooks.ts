@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createAgentPluginsController as createOperatorAgentPluginsController } from '@jini-ai/admin/agent-plugins';
+import { resolveActiveTabId } from '@jini-ai/core/text';
 import type { AgentPluginRow, AgentPluginsClient } from '../types.ts';
 
 export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string }
@@ -67,9 +68,18 @@ export const agentPluginTabs = [
   { id: 'add', label: 'Add a plugin', icon: 'upload-line' },
 ] as const;
 
-export function useAgentPluginsPanel(client: AgentPluginsClient, onRefresh?: (listener: () => void) => () => void) {
+export interface AgentPluginsPanelOptions {
+  client: AgentPluginsClient;
+  /** The tab named in the page address; the host writes a chosen tab back there. */
+  requestedTab: string | null;
+  onTabChange: (tab: string) => void;
+  onRefresh?: (listener: () => void) => () => void;
+}
+
+export function useAgentPluginsPanel({ client, requestedTab, onTabChange, onRefresh }: AgentPluginsPanelOptions) {
   const plugins = useAgentPlugins(client, onRefresh);
-  const [tab, setTab] = useState('installed');
+  const tab = resolveActiveTabId({ tabId: requestedTab, validIds: agentPluginTabs.map(item => item.id), defaultId: 'installed' });
+  const setTab = (next: string) => { if (next !== tab) onTabChange(next); };
   const [expanded, setExpanded] = useState<string>();
   const [inspected, setInspected] = useState<AgentPluginRow>();
   const [selectedPath, selectFile] = useState<string>();
