@@ -75,6 +75,11 @@ test('the floating assistant button never covers the terminal control, on deskto
     const [a, b] = [await terminal.boundingBox(), await fab.boundingBox()];
     const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     assert.equal(overlaps, false, `${size.width}x${size.height}: the assistant button ${JSON.stringify(b)} covers Open terminal ${JSON.stringify(a)}`);
+    const covered = await tab.locator('.workspace-actions button').evaluateAll((buttons, f) => buttons.filter(button => {
+      const r = button.getBoundingClientRect();
+      return r.x < f.x + f.width && f.x < r.right && r.y < f.y + f.height && f.y < r.bottom;
+    }).map(button => button.textContent), b);
+    assert.deepEqual(covered, [], `${size.width}x${size.height}: the assistant button covers workspace buttons`);
   }
 });
 

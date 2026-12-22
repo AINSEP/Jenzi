@@ -175,6 +175,9 @@
 .diff-after { background: var(--ok-bg); color: var(--ok); }
 
 .workspace-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+/* On a phone these buttons wrap above the terminal row, into the floating assistant button's corner:
+   stop them short of it, as terminal.css does. */
+@media (max-width: 640px) { .workspace-actions { padding-inline-end: calc(var(--admin-chat-fab-size, 56px) + 20px); } }
 /* Build buttons and the closed terminal share one row; an open terminal takes the next one. */
 .workspace-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--border); background: var(--surface-2); }
 .workspace-foot .terminal { flex: 0 1 auto; border-top: 0; }
