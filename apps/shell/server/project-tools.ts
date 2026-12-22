@@ -37,7 +37,7 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
-import { offlineTodoFiles, phoneSwitch } from './starter.ts';
+import { offlineTodoFiles, phoneSwitch, unusedPhoneStarterHooks } from './starter.ts';
 import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
@@ -276,8 +276,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
     const assetPatch = editorSave ? {} : assetFiles(input.assets);
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
+    // A new phone screen takes the starter's now unused sample hook with it, in the same revision.
+    const deletePaths = !editorSave && Object.hasOwn(patch, 'mobile/src/App.tsx')
+      ? unusedPhoneStarterHooks((await projects.readSource(id, signal)).files, patch) : [];
     const workspace = await projects.update({
-      id, expectedRevision: revision(input.revision), patch, assetPatch,
+      id, expectedRevision: revision(input.revision), patch, assetPatch, deletePaths,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);

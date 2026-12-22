@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import type { Files } from '../src/shared/contracts.ts';
 import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
 import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
@@ -140,6 +141,28 @@ export default function App() {
 }
 `,
 };
+
+/** The phone starter's sample hooks a write leaves behind: it replaced the sample screen, the hook is still the
+ * starter's exact text and no code refers to it. A computed reference keeps it, as in the web ZIP. */
+export function unusedPhoneStarterHooks(previous: Files, patch: Files): string[] {
+  const screen = 'mobile/src/App.tsx';
+  const sample = phoneStarter[screen]!;
+  // core/hooks is where the starter kept its hook before feature folders.
+  const samples = [sample, sample.replace('core/quiet-mode/hooks', 'core/hooks')];
+  if (!Object.hasOwn(patch, screen) || samples.includes(patch[screen]!) || !samples.includes(previous[screen]!)) return [];
+  const code = Object.entries({ ...previous, ...patch })
+    .filter(([path]) => /\.[cm]?[jt]sx?$/.test(path) && path !== 'jenzi-check.mjs');
+  if (code.some(([, text]) => /\b(?:import|require)\s*[(.]|\\[ux]/.test(text))) return [];
+  return ['core/quiet-mode/hooks', 'core/hooks'].flatMap(stem => {
+    const hook = stem + '.ts';
+    if (Object.hasOwn(patch, hook) || previous[hook] !== phoneStarter['core/quiet-mode/hooks.ts']) return [];
+    const used = code.some(([path, text]) => path !== hook && (text.match(/[\w.@~-]*(?:\/[\w.@~-]+)+/g) ?? []).some(found => {
+      const target = (found.startsWith('.') ? posix.join(posix.dirname(path), found) : found).replace(/\.[cm]?[jt]sx?$/, '');
+      return target === stem || target.endsWith('/' + stem);
+    }));
+    return used ? [] : [hook];
+  });
+}
 
 const todoHooks = `import { useState } from 'react';
 

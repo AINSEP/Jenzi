@@ -1,7 +1,7 @@
 import { renderReactPreview } from '@jenzi/preview/server';
 import { expect, it } from 'vitest';
 import { createFacePlanner } from '../server/add-face.ts';
-import { appFacesFiles, expoFacesFiles, offlineTodoFiles, prepareWebArchive } from '../server/starter.ts';
+import { appFacesFiles, expoFacesFiles, offlineTodoFiles, phoneStarter, prepareWebArchive, unusedPhoneStarterHooks } from '../server/starter.ts';
 import { appFaces, facesManifestPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
 
 const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
@@ -48,4 +48,18 @@ it('the web ZIP still prunes the unused starter hooks of an app saved with flat 
     prepareWebArchive(files, { escapedTitle: 'Old', stem: 'old' }, { generated: true, pinnedUi: false });
     expect(Object.hasOwn(files, 'core/hooks.ts')).toBe(used);
   }
+});
+
+it('drops the unused phone starter hook only when its screen is replaced and the hook is untouched', () => {
+  const screen = 'mobile/src/App.tsx';
+  const next = { [screen]: "import { useTasks } from '../../core/tasks/hooks';", 'core/tasks/hooks.ts': 'export {};' };
+  const hook = phoneStarter['core/quiet-mode/hooks.ts']!;
+  const old = { ...phoneStarter, 'core/hooks.ts': hook,
+    [screen]: phoneStarter[screen]!.replace('core/quiet-mode/hooks', 'core/hooks') };
+  delete (old as Record<string, string>)['core/quiet-mode/hooks.ts'];
+  expect(unusedPhoneStarterHooks(phoneStarter, next)).toEqual(['core/quiet-mode/hooks.ts']);
+  expect(unusedPhoneStarterHooks(old, next)).toEqual(['core/hooks.ts']);
+  expect(unusedPhoneStarterHooks({ ...phoneStarter, 'core/quiet-mode/hooks.ts': hook + '// mine' }, next)).toEqual([]);
+  expect(unusedPhoneStarterHooks(phoneStarter, { [screen]: "import '../../core/quiet-mode/hooks';" })).toEqual([]);
+  expect(unusedPhoneStarterHooks(old, { ...next, 'core/sound/logic.ts': "export * from '../hooks';" })).toEqual([]);
 });
