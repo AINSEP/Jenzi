@@ -53,14 +53,19 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
   Header: ComponentType<{ title: string; description?: string; actions?: ReactNode }>;
 }) {
   const model = useAppsHook();
-  const { createButton, prepareNameField, cancelRename } = useAppsPageControls();
+  const { createButton, prepareNameField, closeForm, cancelRename } = useAppsPageControls();
   return (
     <section className="jini-page overview-page apps-page">
       <Header title="Apps" description="Open a project or start a new React, Vue, or Expo app."
         actions={<Button ref={createButton} variant="primary" onPress={() => model.setShowForm(true)}
           disabled={model.showForm}><RemixIcon name="add-line" size={17} /> New app</Button>} />
       {model.showForm && <form className="dash-panel new-app" aria-label="New app"
-        onSubmit={(event) => { event.preventDefault(); void model.create(); }}>
+        onSubmit={(event) => { event.preventDefault(); void model.create(); }}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || model.creating) return;
+          event.preventDefault();
+          closeForm(() => model.setShowForm(false));
+        }}>
         <div className="new-app-section">
           <h2>App details</h2>
           <TextField label="App name" required placeholder="My app" value={model.name}
@@ -71,7 +76,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         <PlatformPicker value={model.platform} onChange={model.setPlatform} disabled={model.creating} />
         <footer className="new-app-actions">
           <Button variant="secondary" disabled={model.creating}
-            onPress={() => { model.setShowForm(false); requestAnimationFrame(() => createButton.current?.focus()); }}>Cancel</Button>
+            onPress={() => closeForm(() => model.setShowForm(false))}>Cancel</Button>
           <Button variant="primary" type="submit" disabled={model.creating || !model.name.trim()}>
             {model.creating ? 'Creating…' : 'Create app'}
           </Button>

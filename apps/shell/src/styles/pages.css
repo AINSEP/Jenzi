@@ -48,14 +48,15 @@
 .text-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--selected-text); text-decoration: none; font-weight: var(--weight-strong); }
 .text-link:hover { text-decoration: underline; }
 /* Tovu's CreateSiteOnboarding sheet, section rhythm and database radio cards. */
-.new-app { max-width: 40rem; }
-.new-app-section { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); }
+.dash-panel.new-app { max-width: 40rem; overflow: visible; }
+.new-app-section { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-6); }
 .new-app-section h2, .app-platforms legend {
   margin: 0; font: var(--weight-heading) var(--text-lg)/1.3 var(--font-display); color: var(--fg);
 }
 .app-platforms { margin: 0; min-width: 0; border: 0; border-top: 1px solid var(--border); }
 .app-platforms legend { float: left; width: 100%; padding: 0; }
 .app-platform-options { display: grid; gap: var(--space-3); }
+@container admin-content (min-width: 38rem) { .app-platform-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .app-platform-option {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
   padding: var(--space-4); border: 1.5px solid var(--border); border-radius: var(--r-md);
@@ -73,6 +74,8 @@
 .new-app-actions {
   display: flex; justify-content: flex-end; gap: var(--space-3); padding: var(--space-5) var(--space-6);
   background: var(--surface); border-top: 1px solid var(--border);
+  /* Create and Cancel stay in view on a short window. */
+  position: sticky; bottom: 0; z-index: 1; border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
 @container admin-content (max-width: 30.5rem) {
   .new-app-section { padding: var(--space-5) var(--space-4); }
