@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeGitHub } from '../e2e/fixtures/ship-fake-github.ts';
 import { createShippingOperations } from '@jenzi/shipping/server';
 
@@ -169,8 +169,12 @@ describe('Ship works with an empty GitHub repository', () => {
     await save(ops);
     const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string; skipped: unknown[] };
     expect(plan.skipped).toEqual([{ path, reason: expect.any(String) }]);
-    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, scope))
+    const onConfirm = vi.fn(async () => 'confirm' as const);
+    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, { windowId, onConfirm }))
       .resolves.toMatchObject({ commitSha: github.commitSha, skipped: plan.skipped });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      details: expect.arrayContaining([{ label: 'Skipped file', value: path + ' — ' + (plan.skipped[0] as { reason: string }).reason }]),
+    }));
     expect(github.files.has(github.folder + '/' + path)).toBe(false);
   });
 

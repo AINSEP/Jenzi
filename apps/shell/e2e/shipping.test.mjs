@@ -711,13 +711,59 @@ test('odd asset names stay on disk and do not block opening, saving, preview or 
   for (const name of names) assert.equal(await readFile(join(root, name), 'utf8'), 'fixture');
 });
 
-test('ZIP refuses an imported unportable asset and names the file to rename', { timeout: 120_000 }, async t => {
-  const { fx, id } = await fixture(t);
+test('ZIP and GitHub planning refuse omitted dependencies and respect included winners', { timeout: 120_000 }, async t => {
+  const { fx, id, github } = await fixture(t);
+  github.folder = 'jenzi-' + id;
+  await fx.call('shipping.credential_save', { id, providerId: 'github', repository: repo });
   const { revision } = await fx.call('workspace.read_source', { id });
-  await fx.call('workspace.write_files', { id, revision, assets: { 'assets/100%.png': '/9j/2Q==' }, files: {
-    'web/src/main.jsx': "import image from '../../assets/100%.png'; document.body.textContent = image;",
-  } });
-  const result = await fx.request('shipping.download', { id });
-  assert.equal(result.status, 400);
-  assert.match((await result.json()).error, /Rename.*assets\/100%\.png/i);
+  await fx.call('workspace.write_files', { id, revision, files: entry('Review imports') });
+  const root = join(fx.profile, id, 'files');
+  const token = 'ghp_' + 'A'.repeat(36);
+  const secretModule = 'export default ' + JSON.stringify(token) + ';';
+  const main = 'web/src/main.jsx';
+  const index = 'web/index.html';
+  const html = await readFile(join(root, index), 'utf8');
+  const cases = [
+    { label: 'exact', omitted: 'assets/100%.png', specifier: '../../assets/100%.png' },
+    { label: 'extensionless', omitted: 'core/api.js', specifier: '../../core/api' },
+    { label: 'directory index', omitted: 'core/api/index.js', specifier: '../../core/api' },
+    { label: 'HTML script', omitted: main, markup: '<script type="module" src="/src/main.jsx"></script>' },
+    { label: 'HTML stylesheet', omitted: 'web/src/style.css', markup: '<link href="./src/style.css?theme=dark" rel="stylesheet">' },
+    { label: 'included exact match', omitted: 'core/api.js', specifier: '../../core/api.json',
+      included: { 'core/api.json': '{"ready":true}' } },
+    { label: 'included extension winner', omitted: 'core/api.jsx', specifier: '../../core/api',
+      included: { 'core/api.js': 'export default true;' } },
+  ];
+  for (const scenario of cases) await t.test(scenario.label, async () => {
+    const { omitted, specifier, markup, included } = scenario;
+    await writeFile(join(root, index), markup ?? html);
+    await writeFile(join(root, main), specifier
+      ? `import value from ${JSON.stringify(specifier)}; document.body.textContent = value;`
+      : 'document.body.textContent = "Ready";');
+    const content = omitted.endsWith('.css') ? '/* ' + token + ' */' : secretModule;
+    const changed = { [omitted]: content, ...included };
+    for (const [path, text] of Object.entries(changed)) {
+      await mkdir(join(root, path, '..'), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    try {
+      const results = [
+        await fx.request('shipping.download', { id }),
+        await fx.request('shipping.push_plan', { id, repo, windowId: randomUUID() }),
+      ];
+      for (const result of results) {
+        const body = await result.json();
+        if (included) {
+          assert.equal(result.status, 200, JSON.stringify(body));
+          assert.ok(body.skipped.some(file => file.path === omitted));
+        } else {
+          assert.equal(result.status, 400, JSON.stringify(body));
+          assert.ok(body.error.includes('Rename ' + omitted), body.error);
+        }
+      }
+      assert.deepEqual(github.writes(), []);
+    } finally {
+      for (const path of Object.keys(changed)) if (path !== main) await rm(join(root, path));
+    }
+  });
 });

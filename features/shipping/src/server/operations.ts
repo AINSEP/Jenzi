@@ -145,7 +145,7 @@ export type ShippingPorts = {
   resolveApp(value: unknown, purpose?: 'github-source' | 'source-zip'): Promise<{ id: string; name: string }>;
   readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip',
     download?: { title: string; stem: string }): Promise<SavedWeb>;
-  importedOmission?: (files: Record<string, string>, paths: ReadonlySet<string>) => Promise<string | undefined>;
+  importedOmission?: (files: Record<string, string>, paths: ReadonlySet<string>, included: ReadonlySet<string>) => Promise<string | undefined>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -220,8 +220,9 @@ export function createShippingOperations(ports: ShippingPorts) {
       if (receivePublished) receiptEvents.off('published-' + appId, receivePublished);
     };
   }
-  async function checkOmissions(files: Record<string, string>, skipped: { path: string; reason: string }[]) {
-    const path = await ports.importedOmission?.(files, new Set(skipped.map(file => file.path)));
+  async function checkOmissions(files: Record<string, string>, skipped: { path: string; reason: string }[], included: ReadonlySet<string>) {
+    if (!skipped.length) return;
+    const path = await ports.importedOmission?.(files, new Set(skipped.map(file => file.path)), included);
     if (!path) return;
     const reason = skipped.find(file => file.path === path)?.reason;
     return refuse(`Rename ${path} to a portable, non-credential name and update its import before exporting. ${reason ?? ''}`);
@@ -229,7 +230,7 @@ export function createShippingOperations(ports: ShippingPorts) {
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal, 'github-source');
     const source = sourceInventory(saved.files, id, saved.revision, saved.assetBytes, saved.assetMetadata, saved.skipped ?? []);
-    await checkOmissions(saved.files, source.skipped);
+    await checkOmissions(saved.files, source.skipped, new Set(source.files.map(({ path }) => path)));
     return source;
   }
   async function planPush(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
@@ -281,6 +282,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       binding, details: [
         { label: 'App', value: name }, { label: 'Repository and branch', value: binding.repository + ' · ' + binding.branch },
         { label: 'Files', value: String(plan.inventory.files.length + 1) },
+        ...plan.inventory.skipped.map(({ path, reason }) => ({ label: 'Skipped file', value: path + ' — ' + reason })),
       ], detailDisclosure: { label: 'Details', details: [
         { label: 'Folder', value: binding.folder }, { label: 'Reviewed branch commit', value: binding.tip },
         { label: 'Source revision', value: binding.revision }, { label: 'Source digest', value: binding.digest },
@@ -441,7 +443,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       const stem = sourceStem(name, id);
       const { files: source, revision, assetBytes, skipped: omissions } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
       const { archive, skipped } = await packageSource(source, stem + (input.webOnly ? '-web' : ''), assetBytes, omissions,
-        omitted => checkOmissions(source, omitted));
+        (omitted, included) => checkOmissions(source, omitted, included));
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);

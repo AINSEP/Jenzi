@@ -57,9 +57,9 @@ export function sourceStem(name: string, id: string) {
 }
 
 export async function packageSource(source: Record<string, string>, name: string, assets?: AssetBytes, omissions?: SkippedFile[],
-  check?: (skipped: SkippedFile[]) => Promise<void>) {
+  check?: (skipped: SkippedFile[], included: ReadonlySet<string>) => Promise<void>) {
   const { entries, skipped } = checkedFiles(source, assets, undefined, omissions);
-  await check?.(skipped);
+  await check?.(skipped, new Set(entries.map(({ path }) => path)));
   const files = entries.map(({ path, bytes }) => Object.defineProperty(new File([bytes as Uint8Array<ArrayBuffer>], path), 'webkitRelativePath', {
     value: name + '/' + path,
   }));
