@@ -56,7 +56,7 @@ function AppPanel({ nav }: { nav: AppNav }) {
   </>;
   return <div className="jenzi-app-nav-empty">
     {nav.status === 'loading' ? <p role="status">{t('Loading apps…')}</p>
-      : nav.status === 'unavailable' ? <p><strong>{t(unavailable)}</strong></p> : null}
+      : nav.status === 'unavailable' ? <p><strong>{t(unavailable)}</strong></p> : <p>{t('Open an app first.')}</p>}
     <AppSwitcher nav={nav} />
   </div>;
 }
@@ -75,9 +75,12 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
     { id: 'app', label: appLabel, icon: <RemixIcon name={nav.status === 'unavailable' ? 'error-warning-line' : 'apps-2-line'} size={15} /> },
   ];
   return <div className="jenzi-app-nav" data-app-status={nav.status} data-app-tab={showApp || undefined} ref={node => {
-    // Jini 0.7.8's TabBar does not expose a title prop for individual buttons.
+    // Jini 0.7.8's TabBar does not expose a title or aria-pressed prop for individual buttons.
     const appTab = node?.querySelector<HTMLButtonElement>(':scope > [role="tablist"] > [role="tab"]:last-child');
     if (appTab) appTab.title = nav.status === 'ready' ? appLabel : '';
+    node?.querySelectorAll(':scope > [role="tablist"] > [role="tab"]').forEach(button => {
+      button.setAttribute('aria-pressed', button.getAttribute('aria-selected') ?? 'false');
+    });
   }}>
     {!collapsed && <TabBar tabs={tabs} activeId={nav.tab} ariaLabel={t('Sidebar sections')}
       onChange={(id) => nav.selectTab(id as SidebarTab)} />}

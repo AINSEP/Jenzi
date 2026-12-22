@@ -25,8 +25,8 @@ import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks
 import { usePageAppId } from './page-context';
 import { PageHeader } from '../shared/PageHeader';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
-import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { appAdminSection, pageTitle } from '../shared/shell-pages';
+import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -142,6 +142,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   }
   const colorMode = useColorMode();
   useSkipLinkFocus();
+  usePageScrollReset(pathname);
   const interfaceSettings = useInterfaceSettings();
   const t = useT();
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
@@ -215,6 +216,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];
+  useDocumentTitle(pageTitle(pathname, { navNames: Object.fromEntries(panels.map(panel => [panel.id, panel.nav?.label])),
+    appName: unavailable ? undefined : activeApp?.name, translate: t }));
   return <PhoneReportProvider value={stageReport}>
   <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}

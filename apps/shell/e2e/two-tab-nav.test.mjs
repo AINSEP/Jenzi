@@ -94,6 +94,8 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   // and Preview." hint was removed on the owner's call.
   await tabs.getByRole('tab', { name: 'App', exact: true }).click();
   await switcher.waitFor(visible);
+  await panel.getByText('Open an app first.', { exact: true }).waitFor(visible);
+  assert.deepEqual(await tabs.getByRole('tab').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-pressed'))), ['false', 'true']);
   assert.equal(await panel.getByText(/to see its Build, Design and Preview/).count(), 0, 'The pick-an-app hint is gone');
   assert.equal(await panel.getByText('Pick an app', { exact: true }).count(), 0, 'The pick-an-app hint is gone');
   assert.equal(tab.url(), url + '/', 'Switching sidebar tabs must not navigate');

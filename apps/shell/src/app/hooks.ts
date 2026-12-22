@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAdminTheme, type AdminShellSessionController } from '@jini-ai/admin/react/shell';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
@@ -90,6 +90,18 @@ export function useSkipLinkFocus() {
     document.addEventListener('click', mark, true);
     return () => document.removeEventListener('click', mark, true);
   }, []);
+}
+
+/** The pages share one scroller, so a new page starts at its top. Tabs and app picks keep the place. */
+export function usePageScrollReset(pathname: string) {
+  useLayoutEffect(() => {
+    const main = document.querySelector('.jini-admin-content');
+    if (main) main.scrollTop = 0;
+  }, [pathname]);
+}
+
+export function useDocumentTitle(title: string) {
+  useEffect(() => { document.title = title; }, [title]);
 }
 
 export function useShell() {
