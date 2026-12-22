@@ -35,8 +35,9 @@ export type CodeCitation = { path: string; start?: number; end?: number };
 export type ChatOperations = {
   'plugins.disable': { input: { id: string }; output: object };
   'agent_plugins.disable': { input: { id: string }; output: object };
-  'plugins.list': { input: Record<string, never>; output: { plugins: { id: string; enabled: boolean }[] } };
-  'agent_plugins.list': { input: Record<string, never>; output: { id: string; enabled: boolean }[] };
+  // Read through isStillOn. `unknown` leaves the app's fuller row types intact where the contracts are combined.
+  'plugins.list': { input: Record<string, never>; output: unknown };
+  'agent_plugins.list': { input: Record<string, never>; output: unknown };
   'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
   'chat.creation': { input: { appId: string }; output: { threadId: string } | null };

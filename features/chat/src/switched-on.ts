@@ -5,8 +5,9 @@ export interface SwitchedOn { family: 'plugins' | 'agent_plugins'; id: string; n
 type Row = { id: string; enabled: boolean };
 
 /** Whether a `.list` result (rows, or `{ plugins: rows }`) still has the plugin on. */
-export function isStillOn(listed: Row[] | { plugins: Row[] }, id: string): boolean {
-  return (Array.isArray(listed) ? listed : listed.plugins).some(row => row.id === id && row.enabled);
+export function isStillOn(listed: unknown, id: string): boolean {
+  const rows = (Array.isArray(listed) ? listed : (listed as { plugins?: Row[] } | null)?.plugins ?? []) as Row[];
+  return rows.some(row => row.id === id && row.enabled);
 }
 
 // The bridge saves a tool's output as JSON text.
