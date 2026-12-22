@@ -1,6 +1,6 @@
 import { memo, type ComponentType, type ReactNode } from 'react';
 import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
-import { fileDiff, type DiffRow } from './file-diff';
+import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
