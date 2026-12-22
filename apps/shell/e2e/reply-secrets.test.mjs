@@ -68,6 +68,7 @@ test('a mentioned key header keeps the text after it; key blocks are still remov
   assert.equal(clean(mention), mention);
   assert.equal(clean(`${line('BEGIN')}\n${body}\n${line('END')}\nafter`), '[REDACTED:private_key]\nafter');
   assert.equal(clean(`cut off: ${line('BEGIN')}\n${body}`), 'cut off: [REDACTED:private_key]');
+  assert.equal(clean(`     1\t${line('BEGIN')}\n     2\t${body}`), '     1\t[REDACTED:private_key]');
   assert.equal(clean(`${mention}\n${line('BEGIN')}\n${body}\n${line('END')}`), `${mention}\n[REDACTED:private_key]`);
 });
 
@@ -80,9 +81,17 @@ test('a reply cut off by a crash is cleaned at the next start, and a failed clea
   history.close();
   const reopened = await open(withoutReplySecrets);
   assert.equal((await messages(reopened))[0].content, '[REDACTED:credential]');
-  reopened.runs.claim({ owner: 'jenzi-operator', scope: 'app-b', thread: row.thread, replyId: 'second' }, 'test');
+  const second = reopened.runs.claim({ owner: 'jenzi-operator', scope: 'app-a', thread: row.thread, replyId: 'second' }, 'test');
+  reopened.runs.checkpoint(second.row.runId, 'agent', { kind: 'text', text: 'Half a reply' });
   reopened.close();
   const after = await open(() => { throw new Error('broken'); });
   t.after(() => after.close());
-  assert.equal((await messages(after))[0].runStatus, 'failed');
+  assert.equal((await messages(after))[1].runStatus, 'failed');
+});
+
+test('a header before a very long line of key fields comes back unchanged and quickly', () => {
+  const text = `${['-----BEGIN', ' PRIVATE', ' KEY-----'].join('')}\n${'Comment: '.repeat(20_000)}`;
+  const started = Date.now();
+  assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, text);
+  assert.ok(Date.now() - started < 10_000);
 });
