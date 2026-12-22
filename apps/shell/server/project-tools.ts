@@ -139,7 +139,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
-  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type CloudflareStatus, type SourcePushReceipt } from '@jenzi/shipping/server';
 import type { bindSecrets } from './secrets.ts';
 import { hasReactWeb, appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
@@ -24,7 +25,8 @@ export interface ShippingSlice {
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
-export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
+export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport, reporter }: {
+  reporter: Pick<ErrorReporter, 'record'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'resolveForTool' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
@@ -45,7 +47,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     if (typeof windowId !== 'string' || !appIdPattern.test(windowId)) throw new ToolInputError({ message: 'Open this app in the owning Jenzi window.' });
     return JSON.stringify([ownerId, windowId]);
   }
-  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
+  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, reporter, resolveApp: app, readSource: projects.readShippingSource,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
     secrets,

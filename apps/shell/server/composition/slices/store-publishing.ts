@@ -1,4 +1,5 @@
 import type { ToolRegistration } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { stores } from '@jenzi/store-publishing';
 import { createStorePublishing, credentials, type StoreFixture } from '@jenzi/store-publishing/server';
 import { summaryFaces } from '../../../src/shared/contracts.ts';
@@ -14,7 +15,7 @@ type StoreBinding = {
   registration(scopeOf: WorkspaceScope, principalId: string): ToolRegistration;
 };
 
-export function bindStorePublishing(dataDir: string, ownerId: string, fixture: StoreFixtureHost): StoreBinding {
+export function bindStorePublishing(dataDir: string, ownerId: string, fixture: StoreFixtureHost, reporter: Pick<ErrorReporter, 'record'>): StoreBinding {
   const apps = bindAppDirectory(dataDir, () => { throw new Error('Invalid mobile app.'); });
   const { storeVault } = bindSecrets(dataDir, apps.list);
   const host = protectedStoreBrowser(fixture);
@@ -23,7 +24,7 @@ export function bindStorePublishing(dataDir: string, ownerId: string, fixture: S
     if (app.id !== id || !summaryFaces(app).mobile) throw new Error('Select a mobile app.');
     return apps.location(id);
   }
-  const run = createStorePublishing({ host, ownerId, vault: storeVault, resolve });
+  const run = createStorePublishing({ host, ownerId, vault: storeVault, resolve, reporter });
   function registration(scopeOf: WorkspaceScope, principalId: string): ToolRegistration {
     const { name, ...descriptor } = storeReadiness;
     return {
