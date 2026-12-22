@@ -690,7 +690,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (writing) await waitForWork(writing.catch(() => {}), signal);
       return readSource(id, signal);
     });
-    if (result?.changes.length || result?.untrackedNativeEdit) {
+    if (result?.changes.length || result?.untrackedNativeEdit || result?.binaryEdit) {
       preview.syncPhone?.(id);
       onChanged(id);
     }

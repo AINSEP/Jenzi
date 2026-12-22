@@ -79,12 +79,13 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 
 export type WorkspaceTurn = {
   turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true; unverified?: true })[];
-  undone?: boolean; untrackedNativeEdit?: true; version?: 2; previewRepair?: true;
+  undone?: boolean; binaryEdit?: true; untrackedNativeEdit?: true; version?: 2; previewRepair?: true;
 };
 export type WorkspaceUndo = {
   conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
   confirmationRequired?: string[]; confirmationToken?: string;
 };
+export const binaryUndoMessage = "Can't undo: this turn changed a binary file.";
 export const unverifiedUndoTitle = 'Undo unverified changes?';
 export const unverifiedUndoDescription = 'These files will go back to how they were before the AI turn. Any save you made to them during the turn will be lost. Files created during the turn are kept.';
 

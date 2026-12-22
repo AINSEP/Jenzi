@@ -3,7 +3,7 @@ import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini
 import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
-import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
+import { binaryUndoMessage, isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
 import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
@@ -115,7 +115,7 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
         <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
         {' · '}{turn.changes.length ? turn.changes.map(({ path }) => path).join(', ') + ' ' : ''}
-        {turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
+        {turn.undone ? <span>Undone</span> : turn.binaryEdit ? <span>{binaryUndoMessage}</span> : turn.untrackedNativeEdit
           ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
           onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
       </li>)}</ul>

@@ -86,6 +86,25 @@ test('the project saves, replaces and deletes binary assets as revision changes'
   assert.deepEqual(removed.assets, {});
 });
 
+test('undo refuses the whole turn when it changed a binary asset and text', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const id = 'fixture';
+  const sourcePath = 'core/logic.ts';
+  const assetPath = 'assets/photo.jpg';
+  await writeFile(join(files, sourcePath), 'export {};');
+  const initial = await projects.readSource(id);
+  const { turnId } = projects.beginTurn(id, initial, await realpath(files));
+  await projects.update({ id, signal, turnId, expectedRevision: initial.revision,
+    patch: { [sourcePath]: 'export const saved = true;' }, assetPatch: { [assetPath]: Buffer.from([255, 216, 255, 217]) } });
+  const finished = await projects.finishTurn(id, turnId, signal);
+  assert.equal(finished.binaryEdit, true);
+  assert.equal((await projects.listTurns(id))[0].binaryEdit, true);
+  await assert.rejects(projects.undoTurn(id, turnId, signal), /turn changed a binary file/i);
+  const current = await projects.readSource(id);
+  assert.equal(current.files[sourcePath], 'export const saved = true;');
+  assert.equal(current.assets[assetPath].size, 4);
+});
+
 test('only the generated root lock has a larger workspace read budget', async t => {
   const { files, projects, read } = await budgetFixture(t);
   const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');
