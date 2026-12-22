@@ -126,12 +126,12 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
     (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
-  const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
+  const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled } =
     useShellDock(pathname, workspaceApp, apps.refresh);
   const chatPage = useChatPage(pathname, route, openRoute, openChat);
   const appChats = useAppChatLinks(apps.apps, openRoute);
   const repairSender = useRepairSender();
-  const { draftTarget, stageReport } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
+  const { draftTarget, stageReport, draftInChat, openDesignDraft } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
   async function repairPreview(viewId: string, offer: string) {
     if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
       throw new Error('Wait for this app’s assistant to open.');
@@ -178,7 +178,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
     { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
-      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} openChat={openChat} />
+      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} draft={text => void draftInChat(activeApp.id, text)} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
