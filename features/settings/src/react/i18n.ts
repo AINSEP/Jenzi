@@ -4,7 +4,7 @@ const spanish: Record<string, string> = {
   Dashboard: 'Inicio', 'Agent chat': 'Chat del agente', Studio: 'Estudio', 'Add-ons': 'Complementos',
   Administration: 'Administración', Observability: 'Observabilidad', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
   Design: 'Diseño', Templates: 'Plantillas',
-  Main: 'Principal', 'Open an app first.': 'Abre una app primero.',
+  Main: 'Principal',
   Settings: 'Ajustes', Appearance: 'Apariencia', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
   'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
   'Jenzi navigation': 'Navegación de Jenzi', 'Open navigation': 'Abrir navegación',

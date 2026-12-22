@@ -1,7 +1,7 @@
 /* Jenzi | <app> sidebar tabs. A two-segment switch on the sidebar's own surface, then the panel's rows. */
 .jenzi-app-nav { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .jenzi-app-nav .jini-ui-tab-bar {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin: 0 0 var(--space-1); padding: 3px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px; margin: 0 0 var(--space-1); padding: 3px;
   background: var(--surface-2); border: 1px solid var(--nav-border); border-radius: var(--r-md);
 }
 /* TabBar labels are bare text: a block item is what lets a long app name end in an ellipsis. */
