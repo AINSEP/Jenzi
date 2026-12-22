@@ -15,6 +15,7 @@ import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnos
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { parseTraceparent } from '@jini-ai/ui/browser';
+import { loggedFailureFields } from '../chat-failure.ts';
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
@@ -38,6 +39,7 @@ export async function createObservability(dataDir: string) {
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
+  const activeFailure = new AsyncLocalStorage<ReturnType<typeof loggedFailureFields>>();
   const log = (level: 'warn' | 'error'): Logger['error'] => ({ message }, { meta } = {}) => {
     // Only the reporter's own incident header is safe to keep. Its diagnostic can quote
     // arbitrary provider payloads as well as messages, local paths and stack frames.
@@ -48,7 +50,7 @@ export async function createObservability(dataDir: string) {
     const app = activeApp.getStore();
     const identity = app ? '\nApp: ' + app.appId : '';
     buffer.append({ level, source: 'server', message: headline + identity + '\ncorrelationId: ' + meta.errorId, metadata: {
-      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app,
+      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app, ...activeFailure.getStore(),
     } });
   };
   const reporting = {
@@ -105,11 +107,11 @@ export async function createObservability(dataDir: string) {
     record(input, options) {
       const occurrence = occurrences.getStore();
       const tracker = input.tracker ?? occurrence?.tracker;
-      return trace(tracker, () => coreReporter.record({ ...input, tracker }, { occurrence, ...options }));
+      return activeFailure.run(loggedFailureFields(input.error), () =>
+        trace(tracker, () => coreReporter.record({ ...input, tracker }, { occurrence, ...options })));
     },
-    describe: (input, options) => trace(input.tracker, () => coreReporter.describe(input, {
-      occurrence: occurrences.getStore(), ...options,
-    })),
+    describe: (input, options) => activeFailure.run(loggedFailureFields(input.error), () =>
+      trace(input.tracker, () => coreReporter.describe(input, { occurrence: occurrences.getStore(), ...options }))),
   };
   function ingress<T>(work: () => T, tracker?: OperationTracker): T {
     const scope = { reported: false, tracker };

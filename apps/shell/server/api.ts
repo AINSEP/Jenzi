@@ -19,6 +19,7 @@ import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
+import { describeChatFailure } from './chat-failure.ts';
 import { createSseStream, readBodyBytes } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
 import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
@@ -192,8 +193,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const errorId = failed.receipt?.errorId;
     return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
   }
-  const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => incident(error, 'Run engine', 'jenzi.chat',
-    'Jenzi could not finish this reply.', 'Try sending your message again.', tracker);
+  const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => describeChatFailure(reporter, error, tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; phone: boolean; order: number; artifact: Offer };
