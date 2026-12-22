@@ -126,7 +126,8 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
-  useChatGate(repairSender, appId, !!opening);
+  // Opening a stored chat remounts the pane, which refuses every send until its agent list arrives.
+  useChatGate(repairSender, appId, !!opening || (!!options.agentsLoading && !options.agents?.length));
   useChatGate(draftTarget, appId, !!opening);
   useLayoutEffect(() => {
     if (draftTarget) draftTarget.opened = id => chatOpened(draftTarget, id);
