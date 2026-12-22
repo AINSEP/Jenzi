@@ -71,8 +71,9 @@
   .jenzi-app-nav-panel > .cms-foot) {
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
 }
-/* These two only had a fill to hide what scrolls under them. The blur does that now, and a see-through
-   fill would add up with the one behind it and show as a box. */
+/* These two only had a fill to hide what scrolls under them; the blur does that now. Known gap: inside
+   an already frosted sheet the blur repeats that sheet's tint, so the sidebar foot still shows as a
+   faint box, most clearly in light mode. */
 [data-backdrop] :is(.file-tree h2, .jenzi-app-nav-panel > .cms-foot) { background: none; }
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
