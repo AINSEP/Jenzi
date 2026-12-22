@@ -187,7 +187,7 @@ export async function pick(page, { engine, model, models, reasoning, effortLabel
   if (durable) return waitForPersistedSelection(page, { engine, model, reasoning });
 }
 
-async function chat(page, say) {
+async function chat(page, { say, stopAfter }, afterSend) {
   const assistant = dock(page);
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await assistant.locator('textarea.jini-composer-input').fill(say);
@@ -198,14 +198,19 @@ async function chat(page, say) {
     assistant.getByRole('button', { name: 'Send', exact: true }).click(),
   ]);
   if (response.status() !== 202) throw new Error('Chat admission failed: ' + await response.text());
+  if (stopAfter) {
+    await assistant.locator('.jini-message-content').filter({ hasText: stopAfter }).last().waitFor();
+    await assistant.getByRole('button', { name: 'Stop run', exact: true }).click();
+  }
+  await afterSend?.();
   const events = parseEvents(await page.evaluate(() => window.__fixtureReply));
   const endedAt = Date.now();
   const end = events.findLast(event => event.kind === 'end');
-  if (end?.data.status !== 'succeeded') throw new Error(JSON.stringify(events.slice(-4)));
+  if (end?.data.status !== (stopAfter ? 'canceled' : 'succeeded')) throw new Error(JSON.stringify(events.slice(-4)));
   return { input: response.request().postDataJSON().input, events, startedAt, endedAt };
 }
 
-export async function sendTurn({ page, turn, selection, seconds, trace }) {
+export async function sendTurn({ page, turn, selection, seconds, trace, afterSend }) {
   // Fail a dropped UI selection before a different provider can receive the prompt.
   const guard = async route => {
     const { tool, input } = route.request().postDataJSON() ?? {};
@@ -222,11 +227,11 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     const originalUrl = page.url();
     const { input, events, startedAt, endedAt } = await bounded(async () => turn.repair
       ? { input: await clickRepair(page), events: [] }
-      : chat(page, turn.say), seconds * 1000, 'Chat turn');
+      : chat(page, turn, afterSend), seconds * 1000, 'Chat turn');
     assert.equal(input.selection?.agentId, selection.engine);
     assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
     const { runs } = trace.since(mark);
-    verifyTrace(runs, selection);
+    verifyTrace(runs, selection, turn.stopAfter ? 'cancelled' : 'succeeded');
     return { input, runs, events, startedAt, endedAt, originalUrl };
   } finally { await page.unroute('**/api/tools/call', guard); }
 }
