@@ -1,14 +1,16 @@
 // jini-first: glue — which plain-http addresses count as this computer's local network; Jini's port asks the host.
-import { isIP } from 'node:net';
-import { isPrivateAddress } from '@jini-ai/platform/net';
+import { classifyAddressLiteral } from '@jini-ai/core/net';
 
-/** An http URL whose host is a private-network IP address. Names are not accepted: nothing here resolves them, and
- * Jini's classifier calls every non-address private. */
+// Jini's `private` includes carrier-grade 100.64.0.0/10 (Tailscale). Multicast, reserved and tunnel ranges are not local.
+const localClasses = new Set(['loopback', 'private', 'link-local']);
+
+/** An http URL whose host is a local-network IP address. Names are not accepted: nothing here resolves them, and
+ * Jini's classifier answers null for them. */
 export function isLanHttpUrl({ url }: { url: string }): boolean {
   if (!URL.canParse(url)) return false;
   const { protocol, hostname } = new URL(url);
   const address = hostname.replace(/^\[|\]$/g, '');
-  return protocol === 'http:' && isIP(address) !== 0 && isPrivateAddress({ address });
+  return protocol === 'http:' && localClasses.has(classifyAddressLiteral({ address }) ?? '');
 }
 
 /** Jini allows LAN http only when the address carries no credential; say that instead of "must use https". */

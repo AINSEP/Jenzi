@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { isLanHttpUrl } from '../src/lan-http.ts';
 import { integrationsWorkspaceId, McpEndpointUnavailable, openIntegrationsStore } from '../src/store.ts';
 
 // Nothing listens on the private address: reaching the connection check proves the save rule accepted it.
@@ -20,3 +21,9 @@ it('saves plain http only for a local network address with no credential in it',
     await rm(data, { recursive: true, force: true });
   }
 }, 30_000);
+
+it('counts carrier-grade addresses as local, but not multicast, reserved or tunnel ranges', () => {
+  const lan = (url: string) => isLanHttpUrl({ url });
+  expect(['http://100.64.0.1/mcp', 'http://127.0.0.1/mcp', 'http://[fd00::1]/mcp'].filter(url => !lan(url))).toEqual([]);
+  expect(['http://224.0.0.1/mcp', 'http://240.0.0.1/mcp', 'http://[2001::1]/mcp', 'http://[64:ff9b:1::1]/mcp'].filter(lan)).toEqual([]);
+});
