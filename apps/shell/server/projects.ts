@@ -1,5 +1,6 @@
 import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
+import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
@@ -670,12 +671,17 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           }).finally(() => committing.delete(id));
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
-          const savedRevision = assetsChanged ? await project.readRevision({ revisionId: result.revision.revisionId }) : undefined;
-          const assets = savedRevision ? savedAssets(savedRevision) : previousAssets;
-          if (savedRevision) for (const path of Object.keys(assetPatch)) {
-            if (sourcePolicy({ relativePath: path, platform }) && Object.hasOwn(savedRevision.parts, path)) {
-              files[path] = savedRevision.parts[path]!;
-            } else delete files[path];
+          // Derived from what was just committed. Reading the revision back could fail a save that already happened.
+          const assets = Object.fromEntries([
+            ...Object.entries(previousAssets).filter(([path]) => !deletePaths.includes(path)),
+            // Jini records the SHA-256 and length of the raw bytes, which for UTF-8 text is sourceChecksum of that text.
+            ...Object.entries(candidateAssets).map(([path, bytes]) =>
+              [path, { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength }] as const),
+          ]);
+          for (const [path, bytes] of Object.entries(assetPatch)) {
+            delete files[path];
+            if (!sourcePolicy({ relativePath: path, platform })) continue;
+            try { files[path] = sourceDecoder.decode(bytes); } catch { /* Binary assets have no text entry. */ }
           }
           const source = { files, assets, platform, ...(skipped.size && { skipped: [...skipped.values()] }), ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
