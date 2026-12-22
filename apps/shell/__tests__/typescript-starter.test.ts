@@ -1,7 +1,7 @@
 import { renderReactPreview } from '@jenzi/preview/server';
 import { expect, it } from 'vitest';
 import { createFacePlanner } from '../server/add-face.ts';
-import { appFacesFiles, expoFacesFiles, offlineTodoFiles } from '../server/starter.ts';
+import { appFacesFiles, expoFacesFiles, offlineTodoFiles, prepareWebArchive } from '../server/starter.ts';
 import { appFaces, facesManifestPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
 
 const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
@@ -38,4 +38,14 @@ it('previews the entry web/index.html names and resolves a bare import in Vite o
   expect(html).toContain('jsx-app');
   expect(html).not.toContain('tsx-app');
   expect(html).not.toContain('stale-entry');
+});
+
+it('the web ZIP still prunes the unused starter hooks of an app saved with flat core/hooks.ts', () => {
+  const hooks = offlineTodoFiles()['core/tasks/hooks.ts']!;
+  for (const used of [false, true]) {
+    const files = { 'web/index.html': '', 'package.json': '{"dependencies":{}}',
+      'web/src/App.tsx': used ? "import { useTodo } from '../../core/hooks';" : '', 'core/hooks.ts': hooks };
+    prepareWebArchive(files, { escapedTitle: 'Old', stem: 'old' }, { generated: true, pinnedUi: false });
+    expect(Object.hasOwn(files, 'core/hooks.ts')).toBe(used);
+  }
 });

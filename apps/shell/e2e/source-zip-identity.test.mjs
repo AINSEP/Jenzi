@@ -58,7 +58,7 @@ test('web ZIP names the app, keeps imported starter code and prunes only untouch
   const tab = await open();
   const get = () => download(tab, 'Download web ZIP');
   const starter = await get();
-  assert.equal(await starter.content('core/hooks.ts'), first.files['core/hooks.ts']);
+  assert.equal(await starter.content('core/tasks/hooks.ts'), first.files['core/tasks/hooks.ts']);
   assert.ok(JSON.parse(await starter.content('package.json')).dependencies['@jini-ai/ui']);
   const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
     createRoot(document.querySelector('#root')).render(<h1>Room open</h1>);`;
@@ -71,13 +71,13 @@ test('web ZIP names the app, keeps imported starter code and prunes only untouch
   assert.equal(manifest.dependencies['@jini-ai/ui'], undefined);
   assert.ok(manifest.dependencies.react && manifest.dependencies['react-dom']);
   assert.match(await simple.content('web/index.html'), /<title>Pantry Rescue<\/title>/);
-  assert.ok(!simple.paths.includes('core/hooks.ts'));
+  assert.ok(!simple.paths.includes('core/tasks/hooks.ts'));
   assert.equal(await simple.content('web/src/notes.ts'), edited.files['web/src/notes.ts']);
   assert.deepEqual((await read()).files, edited.files);
-  const hook = edited.files['core/hooks.ts'] + '\n// Owner revision retained\n';
+  const hook = edited.files['core/tasks/hooks.ts'] + '\n// Owner revision retained\n';
   const custom = edited.files['web/index.html'].replace('<title>React app</title>', '<title>Owner title</title>');
-  await save({ 'core/hooks.ts': hook, 'web/index.html': custom });
+  await save({ 'core/tasks/hooks.ts': hook, 'web/index.html': custom });
   const last = await get();
-  assert.equal(await last.content('core/hooks.ts'), hook);
+  assert.equal(await last.content('core/tasks/hooks.ts'), hook);
   assert.equal(await last.content('web/index.html'), custom);
 });
