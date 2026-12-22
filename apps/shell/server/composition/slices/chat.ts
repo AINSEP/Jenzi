@@ -12,6 +12,7 @@ import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
+import { withoutReplySecrets } from '../../reply-secrets.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
 import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
@@ -111,6 +112,6 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     },
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
-    workspace: { root: projects.root, readSource: projects.readSource } });
+    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
   return { agents: runtime, history, attachments };
 }

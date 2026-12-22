@@ -70,3 +70,19 @@ test('a mentioned key header keeps the text after it; key blocks are still remov
   assert.equal(clean(`cut off: ${line('BEGIN')}\n${body}`), 'cut off: [REDACTED:private_key]');
   assert.equal(clean(`${mention}\n${line('BEGIN')}\n${body}\n${line('END')}`), `${mention}\n[REDACTED:private_key]`);
 });
+
+test('a reply cut off by a crash is cleaned at the next start, and a failed clean-up still opens', async t => {
+  const { history, row, messages, open } = await chat(t);
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  history.runs.checkpoint(row.runId, 'status', { status: 'running' }, 'running');
+  history.runs.checkpoint(row.runId, 'agent', { kind: 'text', text: key.slice(0, 11) });
+  history.runs.checkpoint(row.runId, 'agent', { kind: 'text', text: key.slice(11) });
+  history.close();
+  const reopened = await open(withoutReplySecrets);
+  assert.equal((await messages(reopened))[0].content, '[REDACTED:credential]');
+  reopened.runs.claim({ owner: 'jenzi-operator', scope: 'app-b', thread: row.thread, replyId: 'second' }, 'test');
+  reopened.close();
+  const after = await open(() => { throw new Error('broken'); });
+  t.after(() => after.close());
+  assert.equal((await messages(after))[0].runStatus, 'failed');
+});
