@@ -483,12 +483,15 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
       assert.deepEqual(body.tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
       return providerReply([
         ['message_start', { type: 'message_start', message: { id: 'fixture-tool-turn', usage: { input_tokens: 9 } } }],
-        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'delete_fixture', name: META_TOOLS.execute, input: {} } }],
-        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'secrets.delete', input: { id: secret.id } }) } }],
+        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'This project is now' } }],
         ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-        ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'rename_fixture', name: META_TOOLS.execute, input: {} } }],
-        ['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'workspace.rename_app', input: { name: 'Updated provider project' } }) } }],
+        ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'delete_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'secrets.delete', input: { id: secret.id } }) } }],
         ['content_block_stop', { type: 'content_block_stop', index: 1 }],
+        ['content_block_start', { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'rename_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'workspace.rename_app', input: { name: 'Updated provider project' } }) } }],
+        ['content_block_stop', { type: 'content_block_stop', index: 2 }],
         ['message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 3 } }],
         ['message_stop', { type: 'message_stop' }],
       ]);
@@ -497,7 +500,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
     return providerReply([
       ['message_start', { type: 'message_start', message: { id: 'fixture-tool-complete', usage: { input_tokens: 9 } } }],
       ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-      ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Fixture completion.' } }],
+      ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'called Updated provider project.' } }],
       ['content_block_stop', { type: 'content_block_stop', index: 0 }],
       ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } }],
       ['message_stop', { type: 'message_stop' }],
@@ -566,6 +569,10 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   }, app.id, visible);
   assert.match(await tab.evaluate(() => window.__fixtureHostedReply), /event: end\b/, 'The provider turn did not finish');
   assert.ok(received.length >= 2, 'No tool result went back to the hosted model');
+  const [thread] = await call('chat.list', { appId: app.id });
+  const messages = await call('chat.messages', { appId: app.id, id: thread.id });
+  assert.equal(messages.at(-1).content, 'This project is now called Updated provider project.',
+    'A tool call in the middle of a sentence must not split it');
   const previousCalls = received.length;
   assert.equal((await select(config, next)).status, 200);
   // Boot with a checkout containing the workspace to exercise the real CLI guard.
