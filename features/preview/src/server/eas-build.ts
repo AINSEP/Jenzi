@@ -9,7 +9,7 @@ import { easHistory, EasBuildInputError, type EasBuildStarted } from './eas-hist
 export { EasBuildInputError, type EasBuildStarted };
 
 export type EasRunner = (args: readonly string[], options: { cwd: string; env: Record<string, string>; signal: AbortSignal }) =>
-  Promise<{ ok: boolean; stdout: string; stderr: string; missing?: boolean }>;
+  Promise<{ ok: boolean; stdout: string; stderr: string; missing?: boolean; exit?: string }>;
 
 export type EasBuildStatus = { started: false } | ({ started: true; status: string; installUrl?: string } & EasBuildStarted);
 
@@ -42,7 +42,8 @@ function signingStep({ platform, profile }: BuildTarget) {
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {
   const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
   return { ok: result.ok, stdout: result.stdout, stderr: result.stderr || result.error?.message || '',
-    missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT' };
+    missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT',
+    ...(result.ok ? {} : { exit: result.error?.signal ? 'signal ' + result.error.signal : 'exit code ' + result.code }) };
 };
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -93,7 +94,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       if (signing && noSigning.test(result.stderr + result.stdout)) {
         throw new EasSigningError(`${signingStep(signing)}${detail ? ' Expo said: ' + detail : ''}`);
       }
-      throw new EasBuildInputError(`${what}${detail ? ' ' + detail : ''}`);
+      throw new EasBuildInputError(`${what}${result.exit ? ` (${result.exit})` : ''}${detail ? ' ' + detail : ''}`);
     }
     return result.stdout;
   }

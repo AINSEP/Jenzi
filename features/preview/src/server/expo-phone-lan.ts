@@ -226,9 +226,10 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     let log = '';
     for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
     const started = child;
-    exited = new Promise((resolve) => {
-      started.once('exit', resolve);
-      started.once('error', resolve);
+    let exit = '';
+    exited = new Promise<void>((resolve) => {
+      started.once('exit', (code, killed) => { exit = killed ? ' (Expo stopped on signal ' + killed + '.)' : ' (Expo exited with code ' + code + '.)'; resolve(); });
+      started.once('error', (error: NodeJS.ErrnoException) => { exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)'; resolve(); });
     }).then(() => stop.abort());
     onMetro?.(child);
     const starting = AbortSignal.any([lifetime, AbortSignal.timeout(55_000)]);
@@ -245,7 +246,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     } catch {
       signal.throwIfAborted();
       const detail = log.replaceAll(cwd, '[preview]').split('\n').find((line) => /Error:|Failed|already running/i.test(line));
-      throw new Error('Expo could not start the phone preview.' + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.'));
+      throw new Error('Expo could not start the phone preview.' + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.') + exit);
     }
     starting.throwIfAborted();
     step = 'bundle';
@@ -253,7 +254,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
       .catch((error: unknown) => {
         signal.throwIfAborted();
-        if (lifetime.aborted) throw new Error('Expo stopped while Jenzi was checking the phone bundle.');
+        if (lifetime.aborted) throw new Error('Expo stopped while Jenzi was checking the phone bundle.' + exit);
         if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The phone bundle took too long to compile. Try again.');
         throw error;
       });

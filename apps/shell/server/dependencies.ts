@@ -239,7 +239,8 @@ export function changePackages(app: string, change: PackageChange, registry: str
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
-        throw new ToolInputError({ message: 'Could not ' + (remove ? 'remove' : 'install') + ' the preview package. ' + detail });
+        const exit = result.error?.signal ? 'signal ' + result.error.signal : 'exit code ' + result.code;
+        throw new ToolInputError({ message: 'Could not ' + (remove ? 'remove' : 'install') + ' the preview package (' + exit + '). ' + detail });
       }
       // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
       const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
