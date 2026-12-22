@@ -92,7 +92,8 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     const failure = watchApprovals(page, approvals, { allowDownloads: true });
     await page.setContent(`<iframe title="Confirm action" srcdoc="<p>Download this React Preview package?</p><button onclick='this.parentNode.textContent=123'>Download once</button>"></iframe>`);
     await Promise.race([failure, page.frameLocator('iframe').getByText('123').waitFor()]);
-    assert.deepEqual(approvals, ['Download once']);
+    // The page shows the click before the watcher records it.
+    await t.waitFor(() => assert.deepEqual(approvals, ['Download once']), { timeout: 5_000 });
   } finally {
     trace?.close();
     await check.close();
