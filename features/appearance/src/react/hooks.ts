@@ -8,12 +8,14 @@ import {
   toBase64, type PackageManifest,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
-import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeSheets, updateAppearance } from './runtime';
+import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
 
 /** The live look, shared by the shell and the Appearance page. */
 export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance, getAppearance);
 /** Color mode for AdminShell's colorScheme. */
 export const useColorMode = () => useAppearanceState().mode;
+/** True when the active theme floats its navigation as an icon pill. */
+export const usePillNavigation = () => themeLayout(useAppearanceState()).navigation === 'pill';
 export const modeIcons: Record<ColorMode, string> = { light: 'sun-line', dark: 'moon-line', system: 'computer-line' };
 
 // Follow the scheme AdminShell has painted, including OS changes while the preference is System.

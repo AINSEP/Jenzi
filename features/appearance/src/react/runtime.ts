@@ -5,7 +5,7 @@ import {
   type AppearanceSettings, type AppearanceState, type BuiltInThemeId,
 } from '../shared/appearance';
 import { composeThemeCss } from '../shared/theme-package';
-import { themePackages } from '../themes';
+import { themePackages, type ThemeLayout } from '../themes';
 import { localFontCss } from '../themes/fonts';
 import { jiniFallbackCss } from '../themes/jini-fallback';
 
@@ -55,6 +55,11 @@ export function baseTheme(look: AppearanceState): BuiltInThemeId {
   return look.imported.find(theme => theme.id === look.theme)?.base ?? defaultTheme;
 }
 
+/** The active package's shell layout. Like the picture, an imported theme never borrows its base's. */
+const noLayout: ThemeLayout = {};
+export const themeLayout = (look: AppearanceState): ThemeLayout =>
+  isBuiltInTheme(look.theme) ? themePackages[look.theme].manifest.layout ?? noLayout : noLayout;
+
 const applyAfterLoad = () => apply(state);
 
 function apply(look: AppearanceState) {
@@ -82,6 +87,9 @@ function apply(look: AppearanceState) {
 :root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
   if (backdrop.textContent !== backdropCss) backdrop.textContent = backdropCss;
   root.toggleAttribute('data-backdrop', Boolean(picture));
+  const { navigation, topbar } = themeLayout(look);
+  if (navigation) root.dataset.nav = navigation; else delete root.dataset.nav;
+  if (topbar) root.dataset.topbar = topbar; else delete root.dataset.topbar;
   root.dataset.jenziTheme = look.theme;
   applyFonts(custom?.fonts?.length ? custom.id : '');
 
@@ -97,9 +105,11 @@ function apply(look: AppearanceState) {
   if (look.accent) {
     root.style.setProperty('--highlight', look.accent);
     root.style.setProperty('--highlight-ink', accentInk(look.accent));
+    root.style.setProperty('--nav-pill-ink', accentInk(look.accent));
   } else {
     root.style.removeProperty('--highlight');
     root.style.removeProperty('--highlight-ink');
+    root.style.removeProperty('--nav-pill-ink');
   }
 }
 

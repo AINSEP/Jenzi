@@ -2,7 +2,7 @@ import { Appearance as AppearanceScreen, bootAppearance as boot, useColorModeTog
 import { PageHeader } from '@jini-ai/admin/react/shell';
 import { invoke } from '../../shared/api';
 
-export { getAppearance, useColorMode } from '@jenzi/appearance/react';
+export { getAppearance, useColorMode, usePillNavigation } from '@jenzi/appearance/react';
 export type { ColorMode } from '@jenzi/appearance/contract';
 
 const port: AppearancePort = {

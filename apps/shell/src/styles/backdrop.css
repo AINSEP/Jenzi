@@ -9,18 +9,31 @@
    --shell-blur        length, 0px to 40px      0px             how far the picture blurs behind a panel
    --shell-saturate    number, 0.5 to 2         1               colour strength of the picture behind a panel
    --shell-brightness  number, 0.4 to 1.5       1               evens out the picture so text stays readable
-   --shell-gap         length, 0px to 24px      0px             space around the panels
+   --shell-gap         length, 0px to 40px      0px             space between the panels
+   --shell-inset-block   length, 0px to 64px    --shell-gap     space above and below them
+   --shell-inset-inline  length, 0px to 160px   --shell-gap     space at the window's sides
    --shell-radius      length, 0px to 32px      0px             panel corners
    --shell-border      colour                   panel's fill    panel outline
    --shell-shadow      shadow                   none            panel shadow
    --float-tint        solid colour             var(--surface)  colour of dialogs, menus and pickers
    --float-opacity     percentage, 0% to 100%   100%            how solid those are
+   --card-sheen        colour                   transparent     light that fades down from a card's top edge
+   --nav-pill-ink      colour                   --highlight-ink icon on the pill's active disc
 
-   Blur is limited to three sheets (sidebar, page, chat) plus whatever floats above them. */
+   --nav-bg, when see-through, is laid over the sidebar's sheet, so navigation can be paler than the page.
+
+   The manifest's "layout" can also move two parts of the shell on wide windows. Both are off by default:
+   "navigation": "pill"     the icon rail floats as a rounded pill, centred on the side, and is how the
+                            sidebar starts; expanding it gives the ordinary sidebar.
+   "topbar": "separate"     the top bar is its own pill above the page.
+
+   Blur is limited to the sheets (sidebar, page, chat, a separate top bar) plus whatever floats above them. */
 :root:root[data-backdrop] {
   --shell-blur-used: blur(clamp(0px, var(--shell-blur, 0px), 40px));
   --shell-filter: var(--shell-blur-used) saturate(clamp(0.5, var(--shell-saturate, 1), 2)) brightness(clamp(0.4, var(--shell-brightness, 1), 1.5));
-  --shell-space: clamp(0px, var(--shell-gap, 0px), 24px);
+  --shell-space: clamp(0px, var(--shell-gap, 0px), 40px);
+  --shell-edge-block: clamp(0px, var(--shell-inset-block, var(--shell-space)), 64px);
+  --shell-edge-inline: clamp(0px, var(--shell-inset-inline, var(--shell-space)), 160px);
   --shell-corner: clamp(0px, var(--shell-radius, 0px), 32px);
   --float-filter: var(--shell-blur-used);
   --float-fill: color-mix(in srgb, var(--float-tint, var(--surface)) var(--float-opacity, 100%), transparent);
@@ -28,6 +41,13 @@
   --jini-theme-shell-bg: color-mix(in srgb, var(--shell-tint, var(--bg)) var(--shell-opacity, 100%), transparent);
   /* The dock is already a sheet; a second tint from the pane inside it would make chat paler than the page. */
   --jini-theme-chat-panel: transparent;
+}
+/* Narrower windows keep their width for content. */
+@media (max-width: 1200px) {
+  :root:root[data-backdrop] {
+    --shell-space: clamp(0px, var(--shell-gap, 0px), 14px);
+    --shell-edge-block: var(--shell-space); --shell-edge-inline: var(--shell-space);
+  }
 }
 @media (max-width: 900px) {
   :root:root[data-backdrop] {
@@ -49,14 +69,14 @@
   }
 }
 
-/* The picture, and the three sheets that float over it. */
+/* The picture, and the sheets that float over it. */
 [data-backdrop] body { background: var(--jini-theme-app-bg); }
-[data-backdrop] .jini-admin-layout { gap: var(--shell-space); padding: var(--shell-space); background: none; }
+[data-backdrop] .jini-admin-layout { gap: var(--shell-space); padding: var(--shell-edge-block) var(--shell-edge-inline); background: none; }
 [data-backdrop] :is(.cms-nav, .jini-admin-main-col, .admin-chat-dock:not(.is-page)) {
   border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
 }
 [data-backdrop] .cms-nav {
-  height: auto; background: var(--jini-theme-shell-bg);
+  height: auto; background: linear-gradient(var(--nav-bg), var(--nav-bg)), var(--jini-theme-shell-bg);
   -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
 }
 /* The page and chat hold position: fixed dialogs. A filter on the box itself would trap those inside
@@ -69,6 +89,61 @@
   -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
 }
 [data-backdrop] .jini-admin-topbar { background: none; }
+[data-backdrop] :is(.dash-panel, .jini-site-card, .list-table, .appearance-panel, .app-platform-option, .workbench) {
+  background-image: linear-gradient(var(--card-sheen, transparent), transparent);
+}
+
+@media (min-width: 901px) {
+  /* layout.topbar "separate": the bar and the page each become a sheet, with the picture between them. */
+  [data-backdrop][data-topbar="separate"] .jini-admin-main-col {
+    --bar-height: 46px; --bar-space: min(var(--shell-space), 18px);
+    gap: var(--bar-space); overflow: visible; border: 0; border-radius: 0; box-shadow: none;
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-main-col::before {
+    top: calc(var(--bar-height) + var(--bar-space)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
+  }
+  [data-backdrop][data-topbar="separate"] :is(.jini-admin-content, .jini-admin-topbar) {
+    border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner);
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar {
+    position: relative; height: var(--bar-height); padding-inline: var(--space-3); border-radius: 999px;
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background: var(--jini-theme-shell-bg); box-shadow: var(--shell-shadow, none);
+    -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
+  }
+  /* The app's name, which the shell already renders, sits in a field in the middle of the bar. */
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar-title {
+    display: grid; place-items: center; position: absolute; inset-block: 7px; inset-inline-start: 50%;
+    width: min(38%, 22rem); transform: translateX(-50%); border-radius: 999px; pointer-events: none;
+    background: var(--surface-3); color: var(--fg-2); font-size: var(--text-xs); font-weight: var(--weight-body);
+  }
+
+  /* layout.navigation "pill": only the icon rail changes shape. A long list scrolls inside the pill. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail {
+    --pill-item: 40px;
+    align-self: center; width: calc(var(--pill-item) + 18px); max-height: 100%; padding: 8px;
+    border-radius: 999px; scrollbar-width: none;
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail::-webkit-scrollbar { display: none; }
+  /* The brand mark links to the same page as Dashboard, and the bar or the expanded sidebar names the app. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .sidebar-brand { display: none; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail :is(.jenzi-app-nav, .jenzi-app-nav-panel) { flex: none; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item {
+    flex: none; width: var(--pill-item); height: var(--pill-item); padding: 0; border-radius: 50%;
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item > i { color: inherit; transform: scale(1.15); }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item.active {
+    background: var(--highlight); color: var(--nav-pill-ink, var(--highlight-ink));
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item.active::before { display: none; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-group { margin: 5px 10px; background: var(--border-strong); }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-foot { margin: 0; padding: 0; }
+}
+@media (min-width: 901px) and (max-height: 760px) {
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail { --pill-item: 34px; }
+}
 
 /* Layers that cover other content need a denser fill than a card, but share the card's --surface.
    Give them the theme's floating colour under every name they read it by. */
@@ -96,6 +171,10 @@
    an already frosted sheet the blur repeats that sheet's tint, so the sidebar foot still shows as a
    faint box, most clearly in light mode. */
 [data-backdrop] :is(.file-tree h2, .jenzi-app-nav-panel > .cms-foot) { background: none; }
+/* In the pill the foot scrolls with the icons, so it needs no fill of its own. */
+[data-backdrop][data-nav="pill"] .cms-nav.is-rail .jenzi-app-nav-panel > .cms-foot {
+  position: static; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
   [data-backdrop] .cms-nav {

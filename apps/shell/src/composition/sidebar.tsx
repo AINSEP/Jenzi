@@ -42,7 +42,8 @@ export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, session, appNav
 }) {
   const t = useT();
   const customization = useJenziSidebarCustomization(useOwnerSidebarAgent(session.user.id));
-  return <Sidebar {...sidebarProps}>
+  // The rail reads its stored choice once, so a theme that starts with another rail remounts it.
+  return <Sidebar key={sidebarProps.railStorageKey} {...sidebarProps}>
     <Sidebar.MobileHeader title={t("Navigation")} onClose={() => setDrawerOpen(false)} />
     <a className="sidebar-brand" href="/">
       <picture>

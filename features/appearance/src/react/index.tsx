@@ -66,7 +66,7 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
   </dialog>;
 }
 
-export { useColorMode, useColorModeToggle } from './hooks';
+export { useColorMode, useColorModeToggle, usePillNavigation } from './hooks';
 export { bootAppearance, getAppearance } from './runtime';
 export type { AppearancePort } from './ports';
 
