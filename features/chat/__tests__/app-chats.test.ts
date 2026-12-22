@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { mergeAppChats } from '../src/react/hooks.ts';
+import { mergeAppChats, newestIdleChat } from '../src/react/hooks.ts';
 
 const own = [{ id: 'dash-1', title: 'Dashboard chat', titleSource: 'fallback' as const, messageCount: 2, createdAt: 1, updatedAt: 5 }];
 const names = new Map([['app-a', 'Stillwave']]);
@@ -22,4 +22,13 @@ test('chats of an app that no longer exists are not listed', () => {
 test('every app chat stays reachable from the Dashboard list', () => {
   const recent = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, appId: 'app-a', title: `Chat ${i}`, updatedAt: 10 + i, running: false }));
   expect(mergeAppChats({ own, names, recent }).conversations).toHaveLength(own.length + recent.length);
+});
+
+test('a fresh tab opens the newest chat, but not one with a running reply', async () => {
+  const port = (runStatus: string) => ({
+    listConversations: async () => [{ id: 'old', updatedAt: 1 }, { id: 'new', updatedAt: 2 }],
+    loadMessages: async () => [{ runStatus }],
+  });
+  expect(await newestIdleChat(port('succeeded'))).toBe('new');
+  expect(await newestIdleChat(port('running'))).toBeNull();
 });

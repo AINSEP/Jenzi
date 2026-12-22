@@ -341,6 +341,44 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
+type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
+
+/** The chat a tab with no remembered one should open. A running reply is left to the tab that
+ * holds it, so two tabs never reattach to one run on their own. */
+export async function newestIdleChat(port: {
+  listConversations: () => Promise<{ id: string; updatedAt: number }[]>;
+  loadMessages: (input: { conversationId: string }) => Promise<{ runStatus?: string }[]>;
+}): Promise<string | null> {
+  const newest = (await port.listConversations()).reduce<{ id: string; updatedAt: number } | undefined>(
+    (best, chat) => !best || chat.updatedAt > best.updatedAt ? chat : best, undefined);
+  if (!newest) return null;
+  const messages = await port.loadMessages({ conversationId: newest.id });
+  return messages.some(({ runStatus }) => runStatus === 'queued' || runStatus === 'running') ? null : newest.id;
+}
+
+/** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
+ * Returns true while the lookup is still pending. */
+function useNewestAppChat({ scope, wanted, port, chats }: {
+  scope: string; wanted: boolean; port: ThreadPort; chats: UseAssistantChats;
+}) {
+  const [checked, setChecked] = useState<string>();
+  const current = useRef(chats);
+  current.current = chats;
+  // Once any chat is open the lookup is over, so deleting the last chat cannot restart it.
+  useLayoutEffect(() => { if (chats.activeId !== null) setChecked(scope); }, [chats.activeId, scope]);
+  useEffect(() => {
+    if (!wanted) return;
+    let alive = true;
+    newestIdleChat(port).then(id => {
+      if (!alive) return;
+      // Stay in the opening state until the chosen transcript is the open one.
+      if (id && current.current.activeId === null) current.current.select({ id });
+      else setChecked(scope);
+    }, () => { if (alive) setChecked(scope); });
+    return () => { alive = false; };
+  }, [scope, wanted, port]);
+  return wanted && checked !== scope && chats.activeId === null;
+}
 
 /** The header and history menu share the same durable creation and restore controller. */
 export function useNewChatAction({ activeId, create }: Pick<UseAssistantChats, 'activeId' | 'create'>) {
@@ -458,7 +496,8 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       try { await chats.create(); }
       finally { setCreating(false); }
     }, [chats.create]);
-    const restoring = rememberedId !== null && !restored && chats.activeId === null;
+    const looking = useNewestAppChat({ scope, wanted: appId !== undefined && rememberedId === null, port, chats });
+    const restoring = looking || (rememberedId !== null && !restored && chats.activeId === null);
     const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
     const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
       names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
