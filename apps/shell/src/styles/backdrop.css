@@ -11,7 +11,7 @@
    --shell-brightness  number, 0.4 to 1.5       1               evens out the picture so text stays readable
    --shell-gap         length, 0px to 24px      0px             space around the panels
    --shell-radius      length, 0px to 32px      0px             panel corners
-   --shell-border      colour                   transparent     panel outline
+   --shell-border      colour                   panel's fill    panel outline
    --shell-shadow      shadow                   none            panel shadow
    --float-tint        solid colour             var(--surface)  colour of dialogs, menus and pickers
    --float-opacity     percentage, 0% to 100%   100%            how solid those are
@@ -53,7 +53,7 @@
 [data-backdrop] body { background: var(--jini-theme-app-bg); }
 [data-backdrop] .jini-admin-layout { gap: var(--shell-space); padding: var(--shell-space); background: none; }
 [data-backdrop] :is(.cms-nav, .jini-admin-main-col, .admin-chat-dock:not(.is-page)) {
-  border: 1px solid var(--shell-border, transparent); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
+  border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
 }
 [data-backdrop] .cms-nav {
   height: auto; background: var(--jini-theme-shell-bg);
