@@ -272,7 +272,7 @@
   padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: start; color: var(--fg); cursor: pointer;
 }
 .jini-conv-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.jini-conv-item-meta { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.jini-conv-item-meta { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .jini-conv-item :is(.jini-conv-item-delete, .jini-conv-item-rename) {
   display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;
   padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;

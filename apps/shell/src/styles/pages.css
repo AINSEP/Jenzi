@@ -123,6 +123,7 @@
 }
 .app-card-link { display: block; height: 100%; text-decoration: none; color: inherit; border-radius: var(--r-lg); }
 .app-card-link .jini-site-card { height: 100%; }
+.app-grid .jini-site-card__details { color: var(--muted); }
 .app-card-link:hover .jini-site-card { border-color: var(--border-strong); }
 /* Keep Rename visible next to Trash, including before the card has focus. */
 .app-grid > li { position: relative; }
