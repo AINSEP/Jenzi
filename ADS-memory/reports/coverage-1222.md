@@ -146,8 +146,10 @@ Hosted CI ran the same 218 planned files without the coverage hooks. It reported
 ### One-file reruns
 
 The reruns use the CI file commands and ports, one file at a time, with fresh loopback networks and coverage hooks disabled. The workspace had no listener on either reported port when this review began. Results are file outcomes.
-- **Passes alone** `add-face.test.mjs` (5 passed) · `app-code-checks.test.mjs` (6 passed) · `ainsep-tool-catalog.test.mjs` (1 passed)
-- **Pending** preview-restart.test.mjs · dock-parity.test.mjs · agent-attachments.test.mjs · agent-launch-safety.test.mjs · agent-plugins.test.mjs · ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
+- **Passes alone** `add-face.test.mjs` (5 passed) · `app-code-checks.test.mjs` (6 passed) · `ainsep-tool-catalog.test.mjs` (1 passed) · `preview-restart.test.mjs` (11 passed, 1 skipped)
+- **Pending** dock-parity.test.mjs · agent-attachments.test.mjs · agent-launch-safety.test.mjs · agent-plugins.test.mjs · ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
+
+The port-in-use messages on 5410 and 5690 did not recur in the four isolated reruns. The preview-restart skip requires a checkout inside verification scratch.
 
 ### Original and recovery diagnostics by file
 
