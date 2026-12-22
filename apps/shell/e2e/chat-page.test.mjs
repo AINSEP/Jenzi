@@ -90,9 +90,9 @@ test('an app created before a failed main reply links to the original conversati
   await tab.goto(fx.url + '/workspace?app=' + id + '&tab=code');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await dock.locator('textarea.jini-composer-input').waitFor();
-  assert.match(await dock.locator('textarea.jini-composer-input').getAttribute('placeholder'),
-    /^(Change the main color|Add a search box|Add a settings screen|Make it look good)/, 'an open app suggests changing it');
+  // An open app suggests changing it. The box first shows the general hint, so wait for the suggestion.
+  await dock.getByPlaceholder(/^(Change the main color|Add a search box|Add a settings screen|Make it look good)/)
+    .waitFor({ timeout: 10_000 });
   const creation = { name: /creation (chat|conversation)|chat that created/i };
   const link = dock.getByRole('link', creation).or(dock.getByRole('button', creation));
   await link.waitFor({ timeout: 10_000 });
