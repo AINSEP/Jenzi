@@ -12,6 +12,7 @@ export const builtInThemes = [
   { id: 'glide', name: 'Glide' },
   { id: 'mono', name: 'Mono' },
   { id: 'classic', name: 'Classic' },
+  { id: 'glass', name: 'Glass' },
 ] as const;
 export type BuiltInThemeId = typeof builtInThemes[number]['id'];
 

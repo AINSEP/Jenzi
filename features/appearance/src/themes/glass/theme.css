@@ -1,0 +1,119 @@
+/* Glass — frosted panels over a picture of a glasshouse: lantern-lit at night, sunlit by day.
+   Surfaces here are see-through tints, not solid colours. --bg stays solid because pages also use it
+   as ink, and because it is what shows when there is no picture. Only custom properties are allowed. */
+
+:root {
+  /* Fonts: one friendly geometric sans, and a code face. */
+  --font-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-display: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, Menlo, monospace;
+  --weight-display: 400;
+  --weight-strong: 600;
+  --weight-heading: 600;
+  --weight-body: 500;
+  --tracking-display: -0.025em;
+
+  /* Type scale. */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 0.95rem;
+  --text-lg: 1.1rem;
+  --text-xl: 1.6rem;
+  --text-display: 2.6rem;
+
+  /* Accent: burnt orange by day, lantern amber by night. Appearance > Accent colour replaces it. */
+  --highlight: #a63f0b;
+  --highlight-ink: #ffffff;
+
+  /* Light: milky glass over green leaves. */
+  --bg: #e6ebdd;
+  --surface: rgb(255 255 255 / 0.5);
+  --surface-2: rgb(52 64 30 / 0.07);
+  --surface-3: rgb(52 64 30 / 0.13);
+  --fg: #171c10;
+  --fg-2: #2c3322;
+  --muted: #3f4834;
+  --faint: #5c6650;
+  --border: rgb(255 255 255 / 0.62);
+  --border-strong: rgb(52 64 30 / 0.3);
+  --accent-text: #171c10;
+  --accent-dim: rgb(52 64 30 / 0.09);
+  --primary: var(--highlight);
+  --primary-ink: var(--highlight-ink);
+  --primary-dim: color-mix(in srgb, var(--highlight) 24%, transparent);
+  --focus-ring: #171c10;
+  --selected-ring: var(--highlight);
+  --selected-text: #171c10;
+  --selected-text-on-tint: #171c10;
+  --nav-bg: rgb(255 255 255 / 0.12);
+  --nav-border: transparent;
+  --nav-active-bg: rgb(255 255 255 / 0.62);
+  --nav-active-fg: #171c10;
+  --nav-active-marker: transparent;
+  --ok: #165227;
+  --ok-bg: rgb(22 82 39 / 0.12);
+  --danger: #8f150c;
+  --danger-bg: rgb(143 21 12 / 0.1);
+  --warning: #5e3b00;
+  --overlay: rgb(28 36 18 / 0.36);
+  --chat-user-bubble: color-mix(in srgb, var(--highlight) 14%, transparent);
+  --chat-user-bubble-ink: #171c10;
+
+  /* Shape: generous panels, pill controls. */
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+  --r-control: 999px;
+
+  /* Elevation: panels sit flush, floating layers lift. */
+  --shadow-sm: none;
+  --shadow-md: 0 24px 60px rgb(28 36 18 / 0.26), 0 3px 10px rgb(28 36 18 / 0.12);
+
+  /* Spacing. */
+  --space-0-5: 0.125rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.75rem;
+  --space-7: 2.25rem;
+  --space-8: 2.75rem;
+}
+
+:root[data-color-scheme="dark"] {
+  /* Dark: smoky glass, warm white type, lantern amber. */
+  --highlight: #ffb55c;
+  --highlight-ink: #241402;
+  --bg: #1a170f;
+  --surface: rgb(255 236 205 / 0.06);
+  --surface-2: rgb(255 236 205 / 0.09);
+  --surface-3: rgb(255 236 205 / 0.14);
+  --fg: #f8f4ec;
+  --fg-2: #e6dfd2;
+  --muted: #d3cabb;
+  --faint: #c0b7a8;
+  --border: rgb(255 240 215 / 0.14);
+  --border-strong: rgb(255 240 215 / 0.28);
+  --accent-text: #f8f4ec;
+  --accent-dim: rgb(255 236 205 / 0.1);
+  --primary-dim: color-mix(in srgb, var(--highlight) 22%, transparent);
+  --focus-ring: #fff3dc;
+  --selected-text: #f8f4ec;
+  --selected-text-on-tint: #f8f4ec;
+  --nav-bg: rgb(255 236 205 / 0.03);
+  --nav-active-bg: rgb(255 236 205 / 0.15);
+  --nav-active-fg: #f8f4ec;
+  --ok: #b0e2ab;
+  --ok-bg: rgb(176 226 171 / 0.14);
+  --danger: #ffb9ad;
+  --danger-bg: rgb(255 185 173 / 0.14);
+  --warning: #f3cf7e;
+  --overlay: rgb(10 8 4 / 0.5);
+  --chat-user-bubble: color-mix(in srgb, var(--highlight) 20%, transparent);
+  --chat-user-bubble-ink: #f8f4ec;
+  --shadow-md: 0 28px 70px rgb(0 0 0 / 0.5), 0 3px 12px rgb(0 0 0 / 0.3);
+}

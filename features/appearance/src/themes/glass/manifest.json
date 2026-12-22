@@ -1,0 +1,13 @@
+{
+  "id": "glass",
+  "name": "Glass",
+  "description": "Frosted panels over a glasshouse: lantern light at night, sun through leaves by day.",
+  "schemes": ["light", "dark"],
+  "stylesheets": { "theme": "./theme.css" },
+  "fonts": ["DM Sans", "Geist Mono"],
+  "backdrop": { "light": "./backdrop-light.webp", "dark": "./backdrop-dark.webp" },
+  "preview": {
+    "light": { "bg": "#a9bd86", "surface": "#eef2e6", "text": "#171c10", "accent": "#a63f0b", "border": "#ffffff" },
+    "dark": { "bg": "#4a3a17", "surface": "#2a2417", "text": "#f8f4ec", "accent": "#ffb55c", "border": "#5b4f36" }
+  }
+}
