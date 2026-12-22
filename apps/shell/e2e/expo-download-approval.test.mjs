@@ -86,8 +86,10 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   await approve.click();
   const result = await answered;
   assert.equal(result.status(), 200, await result.text());
-  // After approval the phone panel starts by itself (owner 12-10), so its button reads Stop or, if Expo stopped, Show.
-  const show = page.locator('button:enabled').filter({ hasText: /^(?:Show|Stop) phone preview$/ }).first();
+  // After approval the phone panel starts by itself (owner 12-10), so its button reads Stop, Show if Expo stopped, or
+  // Retry if the start failed, as the stand-in Expo CLI here does.
+  const show = page.getByRole('region', { name: 'Real phone preview' }).locator('button:enabled')
+    .filter({ hasText: /^(?:Show phone preview|Stop phone preview|Retry)$/ }).first();
   await show.waitFor({ timeout: 15_000 });
   // One approval installs Expo, then the Expo Go packages at the versions Expo lists (two npm runs).
   assert.equal((await runs()).length, 2, 'One approval must run npm once for Expo and once for its Expo Go packages');
