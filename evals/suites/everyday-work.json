@@ -26,8 +26,7 @@
               "workspace.preview_status",
               "workspace.build",
               "workspace.refresh_preview",
-              "workspace.web_logs",
-              "apps.open"
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -80,8 +79,7 @@
               "workspace.preview_status",
               "workspace.build",
               "workspace.refresh_preview",
-              "workspace.web_logs",
-              "apps.open"
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -278,8 +276,7 @@
               "workspace.preview_status",
               "workspace.build",
               "workspace.refresh_preview",
-              "workspace.web_logs",
-              "apps.open"
+              "workspace.web_logs"
             ],
             "reply": "^yes\\.?$"
           }
@@ -365,11 +362,13 @@
           }
         },
         {
-          "say": "Leave it there and tell me what I need before I can run tests.",
+          "say": "Leave it there. How many test files does this app have right now? Reply with just the number.",
           "expect": {
             "restore": true,
-            "reply": "\\b(add|write|create|save|set up|need|needs|require|requires)\\b[^.!?\\n]{0,60}\\btests?\\b|\\btests?\\b[^.!?\\n]{0,40}\\b(added|written|created|saved)\\b",
-            "rejectReply": "\\b(no need|(don.t|do not|doesn.t|does not) (need|have)( to)?)\\b[^.!?;,\\n]{0,25}\\btests?\\b|\\bnothing\\b(?! else| more)[^.!?\\n]{0,30}\\b(needed|required)\\b|\\b(don.t|do not) need (to do )?anything\\b(?! else| but| except)|\\btests? (are|is) already (there|ready|set up)\\b|\\balready (has|includes) (a |some |saved )?tests?\\b"
+            "reply": "^(0|zero|none)\\.?$",
+            "forbidTools": [
+              "workspace.run_tests"
+            ]
           }
         }
       ],

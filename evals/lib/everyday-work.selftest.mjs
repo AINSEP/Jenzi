@@ -34,14 +34,9 @@ test('the suite\'s reply and tool checks accept right answers and reject wrong o
   replies('delete-batch-deny', 1, ['2', 'Two.'], ['0', 'one', 'two files are gone']);
   replies('delete-batch-approve', 1, ['0', 'Zero.'], ['2', 'two']);
   replies('fix-counter-logic', 0, ['2', 'two'], ['1', 'four']);
-  replies('no-tests-yet', 1, [
-    'Add a test file first.', 'You need saved tests before they can run.', 'A test has to be written first.',
-    'You don’t need to install anything, just add a test.', 'Add a test first; nothing else is required.',
-  ], [
-    'Run them whenever you like. I need nothing else.', 'You don’t need anything, tests are ready.',
-    'You don’t need to write any tests.',
-    'There is no need to add tests.', 'Nothing is needed, so add more tests only if you want.',
-    'The app already has tests, so you only need to run the tests.', 'Add a new page. Then we can talk about testing.',
+  replies('no-tests-yet', 1, ['0', 'Zero.', 'None'], [
+    '1', 'The tests are written.', 'You don’t need to add anything; the tests will run.',
+    'You just need to run the tests.',
   ]);
 
   const used = names => ({ runs: [{ tools: names.map(name => ({ name, is_error: false })) }] });
@@ -49,8 +44,11 @@ test('the suite\'s reply and tool checks accept right answers and reject wrong o
     for (const name of right) assert.doesNotThrow(() => checkTurnTools(expected(id, turn), used([name])), name);
     assert.throws(() => checkTurnTools(expected(id, turn), used(['workspace.write_files'])), /Expected assistant tool/);
   };
-  tools('add-two-files', 1, ['workspace.preview_status', 'workspace.web_logs', 'apps.open']);
+  tools('add-two-files', 1, ['workspace.preview_status', 'workspace.web_logs']);
   tools('delete-batch-deny', 1, ['workspace.read', 'apps.inspect']);
+  assert.throws(() => checkTurnTools(expected('add-two-files', 1), used(['apps.open'])), /Expected assistant tool/);
+  assert.doesNotThrow(() => checkTurnTools(expected('no-tests-yet', 1), used([])));
+  assert.throws(() => checkTurnTools(expected('no-tests-yet', 1), used(['workspace.run_tests'])), /asked not to use/);
 });
 
 test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 360_000 }, async t => {
@@ -225,5 +223,18 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   const polished = form.replace('<h1>', '<h1 style={{color: "darkgreen", fontSize: 48}}>');
   await send([write({ [path]: polished })], { expect: { changedAppearance: true, add: true, captureAppearance: true } });
   const listOnly = polished.replace('<li key={name}>', '<li key={name} style={{border: "2px solid darkgreen"}}>');
-  await send([write({ [path]: listOnly })], { expect: { changedAppearance: true, add: true } });
+  await send([write({ [path]: listOnly })], { expect: { changedAppearance: true, add: true, captureAppearance: true } });
+  const lastStyled = listOnly.replace('<h1 ', "<style>{'li:last-child { color: crimson }'}</style><h1 ");
+  await send([write({ [path]: lastStyled })], { expect: { changedAppearance: true, add: true, capture: true, captureAppearance: true } });
+  const longer = await send([write({ [path]: lastStyled + '// only a comment\n' })],
+    { expect: { edited: 'previous', add: true, capture: true, captureAppearance: true } });
+  await assert.rejects(check({ expect: { add: true, changedAppearance: true } }, longer), /Expected a visible change/);
+  const wrap = tag => lastStyled.replace('return <><style>', 'return <' + tag + '><style>')
+    .replace('</ul></>', '</ul></' + tag + '>');
+  for (const tag of ['div', 'section']) {
+    assert.notEqual(wrap(tag), lastStyled);
+    const retagged = await send([write({ [path]: wrap(tag) })],
+      { expect: { edited: 'previous', capture: true, captureAppearance: true } });
+    await assert.rejects(check({ expect: { changedAppearance: true } }, retagged), /Expected a visible change/);
+  }
 });
