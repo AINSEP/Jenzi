@@ -192,15 +192,15 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
         {preview.pane}
         <div className="workspace-foot"><div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
-            ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
+            ? <Button variant="secondary" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
             : <>
-              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
-              <Button variant="ghost" disabled={model.faceControls.disabled || !model.snapshot}
+              <Button variant="secondary" disabled={model.faceControls.disabled || !model.snapshot}
                 onPress={() => void model.runTests()}>Run tests</Button>
-              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
-              {model.snapshot?.files['package.json'] && <Button variant="ghost"
+              {model.snapshot?.files['package.json'] && <Button variant="secondary"
                 disabled={model.faceControls.disabled || preview.updating}
                 onPress={() => void model.checkCode()}>{model.hasChecks ? 'Check code' : 'Add code checks'}</Button>}
               {model.checkStatus && <pre className="code-check-result"
