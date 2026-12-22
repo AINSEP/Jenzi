@@ -2,7 +2,7 @@
 
 Partial run on `4c1c3766` using Node `v24.22.3`. CI planned 218 files across 4 shards. 132 files started, 114 returned a test summary, and **42 distinct files recorded a failure or interruption**. The failure list below uses that file count. It groups case names, nested results, and repeat attempts under their file.
 
-The test-case counters from one completed summary per file are 528 passed, 45 failed, 0 skipped, and 12 cancelled. These counters omit attempts without a final summary. The earlier headline’s “24 failed” was a test-case counter from completed summaries. The 75 names in its diagnostic list came from multiple attempts and included cases from interrupted files. The two numbers describe different sets of results.
+The test-case counters from one completed summary per file are 528 passed, 45 failed, 0 skipped, and 12 cancelled. These counters omit attempts without a final summary. The earlier headline’s “24 failed” was a test-case counter from completed summaries. The 75 were distinct diagnostic labels across 84 entries under 25 files, including repeated labels across files and entries from interrupted runs. Neither number was a count of failed files.
 
 ## Coverage
 
@@ -146,7 +146,8 @@ Hosted CI ran the same 218 planned files without the coverage hooks. It reported
 ### One-file reruns
 
 The reruns use the CI file commands and ports, one file at a time, with fresh loopback networks and coverage hooks disabled. The workspace had no listener on either reported port when this review began. Results are file outcomes.
-- **Pending** add-face.test.mjs · app-code-checks.test.mjs · ainsep-tool-catalog.test.mjs · preview-restart.test.mjs · dock-parity.test.mjs · agent-attachments.test.mjs · agent-launch-safety.test.mjs · agent-plugins.test.mjs · ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
+- **Passes alone** `add-face.test.mjs` (5 passed) · `app-code-checks.test.mjs` (6 passed) · `ainsep-tool-catalog.test.mjs` (1 passed)
+- **Pending** preview-restart.test.mjs · dock-parity.test.mjs · agent-attachments.test.mjs · agent-launch-safety.test.mjs · agent-plugins.test.mjs · ai-providers.test.mjs · android-phone.test.mjs · app-backend.test.mjs · app-identity.test.mjs · app-source-layout.test.mjs · appearance-saves.test.mjs · appearance.test.mjs · assistant-phone.test.mjs · browser-app-approvals.test.mjs · browser-approval-recovery.test.mjs · browser-owner.test.mjs · browser-workspaces.test.mjs · chat-page.test.mjs · chat-total-time.test.mjs · cross-page-evals.test.mjs · delegated-cause.test.mjs · design-board-editable.test.mjs · expo-cloud-build.test.mjs · expo-sdk-update.test.mjs · linked-expo-sdk.test.mjs · local-app-server.test.mjs · shell-nav.test.mjs · shipping.test.mjs · two-tab-nav.test.mjs
 
 ### Original and recovery diagnostics by file
 
