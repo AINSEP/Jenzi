@@ -55,7 +55,7 @@ const definitions = [
     name: 'plugins_enable',
     description:
       'Turn an installed Jenzi HTML/JS plugin on.\n' +
-      'Use when: the user wants to activate an installed plugin or a plugin linked to an Agent plugin face.\n' +
+      'Use when: the person\'s current request plainly needs an installed plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message.\n' +
       'Don\'t use when: turning a plugin off — use plugins_disable instead; for an unlinked Agent plugin — use agent_plugins.enable instead; for a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string): installed plugin ID obtained from plugins_list.\n' +
       'Returns: Updated PluginSummary { id, name, version, enabled: true, surfaces, description?, agentPlugin? }.\n' +

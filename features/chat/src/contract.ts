@@ -33,6 +33,8 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
 export type CodeCitation = { path: string; start?: number; end?: number };
 export type ChatOperations = {
+  'plugins.disable': { input: { id: string }; output: object };
+  'agent_plugins.disable': { input: { id: string }; output: object };
   'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
   'chat.creation': { input: { appId: string }; output: { threadId: string } | null };

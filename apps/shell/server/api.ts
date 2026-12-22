@@ -9,6 +9,7 @@ import { ExpoSetupRequired, expoRegistry, observePreview, phoneStartStep, type L
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
+import { withOffPluginsNote } from './off-plugins-note.ts';
 import { seedJenziGuidance, type GuideDirectory } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -240,7 +241,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = await bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
-    agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes });
+    agyConfigHome, providerAdapters, installedSkills: withOffPluginsNote(installedSkills, plugins.service, agentPlugins.service),
+    engineCredentials, toolCallJsonMaxBytes });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });

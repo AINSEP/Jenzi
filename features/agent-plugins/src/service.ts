@@ -35,7 +35,7 @@ export function onePerPlugin(rows: readonly AgentPluginRow[]): AgentPluginRow[] 
 
 /**
  * The rules, over any store. A linked plugin is a face: the regular plugin's switch is the only switch,
- * the face mirrors it, and an attempt to flip the face is refused with AGENT_PLUGIN_LINKED.
+ * the face mirrors it, and flipping the face flips the regular plugin.
  */
 export function createAgentPluginsService({ store, providers, readFolderManifest }: {
   store: AgentPluginStore;
@@ -66,8 +66,11 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
     },
     async setEnabled(pluginId, enabled) {
       const row = await find(pluginId);
-      if (row.providerPlugin) throw new AgentPluginError('AGENT_PLUGIN_LINKED',
-        `"${pluginId}" is the assistant face of the plugin "${row.providerPlugin}". Switch it on the Plugins screen.`);
+      if (row.providerPlugin) {
+        await providers.setEnabled(row.providerPlugin, enabled);
+        await service.syncLinked();
+        return;
+      }
       await store.setEnabled(pluginId, enabled, ownerActor);
     },
     async uninstall(pluginId) {

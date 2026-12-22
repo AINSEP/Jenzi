@@ -333,12 +333,11 @@ test('the regular switch mirrors the agent face and its lock focuses the regular
   assert.equal(await focused.evaluate(row => row.contains(document.activeElement)), true);
   await tab.getByRole('button', { name: 'Go back', exact: true }).click();
   await tab.waitForURL(app.url + '/agent-plugins');
-  for (const tool of ['agent_plugins.enable', 'agent_plugins.disable']) {
-    const response = await app.request(tool, { id: target });
-    assert.ok(!response.ok);
-    assert.equal((await response.json()).code, 'AGENT_PLUGIN_LINKED');
-    assert.equal((await row()).enabled, true);
-  }
+  // The face and its regular plugin share one switch, so the assistant can use either tool.
+  await app.call('agent_plugins.disable', { id: target });
+  assert.equal((await row()).enabled, false);
+  await app.call('agent_plugins.enable', { id: target });
+  assert.equal((await row()).enabled, true);
   await app.call('plugins.disable', { id: 'probe-widget' });
   assert.equal((await row()).enabled, false);
 });

@@ -31,9 +31,10 @@ export interface AgentPluginStore {
   reconcileLinked?(pluginId: string, resolveEnabled: () => Promise<boolean>): Promise<boolean>;
 }
 
-/** Regular Plugins owns the switch; Agent plugins can only read it. */
+/** Regular Plugins owns the switch; switching a linked face switches it. */
 export interface ProviderActivationPort {
   isEnabled(providerPluginId: string): Promise<boolean>;
+  setEnabled(providerPluginId: string, enabled: boolean): Promise<void>;
 }
 
 export interface AgentPluginsService {

@@ -19,7 +19,7 @@ export const agentPluginCapabilities = {
       'Use when: the user asks which Agent plugins or bundled/owner skill packages are installed, enabled, or linked to regular plugins.\n' +
       'Don\'t use when: listing HTML/JS UI plugins — use plugins.list instead; listing standalone GitHub skills — use skills.list instead; reading a skill\'s guidance text — use agent_plugins.read_skill instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin?, switchOn? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
+      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
       'Side effects: None; read-only and never exposes store filesystem paths.\n' +
       'Fails when: the local Agent plugin store cannot be read.\n' +
       'Keywords: agent plugins, skill packages, assistant extensions. Example requests: "Which agent plugins are installed?"; "Show my available skill packs and whether they are on".',
@@ -54,24 +54,24 @@ export const agentPluginCapabilities = {
   'agent_plugins.enable': {
     description:
       'Turn an installed Agent plugin on so its skills are active.\n' +
-      'Use when: the user wants to enable a standalone or bundled Agent plugin that is not tied to a regular plugin.\n' +
-      'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; toggling an Agent plugin tied to a regular plugin (has providerPlugin) — use plugins.enable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
+      'Use when: the person\'s current request plainly needs an Agent plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message, while its skill text can be read now with agent_plugins.read_skill.\n' +
+      'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: Updated AgentPluginToolRow for id with enabled set to true.\n' +
-      'Side effects: Updates the plugin\'s enabled flag to true in the Agent plugin store; does not modify plugin files.\n' +
-      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), or plugin is linked to a regular plugin (AGENT_PLUGIN_LINKED).\n' +
+      'Side effects: Updates the plugin\'s enabled flag to true; a plugin with providerPlugin switches that regular plugin on too. Does not modify plugin files.\n' +
+      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: enable agent plugin, turn on skill pack, activate agent plugin. Example requests: "Turn on the UI design agent plugin"; "Enable this skill package".',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
   'agent_plugins.disable': {
     description:
       'Turn an installed Agent plugin off without removing its files.\n' +
-      'Use when: the user wants to deactivate an unlinked Agent plugin.\n' +
-      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; toggling a plugin linked to a regular plugin (has providerPlugin) — use plugins.disable instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
+      'Use when: the user wants to deactivate an Agent plugin.\n' +
+      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: Updated AgentPluginToolRow for id with enabled set to false.\n' +
-      'Side effects: Updates the plugin\'s enabled flag to false in the Agent plugin store; does not delete plugin files.\n' +
-      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), or plugin is linked to a regular plugin (AGENT_PLUGIN_LINKED).\n' +
+      'Side effects: Updates the plugin\'s enabled flag to false; a plugin with providerPlugin switches that regular plugin off too. Does not delete plugin files.\n' +
+      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: disable agent plugin, turn off skill pack, pause agent plugin. Example requests: "Turn off the UI design agent plugin"; "Disable that skill package for now".',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
@@ -100,7 +100,7 @@ export const isAgentPluginTool = (tool: unknown): tool is AgentPluginToolId => t
 /** Fields a chat model or a page may see: no store paths. */
 export const agentPluginToolRow = ({ pluginId: id, displayName, version, description, skills, enabled, origin, providerPlugin, files, archiveDigest, keywords, mcpServerIds }: AgentPluginRow) =>
   ({ id, name: displayName, version, description, skills: skills.map(skill => skill.name), enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails: skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })),
-    ...(providerPlugin ? { providerPlugin, switchOn: `Plugins page (${providerPlugin})` } : {}) });
+    ...(providerPlugin ? { providerPlugin } : {}) });
 
 export type AgentPluginToolRow = ReturnType<typeof agentPluginToolRow>;
 
