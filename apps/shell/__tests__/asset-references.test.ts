@@ -11,6 +11,12 @@ describe('export dependency check', () => {
     expect(await check({ ...files, 'src/config.js': 'export {};' }, 'src/config.ts')).toBeUndefined();
   });
 
+  it('tries an index file before a style sheet of the same name, as Vite does', async () => {
+    const files = { 'src/main.ts': "import './x';", 'src/x.css': '', 'src/x/index.ts': 'export {};' };
+    expect(await check(files, 'src/x/index.ts')).toBe('src/x/index.ts');
+    expect(await check(files, 'src/x.css')).toBeUndefined();
+  });
+
   it('counts a platform file for a phone app and not for a web app', async () => {
     const source = { 'theme.ts': 'export default 1;', 'theme.ios.ts': 'export default 2;' };
     const phone = { ...source, 'app.json': '{}', 'App.tsx': "import theme from './theme';" };

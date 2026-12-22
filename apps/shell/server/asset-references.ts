@@ -2,7 +2,7 @@
 import { posix } from 'node:path';
 import { build, transform, type Loader } from 'esbuild';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { webImportExtensions } from '@jenzi/preview/contract';
+import { viteImportExtensions } from '@jenzi/preview/contract';
 import type { Files } from '../src/shared/contracts.ts';
 
 // TypeScript source may name the JavaScript file it compiles to.
@@ -63,7 +63,7 @@ export async function importedOmission(source: Files, omitted: ReadonlySet<strin
   for (const document of ['index.html', 'web/index.html', 'apps/web/index.html']) {
     if (!included.has(document) || !source[document]) continue;
     for (const { specifier, module } of htmlResources(parse(source[document]))) {
-      const target = referencedAsset(known, document, specifier, module ? webImportExtensions : []);
+      const target = referencedAsset(known, document, specifier, module ? viteImportExtensions : []);
       if (target && omitted.has(target)) return target;
       if (target) webEntries.add(target);
     }
@@ -112,7 +112,7 @@ export async function importedOmission(source: Files, omitted: ReadonlySet<strin
     if (target) return target;
   }
   for (const path of entries) if (!nativeFiles.has(path)) webEntries.add(path);
-  return findOmission(webEntries, webImportExtensions, new Set());
+  return findOmission(webEntries, viteImportExtensions, new Set());
 }
 
 /** Asset strings can survive a move without esbuild reporting them as dependencies. */
