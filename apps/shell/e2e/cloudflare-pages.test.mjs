@@ -39,7 +39,7 @@ async function fixture(t, platform = 'react') {
     const { revision } = await fx.call('workspace.read_source', { id });
     const script = "const root=document.getElementById('root'); const button=document.createElement('button');"
       + "button.textContent='Try it'; button.onclick=()=>{button.textContent=" + JSON.stringify(label) + "}; root.append(button);";
-    await fx.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': script } });
+    await fx.call('workspace.write_files', { id, revision, files: { 'web/src/main.tsx': script } });
   }
   async function publish(planId, { owner = windowId, decision = 'approve', onCard } = {}) {
     const response = await fx.request('shipping.publish', { ...scope, windowId: owner, planId },

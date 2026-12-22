@@ -66,7 +66,7 @@ function selectFiles(source: Files, mappings: unknown): Files {
 }
 
 // Match the managed React preview's extension order so the graph we validate is the graph it builds.
-const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
+const extensions = ['.js', '.ts', '.jsx', '.tsx', '.json', '.css'];
 
 /**
  * Resolve relative imports only inside the selected virtual files, so no project import reaches the host filesystem.

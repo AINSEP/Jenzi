@@ -1,3 +1,4 @@
+import { renderReactPreview } from '@jenzi/preview/server';
 import { expect, it } from 'vitest';
 import { createFacePlanner } from '../server/add-face.ts';
 import { appFacesFiles, expoFacesFiles, offlineTodoFiles } from '../server/starter.ts';
@@ -22,4 +23,19 @@ it('leaves a JSX app on its own entry, with no TypeScript entry added beside it'
   }
   expect(reactSources(Object.keys(existing))).toEqual({ app: 'web/src/App.jsx', entry: 'web/src/main.jsx' });
   expect(reactSources(['src/main.jsx', 'src/App.jsx'])).toEqual({ app: 'src/App.jsx', entry: 'src/main.jsx' });
+});
+
+it('previews the entry web/index.html names and resolves a bare import in Vite order', async () => {
+  const host = { root: process.cwd(), resolveRuntime: (name: string) => name, errorScript: '', storageScript: '',
+    dependencyNames: async () => new Set<string>(), packageNameForImport: () => undefined };
+  const html = await renderReactPreview(host, {
+    'web/index.html': '<script type="module" src="/src/main.tsx"></script>',
+    'web/src/main.jsx': 'document.title = "stale-entry";',
+    'web/src/main.tsx': 'import label from "./App"; document.title = label;',
+    'web/src/App.jsx': 'export default "jsx-app";',
+    'web/src/App.tsx': 'export default "tsx-app";',
+  }, undefined, 'faces');
+  expect(html).toContain('jsx-app');
+  expect(html).not.toContain('tsx-app');
+  expect(html).not.toContain('stale-entry');
 });
