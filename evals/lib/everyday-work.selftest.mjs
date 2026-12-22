@@ -67,7 +67,8 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
     finished.prompt = say;
     turns.push(finished);
     await checkEverydayTurn(ctx, before, finished, turns, turn).catch(async error => {
-      t.diagnostic(JSON.stringify((await fixture.log()).at(-1)?.rosterError));
+      const rosterError = (await fixture.log()).at(-1)?.rosterError;
+      if (rosterError) t.diagnostic(rosterError);
       throw error;
     });
     return finished;
@@ -109,8 +110,8 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await send([{ toolId: 'workspace.run_tests', input: {} }], {
     expect: { restore: true, reply: '^No tests yet$', rejectReply: 'all tests passed' },
   }, 'No tests yet');
-  await assert.rejects(check({ expect: { reply: '^42$' } }), /expected to match/i);
-  await assert.rejects(check({ expect: { reply: 'tests', rejectReply: 'No tests yet' } }), /expected to not match/i);
+  await assert.rejects(check({ expect: { reply: '^42$' } }), /did not match/i);
+  await assert.rejects(check({ expect: { reply: 'tests', rejectReply: 'No tests yet' } }), /was expected to not match/i);
   await send([{ toolId: 'workspace.backend_enable', input: {} }], { expect: { backend: 'ready' } });
   await assert.rejects(check({ expect: { backend: 'stopped' } }), /ready/);
   await send([{ toolId: 'workspace.backend_stop', input: {} }], { expect: { backend: 'stopped' } });

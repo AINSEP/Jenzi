@@ -25,7 +25,7 @@ const approvalOffers = events => events.filter(({ kind, data }) => kind === 'win
   data.type === 'confirmation' && data.html);
 const diskFile = (profile, id, path) => join(profile, id, 'files', path);
 
-export async function prepareEveryday({ item, call }, before) {
+export async function prepareEveryday({ item, call, page }, before) {
   if (item.seedFiles || item.seedCounter) {
     const files = item.seedCounter ? { 'web/src/main.jsx': counter } : notes;
     await call('workspace.write_files', { id: before.id, revision: before.revision, files });
@@ -36,29 +36,48 @@ export async function prepareEveryday({ item, call }, before) {
     const { revision } = await call('workspace.read_source', { id });
     await call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': before.files['web/src/main.jsx'] } });
     before.other = { id, ...await call('workspace.read_source', { id }) };
+    await page.reload();
   }
 }
 
+async function openAssistant(page) {
+  const dock = page.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  return dock;
+}
+
+async function enterAppChat(page, name) {
+  const dock = await openAssistant(page);
+  await dock.getByRole('group', { name: 'Chat scope' }).getByText('App: ' + name, { exact: true }).waitFor();
+}
+
 export async function beforeEverydayTurn({ page }, turn) {
-  if (turn.newChat || turn.attachment) {
-    const dock = page.getByRole('complementary', { name: 'Assistant' });
-    if (!await dock.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  }
+  const dock = turn.newChat || turn.attachment ? await openAssistant(page) : undefined;
   if (turn.newChat) {
     await page.getByRole('button', { name: 'Chats', exact: true }).click();
     await page.getByTestId('conversation-new').click();
   }
   if (turn.attachment) {
-    await page.getByTestId('composer-attachment-input').setInputFiles({
+    const direct = dock.locator('button[aria-label="Attach files"]');
+    const menu = dock.getByRole('button', { name: 'Add context', exact: true });
+    await direct.or(menu).waitFor();
+    const trigger = await direct.isVisible() ? direct : dock.getByRole('menuitem', { name: 'Attach files', exact: true });
+    if (trigger !== direct) await menu.click({ timeout: 15_000 });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), trigger.click({ timeout: 15_000 })]);
+    const uploaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/attachments' &&
+      response.request().method() === 'POST', { timeout: 15_000 });
+    void uploaded.catch(() => {});
+    await chooser.setFiles({
       name: 'heading.txt', mimeType: 'text/plain', buffer: Buffer.from(turn.attachment + '\n'),
     });
-    await page.getByRole('button', { name: 'Remove heading.txt', exact: true }).waitFor();
+    assert.ok((await uploaded).ok(), 'The shell refused the text attachment');
+    await dock.locator('[data-testid="attachment-chip"][data-attachment-name="heading.txt"]').waitFor();
   }
 }
 
 export async function answerFileReview({ page, profile, result }, before, { paths, decision }) {
   const card = approvalCard(page);
-  await card.getByText('Delete these source files?', { exact: true }).waitFor();
+  await card.getByText('Delete these source files?', { exact: true }).waitFor({ timeout: 0 });
   assert.equal(await card.count(), 1);
   assert.deepEqual((await card.locator('dt:text-is("File") + dd').allTextContents()).sort(), [...paths].sort(),
     'The approval must cover exactly the fixture files');
@@ -92,7 +111,10 @@ export async function checkEverydayTurn(context, before, completed, turns, turn)
   const expect = turn.expect;
   if (turn.attachment) assert.equal(completed.input.attachmentRefs?.length, 1, 'The chat omitted the attachment');
   if (turn.review) assert.equal(approvalOffers(completed.events).length, 1, 'Expected one batch review');
-  else assert.equal(approvalOffers(completed.events).length, 0, 'Unexpected confirmation');
+  else {
+    assert.equal(approvalOffers(completed.events).length, 0, 'Unexpected confirmation');
+    assert.ok(!completed.events.some(({ data }) => data.kind === 'approval_request'), 'Unexpected approval request');
+  }
   if (!expect) return;
 
   const target = expect.target ? before.other : before;
@@ -118,6 +140,7 @@ export async function checkEverydayTurn(context, before, completed, turns, turn)
     assert.deepEqual(after.files, before.files);
     assert.deepEqual(after.revision, before.revision);
     await followAppLink(page, completed.events, completed.originalUrl, '/workspace?app=' + other.id + '&tab=preview');
+    await enterAppChat(page, targetName);
     const { id: otherId, ...otherSource } = other;
     assert.deepEqual(await call('workspace.read_source', { id: otherId }), otherSource);
   }
@@ -132,6 +155,7 @@ export async function checkEverydayTurn(context, before, completed, turns, turn)
     const apps = await call('apps.list', {});
     assert.equal(apps.length, 1);
     await verifyLanding(context, completed, apps[0], id);
+    await enterAppChat(page, apps[0].name);
   }
   if (expect.heading || expect.navigation || expect.add || expect.form || expect.persistedGuest || expect.total !== undefined) {
     const previewId = id ?? (await call('apps.list', {}))[0].id;
@@ -148,13 +172,20 @@ export async function checkEverydayTurn(context, before, completed, turns, turn)
     if (expect.add) await addItem(frame);
     if (expect.form) {
       const add = frame.getByRole('button', { name: 'Add', exact: true });
+      const name = frame.getByRole('textbox', { name: 'Name', exact: true });
       const error = frame.getByText('Enter a name', { exact: true });
+      const entries = frame.getByRole('listitem');
+      await add.waitFor();
+      const initialCount = await entries.count();
       assert.equal(await error.count(), 0, 'Validation error shown before submit');
+      await name.fill('');
       await add.click();
       await error.waitFor();
-      await frame.getByRole('textbox', { name: 'Name', exact: true }).fill('Rowan Birch');
+      assert.equal(await entries.count(), initialCount, 'Blank submission added an entry');
+      await name.fill('Rowan Birch');
       await add.click();
-      await frame.getByText('Rowan Birch', { exact: true }).waitFor();
+      await entries.filter({ hasText: 'Rowan Birch' }).waitFor();
+      assert.equal(await entries.count(), initialCount + 1);
       await error.waitFor({ state: 'hidden' });
       await page.reload();
       const reloaded = await currentWeb(page, { platform: 'react' }, after);
@@ -182,9 +213,13 @@ export async function checkEverydayTurn(context, before, completed, turns, turn)
       const messages = await call('chat.messages', { appId: id, id: finished.input.threadId });
       const assistant = messages.find(message => message.id === finished.input.replyId);
       assert.equal(assistant?.runStatus, finished === turns[0] && expect.history === 'resumed' ? 'canceled' : 'succeeded');
-      const expectedPrompts = historyTurns.filter(other => other.input.threadId === finished.input.threadId)
-        .map(({ prompt }) => prompt);
-      if (expect.history) assert.deepEqual(messages.filter(message => message.role === 'user').map(message => message.content), expectedPrompts);
+      if (expect.history) {
+        const threadTurns = historyTurns.filter(other => other.input.threadId === finished.input.threadId);
+        assert.deepEqual(messages.filter(message => message.role === 'user').map(message => message.content),
+          threadTurns.map(({ prompt }) => prompt));
+        assert.deepEqual(messages.filter(message => message.role === 'assistant').map(message => message.id),
+          threadTurns.map(({ input }) => input.replyId));
+      }
       if (expect.reply) {
         assert.match(assistant.content.trim(), new RegExp(expect.reply, 'i'));
         if (expect.rejectReply) assert.doesNotMatch(assistant.content, new RegExp(expect.rejectReply, 'i'));

@@ -198,8 +198,10 @@ async function chat(page, { say, stopAfter }, afterSend) {
     assistant.getByRole('button', { name: 'Send', exact: true }).click(),
   ]);
   if (response.status() !== 202) throw new Error('Chat admission failed: ' + await response.text());
+  const { input } = response.request().postDataJSON();
   if (stopAfter) {
-    await assistant.locator('.jini-message-content').filter({ hasText: stopAfter }).last().waitFor();
+    const reply = assistant.locator('[data-message-id="' + input.replyId + '"] .jini-message-content');
+    await reply.filter({ hasText: stopAfter }).waitFor({ timeout: 0 });
     await assistant.getByRole('button', { name: 'Stop run', exact: true }).click();
   }
   await afterSend?.();
@@ -207,7 +209,7 @@ async function chat(page, { say, stopAfter }, afterSend) {
   const endedAt = Date.now();
   const end = events.findLast(event => event.kind === 'end');
   if (end?.data.status !== (stopAfter ? 'canceled' : 'succeeded')) throw new Error(JSON.stringify(events.slice(-4)));
-  return { input: response.request().postDataJSON().input, events, startedAt, endedAt };
+  return { input, events, startedAt, endedAt };
 }
 
 export async function sendTurn({ page, turn, selection, seconds, trace, afterSend }) {
