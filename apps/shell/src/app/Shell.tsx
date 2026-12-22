@@ -131,7 +131,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const chatPage = useChatPage(pathname, route, openRoute, openChat);
   const appChats = useAppChatLinks(apps.apps, openRoute);
   const repairSender = useRepairSender();
-  const { draftTarget, stageReport, draftInChat, openDesignDraft } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
+  const { draftTarget, stageReport, draftInChat, openDesignDraft, draftFailure } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
   async function repairPreview(viewId: string, offer: string) {
     if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
       throw new Error('Wait for this app’s assistant to open.');
@@ -232,6 +232,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
             onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
             draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
+          {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}

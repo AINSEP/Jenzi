@@ -9,6 +9,7 @@ import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { workspacePath } from '../shared/paths';
+import { toolActionNotice } from '../shared/api';
 import { addonsPaths, carriesAppId, pagePaths, shellPage } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
@@ -30,6 +31,9 @@ export function useRepairSender() {
 
 /** A phone image belongs only to the app and thread selected at the click. */
 export function usePhoneReport(appId: string | undefined, dockId: string | undefined, openChat: () => void) {
+  const [draftFailure, setDraftFailure] = useState<string>();
+  // The notice belongs to the chat it failed in.
+  useEffect(() => setDraftFailure(undefined), [dockId]);
   const draftTarget: {
     current: ((text: string, image?: File) => Promise<void>) | null;
     opened?: (appId: string) => Promise<boolean>;
@@ -44,8 +48,12 @@ export function usePhoneReport(appId: string | undefined, dockId: string | undef
   }
   /** A screen's suggested request. It is added after anything already typed, and never sent. */
   async function draftInChat(id: string, text: string) {
+    setDraftFailure(undefined);
     try { await (await openDraftBox(id))(text); }
-    catch (error) { console.warn('[Jenzi] The draft was not added to the chat', error); }
+    catch (error) {
+      console.warn('[Jenzi] The draft was not added to the chat', error);
+      setDraftFailure(toolActionNotice(error, 'Could not add the draft to the chat. Try again.', 'DRAFT_NOT_ADDED'));
+    }
   }
   function openDesignDraft(id: string, text: string) {
     navigation.navigate({ base, routePath: workspacePath(id) });
@@ -58,7 +66,7 @@ export function usePhoneReport(appId: string | undefined, dockId: string | undef
     if (draftTarget.current !== stage) throw new Error('The active conversation changed.');
     await stage(text, image);
   }
-  return { draftTarget, stageReport, draftInChat, openDesignDraft };
+  return { draftTarget, stageReport, draftInChat, openDesignDraft, draftFailure };
 }
 
 export function useOwnerSidebarAgent(userId: string) {
