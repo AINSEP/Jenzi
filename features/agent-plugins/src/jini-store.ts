@@ -108,6 +108,18 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     await mcpRoster.refresh();
   }
 
+  /** What list() last failed to read, so one lasting broken file is recorded once. Holds no plugin content. */
+  const unreadable = new Set<string>();
+  function tracked<T>(pluginId: string, what: string, path: string, read: Promise<T>, fallback: T): Promise<T> {
+    const key = [pluginId, path].join('\n');
+    return read.then(value => { unreadable.delete(key); return value; }, () => {
+      if (!unreadable.has(key)) {
+        unreadable.add(key);
+        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.'), step: 'List installed plugins', operation: 'jenzi.plugins' });
+      }
+      return fallback;
+    });
+  }
   const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
   const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
   const setAgentPluginEnabled = createSetAgentPluginEnabled({
@@ -146,23 +158,17 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
     async list() {
-      // The row is still listed without the part that failed; only the log learns which read it was.
-      const unread = <T>(what: string, fallback: T) => () => {
-        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.'), step: 'List installed plugins', operation: 'jenzi.plugins' });
-        return fallback;
-      };
       const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
         lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
       const rows: AgentPluginRow[] = [];
       for (const plugin of plugins) {
-        const manifest = await readManifest(plugin.packageRoot).catch(unread('manifest', {}));
+        const manifest = await tracked(plugin.pluginId, 'manifest', 'plugin.json', readManifest(plugin.packageRoot), {});
         const record = activations.plugins[plugin.pluginId];
         const link = readProviderPlugin(manifest);
-        const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(unread('server list', []));
+        const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(() => []);
         const skills = await Promise.all(plugin.skills.map(async ({ name, skillPath }) => {
-          const markdown = readSkillSummary && await lifecycle.readInstalledSkillMarkdown({
-            packageRoot: plugin.packageRoot, skillPath,
-          }).catch(unread('skill file', undefined));
+          const markdown = readSkillSummary && await tracked(plugin.pluginId, 'skill file', skillPath,
+            lifecycle.readInstalledSkillMarkdown({ packageRoot: plugin.packageRoot, skillPath }), undefined);
           const summary = markdown ? readSkillSummary?.({ markdown, key: 'description' }) : undefined;
           return summary ? { name, summary } : { name };
         }));

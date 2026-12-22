@@ -19,13 +19,13 @@ async function captureApp(device: Connected, bridge: PhoneBridge, request: Abort
   try {
     const peer = device.platform === 'android' ? device.peerAddress : undefined;
     const deadline = peer ? AbortSignal.any([signal, AbortSignal.timeout(3000)]) : signal;
-    const image = phonePng(await bridge.capture(device.id, deadline).catch(() => {
-      if (!signal.aborted) reporter?.record({ error: new Error('The phone app did not send a screen capture.'), step: 'Capture the phone screen', operation: 'jenzi.preview' });
-      return undefined;
-    }));
+    const image = phonePng(await bridge.capture(device.id, deadline).catch(() => undefined));
     if (signal.aborted) return;
-    if (image || !peer) return image;
-    return await captureAndroidUsb(peer, signal, usbRun);
+    const picture = image || !peer ? image : await captureAndroidUsb(peer, signal, usbRun);
+    if (!picture && !signal.aborted) {
+      reporter?.record({ error: new Error('No screen capture came back from the phone.'), step: 'Capture the phone screen', operation: 'jenzi.preview' });
+    }
+    return picture;
   } finally {
     device.capturing = false;
   }

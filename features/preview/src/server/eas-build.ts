@@ -43,7 +43,9 @@ const runEas: EasRunner = async (args, { cwd, env, signal }) => {
   const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
   return { ok: result.ok, stdout: result.stdout, stderr: result.stderr || result.error?.message || '',
     missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT',
-    ...(result.ok ? {} : { exit: result.error?.signal ? 'signal ' + result.error.signal : 'exit code ' + result.code }) };
+    ...(result.ok ? {} : { exit: result.error?.signal ? 'signal ' + result.error.signal
+      : typeof result.code === 'number' ? 'exit code ' + result.code
+      : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'eas could not be started' }) };
 };
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);

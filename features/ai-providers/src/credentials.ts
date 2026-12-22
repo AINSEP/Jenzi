@@ -52,6 +52,7 @@ export function ensureCredentialSchema(db: DatabaseSync) {
 type CredentialInput = { workspaceId: string; principalId: string; protocol?: unknown; providerId?: unknown;
   baseUrl?: unknown; apiKey?: unknown };
 
+// jini-first: glue — splits the provider-id list in the table definition, not CSV
 export function bindCredentials(dataDir: string, kernel: KyselyKernel<SecretsVaultDatabase>, ownerId: string,
   reporter?: Pick<ErrorReporter, 'record'>) {
   const repo = new SqlSecretsVaultRepo({ kernel });
