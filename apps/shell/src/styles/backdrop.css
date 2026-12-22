@@ -96,11 +96,11 @@
 @media (min-width: 901px) {
   /* layout.topbar "separate": the bar and the page each become a sheet, with the picture between them. */
   [data-backdrop][data-topbar="separate"] .jini-admin-main-col {
-    --bar-height: 46px; --bar-space: min(var(--shell-space), 18px);
-    gap: var(--bar-space); overflow: visible; border: 0; border-radius: 0; box-shadow: none;
+    --bar-height: 46px;
+    gap: var(--shell-space); overflow: visible; border: 0; border-radius: 0; box-shadow: none;
   }
   [data-backdrop][data-topbar="separate"] .jini-admin-main-col::before {
-    top: calc(var(--bar-height) + var(--bar-space)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
+    top: calc(var(--bar-height) + var(--shell-space)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
   }
   [data-backdrop][data-topbar="separate"] :is(.jini-admin-content, .jini-admin-topbar) {
     border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner);
@@ -120,9 +120,10 @@
     background: var(--surface-3); color: var(--fg-2); font-size: var(--text-xs); font-weight: var(--weight-body);
   }
 
-  /* layout.navigation "pill": only the icon rail changes shape. A long list scrolls inside the pill. */
+  /* layout.navigation "pill": only the icon rail changes shape. Its items shrink with the window's height
+     so the whole menu fits; a list too long even for that scrolls inside the pill. */
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail {
-    --pill-item: 40px;
+    --pill-item: clamp(28px, 4vh, 40px);
     align-self: center; width: calc(var(--pill-item) + 18px); max-height: 100%; padding: 8px;
     border-radius: 999px; scrollbar-width: none;
   }
@@ -140,9 +141,6 @@
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item.active::before { display: none; }
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-group { margin: 5px 10px; background: var(--border-strong); }
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-foot { margin: 0; padding: 0; }
-}
-@media (min-width: 901px) and (max-height: 760px) {
-  [data-backdrop][data-nav="pill"] .cms-nav.is-rail { --pill-item: 34px; }
 }
 
 /* Layers that cover other content need a denser fill than a card, but share the card's --surface.

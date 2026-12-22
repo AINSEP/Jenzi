@@ -81,7 +81,7 @@
   --shell-brightness: 1.08;
   --shell-gap: 28px;
   --shell-inset-block: 28px;
-  --shell-inset-inline: 5vw;
+  --shell-inset-inline: max(80px, 5.6vw);
   --shell-radius: 18px;
   --shell-border: rgb(255 255 255 / 0.9);
   --shell-shadow: 0 14px 44px rgb(40 28 18 / 0.16);
@@ -114,7 +114,7 @@
   --fg-2: #f8f4f1;
   --muted: #f0eae5;
   --faint: #ebe4de;
-  --border: rgb(255 255 255 / 0.12);
+  --border: rgb(255 255 255 / 0.09);
   --border-strong: rgb(255 255 255 / 0.42);
   --accent-text: #ffffff;
   --accent-dim: rgb(255 255 255 / 0.1);
@@ -134,12 +134,12 @@
   --chat-user-bubble: color-mix(in srgb, var(--highlight) 34%, transparent);
   --chat-user-bubble-ink: #ffffff;
   --shell-tint: #3a3330;
-  --shell-opacity: 58%;
+  --shell-opacity: 62%;
   --shell-saturate: 1.45;
-  --shell-brightness: 0.66;
+  --shell-brightness: 0.64;
   --shell-shadow: 0 14px 44px rgb(0 0 0 / 0.28);
   --shell-border: rgb(255 255 255 / 0.6);
   --float-tint: #3b3431;
-  --card-sheen: rgb(255 255 255 / 0.07);
+  --card-sheen: rgb(255 255 255 / 0.1);
   --shadow-md: 0 28px 70px rgb(0 0 0 / 0.5), 0 3px 12px rgb(0 0 0 / 0.3);
 }
