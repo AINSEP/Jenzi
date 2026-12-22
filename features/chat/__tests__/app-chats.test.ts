@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { mergeAppChats, newestIdleChat } from '../src/react/hooks.ts';
+import { mergeAppChats } from '../src/react/hooks.ts';
+import { newestIdleChat } from '../src/react/newest-chat.ts';
 
 const own = [{ id: 'dash-1', title: 'Dashboard chat', titleSource: 'fallback' as const, messageCount: 2, createdAt: 1, updatedAt: 5 }];
 const names = new Map([['app-a', 'Stillwave']]);
