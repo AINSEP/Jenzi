@@ -21,9 +21,9 @@ export function redactPreviewMessage(text, limit) {
 }
 
 const blockedThings = {
-  'connect-src': 'a connection to another address', 'img-src': 'a picture from another website',
-  'media-src': 'a sound or video from another website', 'font-src': 'a font from another website',
-  'script-src': 'code from another website', 'style-src': 'a style sheet from another website',
+  'connect-src': 'a connection to another address', 'img-src': 'a picture',
+  'media-src': 'a sound or video', 'font-src': 'a font',
+  'script-src': 'some code', 'style-src': 'a style sheet',
 };
 
 /**

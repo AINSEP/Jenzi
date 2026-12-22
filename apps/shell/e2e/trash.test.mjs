@@ -103,7 +103,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   assert.deepEqual(listing, await call('trash.list', {}));
   assert.equal(listing.items.length, 1);
   const [{ entityType, entityId, subtitle, actorUsername }] = listing.items;
-  assert.deepEqual({ subtitle, actorUsername }, { subtitle: 'React (web)', actorUsername: 'Jenzi assistant' });
+  assert.deepEqual({ subtitle, actorUsername }, { subtitle: 'Web', actorUsername: 'Jenzi assistant' });
   assert.deepEqual({ entityType, entityId }, { entityType: 'App', entityId: id });
   const { results: [restored] } = await agent([{ toolId: 'trash.restore', input: { items: [{ entityType, entityId }] } }]);
   assert.equal(toolOutput(restored, 'trash.restore').restored, 1);
