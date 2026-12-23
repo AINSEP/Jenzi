@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, posix, relative } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
@@ -108,26 +108,41 @@ export async function templateModulesReady(template: string) {
 }
 
 export async function linkedStarterFiles(template: string): Promise<Files> {
-  async function walk(dir: string): Promise<string[]> {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return (await Promise.all(entries.map((entry) => {
-      const path = join(dir, entry.name);
-      return entry.isDirectory() ? walk(path) : [relative(template, path)];
-    }))).flat().filter((path) => isLinkedSourcePath(path, faces));
+  // The app's source keys always use slash separators, including when read on Windows.
+  async function walk(sourceDir: string): Promise<string[]> {
+    const entries = await readdir(join(template, sourceDir), { withFileTypes: true });
+    return (await Promise.all(entries.map(entry => {
+      const source = sourceDir + '/' + entry.name;
+      return entry.isDirectory() ? walk(source) : [source];
+    }))).flat().filter(path => isLinkedSourcePath(path, faces));
   }
-  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map((part) => walk(join(template, part))))).flat();
+  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map(walk))).flat();
   return Object.fromEntries(await Promise.all([...faces.pinned, 'jenzi.json', ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
-/**
- * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
- * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
- */
-/**
- * The first stylesheet target that would leave the app, or undefined. CSS may @import packages and its own files and
- * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
- * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
- */
+const linkedAssetRoot = /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/;
+
+function linkedPackageStylesheet(kind: string, path: string) {
+  // Bare package imports resolve through node_modules. Parent segments are local paths.
+  return kind.startsWith('@') && !/url\(/i.test(kind) && !path.startsWith('.') && !path.split('/').includes('..');
+}
+
+function linkedCssTarget(files: Readonly<Record<string, string>>, source: string, kind: string, target: string) {
+  let path: string;
+  try { path = decodeURIComponent(target.split(/[?#]/)[0]!); }
+  catch { return false; }
+  if (/[\\\u0000]/.test(path) || /^[a-z][\w+.-]*:/i.test(path)) return false;
+  if (path.startsWith('/')) {
+    // Vite stages saved assets under the export's public root.
+    const asset = path.slice(1);
+    return linkedAssetRoot.test(asset) && posix.normalize(asset) === asset && Object.hasOwn(files, asset);
+  }
+  const local = posix.normalize(posix.join(posix.dirname(source), path));
+  if (/^\.\.(?:\/|$)/.test(local)) return false;
+  return Object.hasOwn(files, local) || linkedPackageStylesheet(kind, path);
+}
+
+/** The first local stylesheet reference that cannot be resolved inside the app. */
 export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
@@ -138,16 +153,15 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
-      if (target.startsWith('/assets/') && Object.hasOwn(files, target.slice(1).split(/[?#]/)[0]!)) continue;
-      if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
-      // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
-      if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
-      const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
-      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+      if (!linkedCssTarget(files, path, kind!, target)) return target;
     }
   }
 }
 
+/**
+ * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
+ * name, and Node refuses NUL bytes in child-process arguments.
+ */
 export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
   stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
 }) {
@@ -540,7 +554,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, bytes, { signal });
       }
-      const assetRoots = new Set(assetEntries.map(([path]) => /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/.exec(path)?.[0]));
+      const assetRoots = new Set(assetEntries.map(([path]) => linkedAssetRoot.exec(path)?.[0]));
       for (const root of assetRoots) {
         if (!root) continue;
         const dest = join(stage, root);
