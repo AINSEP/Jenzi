@@ -320,7 +320,7 @@ test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
   const strip = page.locator('.observability-section .jini-tabbed-dialog-sidebar');
   const tabs = strip.locator('.jini-tabbed-dialog-nav-item');
   const tabTops = await tabs.evaluateAll(items => items.map(tab => Math.round(tab.getBoundingClientRect().top)));
-  assert.equal(tabTops.length, 4);
+  assert.equal(tabTops.length, 3);
   const tabStyle = await tabs.first().evaluate(tab => {
     const { borderBottomColor, borderBottomWidth } = getComputedStyle(tab);
     return parseFloat(borderBottomWidth) >= 2 && borderBottomColor !== 'rgba(0, 0, 0, 0)';
@@ -347,15 +347,13 @@ test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
     docsUnderline: 'none', styledDocsLink: true, alignedCappedLede: true,
   }, 'Tovu’s wide screen uses one underlined horizontal tab strip above the panel, capped prose and a plain docs link without Overview Refresh.');
   await shot('jenzi-observability-overview-wide');
-  await page.getByText('Providers', { exact: true }).click();
-  await page.getByText('No provider connected yet', { exact: true }).waitFor();
-  await shot('jenzi-observability-providers-wide');
-  await page.getByText('Tool gaps', { exact: true }).click();
-  await page.getByText(/Native CLI fallbacks recorded/).first().waitFor();
+  await page.getByRole('region', { name: 'Observability Providers' }).getByText('No provider connected yet', { exact: true }).waitFor();
+  await page.getByText('AI', { exact: true }).click();
+  await page.getByRole('region', { name: 'Tool gaps' }).getByText('No tool gaps recorded.', { exact: true }).waitFor();
   await shot('jenzi-observability-tool-gaps-wide');
 });
 
-test('Recent errors groups delegated failures by app, tool and safe cause, preserving the latest reference', { timeout: 60_000 }, async t => {
+test('Errors and crashes groups delegated failures by app, tool and safe cause, preserving the latest reference', { timeout: 60_000 }, async t => {
   const { page, origin, dataDir } = await browserFixture(t);
   const sink = await createObservability(dataDir);
   t.after(() => sink.sqlite?.dispose());
@@ -388,7 +386,7 @@ test('Recent errors groups delegated failures by app, tool and safe cause, prese
   assert.ok(owned.some(row => row.errorId === ids[0]));
   assert.ok(!owned.some(row => row.errorId === ids[3]));
   await page.goto(origin + '/observability');
-  await page.getByText('Recent errors', { exact: true }).click();
+  await page.getByText('Errors and crashes', { exact: true }).click();
   const groups = page.locator('.jini-observability-error');
   await groups.first().waitFor();
   assert.equal(await groups.count(), 4);
@@ -407,8 +405,8 @@ test('recent errors loads on selection, groups, expands, copies and refreshes', 
   let reads = 0;
   page.on('request', request => { if (request.url().includes('/system/server-logs')) reads++; });
   await page.goto(origin + '/observability');
-  const tab = page.getByText('Recent errors', { exact: true });
-  await tab.waitFor({ timeout: 8_000 }).catch(() => assert.fail('The installed Observability screen has no Recent errors tab.'));
+  const tab = page.getByText('Errors and crashes', { exact: true });
+  await tab.waitFor({ timeout: 8_000 }).catch(() => assert.fail('The installed Observability screen has no Errors and crashes tab.'));
   assert.equal(reads, 0);
   await tab.click();
   const rows = page.locator('.jini-observability-error');

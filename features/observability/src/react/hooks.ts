@@ -31,7 +31,7 @@ const localCopy: Readonly<Record<string, string>> = {
   'OpenTelemetry is ON — traces are being recorded.': 'Export is off. Traces and incidents are stored locally.',
   'OpenTelemetry is OFF (the default) — nothing is being recorded.': 'Export is off. Incidents are stored locally.',
   'OpenTelemetry is the open standard {product} uses to report what the server is doing — how long requests take, and which ones fail — to a monitoring tool you run or subscribe to. {product} never sends this data anywhere on its own.':
-    '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.',
+    '{product} keeps a bounded local incident log. Use Errors and crashes to find or copy a reference.',
   'A "provider" is that monitoring tool — for example a metrics service or a tracing service. Turning this on means pointing {product} at the provider’s own collector address (and, for most providers, a key) so it knows where to send what it records. Until that is configured, {product} keeps recording nothing, at no cost.':
     'The owner and the assistant can read the same redacted records. In an app chat, the assistant can only see that app’s incidents.',
   'No provider endpoint is configured on this server, so {product} is running its safe, no-op default: requests are handled normally and nothing is sent anywhere.':
@@ -39,7 +39,7 @@ const localCopy: Readonly<Record<string, string>> = {
   "The newest errors this site's server logged, including its assistant. Secret values are hidden.":
     'The newest local server and assistant errors. Secret values are hidden.',
   'Until then, the Overview tab reports whether OpenTelemetry itself is on or off.':
-    'Recent errors are available locally without a provider.',
+    'Errors and crashes are available locally without a provider.',
 };
 
 const spanish: Readonly<Record<string, string>> = {
@@ -47,14 +47,14 @@ const spanish: Readonly<Record<string, string>> = {
   'Export is off. Traces and incidents are stored locally.': 'La exportación está desactivada. Las trazas y los incidentes se guardan en este equipo.',
   'Export is off. Incidents are stored locally.': 'La exportación está desactivada. Los incidentes se guardan en este equipo.',
   'Export is off. Durable capture is unavailable.': 'La exportación está desactivada. No se pueden guardar los incidentes.',
-  '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.':
-    '{product} conserva un registro local de tamaño limitado. Consulta Errores recientes para buscar o copiar una referencia.',
+  '{product} keeps a bounded local incident log. Use Errors and crashes to find or copy a reference.':
+    '{product} conserva un registro local de tamaño limitado. Consulta Errores y cierres para buscar o copiar una referencia.',
   'The owner and the assistant can read the same redacted records. In an app chat, the assistant can only see that app’s incidents.':
     'El propietario y el asistente pueden leer los mismos registros depurados. En el chat de una aplicación, el asistente solo ve los incidentes de esa aplicación.',
   'No provider is connected. Nothing is sent anywhere.': 'No hay ningún proveedor conectado. No se envían datos.',
   'The newest local server and assistant errors. Secret values are hidden.':
     'Los errores locales más recientes del servidor y del asistente. Los valores secretos están ocultos.',
-  'Recent errors are available locally without a provider.': 'Los errores recientes están disponibles en este equipo sin un proveedor.',
+  'Errors and crashes are available locally without a provider.': 'Los errores y cierres están disponibles en este equipo sin un proveedor.',
 };
 const localize = (text: string, locale: string) => locale.startsWith('es') ? spanish[text] ?? text : text;
 
@@ -70,7 +70,7 @@ export function bindObservabilityHooks({ request, describeError, replaceRoute }:
   return {
     useObservabilityStatusHook() {
       const copy = useCopy();
-      // Match Tovu's Overview: status is read on mount, while Recent errors owns Refresh.
+      // Match Tovu's Overview: status is read on mount, while Errors and crashes owns Refresh.
       const { refresh: _refresh, ...controller } = useObservabilityStatus({ ...copy, port: statusPort, describeError });
       const capture = controller.status as (typeof controller.status & { capturing?: boolean });
       return capture?.capturing === false ? {
