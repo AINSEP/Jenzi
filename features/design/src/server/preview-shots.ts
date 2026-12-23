@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from '@jini-ai/platform';
 import { ToolInputError } from '@jini-ai/core';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,9 +13,13 @@ export type PreviewTarget = {
 };
 export type PreviewRenderer = (input: { snapshot: Buffer; phoneHtml?: string; screen?: string; signal: AbortSignal }) => Promise<Buffer>;
 type Job = { requestId: string; id: string; boardId: string; name: string; claim?: string; saving?: true;
-  signal: AbortSignal; target?: PreviewTarget; result?: ReferenceImage | string };
+  signal: AbortSignal; target?: PreviewTarget; settled?: true; committing?: true;
+  claimTimer?: ReturnType<typeof setTimeout>; finish: (result: ReferenceImage | Error) => void; };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
 const seenWindow = 2200;
+const noPreviewMessage = 'Open the Preview tab for this app first (apps.open with tab Preview), then try again.';
+const noAnswerMessage = 'The preview did not answer. Keep the Preview tab open and try again.';
+const shotFailure = (message: string) => new ToolInputError({ message });
 export const previewShotRestartMessage = 'The server restarted during the preview screenshot. Try again when it is back.';
 
 function validatePhoneShot(target: PreviewTarget | undefined, bytes: Buffer) {
@@ -31,8 +36,9 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   const jobs = new Map<string, Job>();
   const shutdown = new AbortController();
   const views = new Map<string, { app: string; seenAt: number }>();
-  const open = (id: string) => [...views.values()].some(view => view.app === id && Date.now() - view.seenAt < seenWindow);
-  const noPreview = () => invalid('Open the Preview tab for this app first (apps.open with tab Preview), then try again.');
+  const viewExpiry = (id: string) => Math.max(0, ...[...views.values()]
+    .filter(view => view.app === id).map(view => view.seenAt + seenWindow));
+  const open = (id: string) => viewExpiry(id) > Date.now();
 
   function registerViewer(id: string, viewId: string) {
     const now = Date.now();
@@ -44,7 +50,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
 
   function claimed(requestId: string, viewId: string) {
     const job = jobs.get(store.designId(requestId, 'capture'));
-    if (job && job.claim === store.designId(viewId, 'view') && !job.result && !job.saving) return job;
+    if (job && job.claim === store.designId(viewId, 'view') && !job.settled && !job.saving) return job;
   }
 
   async function readScreenshot(job: Job, request: BodyStream, active: AbortSignal, render?: PreviewRenderer) {
@@ -56,48 +62,60 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
     return render({ snapshot, phoneHtml: job.target.phoneHtml, screen: job.target.screen, signal: active });
   }
 
-  async function waitForResult(job: Job) {
-    for (const until = Date.now() + 15_000; Date.now() < until;) {
-      job.signal.throwIfAborted();
-      if (typeof job.result === 'string') return invalid(job.result);
-      if (job.result) return job.result;
-      if (!job.target && !job.claim && !open(job.id)) return noPreview();
-      await delay(100, undefined, { signal: job.signal });
-    }
-    return invalid('The preview did not answer. Keep the Preview tab open and try again.');
+  function watchUnclaimed(job: Job) {
+    const remaining = viewExpiry(job.id) - Date.now();
+    if (remaining <= 0) job.finish(shotFailure(noPreviewMessage));
+    else job.claimTimer = setTimeout(() => watchUnclaimed(job), remaining);
+  }
+
+  function requestShot(id: string, boardId: string, name: string, active: AbortSignal, target?: PreviewTarget) {
+    const deadline = createDeadlineSignal({ waitMs: 15_000 });
+    const signal = AbortSignal.any([active, deadline.signal]);
+    const result = Promise.withResolvers<ReferenceImage>();
+    const job: Job = { requestId: randomUUID(), id, boardId, name, signal, target, finish(value) {
+      if (job.settled) return;
+      job.settled = true;
+      if (value instanceof Error) result.reject(value);
+      else result.resolve(value);
+    } };
+    const abort = () => {
+      // Storage may already have updated the board. Wait for its authoritative result.
+      if (job.committing) return;
+      const reason: unknown = active.reason;
+      job.finish(reason instanceof Error ? reason : shotFailure(noAnswerMessage));
+    };
+    jobs.set(job.requestId, job);
+    signal.addEventListener('abort', abort, { once: true });
+    if (!target) watchUnclaimed(job);
+    return result.promise.finally(() => {
+      signal.removeEventListener('abort', abort);
+      clearTimeout(job.claimTimer);
+      deadline.dispose();
+      jobs.delete(job.requestId);
+    });
   }
 
   return {
     close() {
       // An interrupted request and its upload belong to this server instance.
-      shutdown.abort(new ToolInputError({ message: previewShotRestartMessage }));
+      shutdown.abort(shotFailure(previewShotRestartMessage));
     },
     /** Wait for the open preview to take a screenshot and add it to the board. */
     async request(id: string, boardId: string, name: string, signal: AbortSignal, target?: PreviewTarget) {
       const active = AbortSignal.any([signal, shutdown.signal]);
-      let job: Job | undefined;
-      try {
-        active.throwIfAborted();
-        if (!target && !open(id)) {
-          await delay(650, undefined, { signal: active });
-          if (!open(id)) return noPreview();
-        }
-        if (jobs.size >= 4) return invalid('A preview screenshot is already in progress. Try again shortly.');
-        job = { requestId: randomUUID(), id, boardId, name, signal: active, target };
-        jobs.set(job.requestId, job);
-        return await waitForResult(job);
-      } catch (error) {
-        // timers/promises wraps abort reasons. Preserve the tool error for the waiting caller.
-        if (shutdown.signal.aborted && active.reason === shutdown.signal.reason) active.throwIfAborted();
-        throw error;
-      } finally {
-        if (job) jobs.delete(job.requestId);
+      active.throwIfAborted();
+      if (!target && !open(id)) {
+        try { await delay(650, undefined, { signal: active }); }
+        catch (error) { active.throwIfAborted(); throw error; }
+        if (!open(id)) return invalid(noPreviewMessage);
       }
+      if (jobs.size >= 4) return invalid('A preview screenshot is already in progress. Try again shortly.');
+      return requestShot(id, boardId, name, active, target);
     },
     poll(id: string, viewId: string, busy: boolean, windowId?: string) {
       if (shutdown.signal.aborted || !registerViewer(id, viewId) || busy) return null;
       const job = [...jobs.values()].find(candidate => {
-        if (candidate.id !== id || candidate.result || candidate.claim) return false;
+        if (candidate.id !== id || candidate.settled || candidate.claim) return false;
         const target = candidate.target;
         if (!target) return true;
         if (!windowId) return false;
@@ -105,6 +123,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       });
       if (!job) return null;
       job.claim = viewId;
+      clearTimeout(job.claimTimer);
       const target = job.target;
       return { requestId: job.requestId, revision: target?.revision, phoneHtml: target?.phoneHtml, screen: target?.screen };
     },
@@ -120,11 +139,12 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
         if (job.target && !await job.target.current()) invalid('The preview source changed. Capture again.');
         if (!jobs.has(requestId)) return false;
         active.throwIfAborted();
+        job.committing = true;
         const image = await add(job.id, job.boardId, job.name, Readable.from([bytes]), active);
-        job.result = image ?? 'The board changed before the screenshot was saved.';
+        job.finish(image ?? shotFailure('The board changed before the screenshot was saved.'));
       } catch (error) {
         // jini-first: glue — Surface inbound refusals after settling the claimed preview job.
-        job.result = (error as Error).message || 'Jenzi could not save the screenshot.';
+        job.finish(shotFailure((error as Error).message || 'Jenzi could not save the screenshot.'));
         if (error instanceof DesignUploadRefused) throw error;
       }
       return true;
@@ -132,7 +152,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
     async fail(requestId: string, viewId: string, reason: string) {
       const job = claimed(requestId, viewId);
       if (!job) return false;
-      job.result = reason.slice(0, 200) || 'The preview could not take a screenshot.';
+      job.finish(shotFailure(reason.slice(0, 200) || 'The preview could not take a screenshot.'));
       return true;
     },
   };
