@@ -60,6 +60,41 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
 });
 
+for (const outcome of ['succeeded', 'failed', 'canceled']) {
+  test(`live text is cleaned and its tail is saved when a reply ends as ${outcome}`, async t => {
+    const { history, row, messages } = await chat(t);
+    t.after(() => history.close());
+    const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+    const runs = createChatRuns(history.runs, new AbortController().signal, () => {});
+    let publish;
+    const published = new Promise(resolve => { publish = resolve; });
+    const liveText = () => history.runs.frames(row.runId, 0)
+      .filter(frame => frame.kind === 'agent' && frame.data.kind === 'text')
+      .map(frame => frame.data.text).join('');
+
+    const done = runs.launch(row, undefined, async (signal, event) => {
+      event({ kind: 'text', text: 'Here 🐈'.slice(0, -1) });
+      event({ kind: 'text', text: '🐈'.slice(1) + ` is ${key.slice(0, 11)}` });
+      event({ kind: 'status', status: 'working' });
+      event({ kind: 'text', text: key.slice(11) + ' followed by gh' });
+      publish(liveText());
+      if (outcome === 'canceled') {
+        await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      }
+      return { text: '', error: outcome === 'succeeded' ? undefined : 'Interrupted' };
+    }, () => {});
+    const streamed = await published;
+    if (outcome === 'canceled') await runs.stop(row);
+    await done;
+
+    assert.ok(streamed.startsWith('Here 🐈 is [REDACTED:credential]'));
+    assert.equal(streamed.includes(key.slice(11)), false);
+    const [reply] = await messages(history);
+    assert.equal(reply.runStatus, outcome);
+    assert.equal(reply.content, 'Here 🐈 is [REDACTED:credential] followed by gh');
+  });
+}
+
 test('a mentioned key header keeps the text after it; key blocks are still removed', () => {
   const clean = text => withoutReplySecrets([{ kind: 'text', text }])[0].text;
   const line = kind => ['-----', kind, ' PRIVATE', ' KEY-----'].join('');

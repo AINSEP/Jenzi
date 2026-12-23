@@ -1,6 +1,6 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
-import { withoutReplySecrets, withoutResultSecrets } from './reply-secrets.ts';
+import { streamReplyText, withoutReplySecrets, withoutResultSecrets } from './reply-secrets.ts';
 
 type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
 type Store = {
@@ -50,9 +50,17 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
       let result: AgentReply;
       let sawText = false;
+      const replyText = streamReplyText();
+      const publishText = (text: string) => {
+        if (text) persist('agent', { kind: 'text', text });
+      };
       const agent = (event: AgentEvent) => {
-        if (event.kind === 'text' && event.text) sawText = true;
-        persist('agent', withoutResultSecrets(event));
+        if (event.kind !== 'text') {
+          persist('agent', withoutResultSecrets(event));
+          return;
+        }
+        if (event.text) sawText = true;
+        publishText(replyText.push(event.text));
       };
       let landing: WindowEvent | undefined;
       try {
@@ -75,6 +83,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
       const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
       if (!sawText && result.text) agent({ kind: 'text', text: result.text });
+      publishText(replyText.flush());
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') {

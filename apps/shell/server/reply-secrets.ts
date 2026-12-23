@@ -1,5 +1,6 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
 import type { AgentEvent } from '@jini-ai/chat/core';
+import { createStreamingRedactor } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 
 const keyHeader = /-----BEGIN ([A-Z ]*)PRIVATE KEY-----/g;
@@ -35,6 +36,22 @@ function clean(text: string): string {
     return complete || keyFollows(after) ? header : header.replace('PRIVATE KEY', 'PRIVATE\0KEY');
   });
   return redactSecretShapes({ text: marked, policy: { vendorOnly: true } }).text.replaceAll('PRIVATE\0KEY', 'PRIVATE KEY');
+}
+
+export function streamReplyText() {
+  const redactor = createStreamingRedactor({ vendorKeys: true });
+  let highSurrogate = '';
+  return {
+    push(delta: string) {
+      const text = highSurrogate + delta;
+      // Each event is persisted and displayed separately, so hold a split Unicode pair together.
+      highSurrogate = /[\uD800-\uDBFF]$/.exec(text)?.[0] ?? '';
+      return redactor.push(text.slice(0, text.length - highSurrogate.length));
+    },
+    flush() {
+      return redactor.push(highSurrogate) + redactor.flush();
+    },
+  };
 }
 
 export const withoutResultSecrets = (event: AgentEvent): AgentEvent =>
