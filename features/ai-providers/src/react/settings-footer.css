@@ -39,3 +39,5 @@
 }
 .assistant-key-actions .btn-primary:hover:not(:disabled) { opacity: 0.88; }
 .assistant-key-actions .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+/* Jini also puts the CLI scan result in the Local CLI tab. Keep it to one line; the full text is below the tabs. */
+.jini-settings-execution .jini-seg-meta { white-space: nowrap; }
