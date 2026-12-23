@@ -1051,6 +1051,20 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     ingress(() => handleRequest(request, response, next));
   }
 
+  async function designRequestFailed(error: unknown, request: IncomingMessage, response: ServerResponse, signal: AbortSignal) {
+    if (response.destroyed || response.headersSent) return;
+    if (shutdown.signal.aborted && request.method === 'POST') {
+      response.setHeader('Connection', 'close');
+      return json(response, 503, { error: 'The server restarted during the Design upload. Try again when it is back.' });
+    }
+    if (signal.aborted) return;
+    // Only inbound Design upload refusals own this HTTP response.
+    if (error instanceof DesignUploadRefused) return sendBoundedBodyRefusal({ res: response, failure: error.failure });
+    const refused = refusal(error);
+    json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
+      'Jenzi could not finish the Design request.', 'Try the action again.'));
+  }
+
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
     const { status } = access.admit(request);
     if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
@@ -1135,6 +1149,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const isDesign = /^\/api\/design\/(?:asset|capture|preview-shot)(?:\?|$)/.test(request.url ?? '');
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
     if (isDesign) {
+      if (request.method === 'POST') trackPreviewReply(response);
       const controller = new AbortController();
       response.once('close', () => controller.abort());
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
@@ -1173,16 +1188,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!response.destroyed) json(response, 200, asset);
           } else json(response, 405, { error: 'Unsupported Design request.' });
         } catch (error) {
-          if (!signal.aborted && !response.destroyed) {
-            // jini-first: glue — Only refusals from the inbound Design upload own this HTTP response.
-            if (error instanceof DesignUploadRefused) {
-              await sendBoundedBodyRefusal({ res: response, failure: error.failure });
-              return;
-            }
-            const refused = refusal(error);
-            json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
-              'Jenzi could not finish the Design request.', 'Try the action again.'));
-          }
+          await designRequestFailed(error, request, response, signal);
         }
       })();
       pending.add(task);

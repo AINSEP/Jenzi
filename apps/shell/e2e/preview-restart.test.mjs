@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -167,7 +167,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
       ...shell.sessionHeaders(), origin: url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream',
     }, body: bytes });
   }
-  return { data, url, browserPage, start, close, request, postShot, closePreviewWindow: id => shell.closePreviewWindow(id),
+  return { data, url, browserPage, start, close, request, postShot, sessionHeaders: () => shell.sessionHeaders(), closePreviewWindow: id => shell.closePreviewWindow(id),
     async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
@@ -677,5 +677,34 @@ test('production shell shutdown sends the pending capture reply before Vite clos
   const response = await pending;
   assert.equal(response.status, 503);
   assert.match((await response.json()).error, /restart.*try again/i);
+  await closing;
+});
+
+test('an interrupted Design upload receives a retry response during shutdown', { timeout: 45_000 }, async t => {
+  skipOptimization = true;
+  t.after(() => { skipOptimization = false; });
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const { id } = await f.call('apps.create', { name: 'Interrupted upload', platform: 'react' });
+  const { id: board } = await f.call('design.board.create', { id, title: 'Shutdown' });
+  const upload = httpRequest(f.url + '/api/design/asset?' + new URLSearchParams({ app: id, board }), {
+    method: 'POST', signal: AbortSignal.timeout(5000), headers: {
+      ...f.sessionHeaders(), origin: f.url, 'sec-fetch-site': 'same-origin',
+      'content-type': 'application/octet-stream', 'content-length': '100', expect: '100-continue',
+    },
+  });
+  t.after(() => upload.destroy());
+  const continued = once(upload, 'continue');
+  const response = once(upload, 'response');
+  void response.catch(() => {});
+  upload.flushHeaders();
+  await continued;
+  upload.write(Buffer.from([1]));
+  const closing = f.close();
+  void closing.catch(() => {});
+  const [reply] = await response;
+  assert.equal(reply.statusCode, 503);
+  const chunks = [];
+  for await (const chunk of reply) chunks.push(chunk);
+  assert.match(JSON.parse(Buffer.concat(chunks)).error, /restart.*try again/i);
   await closing;
 });
