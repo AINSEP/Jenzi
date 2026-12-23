@@ -284,7 +284,9 @@ test('Skills AI removal waits for the owner and honors denial', { timeout: 120_0
   for (const decision of ['deny', 'approve']) {
     const { results, approvals } = await turn([{ toolId: id, input: { toolId } }], undefined, {
       message: 'Remove the Round A skill.',
-      async onApproval() {
+      async onApproval({ html }) {
+        assert.ok(html.includes(installed.name), 'The confirmation must show the skill name');
+        assert.ok(!/>Tool ID</i.test(html), 'The confirmation must omit the internal tool ID row');
         assert.deepEqual(await list(), [installed]);
         return decision;
       },
