@@ -300,11 +300,16 @@ export function useDockPreferences(invoke: ChatInvoke) {
       setSaveFailed(Object.entries(patch).map(([key, value]) =>
         writeLocal({ key: `jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value })).includes(false));
     } },
+    multipleAgents: {
+      on: multiAgent.value,
+      error: multiAgent.saveFailed ? "Jenzi couldn't save or load your multiple agents preference." : null,
+      onChange: ({ on }: { on: boolean }) => multiAgent.update(on),
+    },
     runtime: {
       preferences: { ...runtime, preferSubagents: multiAgent.value },
-      saveFailed: saveFailed || multiAgent.saveFailed,
-      update({ preferSubagents, ...patch }: Partial<typeof runtime>) {
-        if (preferSubagents !== undefined) multiAgent.update(preferSubagents);
+      saveFailed,
+      update({ replyLength }: Partial<typeof runtime>) {
+        const patch = replyLength ? { replyLength } : {};
         setRuntime(previous => ({ ...previous, ...patch }));
         setSaveFailed(!!patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
       },

@@ -16,7 +16,7 @@ import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { subscribeWorkspace } from '../../shared/workspace-events';
 import { appIdPattern, type AgentReply } from '../../shared/contracts';
 import { useAssistantDockResult } from './chat.hooks';
-import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
+import { displayedLaunchOptions, nativeLaunchOptions, enginesWithNativeSubagents } from '../../shared/engine-policy-display';
 import { appAdminPath, codeCitationPath, pagePaths } from '../../shared/shell-pages';
 
 export { DockKit } from '@jenzi/chat/react';
@@ -47,7 +47,7 @@ const ports: ChatDockPorts = {
     useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
     providerIconId,
-    launchOptions: displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent,
+    launchOptions: displayedLaunchOptions, nativeLaunchOptions, hasNativeSubagents: enginesWithNativeSubagents.size > 0,
   },
   voice: { MicButton: JenziMicButton, useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>() },
 };

@@ -612,13 +612,32 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
+async function showMultipleAgentsForFixture(page) {
+  // Exercise the settings port while the server's production launch list stays empty.
+  await page.route('**/src/shared/engine-policy-display.ts*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()) + "\nenginesWithNativeSubagents.add('claude');" });
+  });
+}
+
+const multiAgentSwitch = page => page.getByRole('switch', { name: 'Use multiple agents', exact: true });
+async function openAgentBehavior(page) {
+  await dock(page).getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
+  await page.getByRole('tab', { name: 'Agent behavior', exact: true }).click();
+}
+const closeChatSettings = page => page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
+
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
-  const { page, id } = await workspace(t, { setupPage: page => page.addInitScript(() => {
-    if (!sessionStorage.getItem('multi-agent-fixture')) {
-      localStorage.setItem('jenzi:preferSubagents', 'false');
-      sessionStorage.setItem('multi-agent-fixture', 'true');
-    }
-  }) });
+  const { page, id } = await workspace(t, { setupPage: async page => {
+    await showMultipleAgentsForFixture(page);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('multi-agent-fixture')) {
+        localStorage.setItem('jenzi:preferSubagents', 'false');
+        sessionStorage.setItem('multi-agent-fixture', 'true');
+      }
+    });
+  } });
   const readPreference = async () => {
     const response = await call('chat.multi_agent_preference', {});
     assert.ok(response.ok);
@@ -627,10 +646,9 @@ test('the multi-agent preference persists without granting native tools or subpr
   const waitForPreference = expected => until(readPreference, value => value === expected, 'The server did not save the multi-agent preference');
   const waitForReply = reply => until(() => call('chat.messages', { appId: id, id: reply.threadId }).then(r => r.json()),
     rows => rows.some(row => row.id === reply.replyId && row.runStatus === 'succeeded'), 'The scripted reply did not settle');
-  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  await settings.click();
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  const checked = expected => until(() => toggle.getAttribute('aria-checked'), value => value === String(expected),
+  await openAgentBehavior(page);
+  const toggle = multiAgentSwitch(page);
+  const checked = expected => until(() => toggle.isChecked(), value => value === expected,
     'The toggle did not show the saved multi-agent preference');
   await checked(false);
   assert.equal(await readPreference(), false);
@@ -646,23 +664,23 @@ test('the multi-agent preference persists without granting native tools or subpr
   await page.route('**/api/tools/call', failSave);
   await toggle.click();
   await visible(page.getByText(/couldn't save/i));
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await toggle.isChecked(), false);
   assert.equal(await readPreference(), false);
   await page.unroute('**/api/tools/call', failSave);
 
   await toggle.click();
   await checked(true);
   await waitForPreference(true);
-  await settings.click();
+  await closeChatSettings(page);
   const first = await send(page, 'Fixture multiagent on');
   assert.equal(Object.hasOwn(first, 'preferSubagents'), false);
   await waitForReply(first);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
-  await settings.click();
+  await openAgentBehavior(page);
   await toggle.click();
   await checked(false);
   await waitForPreference(false);
-  await settings.click();
+  await closeChatSettings(page);
   let originalReplyInput;
   const legacyReply = async route => {
     const request = route.request().postDataJSON();
@@ -678,21 +696,22 @@ test('the multi-agent preference persists without granting native tools or subpr
   assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
   await page.reload();
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
-  await settings.click();
+  await openAgentBehavior(page);
   await checked(false);
-  const other = await workspace(t, { setupPage: page => page.addInitScript(() => {
-    localStorage.setItem('jenzi:preferSubagents', 'true');
-  }) });
-  await dock(other.page).getByRole('button', { name: 'Settings', exact: true }).click();
-  const otherToggle = other.page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'false',
+  const other = await workspace(t, { setupPage: async page => {
+    await showMultipleAgentsForFixture(page);
+    await page.addInitScript(() => localStorage.setItem('jenzi:preferSubagents', 'true'));
+  } });
+  await openAgentBehavior(other.page);
+  const otherToggle = multiAgentSwitch(other.page);
+  await until(() => otherToggle.isChecked(), value => value === false,
     'The second browser did not use the server preference');
   await toggle.click();
   await checked(true);
-  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'true',
+  await until(() => otherToggle.isChecked(), value => value === true,
     'The open window did not refresh after the server preference changed');
   assert.equal(await readPreference(), true);
-  await settings.click();
+  await closeChatSettings(page);
   const third = await send(page, 'Fixture multiagent restored');
   assert.equal(Object.hasOwn(third, 'preferSubagents'), false);
   await waitForReply(third);
@@ -716,7 +735,7 @@ test('the multi-agent preference persists without granting native tools or subpr
 });
 
 test('two quick multi-agent flips show and save the last choice', async t => {
-  const { page } = await workspace(t);
+  const { page } = await workspace(t, { setupPage: showMultipleAgentsForFixture });
   const release = Promise.withResolvers();
   const writes = [];
   const delaySave = async route => {
@@ -727,16 +746,15 @@ test('two quick multi-agent flips show and save the last choice', async t => {
     await route.continue();
   };
   await page.route('**/api/tools/call', delaySave);
-  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  await settings.click();
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  await openAgentBehavior(page);
+  const toggle = multiAgentSwitch(page);
   try {
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    assert.equal(await toggle.isChecked(), true);
     await toggle.click();
     await until(() => writes, values => values.length === 1, 'The first save did not start');
-    assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'Show the first choice while its save is pending');
+    assert.equal(await toggle.isChecked(), false, 'Show the first choice while its save is pending');
     await toggle.click();
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Show the last choice while the first save is pending');
+    assert.equal(await toggle.isChecked(), true, 'Show the last choice while the first save is pending');
   } finally {
     release.resolve();
   }
@@ -992,7 +1010,7 @@ test('the dock does not expose a gear menu that history restoration will replace
   await page.reload();
   await pending.arrived;
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Thinking', exact: true });
   let openedBeforeRestore = false;
   try {
     if (await settings.isVisible() && await settings.isEnabled()) {
@@ -1005,9 +1023,13 @@ test('the dock does not expose a gear menu that history restoration will replace
   }
   await visible(dock(page).getByRole('heading', { name: 'Fixture saved thread', exact: true }));
   if (openedBeforeRestore) {
-    assert.ok(await toggle.isVisible(), 'History restoration detached the open Multi-agent menu');
+    assert.ok(await toggle.isVisible(), 'History restoration detached the open Settings menu');
   }
-  await settings.click();
+  if (!openedBeforeRestore) await settings.click();
+  const before = await toggle.getAttribute('aria-checked');
   await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await toggle.getAttribute('aria-checked'), String(before !== 'true'));
+  await settings.click();
+  await openAgentBehavior(page);
+  assert.equal(await multiAgentSwitch(page).count(), 0);
 });

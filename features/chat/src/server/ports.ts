@@ -54,7 +54,7 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
   launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean,
-    def?: RuntimeAgentDef | null) => RuntimeBuildOptions;
+    def?: RuntimeAgentDef | null) => RuntimeBuildOptions & { multipleAgentsGuidance?: string };
   /** Prompt lines every turn keeps: owner approval, and the pointer to the host guide that holds landing and Preview rules. */
   guidance: { ownerApprovalInstruction: string; guideInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };

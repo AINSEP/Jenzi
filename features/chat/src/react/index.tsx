@@ -240,7 +240,7 @@ function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTit
 }
 
 export function bindChatDock(ports: ChatDockPorts) {
-  const { launchOptions, nativeLaunchOptions, supportsMultiAgent } = ports.execution;
+  const { launchOptions, nativeLaunchOptions, hasNativeSubagents } = ports.execution;
   const runtimeAccess = createRuntimeAccess(ports.invoke);
   const nativeFolderPickerDeps = createNativeFolderPickerDeps(ports);
   const useScopedThread = bindScopedThread(ports);
@@ -281,7 +281,6 @@ export function bindChatDock(ports: ChatDockPorts) {
           const { title, appId } = useDockHost();
           return { locale: 'en', chatI18n: { locale: 'en', t: (key, vars) => interpolate({ template: key, vars: vars ?? {} }) },
             t: ({ key }) => key === 'Assistant' ? title
-              : key === 'Prefer subagents' ? 'Multi-agent'
               : key === 'Ask the assistant to do something…' ? 'Message Jenzi…'
               : key === 'Hello! Ask me to help with your site.' ? (appId ? 'What do you want to build?' : 'How can I help?') : key };
         },
@@ -374,7 +373,11 @@ export function bindChatDock(ports: ChatDockPorts) {
     pane: {
       kit: {
         JiniChatProvider, ConversationTitle: DockTitle,
-        ChatSettingsDialog: props => <ChatSettingsDialog {...props} {...useDockHost().behavior} />,
+        ChatSettingsDialog: props => {
+          const { behavior, preferences } = useDockHost();
+          return <ChatSettingsDialog {...props} {...behavior}
+            multipleAgents={hasNativeSubagents ? preferences.multipleAgents : undefined} />;
+        },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
           const host = useDockHost();
           return <>
@@ -382,7 +385,7 @@ export function bindChatDock(ports: ChatDockPorts) {
             {host.chats.opening
               ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
               : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
-                visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId, host.engine.selected) } }}
+                visible: { ...header.runtime.visible, preferSubagents: false } }}
                 conversationTools={null} />}
             <div className="jenzi-dock-actions">
               {host.page
@@ -404,11 +407,7 @@ export function bindChatDock(ports: ChatDockPorts) {
           listHooks: undefined, open: false, selectedIds: [], select: noop, togglePin: noop,
           visibleConversations: ({ conversations }) => conversations,
         }),
-        useWiredAssistantSubagentsSettings: ({ mode, agentId }) => {
-          const { preferences, engine } = useDockHost();
-          return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId, engine.selected)
-            && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is preferred. Native subagents stay off in Jenzi.' : null };
-        },
+        useWiredAssistantSubagentsSettings: () => ({ tooltipKey: null }),
       },
       deps: {
         createAdminTypedAnswerPoster: () => Object.assign(async () => 'not-pending' as const, { toolName: '' }),

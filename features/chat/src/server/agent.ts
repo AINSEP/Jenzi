@@ -346,7 +346,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           scope?.trace?.start(runId, input.agentId, input.prompt);
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
-          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, false,
+          const { multipleAgentsGuidance, ...runOptions } = launchOptions(scope?.preferSubagents, input.agentId, false,
             !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
@@ -357,7 +357,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
               ...runOptions,
               systemPromptOverlay: scope?.readOnlyLobby ? [pageContext, guidancePrompt, readOnlyInstructions].join(' ') : scope?.previewRepair
                 ? repairInstructions(guidancePrompt)
-                : `${instructions} ${pageContext} ${browser.guidance} ${guidancePrompt} ${scope?.workspace
+                : `${instructions} ${pageContext} ${browser.guidance} ${guidancePrompt} ${multipleAgentsGuidance ? multipleAgentsGuidance + ' ' : ''}${scope?.workspace
                 ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
                 : lobbyInstructions} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
             },
