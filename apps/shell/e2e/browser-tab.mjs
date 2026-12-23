@@ -94,3 +94,10 @@ export async function observeBrowserTool(tab, origin, tool) {
     } finally { await cdp.detach(); }
   };
 }
+
+/** Source downloads are in the header's "More actions" menu, under "Download source…". */
+export async function openDownloads(tab) {
+  if (await tab.getByRole('dialog', { name: 'Download source' }).count()) return;
+  await tab.getByRole('button', { name: 'More actions', exact: true }).click();
+  await tab.getByRole('menuitem', { name: 'Download source…', exact: true }).click();
+}

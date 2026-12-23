@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { copyToClipboard } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import type { BuildTarget } from '../expo-readiness.ts';
 import type { CloudBuild, PreviewApp, PreviewHost, PreviewKind } from './host.ts';
@@ -96,7 +97,17 @@ export type WorkspacePreviewInput = {
   app: PreviewApp; active: boolean; platform: PreviewApp['platform']; phonePrompted: boolean; showPreview: () => void;
   host: PreviewHost; connection: ReturnType<typeof usePreviewChanges>; previewWindow: ReturnType<typeof usePreviewWindow>;
   onRepair: (viewId: string, offer: string) => Promise<void>;
+  /** The workspace's rebuild action, shown in the Preview toolbar when there is something to build. */
+  refresh?: { disabled: boolean; run: () => void };
 };
+
+/** The "Run on device" dialog: simulator instructions with the command to copy. */
+export function useRunOnDevice() {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return { open, copied, show: () => { setCopied(false); setOpen(true); }, close: () => setOpen(false),
+    copy: (text: string) => void copyToClipboard({ text }).then(setCopied) };
+}
 
 export type PreviewFace = 'web' | 'phone';
 

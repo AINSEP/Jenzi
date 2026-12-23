@@ -4,7 +4,7 @@ import { useWorkspace } from '../../features/workspace/hooks';
 import type { WorkspaceTestPort } from '../../features/workspace/ports';
 import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/preview/react';
 import { previewHost } from './preview';
-import { FullSourceDownload, WorkspacePublication } from './shipping';
+import { PublishedLinks, SourceDownloads } from './shipping';
 import { useLocalAppServer } from './local-server.hooks';
 import { appTestWarning, hasReactWeb, summaryFaces } from '../../shared/contracts';
 import { invoke, shellWindowId } from '../../shared/api';
@@ -14,14 +14,13 @@ const tests: WorkspaceTestPort = {
   request: input => invoke('workspace.run_tests', { ...input, windowId: shellWindowId() }),
 };
 
-function LocalAppServer({ id }: { id: string }) {
-  const { panel, error } = useLocalAppServer(id);
+/** The running handler's address for the status bar. Its Stop button is in the header menu. */
+function LocalAppServer({ panel, error }: ReturnType<typeof useLocalAppServer>) {
   if (!panel) return error ? <span role="alert">{error}</span> : null;
   return <section className="workspace-publication" aria-label="Local app server">
     <strong>Local app server</strong>
     <span>{panel.entry}</span>
     <code>{panel.url ?? 'Starting…'}</code>
-    <button type="button" className="jini-button" onClick={panel.stop}>Stop server</button>
   </section>;
 }
 
@@ -36,11 +35,16 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
   const { app } = props;
   // The same connection invalidates Workspace source and owns the Preview lease.
   const connection = usePreviewChanges(app.id, previewHost);
+  // The shell remounts this component for each app, so the server panel never carries over to another app.
+  const server = useLocalAppServer(app.id);
+  const web = hasReactWeb(app);
+  const full = web ? summaryFaces(app).mobile : app.platform === 'linked' && !app.facesError;
   return <Workspace {...props} EmptyPane={PaneEmpty}
-    publication={<><LocalAppServer key={'server-' + app.id} id={app.id} />
-      {hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}
-      {app.platform === 'linked' && !app.facesError &&
-        <div className="workspace-publication"><FullSourceDownload key={app.id} id={app.id} /></div>}</>}
+    publication={{
+      actions: server.panel ? [{ id: 'stop-server', label: 'Stop server', onPress: server.panel.stop }] : [],
+      status: <><LocalAppServer {...server} />{web && <PublishedLinks key={app.id} id={app.id} />}</>,
+      downloads: web || full ? <SourceDownloads key={app.id} id={app.id} web={web} full={full} /> : undefined,
+    }}
     useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },

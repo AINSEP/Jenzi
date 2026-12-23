@@ -1,23 +1,54 @@
 /* Source: Tovu/apps/admin/src/styles.css — tab bar, section labels and Classic control tokens.
-   Jenzi composes the existing project editor and sandbox preview in the main column. */
-.jini-admin-content:has(> .workspace-page) { padding: var(--space-4); }
-.workspace-page { display: flex; flex-direction: column; gap: var(--space-2); height: 100%; min-height: 480px; }
-.workspace-publication { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; overflow-wrap: anywhere; font-size: var(--text-sm); }
-.workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--muted); }
-.workspace-heading h1 {
-  margin: 0; min-width: 0; overflow-wrap: anywhere;
-  color: var(--fg); font: var(--weight-heading) var(--text-lg)/1.35 var(--font-display);
-}
-.workspace-app-name {
-  padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start;
-}
-.workspace-app-name:hover { color: var(--accent-text); text-decoration: underline; }
-.workspace-rename { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.workspace-rename .jini-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+   The workspace is one frame: a header row, the open view, and a status bar. */
+.jini-admin-content:has(> .workspace-page) { padding: var(--space-2); }
+.workspace-page { display: flex; flex-direction: column; height: 100%; min-height: 480px; }
 .workbench {
+  container: workbench / inline-size;
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
 }
+
+/* Header: where you are, which view, what to do. */
+.workspace-heading {
+  display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+  align-items: center; gap: var(--space-2) var(--space-3);
+  min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border);
+}
+.workspace-title { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--text-sm); }
+.workspace-title > :not(h1, .workspace-rename) { flex: none; }
+.workspace-title h1 {
+  margin: 0; min-width: 0;
+  color: var(--fg); font: var(--weight-heading) var(--text-md)/1.35 var(--font-display);
+}
+.workspace-rename { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.workspace-rename .jini-field { flex: 1 1 6rem; min-width: 0; }
+.workspace-rename .jini-input { box-sizing: border-box; width: 100%; min-width: 0; }
+.workspace-app-name {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start;
+}
+.workspace-app-name:hover { color: var(--accent-text); text-decoration: underline; }
+.workspace-rename .jini-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workspace-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); white-space: nowrap; }
+/* The kit's native menu ships no styles, so its trigger is drawn here as a quiet round button. */
+.workspace-more {
+  flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; cursor: pointer;
+  background: var(--surface); color: var(--fg-2); border: 1px solid var(--border); border-radius: var(--r-pill);
+}
+.workspace-more:hover { background: var(--surface-2); color: var(--fg); }
+.workspace-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.jini-row-menu-popup[aria-label="More actions"] {
+  display: flex; flex-direction: column; width: max-content; min-width: 12rem; padding: 5px; z-index: 70;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--border);
+  border-radius: var(--r-md); box-shadow: var(--shadow-md);
+}
+.jini-row-menu-popup[aria-label="More actions"] .jini-row-menu-item {
+  padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--fg-2); font: var(--text-sm)/1.3 var(--font-ui); text-align: start; cursor: pointer;
+}
+.jini-row-menu-popup[aria-label="More actions"] .jini-row-menu-item:hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+.jini-row-menu-popup[aria-label="More actions"] .jini-row-menu-item:disabled { color: var(--muted); cursor: default; }
+.jini-row-menu-popup[aria-label="More actions"] .jini-row-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 :is(.workbench, .expo-page) .jini-ui-tab-bar {
   display: flex; flex-wrap: wrap; align-items: stretch; padding-inline: var(--space-3);
   gap: var(--space-1); margin: 0; border-bottom: 1px solid var(--border);
@@ -27,30 +58,69 @@
   border: 0; border-bottom: 2px solid transparent; background: none;
   font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui); color: var(--muted); cursor: pointer;
 }
-.workbench .jini-ui-tab-bar-item { padding-block: var(--space-2); }
 :is(.workbench, .expo-page) .jini-ui-tab-bar-item:hover { color: var(--fg); }
 :is(.workbench, .expo-page) .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--selected-text); border-bottom-color: var(--selected-ring); }
 :is(.workbench, .expo-page) .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
+/* The workspace's view and face switches are segmented controls. */
+.workbench .jini-ui-tab-bar {
+  align-items: center; gap: 2px; margin: 0; padding: 2px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md);
+}
+.workbench .jini-ui-tab-bar-item {
+  padding: 5px var(--space-3); border: 0; border-radius: var(--r-sm); white-space: nowrap;
+}
+.workbench .jini-ui-tab-bar-item[aria-selected="true"] { background: var(--accent-dim); color: var(--selected-text-on-tint); }
+@container workbench (max-width: 48rem) {
+  /* Icons only; each tab keeps its text as its accessible name. */
+  .workspace-heading .jini-ui-tab-bar-item { gap: 0; padding-inline: var(--space-2); font-size: 0; }
+  .workspace-heading .jini-ui-tab-bar-icon { font-size: var(--text-base); }
+}
+@container workbench (max-width: 30rem) {
+  .workspace-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .workspace-title { grid-column: 1 / -1; }
+  .workspace-heading .jini-ui-tab-bar { justify-self: start; }
+}
 .workbench-body { flex: 1; min-width: 0; min-height: 0; }
 /* A repair notice and the Expo approval can fill the pane together. Keep the face
    tabs and preview reachable inside it, above the workbench action row. */
 .preview-pane:not([hidden]), .live-preview-window { display: flex; flex-direction: column; overflow: auto; }
 .expo-download-approval ~ :is(.preview-render, .phone-share-main) { min-height: min(16rem, 45%); }
+.workbench-error {
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-3);
+  margin: 0; padding: var(--space-2) var(--space-3); white-space: pre-wrap; background: var(--danger-bg);
+}
+.workbench-error > span { min-width: 0; overflow-wrap: anywhere; }
+.workbench-error .jini-btn { flex: none; }
+
+/* Preview: one toolbar, then the app edge to edge. */
 .preview-toolbar {
-  display: flex; flex: none; align-items: center; justify-content: flex-end; gap: var(--space-2);
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2);
   min-height: 44px; padding: var(--space-1) var(--space-3);
   border-bottom: 1px solid var(--border); background: var(--surface);
 }
+.preview-toolbar > .jini-ui-tab-bar { margin-inline-end: auto; }
 .preview-toolbar h1 {
   margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: var(--weight-heading) var(--text-lg)/1.3 var(--font-display);
 }
 .preview-toolbar .jini-btn { flex: none; }
-/* In the workspace the face tabs and the preview buttons share one row. */
-.preview-bars { display: flex; flex: none; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
-.preview-bars > * { border-bottom: 0; }
-.workbench .preview-bars > .jini-ui-tab-bar { border-bottom: 0; }
-.preview-bars > .preview-toolbar { flex: 1 1 auto; min-height: 0; padding-block: 0; border-bottom: 0; }
+.preview-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.preview-version {
+  padding: 2px var(--space-2); border: 1px solid var(--border); border-radius: var(--r-pill);
+  color: var(--muted); font-size: var(--text-xs); white-space: nowrap;
+}
+.preview-version code { color: var(--fg-2); font-family: var(--font-mono); }
+/* Beside an open chat the toolbar stays on one row: the chip keeps the hash and drops the word for eyes only. */
+@container workbench (max-width: 36rem) {
+  .preview-toolbar { gap: var(--space-1); padding-inline: var(--space-2); }
+  .preview-toolbar-actions { gap: var(--space-1); }
+  .preview-version-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.run-command {
+  margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm);
+  font: var(--text-xs)/1.6 var(--font-mono);
+}
 .jini-tooltip-layer {
   position: fixed; inset: 0 auto auto 0; z-index: 1001; width: max-content;
   max-width: min(18rem, calc(100vw - 16px)); pointer-events: none;
@@ -71,7 +141,6 @@
 .expo-download-approval { flex: none; width: 100%; max-width: 650px; align-self: center; padding: 8px 12px; }
 .expo-download-approval summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg); }
 .expo-download-approval iframe { display: block; border: 0; width: 100%; color-scheme: normal; }
-.workbench-error { padding: var(--space-2) var(--space-3); white-space: pre-wrap; background: var(--danger-bg); }
 /* A long file list must scroll within its own column, leaving the editor in view. */
 .code-pane {
   display: grid; height: 100%; min-width: 0; direction: ltr;
@@ -119,18 +188,47 @@
 .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor header {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
-  min-height: 44px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border);
+  min-height: 44px; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border);
 }
 .editor-path { min-width: 0; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
 .editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .editor-status { flex: none; color: var(--muted); font-size: var(--text-xs); }
-.source-editor { flex: 1; min-height: 0; display: flex; }
-.source-editor pre, .source-editor textarea {
-  margin: 0; border: 0; padding: var(--space-3) var(--space-2);
+
+/* A see-through textarea over the same text in colour. Both must lay out identically:
+   one font, line height, padding and tab size, and no wrapping. */
+.source-editor {
+  position: relative; flex: 1; min-height: 0;
+  --editor-pad: var(--space-3);
+  /* Room to scroll the last lines and columns clear of the floating assistant button. */
+  --editor-end: var(--admin-chat-fab-size, 56px);
+  --editor-gutter: calc(var(--editor-digits, 2) * 1ch + 2 * var(--space-3));
   font: var(--text-xs)/1.6 var(--font-mono); tab-size: 2;
 }
-.source-editor pre { min-width: 3ch; text-align: end; overflow: hidden; color: var(--muted); background: var(--surface); }
-.source-editor textarea { flex: 1; min-width: 0; min-height: 0; overflow: auto; resize: none; background: var(--surface); color: var(--fg); }
+.source-backdrop { position: absolute; inset: 0; overflow: hidden; color: var(--fg); }
+.source-backdrop .code-viewer {
+  display: flex; align-items: flex-start; width: max-content; min-width: 100%; min-height: 100%;
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none; overflow: visible; max-height: none;
+  font: inherit; white-space: pre;
+}
+.source-backdrop code { font: inherit; tab-size: inherit; white-space: pre; background: none; border: 0; }
+.source-backdrop .code-viewer .gutter {
+  position: sticky; left: 0; z-index: 1; box-sizing: border-box; flex: none; align-self: stretch; display: block;
+  width: var(--editor-gutter); padding: var(--editor-pad) var(--space-3); text-align: end;
+  /* Opaque, because long lines slide underneath and a theme's surface may be see-through. */
+  color: var(--muted); background: linear-gradient(var(--surface), var(--surface)), var(--bg); user-select: none;
+}
+/* The extra room at the end lets this layer scroll as far as the textarea, whose scrollbars take space. */
+.source-backdrop .code-viewer .lines {
+  display: block;
+  padding: var(--editor-pad) calc(var(--space-2) + var(--editor-end) + var(--space-6)) calc(var(--editor-pad) + var(--editor-end) + var(--space-6)) var(--space-2);
+}
+.source-editor textarea {
+  position: absolute; top: 0; bottom: 0; right: 0; left: var(--editor-gutter); box-sizing: border-box;
+  width: calc(100% - var(--editor-gutter)); height: 100%; margin: 0; border: 0;
+  padding: var(--editor-pad) calc(var(--space-2) + var(--editor-end)) calc(var(--editor-pad) + var(--editor-end)) var(--space-2); overflow: auto; resize: none;
+  background: transparent; color: transparent; caret-color: var(--fg); font: inherit; letter-spacing: normal;
+}
+.source-editor textarea::selection { background: var(--accent-dim); color: transparent; }
 .source-editor textarea:focus-visible { outline-offset: -2px; }
 @container admin-content (max-width: 30rem) {
   .file-tree {
@@ -140,27 +238,46 @@
   .file-tree h2 { padding-inline: var(--space-1); }
   .file-tree .jini-ui-file-tree__row { align-items: flex-start; }
   .editor header { gap: var(--space-1); max-height: 45%; overflow: auto; }
-  .source-editor pre, .source-editor textarea { padding-inline: var(--space-1); }
+  .source-editor { --editor-gutter: calc(var(--editor-digits, 2) * 1ch + 2 * var(--space-1)); }
+  .source-backdrop .code-viewer .gutter { padding-inline: var(--space-1); }
 }
-.diff-pane { overflow: auto; height: 100%; padding: var(--space-3); }
-.diff-pane section + section { margin-top: var(--space-4); }
-.diff-pane h2 { margin: 0 0 var(--space-2); font: var(--weight-strong) var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; }
-.diff-pane h2 span { font-family: var(--font-ui); color: var(--muted); font-weight: var(--weight-body); }
-.diff-pane .jini-revision-diff-card { border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
-.diff-pane .jini-revision-diff-card__head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  padding: var(--space-2); background: var(--surface);
+
+/* Diff: what changed on the left, the chosen file on the right. */
+.diff-pane {
+  display: grid; height: 100%; min-height: 0; direction: ltr;
+  grid-template-columns: clamp(14rem, 30%, 21rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
 }
-.diff-pane .jini-revision-diff-card__head h2 { margin: 0; }
-.diff-pane .jini-revision-diff-card__head small { flex: none; color: var(--muted); }
-.diff-file-list { list-style: none; margin: var(--space-1) 0 var(--space-2); padding: 0; }
+.diff-list { min-width: 0; overflow: auto; padding: var(--space-3); border-inline-end: 1px solid var(--border); background: var(--surface-2); }
+.diff-list > p { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-xs); }
+.diff-list section + section { margin-top: var(--space-4); }
+.diff-list h2 { margin: 0 0 var(--space-2); font: var(--weight-strong) var(--text-sm)/1.4 var(--font-ui); color: var(--fg); }
+.diff-turns { list-style: none; margin: 0; padding: 0; }
+.diff-turns > li + li { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--border); }
+.diff-turn-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
+.diff-view { min-width: 0; min-height: 0; overflow: auto; container: diff-view / inline-size; }
+.diff-view .jini-revision-diff-card { border: 0; border-radius: 0; overflow: visible; margin: 0; }
+.diff-view .jini-revision-diff-card__head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border);
+  background: var(--surface); backdrop-filter: blur(14px);
+}
+.diff-view .jini-revision-diff-card__head h2 {
+  margin: 0; min-width: 0; overflow-wrap: anywhere; font: var(--weight-strong) var(--text-xs)/1.5 var(--font-mono);
+}
+.diff-view .jini-revision-diff-card__head h2 span { font-family: var(--font-ui); color: var(--muted); font-weight: var(--weight-body); }
+.diff-view .jini-revision-diff-card__head small { flex: none; color: var(--muted); }
+.diff-file-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
 .diff-file-list button {
   display: block; width: 100%; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--r-sm);
   background: none; color: var(--fg); font: var(--text-xs)/1.6 var(--font-mono); text-align: start;
-  overflow-wrap: anywhere; cursor: pointer;
+  cursor: pointer;
 }
-.diff-file-list button:is(:hover, [aria-pressed="true"]) { background: var(--surface-2); }
-.diff-files { display: flex; gap: var(--space-2); }
+.diff-file-list button:hover { background: var(--surface-3); }
+.diff-file-list button[aria-pressed="true"] { background: var(--accent-dim); color: var(--selected-text-on-tint); }
+.diff-file-name, .diff-file-folder { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-file-folder { color: var(--muted); font-size: var(--text-2xs); }
+.diff-file-list button[aria-pressed="true"] .diff-file-folder { color: inherit; }
+.diff-files { display: flex; gap: var(--space-2); padding: var(--space-3); }
 .diff-files > div { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
 .diff-files pre { overflow: auto; margin: 0; padding: var(--space-2); font: var(--text-xs)/1.6 var(--font-mono); }
 .diff-files .diff-line { display: block; min-height: 1.6em; width: max-content; min-width: 100%; }
@@ -173,30 +290,66 @@
 .diff-caption { padding: var(--space-1) var(--space-2); font-weight: var(--weight-strong); }
 .diff-before { background: var(--danger-bg); color: var(--danger); }
 .diff-after { background: var(--ok-bg); color: var(--ok); }
+/* The floating assistant button rests on the lower right: leave room to scroll the end of the diff clear of it. */
+.diff-files { padding-bottom: calc(var(--space-3) + var(--admin-chat-fab-size, 56px)); }
+.diff-files > div:last-child .diff-line { padding-inline-end: var(--admin-chat-fab-size, 56px); }
+/* Too narrow for two columns of code: Before sits above After, each half scrolling on its own. */
+@container diff-view (max-width: 56rem) {
+  .diff-view .jini-revision-diff-card { display: flex; flex-direction: column; height: 100%; }
+  .diff-view .jini-revision-diff-card__head { flex: none; }
+  .diff-files { flex: 1; flex-direction: column; min-height: 0; padding-bottom: var(--space-3); }
+  .diff-files > div { display: flex; flex-direction: column; min-height: 0; }
+  .diff-files pre { flex: 1; min-height: 0; }
+  .diff-files > div:last-child pre { padding-bottom: var(--admin-chat-fab-size, 56px); }
+}
+@container workbench (max-width: 36rem) {
+  .diff-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 40%) minmax(0, 1fr); }
+  .diff-list { border-inline-end: 0; border-bottom: 1px solid var(--border); }
+}
 
-.workspace-actions { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
-/* On a phone these buttons wrap above the terminal row, into the floating assistant button's corner:
-   stop them short of it, as terminal.css does. */
-@media (max-width: 640px) { .workspace-actions { padding-inline-end: calc(var(--admin-chat-fab-size, 56px) + 20px); } }
-/* Build buttons and the closed terminal share one row; an open terminal takes the next one. */
-.workspace-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--border); background: var(--surface-2); }
-.workspace-foot .terminal { flex: 0 1 auto; border-top: 0; }
-.workspace-foot .terminal .terminal-header { border-bottom: 0; }
-.workspace-foot .terminal:has([role="log"]) { flex: 1 0 100%; border-top: 1px solid var(--border); }
-.code-check-result { flex: 1 0 100%; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto; margin: 0; font: var(--text-xs)/1.5 var(--font-mono); }
-.build-status { align-self: center; margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
+/* Status bar: the latest result, the publication state and the terminal. The floating assistant button
+   (Jini's ChatFab, --admin-chat-fab-size, 20px in from the corner) rests on its right end. */
+.workspace-status {
+  --status-start: var(--space-3);
+  --status-end: calc(var(--admin-chat-fab-size, 56px) + 20px);
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3);
+  min-height: 40px; padding: 0 var(--status-end) 0 var(--status-start);
+  border-top: 1px solid var(--border); background: var(--surface-2);
+}
+.workspace-result { display: flex; flex: 1 1 8rem; align-items: center; gap: var(--space-2); min-width: 0; order: 0; }
+.code-check-result {
+  min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--text-xs)/1.5 var(--font-mono); color: var(--fg-2);
+}
+.code-check-result[role="alert"] { color: var(--danger); }
+.build-status {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: var(--text-xs);
+}
+.workspace-status > .workspace-publication { order: 1; }
+.workspace-publication { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-width: 0; margin: 0; overflow-wrap: anywhere; font-size: var(--text-xs); color: var(--fg-2); }
+/* The kit's plain dialog ships no styles and is rendered outside the page; match the app's confirm dialog. */
+.workspace-dialog {
+  box-sizing: border-box; width: calc(100% - var(--space-6)); max-width: 28rem; max-height: calc(100% - var(--space-6));
+  overflow: auto; padding: var(--space-6); border: var(--jini-border-width, 1px) solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); color: var(--fg); box-shadow: var(--jini-theme-overlay-shadow);
+  background-image: var(--jini-panel-texture, none); backdrop-filter: var(--jini-panel-backdrop, none);
+}
+.workspace-dialog[open] { display: flex; flex-direction: column; gap: var(--space-3); }
+.workspace-dialog::backdrop { background: var(--jini-theme-overlay-bg); }
+.workspace-dialog .jini-dialog-title { margin: 0; font: 700 var(--text-lg)/1.3 var(--font-display); }
+.workspace-dialog :is(p, ul) { margin: 0; }
+.workspace-dialog button:not(.jini-btn) {
+  min-height: 36px; padding: 6px var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--fg); font: var(--weight-strong) var(--text-sm)/1.3 var(--font-ui); cursor: pointer;
+}
+.workspace-dialog > button { align-self: flex-end; }
+.workspace-downloads { display: grid; justify-items: start; gap: var(--space-3); }
+.workspace-output { max-height: 60vh; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
 
-/* Web preview for a linked app. The surrounding shell keeps its own theme. */
-/* The preview pane is the one scroller. */
-.linked-preview { display:flex; flex-direction:column; flex:1 0 auto; gap:4px; min-height:auto; padding:4px; background:var(--surface-2); }
-.linked-preview-info { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:var(--text-xs); color:var(--fg); }
-.linked-preview-info code { color:var(--fg); overflow-wrap:anywhere; }
-.linked-preview-info details { max-width:100%; }
-.linked-preview-info summary { cursor:pointer; }
-.linked-preview-info p { margin:4px 0; }
-.linked-pane { flex:1; display:flex; flex-direction:column; min-width:0; min-height:440px; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--linked-preview-bg); }
-.linked-pane-label { font-size:var(--text-xs); font-weight:var(--weight-strong); background:var(--surface); color:var(--fg); padding:6px 9px; }
-.linked-pane iframe { min-height:0; flex:1; background:var(--linked-preview-bg); }
+/* Web preview for a linked app. The surrounding shell keeps its own theme; the preview pane is the one scroller. */
+.linked-preview { display: flex; flex-direction: column; min-height: 0; background: var(--linked-preview-bg); }
+.linked-preview iframe { flex: 1; height: auto; min-height: 240px; background: var(--linked-preview-bg); }
 
 .phone-share {
   flex: none; display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3);

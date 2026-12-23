@@ -148,7 +148,12 @@ export function useWorkspaceTerminal({ appId, port }: { appId: string; port: Ter
   const [command, setCommand] = useState('');
   const scrollback = useRef<HTMLPreElement>(null);
   const running = session?.status === 'running';
+  // Hiding the drawer keeps the shell running; opening it again, by hand or by the assistant, shows it.
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded = !!session && !collapsed;
 
+  function openTerminal() { setCollapsed(false); void open(); }
+  function toggle() { if (session) setCollapsed(hidden => !hidden); else openTerminal(); }
   function closeTerminal() { setCommand(''); void close(); }
   function interrupt() { void send('\x03'); }
   function submit() {
@@ -158,16 +163,16 @@ export function useWorkspaceTerminal({ appId, port }: { appId: string; port: Ter
   }
 
   useEffect(() => subscribeTerminalAction({ appId, listener: action => {
-    if (action === 'open') void open();
+    if (action === 'open') openTerminal();
     else if (action === 'close') closeTerminal();
     else if (action === 'interrupt') interrupt();
   } }), [appId, open, close, send]);
 
   useEffect(() => {
     if (scrollback.current) scrollback.current.scrollTop = scrollback.current.scrollHeight;
-  }, [output]);
+  }, [output, expanded]);
 
-  return { session, busy, error, output, open, command, setCommand, scrollback, running, closeTerminal, interrupt, submit };
+  return { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal, interrupt, submit };
 }
 
 export type TerminalAction = 'open' | 'close' | 'interrupt';

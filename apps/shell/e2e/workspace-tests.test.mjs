@@ -82,7 +82,11 @@ test('saved app tests require one owner decision per revision in Workbench and c
   }
   assert.match(files['__tests__/unit/README.md'], /mirror.*source/i);
   const page = await browserTab(f, '/workspace?app=' + id);
-  const run = page.getByRole('button', { name: 'Run tests', exact: true });
+  // Run tests is in the header's "More actions" menu, so each run opens the menu first.
+  const run = { async click() {
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Run tests', exact: true }).click();
+  } };
   await run.click();
   await page.getByText('No tests yet', { exact: true }).waitFor();
   const step = { toolId: 'workspace.run_tests', input: {} };

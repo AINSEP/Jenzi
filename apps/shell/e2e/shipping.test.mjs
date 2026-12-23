@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createPortPlan } from '../server/port-plan.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
-import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
+import { browserTab, assertBrowserRequest, openDownloads } from './browser-tab.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/ship-scratch/', import.meta.url));
 const shot = (tab, name) => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
@@ -60,7 +60,6 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
 
 const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
 const repo = 'octo/backups';
-
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   const { fx, id, github } = await fixture(t);
   const other = (await fx.call('apps.create', { name: 'Other fixture', platform: 'react' })).id;
@@ -76,6 +75,7 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   await writeFile(join(appFiles, '.env'), 'excluded local config');
   const tab = await fx.page('/workspace?app=' + id);
   const download = tab.getByRole('button', { name: 'Download web ZIP', exact: true });
+  await openDownloads(tab);
   await download.waitFor();
   await tab.getByRole('button', { name: 'Download source ZIP', exact: true }).waitFor();
   assert.equal(await tab.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
@@ -540,7 +540,9 @@ test('publishes the approved static revision and reports only verified live', { 
   assert.ok(!github.site.html.includes(token));
   assert.doesNotMatch(github.site.html, /application\/x-jenzi-preview|data-jenzi-entry|__jenziPreviewRenderFault|app\.sqlite/);
   const workspace = await fx.page('/workspace?app=' + id);
+  await openDownloads(workspace);
   await workspace.getByRole('button', { name: 'Download web ZIP' }).waitFor();
+  await workspace.keyboard.press('Escape');
   assert.equal(await workspace.getByText('Published at', { exact: true }).count(), 0);
   const verified = await status();
   assert.equal(verified.live, true);
@@ -555,7 +557,9 @@ test('publishes the approved static revision and reports only verified live', { 
   await live.waitFor();
   const sibling = await fx.call('apps.create', { name: 'Unpublished', platform: 'react' });
   await workspace.goto(fx.url + '/workspace?app=' + sibling.id);
+  await openDownloads(workspace);
   await workspace.getByRole('button', { name: 'Download web ZIP' }).waitFor();
+  await workspace.keyboard.press('Escape');
   assert.equal(await live.count(), 0);
   await workspace.goBack();
   await live.waitFor();

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { openDownloads } from './browser-tab.mjs';
 
 // The sidebar has two tabs: Jenzi (the workshop) and the selected app (that app's own sections).
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -29,7 +30,6 @@ const linkNames = async panel => (await panel.getByRole('link').allInnerTexts())
 // Chromium can include the CSS pill in the accessible name. Assert the badge separately.
 const sectionRow = (panel, label) => panel.getByRole('link', { name: new RegExp(`^${label}(?: Soon)?$`) });
 const selectedTab = async tabs => (await tabs.getByRole('tab', { selected: true }).innerText()).trim();
-
 test('app links use unique readable slugs and old ID links still open the same app', { timeout: 120_000 }, async t => {
   const fx = await actionFixture(t, { scratchRoot, sandbox: true });
   const apps = await Promise.all([1, 2].map(() => fx.call('apps.create', { name: 'Pass Around', platform: 'react' })));
@@ -112,7 +112,9 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
     'A React app has Build, Design and Secrets, then its App admin rows');
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
   assert.equal(await panel.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
+  await openDownloads(tab);
   await tab.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor(visible);
+  await tab.keyboard.press('Escape');
   assert.equal(await selectedTab(tabs), 'Chore Board');
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).count(), 0);

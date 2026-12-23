@@ -1,10 +1,10 @@
-import { memo, type ComponentType, type ReactNode } from 'react';
-import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
+import { memo, type ComponentProps, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { CodeWithLines, FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
+import { Button, Dialog, Menu, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useCodeHighlighter, useEditorBackdrop, useFilePaths, useFirstChange, useShowPreview, useUndoDialog, useWorkspaceDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -13,7 +13,14 @@ type EmptyPane = ComponentType<{ icon: string; children: ReactNode }>;
 type UsePreview = (input: {
   faceControls: Model['faceControls'];
   active: boolean; phonePrompted: boolean; platform: AppSummary['platform']; showPreview: () => void;
+  /** The Preview toolbar's Refresh button; absent while there is nothing to build. */
+  refresh?: { disabled: boolean; run: () => void };
 }) => { pane: ReactNode; updating: boolean };
+
+export type WorkspaceAction = ComponentProps<typeof Menu>['items'][number];
+
+/** What the composition adds to the workspace: header menu entries, status-bar text, and source downloads. */
+export type WorkspacePublicationSlot = { actions: readonly WorkspaceAction[]; status?: ReactNode; downloads?: ReactNode };
 
 const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-merge-line', Preview: 'window-line' };
 const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
@@ -21,11 +28,16 @@ const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon
 const treeHooks = { useFileTree };
 
 function SourceEditor({ model, source, readOnly }: { model: Model; source: string; readOnly: boolean }) {
-  const { gutter, syncScroll } = useEditorGutter();
+  const { backdrop, syncScroll } = useEditorBackdrop();
   const editor = useCitedLines(model.lines);
-  const lineNumbers = source.split('\n').map((_, index) => index + 1).join('\n');
-  return <div className="source-editor">
-    <pre ref={gutter} aria-hidden="true">{lineNumbers}</pre>
+  const { highlighter, language } = useCodeHighlighter(model.path);
+  const digits = String(source.split('\n').length).length;
+  // The textarea does the editing with its text transparent; the layer behind it draws the same text in colour,
+  // or plain while colouring is pending or unavailable.
+  return <div className="source-editor" style={{ '--editor-digits': digits } as CSSProperties}>
+    <div ref={backdrop} className="source-backdrop" aria-hidden="true">
+      <CodeWithLines text={source} language={language} highlighter={highlighter} />
+    </div>
     <textarea ref={editor} aria-label={`Editor for ${model.path}`} spellCheck={false} wrap="off"
       readOnly={readOnly || model.saving} value={source}
       onScroll={syncScroll}
@@ -88,7 +100,8 @@ function FileLines({ rows, side }: { rows: DiffRow[]; side: 'left' | 'right' }) 
 // action belongs to the saved turn. Keep exact before/after text selectable in each column.
 const FileComparison = memo(function FileComparison({ path, before, after }: { path: string; before: string | null; after: string | null }) {
   const { rows, bounded, added, removed } = fileDiff(before, after);
-  return <section className="jini-revision-diff-card" aria-label={path}>
+  const section = useFirstChange();
+  return <section ref={section} className="jini-revision-diff-card" aria-label={path}>
     <div className="jini-revision-diff-card__head">
       <h2>{path} <span>{before === null ? 'Added' : after === null ? 'Removed' : 'Modified'}</span></h2>
       {bounded ? <small>Large change · showing full files</small> : <small>+{added} −{removed}</small>}
@@ -102,12 +115,20 @@ const FileComparison = memo(function FileComparison({ path, before, after }: { p
   </section>;
 });
 
+/** File name first, its folder under it; each keeps to one line and the full path stays the button's name. */
+function FilePathLabel({ path }: { path: string }) {
+  const cut = path.lastIndexOf('/');
+  return <><span className="diff-file-name">{path.slice(cut + 1)}</span>
+    {cut > 0 && <span className="diff-file-folder">{path.slice(0, cut)}</span>}</>;
+}
+
 function ChangedFiles({ group, changes, selected }: {
   group: string; changes: { path: string }[]; selected: ReturnType<typeof useChangedFile>;
 }) {
   return <ul className="diff-file-list">{changes.map(({ path }) => <li key={path}>
     <button type="button" aria-pressed={selected.group === group && selected.change?.path === path}
-      onClick={() => selected.pick(group, path)}>{path}</button>
+      aria-label={path} title={path}
+      onClick={() => selected.pick(group, path)}><FilePathLabel path={path} /></button>
   </li>)}</ul>;
 }
 
@@ -121,22 +142,29 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   if (!latest.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
   return <div className="diff-pane">
     {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}
-    {!!latest.length && <section aria-label="Latest changes">
-      <h2>Latest changes</h2>
-      <ChangedFiles group="latest" changes={latest} selected={selected} />
-    </section>}
-    {!!model.turns.length && <section aria-label="Recent AI turns">
-      <h2>Recent AI turns</h2>
-      <ul>{model.turns.map(turn => <li key={turn.turnId}>
-        <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
-        {' · '}{turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
-          ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
-          onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
-        <ChangedFiles group={turn.turnId} changes={turn.changes} selected={selected} />
-      </li>)}</ul>
-    </section>}
-    {model.turnStatus && <p role="status">{model.turnStatus}</p>}
-    {selected.change && <FileComparison key={selected.group + ':' + selected.change.path} {...selected.change} />}</div>;
+    <div className="diff-list">
+      {model.turnStatus && <p role="status">{model.turnStatus}</p>}
+      {!!latest.length && <section aria-label="Latest changes">
+        <h2>Latest changes</h2>
+        <ChangedFiles group="latest" changes={latest} selected={selected} />
+      </section>}
+      {!!model.turns.length && <section aria-label="Recent AI turns">
+        <h2>Recent AI turns</h2>
+        <ul className="diff-turns">{model.turns.map(turn => <li key={turn.turnId}>
+          <div className="diff-turn-head">
+            <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
+            {turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
+              ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="ghost" disabled={model.undoing}
+              onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
+          </div>
+          <ChangedFiles group={turn.turnId} changes={turn.changes} selected={selected} />
+        </li>)}</ul>
+      </section>}
+    </div>
+    <div className="diff-view">
+      {selected.change && <FileComparison key={selected.group + ':' + selected.change.path} {...selected.change} />}
+    </div>
+  </div>;
 }
 
 export function AppName({ app, renameApp, as: Name = 'h1' }: {
@@ -162,61 +190,105 @@ export function AppName({ app, renameApp, as: Name = 'h1' }: {
   </form>;
 }
 
+/** One primary build action, with every other action in the menu beside it. */
+function HeaderActions({ model, updating, publication, openDownloads }: {
+  model: Model; updating: boolean; publication?: WorkspacePublicationSlot; openDownloads: () => void;
+}) {
+  const starter = model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length;
+  const items: WorkspaceAction[] = [
+    ...(starter ? [] : [{ id: 'tests', label: 'Run tests', disabled: model.faceControls.disabled || !model.snapshot,
+      onPress: () => void model.runTests() }]),
+    ...(!starter && model.snapshot?.files['package.json'] ? [{ id: 'check', label: model.hasChecks ? 'Check code' : 'Add code checks',
+      disabled: model.faceControls.disabled || updating, onPress: () => void model.checkCode() }] : []),
+    ...(publication?.downloads ? [{ id: 'download', label: 'Download source…', onPress: openDownloads }] : []),
+    ...(publication?.actions ?? []),
+  ];
+  return <div className="workspace-actions">
+    {starter
+      ? <Button variant="primary" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
+      : <Button variant="primary" disabled={model.busy || updating || !model.snapshot}
+        onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>}
+    {items.length > 0 && <Menu label="More actions" className="workspace-more" items={items} />}
+  </div>;
+}
+
+/** The latest check or build result. Long check output is one line here and opens in full on request. */
+function WorkspaceResult({ model, updating, openOutput }: { model: Model; updating: boolean; openOutput: () => void }) {
+  const check = model.checkStatus;
+  const status = model.tab !== 'Preview' && updating ? 'Updating…' : model.buildStatus;
+  return <>
+    {check && <div className="workspace-result">
+      <pre className="code-check-result" role={check.ok ? 'status' : 'alert'}>{check.output}</pre>
+      {(check.output.trim().includes('\n') || check.output.length > 80) && <Button variant="ghost" onPress={openOutput}>Details</Button>}
+    </div>}
+    {status && <span role="status" className="build-status" title={status}>{status}</span>}
+  </>;
+}
+
+function TestReviewDialog({ model }: { model: Model }) {
+  const review = model.testReview;
+  if (!review) return null;
+  return <Dialog open className="workspace-dialog" title="Run this app’s tests?" closeLabel="Cancel"
+    onClose={() => void model.runTests(review.token, true)}>
+    <p>{model.testWarning}</p>
+    <p>{review.app} · Saved version <code>{review.revision}</code></p>
+    <p>Test command <code>{review.script}</code></p>
+    <ul>{review.tests.map(path => <li key={path}>{path}</li>)}</ul>
+    <Button variant="primary" disabled={model.faceControls.disabled}
+      onPress={() => void model.runTests(review.token)}>Trust and run</Button>
+  </Dialog>;
+}
+
 export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal, publication }: {
-  app: AppSummary; terminal: ReactNode; publication?: ReactNode; agentUpdate?: AgentWorkspaceUpdate;
+  app: AppSummary; terminal: ReactNode; publication?: WorkspacePublicationSlot; agentUpdate?: AgentWorkspaceUpdate;
   renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
   usePreview: UsePreview; EmptyPane: EmptyPane;
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab, phonePrompted } = model;
   const showPreview = useShowPreview(setTab);
+  const starter = model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length;
   const preview = usePreview({ faceControls: model.faceControls, active: model.tab === 'Preview', phonePrompted,
-    platform: model.snapshot?.platform ?? app.platform, showPreview });
+    platform: model.snapshot?.platform ?? app.platform, showPreview,
+    refresh: starter ? undefined : { disabled: model.busy || !model.snapshot,
+      run: () => void model.runPreviewAction('workspace.refresh_preview') } });
   useAgentWorkspaceUpdate({ agentUpdate, onReply });
+  const dialogs = useWorkspaceDialog();
   return (
     <section className="workspace-page">
-      <header className="workspace-heading">
-        <a className="text-link" href="/apps">Apps</a>
-        <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
-        {publication}
-      </header>
       <section className="workbench" aria-label="Workbench">
-        <TabBar tabs={workbenchTabs} activeId={model.landing ? '' : model.tab} ariaLabel="Workbench views"
-          onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
-        {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
+        <header className="workspace-heading">
+          <div className="workspace-title">
+            <a className="text-link" href="/apps">Apps</a>
+            <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
+          </div>
+          <TabBar tabs={workbenchTabs} activeId={model.landing ? '' : model.tab} ariaLabel="Workbench views"
+            onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
+          <HeaderActions model={model} updating={preview.updating} publication={publication}
+            openDownloads={() => dialogs.open('download')} />
+        </header>
+        {model.error && <div role="alert" className="page-error workbench-error">
+          <span>{model.error}</span>
+          {model.retry && <Button variant="secondary" onPress={model.retry}>Try again</Button>}
+        </div>}
         {model.landing && <div className="workbench-body"><EmptyPane icon="file-code-line"><span role="status">Loading…</span></EmptyPane></div>}
         <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
         <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}>
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
         {preview.pane}
-        <div className="workspace-foot"><div className="workspace-actions">
-          {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
-            ? <Button variant="secondary" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
-            : <>
-              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
-                onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
-              <Button variant="secondary" disabled={model.faceControls.disabled || !model.snapshot}
-                onPress={() => void model.runTests()}>Run tests</Button>
-              <Button variant="secondary" disabled={model.busy || preview.updating || !model.snapshot}
-                onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
-              {model.snapshot?.files['package.json'] && <Button variant="secondary"
-                disabled={model.faceControls.disabled || preview.updating}
-                onPress={() => void model.checkCode()}>{model.hasChecks ? 'Check code' : 'Add code checks'}</Button>}
-              {model.checkStatus && <pre className="code-check-result"
-                role={model.checkStatus.ok ? 'status' : 'alert'}>{model.checkStatus.output}</pre>}
-            </>}
-          {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
-            ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
-        </div>{terminal}</div>
-        {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
-          onClose={() => void model.runTests(model.testReview?.token, true)}>
-          <p>{model.testWarning}</p>
-          <p>{model.testReview.app} · Saved version <code>{model.testReview.revision}</code></p>
-          <p>Test command <code>{model.testReview.script}</code></p>
-          <ul>{model.testReview.tests.map(path => <li key={path}>{path}</li>)}</ul>
-          <Button variant="primary" disabled={model.faceControls.disabled}
-            onPress={() => void model.runTests(model.testReview?.token)}>Trust and run</Button>
+        {/* The terminal sits in the status bar; its open drawer wraps onto its own line above it. */}
+        <footer className="workspace-status">
+          <WorkspaceResult model={model} updating={preview.updating} openOutput={() => dialogs.open('output')} />
+          {publication?.status}
+          {terminal}
+        </footer>
+        <TestReviewDialog model={model} />
+        {dialogs.dialog === 'download' && publication?.downloads && <Dialog open className="workspace-dialog" title="Download source" onClose={dialogs.close}>
+          <div className="workspace-downloads">{publication.downloads}</div>
+        </Dialog>}
+        {dialogs.dialog === 'output' && model.checkStatus && <Dialog open className="workspace-dialog" title="Code check result" onClose={dialogs.close}>
+          <pre className="workspace-output">{model.checkStatus.output}</pre>
         </Dialog>}
       </section>
     </section>

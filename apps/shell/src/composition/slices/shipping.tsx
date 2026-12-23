@@ -4,18 +4,21 @@ import { usePublishedUrls, useSourcePushReceipt } from './shipping.hooks';
 
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort } from '@jenzi/shipping/react';
 
-export function FullSourceDownload({ id }: { id: string }) {
-  return <SourceDownload webOnly={false} download={() => invoke('shipping.download', { id })} />;
+/** Where the app is published, for the workspace status bar. */
+export function PublishedLinks({ id }: { id: string }) {
+  const urls = usePublishedUrls(id);
+  return urls.length > 0 ? <div className="workspace-publication">
+    <span>Published at</span>
+    {urls.map(url => <a className="text-link" key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
+  </div> : null;
 }
 
-export function WorkspacePublication({ id, mobile }: { id: string; mobile: boolean }) {
-  const urls = usePublishedUrls(id);
-  return <div className="workspace-publication">
-    {urls.length > 0 && <span>Published at</span>}
-    {urls.map(url => <a className="text-link" key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
-    {mobile && <FullSourceDownload id={id} />}
-    <SourceDownload webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />
-  </div>;
+/** The source ZIPs behind "Download source…": the web ZIP for a web app, the whole source for a phone or linked app. */
+export function SourceDownloads({ id, web, full }: { id: string; web: boolean; full: boolean }) {
+  return <>
+    {full && <SourceDownload webOnly={false} download={() => invoke('shipping.download', { id })} />}
+    {web && <SourceDownload webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />}
+  </>;
 }
 
 export function PublishingDestinations({ id, web }: { id: string; web: boolean }) {

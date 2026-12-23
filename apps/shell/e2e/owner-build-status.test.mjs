@@ -49,8 +49,10 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
     return route.fulfill({ json: { artifact: null } });
   });
   await page.goto(`${shell.url}/workspace?app=${id}&tab=code`, { waitUntil: 'commit' });
-  const status = page.locator('.workspace-actions').getByRole('status');
+  const status = page.locator('.build-status');
   for (const action of ['Run build', 'Refresh preview']) {
+    // Refresh preview is in the Preview tab's toolbar.
+    if (action === 'Refresh preview') await page.getByRole('tab', { name: 'Preview', exact: true }).click();
     await page.getByRole('button', { name: action, exact: true }).click();
     await status.getByText(/not compiled until the phone preview starts/).waitFor();
     assert.doesNotMatch(await status.innerText(), /No files to preview yet/, `${action} must not say a Mobile app with source has no files`);

@@ -20,11 +20,16 @@ function assertPassed(output) {
   assert.match(output.trimEnd(), /Code checks passed · \d+ source files\.$/);
 }
 
+// The check actions live in the header's "More actions" menu.
+async function menuItem(page, name) {
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
+  return page.getByRole('menuitem', { name, exact: true });
+}
 async function clickTool(page, fx, name, tool) {
   const [response] = await Promise.all([
     page.waitForResponse(r => r.url() === fx.url + '/api/tools/call' && r.request().postDataJSON()?.tool === tool,
       { timeout: 50_000 }),
-    page.getByRole('button', { name, exact: true }).click(),
+    menuItem(page, name).then(item => item.click()),
   ]);
   const result = await response.json();
   assert.equal(response.status(), 200, tool + ': ' + (result.error ?? response.statusText()));
@@ -209,8 +214,7 @@ test('legacy apps stay untouched until the owner adds code checks to the reviewe
   const read = () => fx.call('workspace.read_source', { id });
   const before = await read();
   const page = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
-  const add = page.getByRole('button', { name: 'Add code checks', exact: true });
-  await add.waitFor();
+  await (await menuItem(page, 'Add code checks')).waitFor();
   const refused = await fx.call(toolId, { id });
   assert.equal(refused.ok, false);
   assert.match(refused.output, /Add code checks/);
@@ -220,12 +224,13 @@ test('legacy apps stay untouched until the owner adds code checks to the reviewe
   assert.equal(stale.status, 400);
   assert.equal((await read()).files['package.json'], pkg);
   await page.reload();
+  const add = await menuItem(page, 'Add code checks');
   const [issued] = await Promise.all([
     page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.add_code_checks'),
     add.click(),
   ]);
   await assertBrowserRequest(issued);
-  await page.getByRole('button', { name: 'Check code', exact: true }).waitFor();
+  await (await menuItem(page, 'Check code')).waitFor();
   const after = await read();
   assert.match(after.files['src/main.jsx'], /Updated/);
   assert.equal(JSON.parse(after.files['package.json']).scripts.dev, 'vite');

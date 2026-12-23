@@ -1,22 +1,25 @@
-/* The terminal is the workspace's bottom row, where the assistant button floats by default (Jini's
-   ChatFab: --admin-chat-fab-size, 20px in from the corner). Its controls stop short of that spot. */
+/* The toggle and drawer join the host's status bar as its own flex items: the drawer takes a whole
+   line above the bar. The host sets --status-start and --status-end to the bar's side padding. */
+.terminal-dock { display: contents; }
+.terminal-toggle { order: 2; margin-inline-start: auto; flex: none; }
 .terminal {
-  --terminal-fab-clearance: calc(var(--admin-chat-fab-size, 56px) + 20px);
-  flex: none; border-top: 1px solid var(--border); background: var(--surface-2);
+  order: -1; display: flex; flex-direction: column; min-height: 0;
+  flex: 0 0 calc(100% + var(--status-start, 0px) + var(--status-end, 0px));
+  margin: 0 calc(-1 * var(--status-end, 0px)) 0 calc(-1 * var(--status-start, 0px));
+  border-bottom: 1px solid var(--border); background: var(--surface-2);
 }
-.terminal-header {
-  display: flex; align-items: center; justify-content: space-between; padding-inline-end: var(--terminal-fab-clearance);
-  border-bottom: 1px solid var(--border);
-}
-.terminal label { padding: var(--space-2) var(--space-3); color: var(--fg-2); }
+.terminal.is-open { height: min(240px, 40dvh); }
+.terminal[hidden] { display: none; }
+.terminal-header { display: flex; justify-content: flex-end; flex: none; padding: 2px var(--space-2); }
+.terminal > .page-error { margin: var(--space-2) var(--space-3); }
 .terminal pre, .terminal input { color: var(--fg-2); font: var(--text-xs)/1.5 var(--font-mono); }
 .terminal pre {
-  min-height: 18px; max-height: 54px; overflow: auto; white-space: pre-wrap;
-  margin: var(--space-2) var(--terminal-fab-clearance) 0 var(--space-3);
+  flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap;
+  margin: 0; padding: 0 var(--space-3) var(--space-1);
 }
 .terminal-prompt {
-  display: flex; align-items: center; gap: var(--space-1); color: var(--selected-text);
-  margin: 0 var(--terminal-fab-clearance) var(--space-1) var(--space-3);
+  flex: none; display: flex; border-top: 1px solid var(--border); padding: var(--space-1) var(--space-2);
+  padding-inline-end: var(--status-end, var(--space-2));
 }
 .terminal input { flex: 1; min-width: 0; border: 0; background: transparent; padding: var(--space-1); }
 .terminal-prompt[hidden] { display: none; }

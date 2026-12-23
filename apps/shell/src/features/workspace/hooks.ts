@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactEventHandler } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
+import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
+
+/** Browser wording for "the request never reached the server" (Chrome, Safari, Firefox). */
+const isConnectionFailure = (message: string) => /failed to fetch|load failed|networkerror/i.test(message);
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
 
@@ -19,6 +23,24 @@ export function useChangedFile(groups: ChangeGroup[]) {
     pick: (group: string, path: string) => setPicked({ group, path }) };
 }
 
+/** A file opens at its first change. Both sides have one element per aligned row, so one index places them both. */
+export function useFirstChange() {
+  const section = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const panes = [...section.current?.querySelectorAll<HTMLElement>('.diff-files pre') ?? []];
+    const starts = panes.map(pane => [...pane.children].findIndex(row => row.classList.contains('changed'))).filter(index => index >= 0);
+    if (!starts.length) return;
+    const first = Math.min(...starts);
+    for (const pane of panes) {
+      // Stacked sides scroll by themselves; side by side they share the diff view's scroller.
+      const scroller = pane.scrollHeight > pane.clientHeight + 1 ? pane : pane.closest('.diff-view');
+      const row = pane.children[first];
+      if (scroller && row) scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
+    }
+  }, []);
+  return section;
+}
+
 /** The Code tab lists exactly the files in the current snapshot. */
 export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
   return useMemo(() => Object.keys(files ?? {}), [files]);
@@ -29,13 +51,49 @@ export function useShowPreview(setTab: (tab: Tab) => void) {
   return useCallback(() => setTab('Preview'), [setTab]);
 }
 
-/** Keep the gutter in sync with the native editor's vertical scroll. */
-export function useEditorGutter() {
-  const gutter = useRef<HTMLPreElement>(null);
+/** The line numbers and coloured text sit behind the textarea and follow its scroll in both directions. */
+export function useEditorBackdrop() {
+  const backdrop = useRef<HTMLDivElement>(null);
   const syncScroll: ReactEventHandler<HTMLTextAreaElement> = event => {
-    if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop;
+    if (!backdrop.current) return;
+    backdrop.current.scrollTop = event.currentTarget.scrollTop;
+    backdrop.current.scrollLeft = event.currentTarget.scrollLeft;
   };
-  return { gutter, syncScroll };
+  return { backdrop, syncScroll };
+}
+
+const languages: Record<string, string> = {
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'typescript', mts: 'typescript', tsx: 'tsx',
+  html: 'html', vue: 'html', css: 'css', json: 'json', md: 'markdown', yml: 'yaml', yaml: 'yaml', sh: 'shell', sql: 'sql', xml: 'xml', svg: 'xml',
+};
+
+const jiniHighlighter = createCodeHighlighter();
+const colorScheme = () => document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light';
+function watchColorScheme(changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });
+  return () => observer.disconnect();
+}
+
+// jini-first: glue — Jini picks its syntax theme from `data-theme` or the system setting, Jenzi marks the mode with
+// `data-color-scheme`. The attribute is set only while Jini reads it (synchronously, before its first await).
+function highlighterFor(scheme: 'light' | 'dark'): CodeHighlighter {
+  return { highlight: (input, options) => {
+    const root = document.documentElement;
+    const before = root.getAttribute('data-theme');
+    root.setAttribute('data-theme', scheme);
+    const result = jiniHighlighter.highlight(input, options);
+    if (before === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', before);
+    return result;
+  } };
+}
+
+/** Syntax colours for one file, redone when the app switches between light and dark. */
+export function useCodeHighlighter(path: string) {
+  const scheme = useSyncExternalStore(watchColorScheme, colorScheme);
+  const highlighter = useMemo(() => highlighterFor(scheme), [scheme]);
+  return { highlighter, language: languages[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] };
 }
 
 export function useCitedLines(lines?: string | null) {
@@ -101,6 +159,18 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // A failed background read stays retryable, and the next good read removes its message.
+  const [readError, setReadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setError(''); setAttempt(count => count + 1); }, []);
+  const readSucceeded = useCallback(() => {
+    setReadError(failed => {
+      setError(current => current && (current === failed || isConnectionFailure(current)) ? '' : current);
+      return '';
+    });
+    setBuildError(current => current && isConnectionFailure(current.message) ? undefined : current);
+  }, []);
+  const readFailed = useCallback((message: string) => { setReadError(message); setError(message); }, []);
   const [buildStatus, setBuildStatus] = useState('');
   const [checkResult, setCheckResult] = useState<{ id: string; revision: string; ok: boolean; output: string }>();
   const [testReview, setTestReview] = useState<AppTestReview>();
@@ -160,21 +230,24 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
       if (controller.signal.aborted) return;
       applySnapshot(workspace);
+      readSucceeded();
       if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
       readOnce.current = true;
       setTabKnown(true);
-    }).catch((failure: Error) => { if (!controller.signal.aborted) { setTabKnown(true); setError(failure.message); } });
+    }).catch((failure: Error) => { if (!controller.signal.aborted) { setTabKnown(true); readFailed(failure.message); } });
     return () => controller.abort();
-  }, [applySnapshot, id, invoke, previewRevision]);
+  }, [applySnapshot, id, invoke, previewRevision, attempt, readSucceeded, readFailed]);
 
   useEffect(() => {
     if (tab !== 'Diff') return;
     const controller = new AbortController();
     void invoke('workspace.turns', { id }, controller.signal).then(history => {
-      if (!controller.signal.aborted) setTurns(history);
-    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+      if (controller.signal.aborted) return;
+      setTurns(history);
+      readSucceeded();
+    }).catch((failure: Error) => { if (!controller.signal.aborted) readFailed(failure.message); });
     return () => controller.abort();
-  }, [tab, id, invoke, previewRevision]);
+  }, [tab, id, invoke, previewRevision, attempt, readSucceeded, readFailed]);
 
   async function undoTurn(turnId: string, confirmationToken?: string) {
     if (undoing) return;
@@ -306,6 +379,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     setBusy(true);
     setTab('Preview');
     setBuildStatus(tool === 'workspace.build' ? 'Building…' : 'Refreshing…');
+    setCheckResult(undefined);
     setError('');
     setBuildError(undefined);
     try {
@@ -327,6 +401,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     setTestReview(undefined);
     setBusy(true);
     setError('');
+    if (!cancel) setCheckResult(undefined);
     setBuildStatus(cancel ? '' : token ? 'Running tests…' : 'Finding tests…');
     try {
       const result = await tests.request({ id, token, cancel });
@@ -357,11 +432,19 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     disabled: saving || busy || undoing || drafts.size > 0 };
   // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
   const loading = snapshot === null && !error;
+  const shownError = error || currentBuildError || '';
+  const canRetry = !!shownError && (shownError === readError || isConnectionFailure(shownError));
   return { snapshot, loading, landing, faceControls, tab, setTab, path, select, treeKey, lines: landingFile === path ? query.get('lines') : null,
     checkCode, checkStatus, hasChecks,
-    draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+    draft: draft?.content ?? null, setDraft, saving, save, error: shownError, retry: canRetry ? retry : undefined,
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo, testReview, testWarning: tests.warning, runTests };
+}
+
+/** Which workspace dialog is open: the source download, or the full code-check output. */
+export function useWorkspaceDialog() {
+  const [dialog, setDialog] = useState<'download' | 'output'>();
+  return { dialog, open: setDialog, close: () => setDialog(undefined) };
 }
 
 export function useUndoDialog() {

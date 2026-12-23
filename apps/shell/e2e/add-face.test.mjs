@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
-
+import { openDownloads } from './browser-tab.mjs';
 test('adding a phone face accepts a real dynamic import of the shared web rule', async t => {
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await f.call('apps.create', { name: 'Dynamic greeting', platform: 'react' });
@@ -77,7 +77,9 @@ test('Greeting grows in either direction, keeping its original face and shared c
     const tabs = page.getByRole('tablist', { name: 'Preview face' });
     await tabs.getByRole('tab', { name: web ? 'Phone' : 'Web', selected: true }).waitFor();
     await page.locator('.jenzi-app-nav-kind').filter({ hasText: 'Web and mobile' }).waitFor();
+    await openDownloads(page);
     await page.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     const after = await f.call('workspace.read_source', { id });
     assert.equal(after.platform, platform);
     assert.equal((await f.call('shipping.download', { id })).revision, after.revision.revisionId);

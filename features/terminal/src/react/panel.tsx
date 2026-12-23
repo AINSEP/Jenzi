@@ -3,27 +3,32 @@ import { Button } from '@jini-ai/ui-kit/react';
 import { useWorkspaceTerminal, type TerminalPort } from './hooks';
 import './terminal.css';
 
+/** A status-bar toggle and, once a shell is open, a drawer above it. The host lays out both. */
 export function WorkspaceTerminal({ appId, port }: { appId: string; port: TerminalPort }) {
-  const { session, busy, error, output, open, command, setCommand, scrollback, running, closeTerminal, interrupt, submit } =
+  const { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal, interrupt, submit } =
     useWorkspaceTerminal({ appId, port });
+  const label = busy && !session ? 'Opening…' : !session ? 'Open terminal' : expanded ? 'Hide terminal' : 'Show terminal';
 
-  return <form className="terminal" onSubmit={(event) => {
-    event.preventDefault();
-    submit();
-  }}>
-    <div className="terminal-header">
-      <label className="workbench-label" htmlFor="terminal-command"><RemixIcon name="terminal-box-line" size={15} /> Terminal</label>
-      {session ? <span>
+  return <div className="terminal-dock">
+    <Button variant="ghost" className="terminal-toggle" disabled={busy && !session} onPress={toggle}
+      attrs={{ 'aria-label': label, 'aria-expanded': expanded, title: label }}>
+      <RemixIcon name="terminal-box-line" size={16} /> Terminal
+    </Button>
+    {(session || error) && <form className={session ? 'terminal is-open' : 'terminal'} aria-label="Terminal"
+      hidden={!!session && !expanded} onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}>
+      {session && <div className="terminal-header">
         {running && <Button variant="ghost" disabled={busy} onPress={interrupt}>Interrupt</Button>}
         <Button variant="ghost" disabled={busy} onPress={closeTerminal}>Close terminal</Button>
-      </span> : <Button variant="ghost" disabled={busy} onPress={() => void open()}>{busy ? 'Opening…' : 'Open terminal'}</Button>}
-    </div>
-    {error && <p role="alert" className="page-error">{error}</p>}
-    {session && <pre ref={scrollback} role="log" aria-live="off">{output || (running ? 'Waiting for the terminal…' : 'The terminal has stopped.')}</pre>}
-    <div className="terminal-prompt" hidden={!running}>
-      <RemixIcon name="arrow-right-s-line" size={16} />
-      <input id="terminal-command" spellCheck={false} autoComplete="off" placeholder="Enter a command"
-        disabled={!running || busy} value={command} onChange={(event) => setCommand(event.target.value)} />
-    </div>
-  </form>;
+      </div>}
+      {error && <p role="alert" className="page-error">{error}</p>}
+      {session && <pre ref={scrollback} role="log" aria-live="off">{output || (running ? 'Waiting for the terminal…' : 'The terminal has stopped.')}</pre>}
+      <div className="terminal-prompt" hidden={!running}>
+        <input aria-label="Terminal command" spellCheck={false} autoComplete="off" placeholder="Enter a command"
+          disabled={!running || busy} value={command} onChange={(event) => setCommand(event.target.value)} />
+      </div>
+    </form>}
+  </div>;
 }
