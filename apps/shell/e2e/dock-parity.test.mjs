@@ -152,6 +152,53 @@ async function preserveExecutionSettings(t) {
   });
 }
 
+async function enqueue(page, message) {
+  await visible(dock(page).getByRole('button', { name: 'Stop run', exact: true }));
+  await dock(page).locator('textarea.jini-composer-input').fill(message);
+  await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await visible(dock(page).getByTestId('chat-pane-queued').getByText(message, { exact: true }));
+}
+
+async function waitForQueueRecovery(page) {
+  await dock(page).getByRole('button', { name: 'Retry turn', exact: true }).waitFor({ timeout: 15_000 });
+  await visible(dock(page).getByRole('button', { name: 'Continue queue', exact: true }));
+}
+
+test('a stopped dock queue survives reload and waits for an explicit send', { timeout: 60_000 }, async t => {
+  const { page, id } = await workspace(t);
+  const waiting = 'Queued after Stop';
+  const first = await send(page, 'Fixture watchdog idle');
+  await enqueue(page, waiting);
+  await until(logRows, rows => rows.some(row => row.watchdog === 'idle'), 'The queued turn did not reach the scripted engine');
+  const stopped = page.waitForResponse(response => response.request().postDataJSON()?.tool === 'agent.reply.stop', { timeout: 15_000 });
+  await dock(page).getByRole('button', { name: 'Stop run', exact: true }).click();
+  assert.equal((await stopped).status(), 200);
+  await waitForQueueRecovery(page);
+
+  await page.reload();
+  const restored = dock(page).getByTestId('chat-pane-queued');
+  await visible(restored.getByText(waiting, { exact: true }));
+  await visible(restored.getByText('Restored — send manually', { exact: true }));
+  const saved = await call('chat.messages', { appId: id, id: first.threadId }).then(r => r.json());
+  assert.ok(!saved.some(message => message.content === waiting));
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  await restored.getByRole('button', { name: 'Send now', exact: true }).click();
+  assert.equal((await next).postDataJSON().input.message, waiting);
+});
+
+test('a failed dock reply offers queue recovery and continues with the queued prompt', { timeout: 60_000 }, async t => {
+  const { page } = await workspace(t);
+  await send(page, 'Fixture queue failure.');
+  const waiting = 'Queued after failure';
+  await enqueue(page, waiting);
+  await waitForQueueRecovery(page);
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  await dock(page).getByRole('button', { name: 'Continue queue', exact: true }).click();
+  const { message, prompt } = (await next).postDataJSON().input;
+  assert.equal(message, waiting);
+  assert.ok(!prompt.includes('Fixture queue failure.'));
+});
+
 test('the dock keeps tool-only builds active past three minutes, but ends idle, disconnected and stopped builds', { timeout: 285_000 }, async t => {
   const active = await workspace(t, { name: 'Active checkpoints', setupPage: stubInventory });
   const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });

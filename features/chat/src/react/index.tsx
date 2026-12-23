@@ -28,7 +28,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -192,6 +192,8 @@ const appExamples = ['Change the main color to dark green', 'Add a search box to
 function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'composerHandle'> &
   Pick<KitChatPaneProps, 'composerHandle'>) {
   const { appId, chats, engine, ports, approvals } = useDockHost();
+  const queue = useDockQueueRecovery();
+  const t = useT();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const [overLimit, show] = useState(false);
   const notice = useRef<HTMLDivElement>(null);
@@ -199,6 +201,10 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const { update, progress, activeReply } = useTurnProgress(props);
   const startedAt = activeReply?.startedAt ?? activeReply?.createdAt;
   const footer = <>{props.footer}
+    {!disabled && (queue.retryTurn || queue.continueQueue) && <div className="jenzi-chat-retry">
+      {queue.retryTurn && <Button variant="secondary" agentHandle={false} onPress={queue.retryTurn}>{t('Retry turn')}</Button>}
+      {queue.continueQueue && <Button variant="secondary" agentHandle={false} onPress={queue.continueQueue}>{t('Continue queue')}</Button>}
+    </div>}
     <div ref={notice} hidden={!overLimit} role="alert" className="jini-chat-pane__error">{draftLimitAdvice}</div>
     {!chats.opening && activeReply && startedAt !== undefined && Number.isFinite(startedAt) &&
       <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
@@ -219,7 +225,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
       <div className="jenzi-turn-guides">Guides · {guides}</div>
     </div>}
   </>;
-  return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
+  return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
@@ -227,7 +233,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
     </DraftLimitSlot.Provider>
-  </RetryTurnSlot.Provider>;
+  </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
