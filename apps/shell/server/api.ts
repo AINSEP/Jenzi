@@ -699,6 +699,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { value: await execution.multiAgentPreference({ value, migrate }) };
   }
 
+  function dispatchChatTool(tool: string, input: Record<string, unknown>) {
+    return tool === 'chat.multi_agent_preference' ? multiAgentPreference(input) : history.dispatch(tool, input);
+  }
+
   function checkReplySlot(runKey: string) {
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
@@ -1511,14 +1515,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           } finally { await stream.close(); }
           return;
         }
-        if (tool === 'chat.multi_agent_preference') {
-          const result = await multiAgentPreference(input);
-          if (!response.destroyed) json(response, 200, result);
-          return;
-        }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
-          : typeof tool === 'string' && tool.startsWith('chat.') ? await history.dispatch(tool, input)
+          : typeof tool === 'string' && tool.startsWith('chat.') ? await dispatchChatTool(tool, input)
           : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)
           : tool === 'workspace.preview_errors' || tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
