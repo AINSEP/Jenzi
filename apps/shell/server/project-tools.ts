@@ -163,7 +163,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const extra = linked && buildTarget(target)?.profile === 'development' ? ['expo-dev-client'] : [];
     const shared = await usedSharedPackages(source, expo.sharedRequirements, workspaceScaffold.isAppTestPath, extra);
     const edits = linked ? linkedPackageEdits(source.files, pins) : {};
-    return linked ? { packages: edits, replacePackages: Object.keys(edits), phonePackages: shared }
+    return linked ? { linked, packages: edits, replacePackages: Object.keys(edits), phonePackages: shared }
       : { packages: { ...pins, ...shared } };
   };
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });

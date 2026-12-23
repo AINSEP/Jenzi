@@ -477,6 +477,26 @@ test('linked source uses the installed graph offline and explains an omitted unr
   }
 });
 
+test('linked ZIP and backup create a missing lock for the older layout', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const saved = {
+    'package.json': '{"name":"older-fixture","private":true}',
+    'apps/mobile/package.json': '{"name":"older-phone","main":"index.js"}',
+    'apps/mobile/src/App.tsx': 'export default function App() { return null; }',
+    'packages/core/model.ts': 'export const model = 1;',
+  };
+  for (const [path, text] of Object.entries(saved)) {
+    await mkdir(join(files, path, '..'), { recursive: true });
+    await writeFile(join(files, path), text);
+  }
+  for (const purpose of ['source-zip', 'github-source']) {
+    const output = (await projects.readShippingSource('fixture', signal, purpose)).files;
+    assert.equal(JSON.parse(output['package-lock.json']).packages[''].name, 'older-fixture', purpose);
+    for (const [path, text] of Object.entries(saved)) assert.equal(output[path], text, purpose);
+  }
+  await assert.rejects(readFile(join(files, 'package-lock.json')), { code: 'ENOENT' });
+});
+
 test('saved text assets and face-local asset names are included byte for byte', async t => {
   const { files, projects, signal } = await budgetFixture(t);
   const entries = {

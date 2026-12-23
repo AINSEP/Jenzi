@@ -304,7 +304,8 @@ async function sourcePhoneLock(input: Record<string, string>, seed: string | und
 export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>,
   shared: Record<string, string>, deps: string, signal: AbortSignal) {
   const edits = linkedPackageEdits(files, pins);
-  if (!Object.keys(edits).length && !Object.keys(shared).length) return { files };
+  if (!files['package.json']) return { files };
+  if (files['package-lock.json'] !== undefined && !Object.keys(edits).length && !Object.keys(shared).length) return { files };
   const input = linkedOutputManifests(files, edits, shared);
   const seed = await installedLockSeed(files['package-lock.json'], deps, edits);
   const additions = { '': Object.keys(edits), [linkedLayout(files).mobile]: Object.keys(shared) };

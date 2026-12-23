@@ -265,3 +265,23 @@ test('checks only the cloud dependencies added by Jenzi before running EAS', asy
   const receipt = await service.start({ ...start, files: owner, packages: { [cleanPackage]: cleanVersion } });
   assert.equal(receipt.buildId, 'fixture-build-1');
 });
+
+test('makes a missing linked cloud lock even without package additions', async t => {
+  await registryFixture(t, { packages: [{ name: 'expo-dev-client', version: '1.0.0' }] });
+  const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-required-cloud-lock-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const fake = createFakeEas();
+  const service = bindExpoBuild({ dataDir, secrets: { openWellKnown: async () => 'fixture-token' }, run: async (args, options) => {
+    const staged = await stagedInstall(options);
+    assert.equal(staged.packages['node_modules/expo-dev-client'].version, '1.0.0');
+    return fake.run(args, options);
+  } });
+  const files = {
+    'package.json': '{"name":"missing-lock-fixture","private":true}',
+    'mobile/package.json': '{"name":"phone-fixture","dependencies":{"expo-dev-client":"1.0.0"}}',
+    'mobile/app.json': '{"expo":{"android":{"package":"com.example.lock"}}}',
+    'core/model.ts': 'export const model = 1;',
+  };
+  const result = await service.start({ id: 'fixture', linked: true, files, signal: new AbortController().signal });
+  assert.equal(result.buildId, 'fixture-build-1');
+});
