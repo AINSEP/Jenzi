@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createExecutionSettingsLedger, EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
+import { CHAT_DISPLAY_NAMESPACE } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import type { Principal } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
@@ -121,6 +123,11 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     await preserveInheritedSelection(deps, operator.id);
     await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
       namespace: EXECUTION_NAMESPACE, definitions, systemPrincipalId: operator.id,
+    });
+    await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
+      namespace: CHAT_DISPLAY_NAMESPACE, systemPrincipalId: operator.id,
+      definitions: [{ key: PREFER_SUBAGENTS_KEY, schema: { type: 'boolean' },
+        defaultValue: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents, scopes: SCOPE_BIT.user }],
     });
     await expandProviderChoices(deps, operator.id);
     const ledger = createExecutionSettingsLedger({
