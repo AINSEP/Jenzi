@@ -95,3 +95,15 @@ test('a header before a very long line of key fields comes back unchanged and qu
   assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, text);
   assert.ok(Date.now() - started < 10_000);
 });
+
+test('an imported chat holding a key is imported without the key in its title or message', async t => {
+  const { history } = await chat(t);
+  t.after(() => history.close());
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  await history.dispatch('chat.import', { appId: 'app-a', id: 'legacy-chat',
+    messages: [{ id: 'old-user', role: 'user', content: `${key} is for the build` }] });
+  const conversations = await history.dispatch('chat.list', { appId: 'app-a' });
+  const saved = await history.dispatch('chat.messages', { appId: 'app-a', id: 'legacy-chat' });
+  assert.equal(JSON.stringify([conversations, saved]).includes(key.slice(0, 20)), false);
+  assert.equal(saved[0].content, '[token removed] is for the build');
+});
