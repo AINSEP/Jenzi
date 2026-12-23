@@ -230,7 +230,7 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   timed(t, 'Agents settings response and controls', performance.now() - started, 500);
   await version.wait('Cold Settings');
   try {
-    assert.equal(await modes.getByRole('tab', { name: /BYOK/ }).isEnabled(), true, 'Settings controls must work during a real pending CLI probe');
+    assert.equal(await modes.getByRole('tab', { name: /API key/ }).isEnabled(), true, 'Settings controls must work during a real pending CLI probe');
     await t.test('Inventory names a stalled CLI phase', () => {
       assert.ok(events.some(({ agent, phase, state }) => agent === 'claude' && phase === 'version' && state === 'start'),
         'A real Claude --version subprocess is blocked but inventory does not name that phase');
@@ -290,7 +290,7 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   assert.ok(version.calls > beforeRescan, 'Rescan uses a new CLI probe without a reload');
   await page.getByText(claudeName, { exact: true }).first().waitFor();
   await page.getByTestId('jini-agent-select-claude').waitFor();
-  await modes.getByRole('tab', { name: /BYOK/ }).click();
+  await modes.getByRole('tab', { name: /API key/ }).click();
   const save = page.getByRole('button', { name: 'Save key' });
   await save.waitFor();
   assert.equal(modelRequests.length, 0, 'Keyless setup must not request model discovery');

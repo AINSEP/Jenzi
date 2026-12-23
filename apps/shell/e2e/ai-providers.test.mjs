@@ -92,7 +92,7 @@ test('BYOK Save key and Disconnect share an action row', { timeout: 90_000 }, as
   } }));
   await tab.route('**/api/ai-providers/models', route => route.fulfill({ json: { ok: true, models: ['fixture-hosted-sonnet'] } }));
   await tab.reload();
-  await tab.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  await tab.getByRole('tab', { name: /^API key/ }).click(visible);
   const save = tab.getByRole('button', { name: 'Save key', exact: true });
   const disconnect = tab.getByRole('button', { name: 'Disconnect', exact: true });
   await save.waitFor(visible);
@@ -121,7 +121,7 @@ async function byokDiscovery(t) {
   // The direct URL already selects AI agent. Wait for BYOK on a cold mount
   // instead of gating this flow on the outer tab and the Local CLI Rescan control.
   await tab.getByRole('tabpanel', { name: 'AI agent', exact: true })
-    .getByRole('tab', { name: /^BYOK/ }).click({ timeout: 30_000 });
+    .getByRole('tab', { name: /^API key/ }).click({ timeout: 30_000 });
   const discovering = tab.waitForRequest(request => request.url().endsWith('/api/ai-providers/models'), visible);
   await tab.locator('.jini-byok-card input[autocomplete="new-password"]').fill('sk-ant-fixture-do-not-send-anywhere-7rQx');
   await tab.getByRole('button', { name: 'Save key', exact: true }).click();
@@ -390,7 +390,7 @@ test('Saved provider discovers models without returning its key', { timeout: 120
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerFetch } });
   const tab = await fixture.page('/settings?tab=agents');
   await settings(tab);
-  const chooseByok = page => page.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  const chooseByok = page => page.getByRole('tab', { name: /^API key/ }).click(visible);
   await chooseByok(tab);
   const save = tab.getByRole('button', { name: 'Save key', exact: true });
   await save.waitFor(visible).catch(error => assert.fail('Provider settings has no explicit Save key control: ' + error.message.split('\n')[0]));
@@ -440,7 +440,7 @@ test('Saved provider discovers models without returning its key', { timeout: 120
   await tab.close();
   await fixture.restartShell();
   const fresh = await fixture.page('/settings?tab=agents');
-  await fresh.getByRole('tab', { name: /^BYOK/, selected: true }).waitFor(visible);
+  await fresh.getByRole('tab', { name: /^API key/, selected: true }).waitFor(visible);
   const status = await request('credential');
   assert.equal(status.status, 200);
   const payload = await status.text();
