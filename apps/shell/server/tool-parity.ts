@@ -37,6 +37,7 @@ export const parity = {
   'settings.local_access.set': { tool: 'settings.local_access.set' },
   'settings.local_access.session': { exempt: 'owner-setting', reason: 'Jenzi Settings displays the MCP token for a signed-in session.' },
   'execution.selection': { tool: 'settings_set_value' },
+  'chat.multi_agent_preference': { tool: 'settings_set_value' },
   'execution.credential': { exempt: 'owner-setting', reason: 'Provider key entry and disconnect belong to the owner’s secure form.' },
   'observability.open': { tool: 'shell.open_page' },
   'observability.logs': { tool: 'system_read_server_logs' },
