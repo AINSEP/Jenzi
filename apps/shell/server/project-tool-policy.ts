@@ -138,12 +138,12 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       if (row.appId && !app) return;
       const label = app ? `${app.name} · ${app.id.slice(0, 8)}` : 'Jenzi (all projects)';
       return { title: `Delete ${row.name} from ${label}?`, description: 'The saved credential will be removed. Its value is not shown.',
-        details: [{ label: 'Secret', value: row.name }, { label: 'Scope', value: row.appId ?? 'Jenzi' }] };
+        details: [{ label: 'Secret', value: row.name }, { label: 'Used by', value: app?.name ?? 'All Jenzi projects' }] };
     }
     const app = await apps.summary(string(object(args).id, 36)).catch(() => undefined);
     if (!app) return;
     return { title: `Move ${app.name} · ${app.id.slice(0, 8)} to Trash?`, description: 'Trash keeps the app. You can restore it from Trash.',
-      details: [{ label: 'App', value: app.name }, { label: 'App ID', value: app.id }] };
+      details: [{ label: 'App', value: app.name }] };
   }
 
   async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
