@@ -612,38 +612,6 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
-test('two quick multi-agent flips show and save the last choice', async t => {
-  const { page } = await workspace(t);
-  const release = Promise.withResolvers();
-  const writes = [];
-  const delaySave = async route => {
-    const { tool, input } = route.request().postDataJSON();
-    if (tool !== 'chat.multi_agent_preference' || typeof input.value !== 'boolean' || input.migrate) return route.fallback();
-    writes.push(input.value);
-    await release.promise;
-    await route.continue();
-  };
-  await page.route('**/api/tools/call', delaySave);
-  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  await settings.click();
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  try {
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-    await toggle.click();
-    await until(() => writes, values => values.length === 1, 'The first save did not start');
-    assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'Show the first choice while its save is pending');
-    await toggle.click();
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Show the last choice while the first save is pending');
-  } finally {
-    release.resolve();
-  }
-  const saved = await page.waitForResponse(response => response.request().postDataJSON()?.tool === 'chat.multi_agent_preference'
-    && response.request().postDataJSON().input.value === true, { timeout: 10_000 });
-  assert.ok(saved.ok());
-  assert.deepEqual(writes, [false, true]);
-  assert.deepEqual(await (await call('chat.multi_agent_preference', {})).json(), { value: true });
-});
-
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
   const { page, id } = await workspace(t, { setupPage: page => page.addInitScript(() => {
     if (!sessionStorage.getItem('multi-agent-fixture')) {
@@ -742,9 +710,46 @@ test('the multi-agent preference persists without granting native tools or subpr
     assert.ok(!run.args.includes('bypassPermissions'));
     assert.ok(run.args.includes('--strict-mcp-config') && run.args.includes('mcp__jini__*'));
   }
+});
 
+test('two quick multi-agent flips show and save the last choice', async t => {
+  const { page } = await workspace(t);
+  const release = Promise.withResolvers();
+  const writes = [];
+  const delaySave = async route => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool !== 'chat.multi_agent_preference' || typeof input.value !== 'boolean' || input.migrate) return route.fallback();
+    writes.push(input.value);
+    await release.promise;
+    await route.continue();
+  };
+  await page.route('**/api/tools/call', delaySave);
+  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
+  await settings.click();
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  try {
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    await toggle.click();
+    await until(() => writes, values => values.length === 1, 'The first save did not start');
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'Show the first choice while its save is pending');
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Show the last choice while the first save is pending');
+  } finally {
+    release.resolve();
+  }
+  const saved = await page.waitForResponse(response => response.request().postDataJSON()?.tool === 'chat.multi_agent_preference'
+    && response.request().postDataJSON().input.value === true, { timeout: 10_000 });
+  assert.ok(saved.ok());
+  assert.deepEqual(writes, [false, true]);
+  assert.deepEqual(await (await call('chat.multi_agent_preference', {})).json(), { value: true });
+});
+
+test('subagent-capable Codex stays bounded on fresh launches and resumes', () => {
+  const codex = { id: 'codex', supportsNativeToolAccess: true, supportsSubagents: true };
   for (const runtimeContext of [{ cwd: chosen }, { cwd: chosen, resumeSessionId: randomUUID() }]) {
-    const codexArgs = (enabled) => buildCodexArgs({ imagePaths: [] }, { options: launchOptions(enabled, 'codex'), runtimeContext, extraAllowedDirs: [chosen] });
+    const codexArgs = enabled => buildCodexArgs({ imagePaths: [] }, {
+      options: launchOptions(enabled, codex.id, false, false, codex), runtimeContext, extraAllowedDirs: [chosen],
+    });
     const on = codexArgs(true), off = codexArgs(false);
     // The bounded Codex launch must never regain native writes or subagents
     // from the general dock preference, including on resume.
