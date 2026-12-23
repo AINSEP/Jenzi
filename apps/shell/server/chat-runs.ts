@@ -50,12 +50,17 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
       let result: AgentReply;
       let sawText = false;
-      const replyText = streamReplyText();
+      let replyText = streamReplyText();
       const publishText = (text: string) => {
         if (text) persist('agent', { kind: 'text', text });
       };
       const agent = (event: AgentEvent) => {
         if (event.kind !== 'text') {
+          // Save held text before the step that followed it. The saved reply is cleaned in the same sections.
+          if (event.kind !== 'status') {
+            publishText(replyText.flush());
+            replyText = streamReplyText();
+          }
           persist('agent', withoutResultSecrets(event));
           return;
         }

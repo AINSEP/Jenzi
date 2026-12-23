@@ -2,10 +2,12 @@ import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, ConfirmDialog, IconButton, TextField } from '@jini-ai/ui-kit/react';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform, type AppSummary } from '../contract';
 import { appLook } from '../look';
 import { useAppsPageControls, type useApps } from './hooks';
 import './look.css';
+import '@jini-ai/ui/load-failure.css';
 
 export { useApps, type AppsPort } from './hooks';
 const platformOptions = [
@@ -97,6 +99,8 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         </footer>
       </form>}
       {model.error && !model.showForm && <p role="alert" className="page-error">{model.error}</p>}
+      {model.loadError && <LoadFailureNotice message="Could not load your apps." detail={model.loadError}
+        onRetry={model.refresh} retryLabel="Try again" retryingLabel="Trying again…" />}
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => model.renaming?.id === app.id ? <li key={app.id}>
@@ -129,7 +133,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
             </div>
           </li>)}
         </ul>
-      ) : <section className="dash-panel empty-state">
+      ) : !model.loadError && <section className="dash-panel empty-state">
         <span className="app-icon primary-icon"><RemixIcon name="apps-2-line" size={20} /></span>
         <h2>No apps yet</h2><p>Create an app to open its workspace.</p>
       </section>}

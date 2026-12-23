@@ -92,6 +92,23 @@ function pauseReply(attempt: number, signal: AbortSignal) {
   });
 }
 
+/** Stop waits for the owner's receipt, so a message sent meanwhile is queued. Jini holds every queued
+ * message once a reply was stopped. Send the ones written after Stop; those queued before it stay held. */
+function useSendAfterStop(pane: ReturnType<typeof useChatPane>, sentAfterStop: { current: string | undefined }) {
+  const queuedAtStop = useRef<ReadonlySet<string> | undefined>(undefined);
+  const { continueQueue, queuedMessages, conversation: { isStreaming, messages } } = pane;
+  useEffect(() => {
+    const before = queuedAtStop.current;
+    // Jini offers continueQueue only once the stopped reply has settled and any upload is done.
+    if (!before || isStreaming || (queuedMessages.length && !continueQueue)) return;
+    queuedAtStop.current = undefined;
+    if (!queuedMessages.length || queuedMessages.some(({ id }) => before.has(id))) return;
+    sentAfterStop.current = messages.findLast(message => message.role === 'assistant' && message.runStatus)?.id;
+    continueQueue?.();
+  }, [continueQueue, queuedMessages, isStreaming, messages, sentAfterStop]);
+  return queuedAtStop;
+}
+
 type QueueRecovery = Pick<ReturnType<typeof useChatPane>, 'continueQueue' | 'retryTurn'>;
 export const QueueRecoverySlot = createContext<((actions: QueueRecovery) => void) | null>(null);
 
@@ -128,9 +145,14 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   const retry = useRef<string | undefined>(undefined);
   const saved = options.initialMessages?.at(-1);
   const threadId = options.conversationId;
+  const sentAfterStop = useRef<string | undefined>(undefined);
   const transport = useMemo((): ChatTransport => {
     const base = options.transport as ScopedTransport;
-    return { ...base, reattachRun(runId, handlers, opts) {
+    return { ...base, startRun(input, handlers) {
+      // "Continue queue" leaves the stopped request out. A message written after Stop may be about that request.
+      const { continueAfterAssistantId: stopped, ...kept } = input;
+      return base.startRun(stopped && stopped === sentAfterStop.current ? kept : input, handlers);
+    }, reattachRun(runId, handlers, opts) {
       return threadId && saved?.runId === runId && !runId.startsWith(legacyRunPrefix)
         ? base.follow({ runId, threadId, handlers, after: Number(saved.lastRunEventId ?? 0) }, { signal: opts?.signal })
         : base.reattachRun(runId, handlers, opts);
@@ -151,6 +173,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   latest.current = pane;
+  const queuedAtStop = useSendAfterStop(pane, sentAfterStop);
   const recoveryInFooter = !!publishRecovery && pane.queuedMessages.length > 0;
   useLayoutEffect(() => {
     publishRecovery?.(recoveryInFooter ? { retryTurn: pane.retryTurn, continueQueue: pane.continueQueue } : {});
@@ -216,10 +239,11 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [scope, options.conversationId, draft]);
   // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
   const cancel = useCallback(() => {
-    const current = latest.current!.conversation;
+    const { conversation: current, queuedMessages } = latest.current!;
+    queuedAtStop.current = new Set(queuedMessages.map(({ id }) => id));
     if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
-  }, []);
+  }, [queuedAtStop]);
   const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
   async function retryPrompt(text: string, replyId: string) {
     if (retry.current || repair.current) return;
@@ -227,9 +251,10 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     try { await pane.sendPrompt(text); }
     finally { retry.current = undefined; }
   }
-  return { ...pane, conversation: { ...pane.conversation, messages, cancel }, retryPrompt,
-    ...(recoveryInFooter && { retryTurn: undefined, continueQueue: undefined }) };
-
+  // Jenzi offers its own guarded Retry (retry-turn.ts), so Jini's second "Retry turn" button is left off.
+  const { retryTurn: _unguardedRetry, ...kept } = pane;
+  return { ...kept, conversation: { ...pane.conversation, messages, cancel }, retryPrompt,
+    ...(recoveryInFooter && { continueQueue: undefined }) };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {

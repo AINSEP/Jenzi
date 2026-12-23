@@ -33,7 +33,7 @@ import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createReplyText } from './reply-text.ts';
-import { mergeRunFailure, noReplyCause, replyError } from './run-failure.ts';
+import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -469,7 +469,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
-    const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
+    const cliError = cliErrorText(stderr);
     const input = cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim();
     // The SubQ key is scoped to this launch, so make it an exact redaction
     // secret too: a CLI error must never echo it into a report or trace.

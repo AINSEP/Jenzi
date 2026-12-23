@@ -1,4 +1,4 @@
-// jini-first: glue — words Jenzi's own incident entries for the owner on Recent errors.
+// jini-first: glue — words Jenzi's own incident entries for the owner on Errors and crashes.
 
 /** Internal step names that do not read as plain words. Any other step is already a plain phrase. */
 const steps: Readonly<Record<string, readonly [english: string, spanish: string]>> = {

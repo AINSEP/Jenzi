@@ -711,13 +711,15 @@ test('odd asset names stay on disk and do not block opening, saving, preview or 
   for (const name of names) assert.equal(await readFile(join(root, name), 'utf8'), 'fixture');
   const omitted = 'assets/shot 12:30.png';
   assert.match(source.skipped.find(row => row.path === omitted).reason, /nonportable path segment/i);
-  await writeFile(join(root, '../web/src/main.jsx'), `import picture from '../../${omitted}'; document.body.textContent = picture;`);
+  const picture = `import picture from '../../${omitted}'; document.body.textContent = picture;`;
+  const refused = await fx.request('workspace.write_files', { id, revision: saved.revision, files: { 'web/src/main.jsx': picture } });
+  assert.match((await refused.json()).error, /Rename assets\/shot 12:30\.png/);
+  await writeFile(join(root, '../web/src/main.jsx'), picture);
   for (const tool of ['workspace.build', 'shipping.download']) {
     const response = await fx.request(tool, { id });
     const result = await response.json();
     assert.match(result.error, /Rename assets\/shot 12:30\.png/);
   }
-
 });
 
 test('ZIP and GitHub planning refuse omitted dependencies and respect included winners', { timeout: 120_000 }, async t => {

@@ -1,4 +1,6 @@
 import { Notice } from '@jini-ai/ui-kit/react';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
+import '@jini-ai/ui/load-failure.css';
 import type { CloudflareStatus } from '../receipt';
 import { useCloudflarePages, type CloudflarePort, type DescribeShippingFailure } from './hooks.ts';
 const phases: Record<CloudflareStatus['phase'], string> = {
@@ -8,7 +10,7 @@ const phases: Record<CloudflareStatus['phase'], string> = {
 };
 
 export function CloudflarePages({ port, receipt, describeFailure }: { port: CloudflarePort; receipt?: CloudflareStatus; describeFailure: DescribeShippingFailure }) {
-  const { metadata, error, busy, save } = useCloudflarePages(port, describeFailure);
+  const { metadata, error, busy, save, retry } = useCloudflarePages(port, describeFailure);
   const result = receipt;
   const saved = metadata?.connection;
   return <section aria-labelledby="ship-cloudflare" className="site-transfer">
@@ -26,7 +28,8 @@ export function CloudflarePages({ port, receipt, describeFailure }: { port: Clou
       </form>
       {saved && <p role="status" className="jenzi-pages-review">Encrypted connection saved for {saved.project}.pages.dev · revision {saved.revision}</p>}
     </>}
-    {error && <div role="alert"><Notice tone="danger">{error}</Notice></div>}
+    {error && (metadata ? <div role="alert"><Notice tone="danger">{error}</Notice></div>
+      : <LoadFailureNotice message={error} onRetry={retry} retryLabel="Try again" retryingLabel="Trying again…" />)}
     {result && <p role="status">{phases[result.phase]} {result.live && result.url?.startsWith('https://') &&
       <a href={result.url} rel="noreferrer" target="_blank">{result.url}</a>}</p>}
   </section>;

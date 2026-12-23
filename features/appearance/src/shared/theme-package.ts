@@ -13,8 +13,8 @@ import { themeTokens } from '@jini-ai/theming';
 import { fonts, splitThemeCss, themeCssOptions, validateThemeCss, type AppearanceSettings } from './appearance.ts';
 
 export { maxManifestBytes, maxPackageFonts, maxPackageFontBytes, maxPackageTotalFontBytes, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
-/** The browser sends base64 font bytes keyed by their manifest path. */
-export type ThemePackageUpload = Required<JiniThemePackageUpload>;
+/** The browser sends base64 font bytes keyed by their manifest path. Jenzi's packages carry no pictures. */
+export type ThemePackageUpload = Required<Omit<JiniThemePackageUpload, 'images'>>;
 
 export const defaultThemeFontBytes = maxPackageTotalFontBytes;
 export const themeFontLimitMessage = (limit: number) => `Font files can add up to ${Math.round(limit / 1000)} KB in total.`;

@@ -164,3 +164,15 @@ test('opening a board while its screens are measured does not report a conflict'
   assert.deepEqual(notices.filter(text => /changed while you were editing|could not be saved/.test(text)), []);
   assert.equal(await tab.getByText(/changed while you were editing|could not be saved/).count(), 0);
 });
+
+test('a long note edited on the board keeps all its text', { timeout: 60_000 }, async t => {
+  const { call } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await call('apps.create', { name: 'Long note', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Long note' });
+  const mark = await call('design.sketch.add', { id, boardId, kind: 'note', text: 'Start', x: 0, y: 0 });
+  const { revision } = await call('design.board.open', { id, boardId });
+  const long = 'A long note. '.repeat(40);
+  await call('design.board.layout', { id, boardId, expectedRevision: revision, items: [],
+    drawing: [{ id: mark.id, type: 'text', version: 1, x: 0, y: 0, text: long, originalText: long }] });
+  assert.equal((await call('design.board.open', { id, boardId })).sketch[0].text, long);
+});

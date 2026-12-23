@@ -95,6 +95,23 @@ for (const outcome of ['succeeded', 'failed', 'canceled']) {
   });
 }
 
+test('text held back for cleaning is saved before the tool step that followed it', async t => {
+  const { history, row } = await chat(t);
+  t.after(() => history.close());
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'text', text: 'Checking gh' });
+    event({ kind: 'tool_use', id: 'read', name: 'read', input: {} });
+    event({ kind: 'text', text: 'Done.' });
+    return { text: '' };
+  }, () => {});
+  const saved = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+  const tool = saved.findIndex(event => event.kind === 'tool_use');
+  const text = events => events.map(event => event.text ?? '').join('');
+  assert.equal(text(saved.slice(0, tool)), 'Checking gh');
+  assert.equal(text(saved.slice(tool + 1)), 'Done.');
+});
+
 test('a mentioned key header keeps the text after it; key blocks are still removed', () => {
   const clean = text => withoutReplySecrets([{ kind: 'text', text }])[0].text;
   const line = kind => ['-----', kind, ' PRIVATE', ' KEY-----'].join('');
@@ -129,4 +146,16 @@ test('a header before a very long line of key fields comes back unchanged and qu
   const started = Date.now();
   assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, text);
   assert.ok(Date.now() - started < 10_000);
+});
+
+test('an imported chat holding a key is imported without the key in its title or message', async t => {
+  const { history } = await chat(t);
+  t.after(() => history.close());
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  await history.dispatch('chat.import', { appId: 'app-a', id: 'legacy-chat',
+    messages: [{ id: 'old-user', role: 'user', content: `${key} is for the build` }] });
+  const conversations = await history.dispatch('chat.list', { appId: 'app-a' });
+  const saved = await history.dispatch('chat.messages', { appId: 'app-a', id: 'legacy-chat' });
+  assert.equal(JSON.stringify([conversations, saved]).includes(key.slice(0, 20)), false);
+  assert.equal(saved[0].content, '[token removed] is for the build');
 });

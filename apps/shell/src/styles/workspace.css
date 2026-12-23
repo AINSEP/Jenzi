@@ -51,6 +51,12 @@
 .preview-bars > * { border-bottom: 0; }
 .workbench .preview-bars > .jini-ui-tab-bar { border-bottom: 0; }
 .preview-bars > .preview-toolbar { flex: 1 1 auto; min-height: 0; padding-block: 0; border-bottom: 0; }
+/* Jini 0.7.48 styles every .jini-tooltip as the floating bubble, but its tooltip layer puts that class on
+   the button that owns the tip. Undo it there, or the button leaves its place. */
+:where(.jini-tooltip[data-tooltip]) {
+  position: revert; z-index: revert; bottom: revert; left: revert; width: revert; max-width: revert; padding: revert;
+  font-size: revert; color: revert; background: revert; border: revert; border-radius: revert;
+}
 .jini-tooltip-layer {
   position: fixed; inset: 0 auto auto 0; z-index: 1001; width: max-content;
   max-width: min(18rem, calc(100vw - 16px)); pointer-events: none;

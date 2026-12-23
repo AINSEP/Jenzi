@@ -657,16 +657,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           ...candidateAssets,
         });
         const omissions = await skippedFiles(project, skipped);
-        if (!editorSave && !addChecks) await checkSkippedImports(files, { ...previousAssets, ...candidateAssets }, omissions.skipped);
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
-          assetsChanged ? undefined : currentRevision.revisionId)).catch(error => {
+          assetsChanged ? undefined : currentRevision.revisionId)).catch(async error => {
           signal.throwIfAborted();
           if (preview.isSetupRequired(error)) {
             awaitingSetup = true;
             return { preview: null };
           }
           preview.rememberBuildFailure(id, null, error);
+          await checkSkippedImports(files, { ...previousAssets, ...candidateAssets }, omissions.skipped);
           if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;
         });

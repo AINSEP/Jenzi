@@ -186,6 +186,25 @@ test('a stopped dock queue survives reload and waits for an explicit send', { ti
   assert.equal((await next).postDataJSON().input.message, waiting);
 });
 
+test('a message sent while Stop is being confirmed goes out with the stopped request', { timeout: 60_000 }, async t => {
+  const { page } = await workspace(t);
+  const release = Promise.withResolvers();
+  await page.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool === 'agent.reply.stop') await release.promise;
+    await route.fallback();
+  });
+  await send(page, 'Fixture watchdog idle');
+  await dock(page).getByRole('button', { name: 'Stop run', exact: true }).click();
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  const waiting = 'Make it blue instead';
+  try {
+    await enqueue(page, waiting);
+  } finally { release.resolve(); }
+  const { message, prompt } = (await next).postDataJSON().input;
+  assert.equal(message, waiting);
+  assert.ok(prompt.includes('Fixture watchdog idle'));
+});
+
 test('a failed dock reply offers queue recovery and continues with the queued prompt', { timeout: 60_000 }, async t => {
   const { page } = await workspace(t);
   await send(page, 'Fixture queue failure.');
@@ -487,6 +506,7 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   await visible(dock(page).getByText('Migrated answer'));
   assert.equal(await active(page), legacyId);
   await openChats(page);
+  await page.getByTestId('conversation-actions-' + freshId).click();
   await page.getByTestId('conversation-delete-' + freshId).click();
   const dialog = page.getByRole('dialog');
   await visible(dialog);

@@ -13,6 +13,13 @@ export function mergeRunFailure(previous: FailureRecord | undefined, event: { ki
   return next ? { ...previous, ...next } : previous;
 }
 
+/** The CLI's own error line and what follows it: a usage limit often names its reset time on the next line. */
+export function cliErrorText(stderr: string) {
+  const lines = stderr.split('\n');
+  const fromEnd = [...lines].reverse().findIndex(line => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
+  return fromEnd < 0 ? undefined : lines.slice(lines.length - 1 - fromEnd).join('\n');
+}
+
 /** With no error text to quote, say how the program ended. A code such as AGENT_EXIT_1 tells a person nothing. */
 export function noReplyCause(failure: FailureRecord | undefined) {
   if (failure?.exitCode === undefined && !failure?.signal) return undefined;
