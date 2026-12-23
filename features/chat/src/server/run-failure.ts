@@ -1,5 +1,5 @@
 // jini-first: glue — keeps Jini's typed run failure on the error Jenzi reports for one reply.
-import type { FailureRecord } from '@jini-ai/core/redaction';
+import { describeChildExit, type FailureRecord } from '@jini-ai/core/redaction';
 
 /** The daemon puts `failure` on a run's `error` and `end` events. Later facts win. */
 export function mergeRunFailure(previous: FailureRecord | undefined, event: { kind: string; payload: unknown }) {
@@ -11,6 +11,12 @@ export function mergeRunFailure(previous: FailureRecord | undefined, event: { ki
     ? { code: refusal.code, vendorMessage: refusal.message }
     : payload?.failure;
   return next ? { ...previous, ...next } : previous;
+}
+
+/** With no error text to quote, say how the program ended. A code such as AGENT_EXIT_1 tells a person nothing. */
+export function noReplyCause(failure: FailureRecord | undefined) {
+  if (failure?.exitCode === undefined && !failure?.signal) return undefined;
+  return `No reply. The program ${describeChildExit(failure)}.`;
 }
 
 /** `cause` is the already redacted text. The raw vendor message and stderr are not carried on. */
