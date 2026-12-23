@@ -1063,7 +1063,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     // Only inbound Design upload refusals own this HTTP response.
     if (error instanceof DesignUploadRefused) return sendBoundedBodyRefusal({ res: response, failure: error.failure });
     const refused = refusal(error);
-    json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
+    if (refused) return json(response, refused.status, refused.body);
+    json(response, 500, incident(error, 'Handle Design request', 'jenzi.design',
       'Jenzi could not finish the Design request.', 'Try the action again.'));
   }
 
