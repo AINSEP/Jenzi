@@ -226,8 +226,9 @@ test("agent reads the running Preview's runtime error without rebuilding", { tim
 
 test('a startup error reaches the replacement lease once for the same revision', { timeout: 60_000 }, async t => {
   const { url, call, request, page, send } = await actionFixture(t, { sandbox: true, selectFixtureModel: 'claude-sonnet-4-5' });
-  const message = 'Fixture error during lease replacement';
-  const { id, route } = await reactPreview(call, `throw new Error(${JSON.stringify(message)});`);
+  const thrown = 'Fixture error during lease replacement';
+  const message = 'Uncaught Error: ' + thrown;
+  const { id, route } = await reactPreview(call, `throw new Error(${JSON.stringify(thrown)});`);
   const tab = await page();
   let replacement, viewId;
   const reports = [];
