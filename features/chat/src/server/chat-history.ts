@@ -369,7 +369,8 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     }
   }
   return { dispatch, runs,
-    compactHistory: () => createChatMaintenanceForKernel({ kernel: connection.kernel }).compactFinishedRuns?.({}),
+    compactHistory: (signal: AbortSignal) =>
+      createChatMaintenanceForKernel({ kernel: connection.kernel }).compactFinishedRuns?.({}, { signal }),
     close: () => connection.client.close(),
   };
 }

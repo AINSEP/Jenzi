@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
@@ -32,13 +33,34 @@ const connector = (script: URL) => ({ command: process.execPath, args: [fileURLT
 
 type ChatRuntime = ReturnType<typeof createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>>;
 type HistoryStore = Awaited<ReturnType<typeof createChatHistory>>;
-type ChatHistory = Omit<HistoryStore, 'dispatch'> & {
+type ChatHistory = Omit<HistoryStore, 'dispatch' | 'close'> & {
+  startCompaction(signal: AbortSignal): void;
+  close(): Promise<void>;
   dispatch(tool: string, input: Record<string, unknown>): Promise<
     Awaited<ReturnType<HistoryStore['dispatch']>> | Awaited<ReturnType<ExecutionSettings['chatBehavior']['get']>>>;
 };
 type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport'> & {
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
+
+// jini-first: glue — start Jini's one-shot compaction when the Jenzi listener is ready and drain it before closing SQLite.
+function bindHistoryCompaction(history: HistoryStore, chatBehavior: ExecutionSettings['chatBehavior'],
+  reporter: ShellObservability['reporter']) {
+  let compaction: Promise<void> | undefined;
+  return {
+    startCompaction(signal: AbortSignal) {
+      compaction ??= nextTurn().then(async () => {
+        if (signal.aborted) return;
+        const { historyCompaction } = await chatBehavior.get();
+        if (historyCompaction && !signal.aborted) await history.compactHistory(signal);
+      }).catch(error => { reporter.record({ error, step: 'Compact chat history', operation: 'jenzi.chat' }); });
+    },
+    async close() {
+      try { await compaction; }
+      finally { history.close(); }
+    },
+  };
+}
 
 export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes, chatBehavior }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
@@ -120,11 +142,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
     workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
-  if ((await chatBehavior.get()).historyCompaction) {
-    try { await history.compactHistory(); }
-    catch (error) { reporter.record({ error, step: 'Compact chat history', operation: 'jenzi.chat' }); }
-  }
-  return { agents: runtime, attachments, history: { ...history, async dispatch(tool, input) {
+  return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter), async dispatch(tool, input) {
     if (tool === 'chat.behavior.get') return chatBehavior.get();
     if (tool === 'chat.behavior.set') {
       const { key, value } = input;
