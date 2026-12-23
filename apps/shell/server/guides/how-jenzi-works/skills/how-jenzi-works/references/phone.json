@@ -6,11 +6,12 @@
     "when": "For an in-app notifications inbox and a saved unread-only preference, add @jini-ai/rn-app-modules. It ships without remote push. Remote push requires a server transport and testing on a real phone.",
     "add": "Call workspace.add_package with {\"packages\":[{\"name\":\"@jini-ai/rn-app-modules\",\"version\":\"0.1.1\"}]}. Wait for approval and the returned pin. Use the host’s React and React Native.",
     "example": [
-      "core/notifications/client.ts: export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
+      "core/notifications/inbox.ts: import type { NotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
+      "export async function loadInbox(client: NotificationsClient) { const [inbox, preferences] = await Promise.all([client.listInbox(), client.getPreferences()]); return { inbox, preferences }; }",
       "mobile/src/Inbox.tsx: import { NotificationsInboxView, type NotificationsInboxViewProps } from '@jini-ai/rn-app-modules/notifications';",
       "export function Inbox(props: NotificationsInboxViewProps) { return <NotificationsInboxView {...props} />; }"
     ],
-    "bind": "Bind the client to the current member’s scope, a store and a clock in core/notifications/. Keep state and loading in hooks.ts. Pass listInbox and getPreferences results to the screen, refresh after markRead, and save preferences with the displayed revision as expectedRevision. Use a durable store and a trusted server-side producer for live data."
+    "bind": "Bind createNotificationsClient to the member scope, store and clock in core/notifications/. In hooks.ts, load the screen props, refresh after markRead, and pass the displayed revision as expectedRevision when saving preferences. Use a durable store and a trusted server-side producer for live data."
   },
   "tools": {
     "workspace.write_files": "Save images and other binary files under the app’s assets/ folder. Use the assets path-to-base64 argument when sending bytes through the workspace tool. Expo requires an image via a relative path from the importing file, for example require('../../assets/photo.jpg') from mobile/src/App.tsx. The saved file is available to Metro and to the Web face in a Both app.",
