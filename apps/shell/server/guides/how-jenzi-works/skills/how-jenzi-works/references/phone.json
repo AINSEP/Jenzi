@@ -4,7 +4,7 @@
   "shows": "Phone controls for Expo and linked apps in Preview. The QR appears after the Android and iPhone bundles compile.",
   "inAppNotifications": {
     "when": "For an in-app notifications inbox and a saved unread-only preference, add @jini-ai/rn-app-modules. It ships without remote push. Remote push requires a server transport and testing on a real phone.",
-    "add": "Call workspace.add_package with {\"packages\":[{\"name\":\"@jini-ai/rn-app-modules\",\"version\":\"0.1.1\"}]}. Wait for approval and the returned pin. Use the host’s React and React Native.",
+    "add": "Call workspace.add_package with {\"packages\":[{\"name\":\"@jini-ai/rn-app-modules\",\"version\":\"0.1.1\"}]}. Continue when it returns. Import the package once it appears among the returned pins. Use the host’s React and React Native.",
     "example": [
       "core/notifications/inbox.ts: import type { NotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
       "export async function loadInbox(client: NotificationsClient) { const [inbox, preferences] = await Promise.all([client.listInbox(), client.getPreferences()]); return { inbox, preferences }; }",
