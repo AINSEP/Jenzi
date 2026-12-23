@@ -13,7 +13,7 @@ export type PreviewTarget = {
 };
 export type PreviewRenderer = (input: { snapshot: Buffer; phoneHtml?: string; screen?: string; signal: AbortSignal }) => Promise<Buffer>;
 type Job = { requestId: string; id: string; boardId: string; name: string; claim?: string; saving?: true;
-  signal: AbortSignal; target?: PreviewTarget; settled?: true; committing?: true;
+  signal: AbortSignal; target?: PreviewTarget; committing?: true;
   claimTimer?: ReturnType<typeof setTimeout>; finish: (result: ReferenceImage | Error) => void; };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
 const seenWindow = 2200;
@@ -50,7 +50,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
 
   function claimed(requestId: string, viewId: string) {
     const job = jobs.get(store.designId(requestId, 'capture'));
-    if (job && job.claim === store.designId(viewId, 'view') && !job.settled && !job.saving) return job;
+    if (job && job.claim === store.designId(viewId, 'view') && !job.saving) return job;
   }
 
   async function readScreenshot(job: Job, request: BodyStream, active: AbortSignal, render?: PreviewRenderer) {
@@ -71,27 +71,24 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   function requestShot(id: string, boardId: string, name: string, active: AbortSignal, target?: PreviewTarget) {
     const deadline = createDeadlineSignal({ waitMs: 15_000 });
     const signal = AbortSignal.any([active, deadline.signal]);
-    const result = Promise.withResolvers<ReferenceImage>();
-    const job: Job = { requestId: randomUUID(), id, boardId, name, signal, target, finish(value) {
-      if (job.settled) return;
-      job.settled = true;
-      if (value instanceof Error) result.reject(value);
-      else result.resolve(value);
-    } };
-    const abort = () => {
-      // Storage may already have updated the board. Wait for its authoritative result.
-      if (job.committing) return;
-      const reason: unknown = active.reason;
-      job.finish(reason instanceof Error ? reason : shotFailure(noAnswerMessage));
-    };
-    jobs.set(job.requestId, job);
-    signal.addEventListener('abort', abort, { once: true });
-    if (!target) watchUnclaimed(job);
-    return result.promise.finally(() => {
-      signal.removeEventListener('abort', abort);
-      clearTimeout(job.claimTimer);
-      deadline.dispose();
-      jobs.delete(job.requestId);
+    return new Promise<ReferenceImage>((resolve, reject) => {
+      const job: Job = { requestId: randomUUID(), id, boardId, name, signal, target, finish(value) {
+        if (!jobs.delete(job.requestId)) return;
+        signal.removeEventListener('abort', abort);
+        clearTimeout(job.claimTimer);
+        deadline.dispose();
+        if (value instanceof Error) reject(value);
+        else resolve(value);
+      } };
+      const abort = () => {
+        // Storage may already have updated the board. Wait for its authoritative result.
+        if (job.committing) return;
+        const reason: unknown = active.reason;
+        job.finish(reason instanceof Error ? reason : shotFailure(noAnswerMessage));
+      };
+      jobs.set(job.requestId, job);
+      signal.addEventListener('abort', abort, { once: true });
+      if (!target) watchUnclaimed(job);
     });
   }
 
@@ -115,7 +112,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
     poll(id: string, viewId: string, busy: boolean, windowId?: string) {
       if (shutdown.signal.aborted || !registerViewer(id, viewId) || busy) return null;
       const job = [...jobs.values()].find(candidate => {
-        if (candidate.id !== id || candidate.settled || candidate.claim) return false;
+        if (candidate.id !== id || candidate.claim) return false;
         const target = candidate.target;
         if (!target) return true;
         if (!windowId) return false;
