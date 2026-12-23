@@ -1,9 +1,12 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
 import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
+import { linkedLayout } from '@jenzi/preview/server';
+import linkedStarter from '../../../examples/linked-task-list/package.json' with { type: 'json' };
 import { expoDependencies } from './starter.ts';
 import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
@@ -182,9 +185,27 @@ export async function refreshPhoneOutputLock(directory: string, signal: AbortSig
   return readFile(path, 'utf8');
 }
 
+/** Apply app-approved pins over the linked starter, preserving owner-written values. */
+export function linkedPackageEdits(files: Record<string, string>, pins: Record<string, string>) {
+  const manifest = files['package.json'] ?? '{}';
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(manifest);
+  const { pinnedDigests, earlierDigests } = linkedLayout(files);
+  const olderStarter = (path: string, source: string) => {
+    const digest = createHash('sha256').update(source).digest('hex');
+    return digest === pinnedDigests?.[path] || earlierDigests?.[path]?.includes(digest);
+  };
+  const lock = files['package-lock.json'];
+  const baseline = lock && olderStarter('package-lock.json', lock)
+    ? JSON.parse(lock).packages?.['']?.dependencies ?? linkedStarter.dependencies : linkedStarter.dependencies;
+  const untouched = olderStarter('package.json', manifest);
+  return Object.fromEntries(Object.entries(pins).filter(([name, version]) =>
+    version !== dependencies[name] && !Object.hasOwn(devDependencies, name) &&
+    (!Object.hasOwn(dependencies, name) || untouched || dependencies[name] === baseline[name])));
+}
+
 /** Linked source exports have a reviewed starter lock and store app additions in deps/. */
 export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>, signal: AbortSignal) {
-  const manifest = manifestPatch(files, pins, false, true)['package.json'];
+  const manifest = manifestPatch(files, linkedPackageEdits(files, pins), false)['package.json'];
   if (manifest === undefined) return files;
   const input = { 'package.json': manifest, ...(files['package-lock.json'] && { 'package-lock.json': files['package-lock.json'] }) };
   const lock = await withAppTaskStage({ files: input, signal }, cwd => refreshPhoneOutputLock(cwd, signal));

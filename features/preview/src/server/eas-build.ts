@@ -61,17 +61,19 @@ function json(raw: string): unknown {
 }
 
 /** EAS installs from the shared root when the phone face is an npm workspace. */
-async function stagePackages({ files, stage, prefix, packages, signal, refreshLock }: {
+async function stagePackages({ files, stage, prefix, packages, replacePackages, signal, refreshLock }: {
   files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Readonly<Record<string, string>>;
-  signal: AbortSignal; refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
+  replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
 }) {
   if (!Object.keys(packages).length) return;
   const sharedRoot = Boolean(prefix && files['package.json']);
   const manifestPath = sharedRoot ? 'package.json' : prefix + 'package.json';
   const manifest = JSON.parse(files[manifestPath] ?? '{}');
   const phone = sharedRoot ? JSON.parse(files[prefix + 'package.json'] ?? '{}') : {};
-  const existing = { ...manifest.dependencies, ...phone.dependencies };
-  manifest.dependencies = { ...Object.fromEntries(Object.entries(packages).filter(([name]) => !Object.hasOwn(existing, name))), ...manifest.dependencies };
+  const additions = Object.entries(packages).filter(([name]) =>
+    !Object.hasOwn(phone.dependencies ?? {}, name) &&
+    (replacePackages.includes(name) || !Object.hasOwn(manifest.dependencies ?? {}, name)));
+  manifest.dependencies = { ...manifest.dependencies, ...Object.fromEntries(additions) };
   if (sharedRoot && refreshLock) manifest.workspaces ??= [prefix.slice(0, -1)];
   await writeFile(join(stage, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
   await refreshLock?.(sharedRoot ? stage : join(stage, prefix), signal);
@@ -121,7 +123,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock 
   }
 
   /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
-  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
+  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>; replacePackages?: readonly string[];
     platform?: unknown; profile?: unknown };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
@@ -139,7 +141,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock 
     });
   }
 
-  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, replacePackages = [], ...wanted }: Start): Promise<EasBuildStarted> {
     const target = buildTarget(wanted);
     if (!target) throw new EasBuildInputError(buildTargetChoices);
     const { platform, profile } = target;
@@ -174,7 +176,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock 
       if (!Object.hasOwn(files, prefix + 'eas.json')) {
         await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { [profile]: buildProfiles[profile] } }, null, 2));
       }
-      await stagePackages({ files, stage, prefix, packages, signal, refreshLock });
+      await stagePackages({ files, stage, prefix, packages, replacePackages, signal, refreshLock });
       await writeFile(join(stage, '.easignore'), 'node_modules\n');
       const appPath = join(cwd, 'app.json');
       const withProject = async (projectId: string) => {
