@@ -1,4 +1,3 @@
-import { importedOmission } from './asset-references.ts';
 import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
 import { createHash } from 'node:crypto';
@@ -31,7 +30,7 @@ async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyM
 }
 
 /** A build only calls a left-out file's import unsupported. Say what to rename, and leave any other failure as it is. */
-async function explainSkippedImport({ error, files, assets = {}, skipped = [] }:
+async function explainSkippedImport(importedOmission: WorkspaceScaffoldPort['importedOmission'], { error, files, assets = {}, skipped = [] }:
   { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) {
   const message = error instanceof Error ? error.message : '';
   const named = skipped.filter(({ path }) => message.includes(posix.basename(path)));
@@ -90,6 +89,8 @@ function checkProposedTree(files: Files, platform: AppPlatform) {
 export type WorkspaceScaffoldPort = {
   checkEntry: string;
   isAppTestPath: (path: string) => boolean;
+  /** The first left-out file that the included files import. */
+  importedOmission: (files: Files, omitted: ReadonlySet<string>, included: ReadonlySet<string>) => Promise<string | undefined>;
   /** Shared SDK packages a phone app uses but its package.json files leave out, at the SDK's versions. */
   usedSharedPackages: (source: { platform: string; files: Files }, requirements: WorkspacePreviewPort['sharedRequirements'],
     isTest: (path: string) => boolean) => Promise<Record<string, string>>;
@@ -169,7 +170,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
-  const { checkEntry, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
+  const { checkEntry, importedOmission, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
@@ -187,7 +188,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
-    explainFailure: explainSkippedImport,
+    explainFailure: failure => explainSkippedImport(importedOmission, failure),
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
@@ -668,7 +669,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             awaitingSetup = true;
             return { preview: null };
           }
-          const error = await explainSkippedImport({ error: cause, files, assets: { ...previousAssets, ...candidateAssets }, ...omissions });
+          const error = await explainSkippedImport(importedOmission, { error: cause, files, assets: { ...previousAssets, ...candidateAssets }, ...omissions });
           preview.rememberBuildFailure(id, null, error);
           if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;

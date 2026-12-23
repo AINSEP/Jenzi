@@ -3,12 +3,13 @@ import { toSlug } from '@jini-ai/cms/html/site/slug';
 import { phoneStarter, vueAppFiles } from '../../starter.ts';
 import { checkEntry, codeCheckPatch, withCodeChecks } from '../../app-code-checks.ts';
 import { addAppTestLayout, isAppTestPath } from '../../app-test-layout.ts';
+import { importedOmission } from '../../asset-references.ts';
 import type { WorkspaceScaffoldPort } from '../../projects.ts';
 import { usedSharedPackages } from '../../shipping-packages.ts';
 import { provisionLinkedStarter } from './preview.ts';
 
 export const workspaceScaffold: WorkspaceScaffoldPort = {
-  checkEntry, codeCheckPatch, isAppTestPath, usedSharedPackages, withCodeChecks,
+  checkEntry, codeCheckPatch, importedOmission, isAppTestPath, usedSharedPackages, withCodeChecks,
   prepareStarter: files => addAppTestLayout(withCodeChecks(files)),
 };
 

@@ -108,36 +108,6 @@ async function send(page, message) {
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 12_000 });
   return (await request).postDataJSON().input;
 }
-/** What the page asked for and logged. A Stop that never arrives otherwise fails with only a timeout. */
-function pageLog() {
-  const errors = [], done = [], open = new Map();
-  const nameOf = request => {
-    try { return request.postDataJSON()?.tool ?? request.method() + ' ' + new URL(request.url()).pathname; }
-    catch { return request.method() + ' ' + request.url().slice(0, 80); }
-  };
-  const settle = outcome => request => {
-    const row = open.get(request);
-    open.delete(request);
-    if (row) done.push(`${outcome} ${row.name} after ${Date.now() - row.at} ms`);
-  };
-  return {
-    watch(page) {
-      page.on('console', line => { if (line.type() === 'error' || line.type() === 'warning') errors.push(line.text().slice(0, 400)); });
-      page.on('pageerror', error => errors.push(String(error).slice(0, 400)));
-      page.on('request', request => open.set(request, { name: nameOf(request), at: Date.now() }));
-      page.on('requestfinished', settle('finished'));
-      page.on('requestfailed', settle('failed'));
-    },
-    async explain(work) {
-      try { return await work(); }
-      catch (error) {
-        const waiting = [...open.values()].map(row => `${row.name} for ${Date.now() - row.at} ms`);
-        console.error('[dock page] ' + JSON.stringify({ errors, waiting, last: done.slice(-40) }, null, 1));
-        throw error;
-      }
-    },
-  };
-}
 async function until(read, predicate, label, attempts = 100) {
   for (let i = 0; i < attempts; i++) {
     const result = await read();
@@ -182,6 +152,10 @@ async function preserveExecutionSettings(t) {
   });
 }
 
+/** Jini ignores a mouse press on Stop for half a second after Send, so a double-click can't cancel the reply.
+ * The keyboard has no such wait. */
+const stopByKeyboard = page => dock(page).getByRole('button', { name: 'Stop run', exact: true }).press('Enter');
+
 async function enqueue(page, message) {
   await visible(dock(page).getByRole('button', { name: 'Stop run', exact: true }));
   await dock(page).locator('textarea.jini-composer-input').fill(message);
@@ -195,16 +169,15 @@ async function waitForQueueRecovery(page) {
 }
 
 test('a stopped dock queue survives reload and waits for an explicit send', { timeout: 60_000 }, async t => {
-  const log = pageLog();
-  const { page, id } = await workspace(t, { setupPage: log.watch });
+  const { page, id } = await workspace(t);
   const waiting = 'Queued after Stop';
   const first = await send(page, 'Fixture watchdog idle');
   await enqueue(page, waiting);
   await until(logRows, rows => rows.some(row => row.watchdog === 'idle'), 'The queued turn did not reach the scripted engine');
-  const [stopped] = await log.explain(() => Promise.all([
+  const [stopped] = await Promise.all([
     page.waitForResponse(response => response.request().postDataJSON()?.tool === 'agent.reply.stop', { timeout: 15_000 }),
-    dock(page).getByRole('button', { name: 'Stop run', exact: true }).click(),
-  ]));
+    stopByKeyboard(page),
+  ]);
   assert.equal(stopped.status(), 200);
   await waitForQueueRecovery(page);
 
@@ -220,21 +193,20 @@ test('a stopped dock queue survives reload and waits for an explicit send', { ti
 });
 
 test('a message sent while Stop is being confirmed goes out with the stopped request', { timeout: 60_000 }, async t => {
-  const log = pageLog();
-  const { page } = await workspace(t, { setupPage: log.watch });
+  const { page } = await workspace(t);
   const release = Promise.withResolvers();
   await page.route('**/api/tools/call', async route => {
     if (route.request().postDataJSON()?.tool === 'agent.reply.stop') await release.promise;
     await route.fallback();
   });
   await send(page, 'Fixture watchdog idle');
-  await dock(page).getByRole('button', { name: 'Stop run', exact: true }).click();
+  await stopByKeyboard(page);
   const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
   const waiting = 'Make it blue instead';
   try {
     await enqueue(page, waiting);
   } finally { release.resolve(); }
-  const { message, prompt } = (await log.explain(() => next)).postDataJSON().input;
+  const { message, prompt } = (await next).postDataJSON().input;
   assert.equal(message, waiting);
   assert.ok(prompt.includes('Fixture watchdog idle'));
 });
