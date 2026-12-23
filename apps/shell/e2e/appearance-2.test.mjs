@@ -91,15 +91,19 @@ fixTest('all built-ins import their own export', async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const { effectiveTokens } = await import('@jenzi/appearance/contract');
   const glide = await readFile(new URL('../../../features/appearance/src/themes/glide/theme.css', import.meta.url), 'utf8');
-  for (const theme of ['glide', 'mono', 'classic']) {
-    await call('appearance.set', { theme });
-    const exported = await call('appearance.export', {});
-    const state = await call('appearance.import', { package: exported });
-    const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
-    for (const scheme of ['light', 'dark']) {
-      for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
-      assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
-    }
+  const builtIns = (await call('appearance.get', {})).themes.filter(theme => theme.builtIn);
+  assert.ok(builtIns.length, 'The app advertised built-in themes');
+  for (const { id: theme } of builtIns) {
+    await t.test(theme, async () => {
+      await call('appearance.set', { theme });
+      const exported = await call('appearance.export', {});
+      const state = await call('appearance.import', { package: exported });
+      const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
+        assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
+      }
+    });
   }
 });
 
