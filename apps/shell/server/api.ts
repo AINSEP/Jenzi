@@ -518,13 +518,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function previewErrorLease(view: PreviewConnection, version: number, { revision, artifactKey }: Record<string, unknown>) {
-    if (view.deliberatelyClosed || typeof artifactKey !== 'string') return {};
+    if (!view.notify || view.deliberatelyClosed) return {};
     const shown = view.shown;
     if (shown && shown.version > version && shown.artifact.key !== artifactKey) return {};
     const matches = (candidate: number) => {
       const artifact = view.offers.get(candidate);
       if (view.shown?.version === candidate && !view.shown.visible) return;
-      if (artifact?.reportsErrors && artifact.revision === revision && artifact.key === artifactKey) return artifact;
+      if (artifact?.key && artifact.reportsErrors && artifact.revision === revision && artifact.key === artifactKey) return artifact;
     };
     if (view.offers.has(version)) return { artifact: matches(version) };
     // An offer can be retired before the first frame finishes posting its startup errors.

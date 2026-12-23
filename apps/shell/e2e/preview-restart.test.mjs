@@ -731,3 +731,24 @@ test('a retired lease cannot send an error from a different build of the same re
   assert.deepEqual(await f.call('workspace.preview_errors', current), { status: 'retry', leaseVersion: renewal.leaseVersion });
   assert.deepEqual(await f.call('workspace.preview_errors', { ...current, leaseVersion: renewal.leaseVersion }), { status: 'accepted' });
 });
+
+test('runtime reports are dropped after the preview event stream disconnects', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Disconnected report', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': 'document.body.textContent = "Preview";' } });
+  const windowId = randomUUID();
+  const view = await f.open(id, windowId, 'react');
+  await view.shown();
+  const scope = { id, viewId: view.viewId, leaseVersion: view.leaseVersion };
+  const input = { ...scope, revision: view.artifact.revision, artifactKey: view.artifact.key,
+    report: { kind: 'error', message: 'Runtime fixture' } };
+  const state = () => f.call('workspace.preview_repair_state', { ...scope, windowId });
+
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'accepted' });
+  assert.ok((await state()).offer);
+  await view.disconnect();
+  const deadline = AbortSignal.timeout(5000);
+  while ((await state()).offer) await delay(25, undefined, { signal: deadline });
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'dropped' });
+});
