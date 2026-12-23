@@ -5,14 +5,39 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import expoCatalog from '@jenzi/preview/expo-catalog' with { type: 'json' };
+import { withCodeChecks } from '../server/app-code-checks.ts';
+import { expoFacesFiles } from '../server/starter.ts';
+import { registryFixture } from './package-registry-fixture.mjs';
 import { createFakeEas, prepareFakeEasApp } from './fixtures/fake-eas.mjs';
+
+// The production staging path runs npm, so serve the starter's SDK packages and the
+// selected additions from the same fixture registry used by workspace.add_package tests.
+function expoBuildRegistry(t, additions) {
+  const { dependencies, devDependencies } = JSON.parse(withCodeChecks(expoFacesFiles)['package.json']);
+  const pins = { ...dependencies, ...devDependencies, 'expo-dev-client': '1.0.0', ...additions };
+  return registryFixture(t, { packages: Object.entries(pins).map(([name, spec]) =>
+    ({ name, version: spec.replace(/^~/, '') })) });
+}
+
+async function stagedInstall({ cwd, env }) {
+  const root = env.EAS_PROJECT_ROOT;
+  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  const phone = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
+  const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
+  assert.deepEqual(manifest.workspaces, ['mobile']);
+  assert.deepEqual(lock.packages[''].dependencies, manifest.dependencies);
+  assert.deepEqual(lock.packages.mobile.dependencies, phone.dependencies);
+  return { root: manifest.dependencies, phone: phone.dependencies, packages: lock.packages };
+}
 
 for (const delegated of [false, true]) {
   test((delegated ? 'assistant' : 'owner') + ' build checks and stages the app’s approved package pins', { timeout: 90_000 }, async t => {
+    await expoBuildRegistry(t, { 'fixture-helper': '1.2.3' });
     const fake = createFakeEas();
     const staged = [];
     const easRunner = async (args, options) => {
-      if (args[0] === 'build') staged.push(JSON.parse(await readFile(join(options.cwd, 'package.json'), 'utf8')).dependencies);
+      if (args[0] === 'build') staged.push(await stagedInstall(options));
       return fake.run(args, options);
     };
     const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner } });
@@ -47,7 +72,13 @@ for (const delegated of [false, true]) {
       const response = await reply;
       assert.equal(response.status(), 200, await response.text());
     }
-    assert.deepEqual(staged, [{ 'fixture-helper': '1.2.3', 'expo-dev-client': '1.0.0' }]);
+    assert.equal(staged.length, 1);
+    const [install] = staged;
+    assert.equal(install.root['fixture-helper'], '1.2.3');
+    assert.equal(install.phone?.['fixture-helper'], undefined);
+    assert.equal((delegated ? install.root : install.phone)['expo-dev-client'], '1.0.0');
+    assert.equal(install.packages['node_modules/fixture-helper'].version, '1.2.3');
+    assert.equal(install.packages['node_modules/expo-dev-client'].version, '1.0.0');
     assert.deepEqual(await read(), before);
   });
 }
@@ -191,10 +222,11 @@ test('a lost Expo receipt blocks delegated retries until the owner checks Expo a
 });
 
 test('a cloud build declares the shared phone packages the app imports', { timeout: 90_000 }, async t => {
+  await expoBuildRegistry(t, { 'expo-camera': expoCatalog['expo-camera'] });
   const fake = createFakeEas();
   const staged = [];
   const easRunner = async (args, options) => {
-    if (args[0] === 'build') staged.push(JSON.parse(await readFile(join(options.cwd, 'package.json'), 'utf8')).dependencies);
+    if (args[0] === 'build') staged.push(await stagedInstall(options));
     return fake.run(args, options);
   };
   const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner } });
@@ -206,5 +238,7 @@ test('a cloud build declares the shared phone packages the app imports', { timeo
   const step = { toolId: 'expo.dev_build', input: {} };
   const turn = await f.turn([step], id, { onApproval: () => 'approve' });
   assert.equal(toolOutput(turn.results[0], step.toolId).buildId, 'fixture-build-1');
-  assert.match(staged[0]['expo-camera'], /^~?\d+\.\d+\.\d+$/);
+  assert.equal(staged.length, 1);
+  assert.equal(staged[0].root['expo-camera'], expoCatalog['expo-camera']);
+  assert.equal(staged[0].packages['node_modules/expo-camera'].version, expoCatalog['expo-camera'].replace(/^~/, ''));
 });

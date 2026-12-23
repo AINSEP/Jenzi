@@ -151,8 +151,10 @@ export function manifestPatch(files: Record<string, string>, edits: Record<strin
   return patch;
 }
 
-function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = []) {
-  const result = verifyPackageLock({ lockfileText, allowedRegistries: [registry] },
+function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = [], includeStarterRegistry = false) {
+  // Shipping retains the starter's public npm resolutions alongside app additions from the approved registry.
+  const allowedRegistries = includeStarterRegistry ? [packageRegistry(), registry] : [registry];
+  const result = verifyPackageLock({ lockfileText, allowedRegistries },
     { requiredPackages: requests.map(({ name }) => name) });
   if (result.ok) return;
   if (result.reason === 'unapproved-resolution') {
@@ -168,7 +170,7 @@ export async function refreshPhoneOutputLock(directory: string, signal: AbortSig
   const path = join(directory, 'package-lock.json');
   const registry = packageRegistry(process.env.JENZI_NPM_REGISTRY);
   const previous = await readIfPresent(path);
-  if (previous !== undefined) verifyRegistryLock(previous, registry);
+  if (previous !== undefined) verifyRegistryLock(previous, registry, [], true);
   const cache = join(directory, '.npm-cache');
   const result = await execFileBuffered('npm', [
     'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
@@ -186,7 +188,7 @@ export async function linkedOutputPackages(files: Record<string, string>, pins: 
   if (manifest === undefined) return files;
   const input = { 'package.json': manifest, ...(files['package-lock.json'] && { 'package-lock.json': files['package-lock.json'] }) };
   const lock = await withAppTaskStage({ files: input, signal }, cwd => refreshPhoneOutputLock(cwd, signal));
-  verifyRegistryLock(lock, packageRegistry(process.env.JENZI_NPM_REGISTRY));
+  verifyRegistryLock(lock, packageRegistry(process.env.JENZI_NPM_REGISTRY), [], true);
   return { ...files, 'package.json': manifest, 'package-lock.json': lock };
 }
 
