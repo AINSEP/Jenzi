@@ -34,11 +34,11 @@ export function useChatBehavior(invoke: ChatInvoke) {
 export function useStopChatOnExit({ open, on, composerHandle }: {
   open: boolean; on: boolean; composerHandle: { current: ({ stopRun?: () => void }) | null };
 }) {
-  const enabled = useRef(on);
-  enabled.current = on;
+  const wasOpen = useRef(open);
   useLayoutEffect(() => {
-    if (!open) return;
-    // The layout cleanup runs before ChatPane clears its published handle.
-    return () => { if (enabled.current) composerHandle.current?.stopRun?.(); };
-  }, [open, composerHandle]);
+    const closed = wasOpen.current && !open;
+    wasOpen.current = open;
+    // Navigation can unmount the dock while its durable reply keeps running.
+    if (closed && on) composerHandle.current?.stopRun?.();
+  }, [open, on, composerHandle]);
 }
