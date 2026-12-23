@@ -690,6 +690,19 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { selection: undefined, credential };
   }
 
+  async function multiAgentPreference(input: Record<string, unknown>) {
+    const { value, migrate } = input;
+    if (value === undefined && migrate === undefined) return { value: await execution.multiAgentPreference() };
+    if (typeof value !== 'boolean' || (migrate !== undefined && migrate !== true)) {
+      throw new BadRequest('Expected a boolean multi-agent preference.');
+    }
+    return { value: await execution.multiAgentPreference({ value, migrate }) };
+  }
+
+  function dispatchChatTool(tool: string, input: Record<string, unknown>) {
+    return tool === 'chat.multi_agent_preference' ? multiAgentPreference(input) : history.dispatch(tool, input);
+  }
+
   function checkReplySlot(runKey: string) {
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
@@ -710,7 +723,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       ownerStopped: () => isOwnerStop(signal),
       onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
-      pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
+      pageContext: windowId ? turnPageContext(input.pageContext) : null,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
     if (admitted && !id && threadId && replyId) {
@@ -748,6 +761,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry && !id) scope.retryReads = new Map();
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
+      scope.preferSubagents = !repair && await execution.multiAgentPreference();
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }
@@ -1503,7 +1517,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
-          : typeof tool === 'string' && tool.startsWith('chat.') ? await history.dispatch(tool, input)
+          : typeof tool === 'string' && tool.startsWith('chat.') ? await dispatchChatTool(tool, input)
           : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)
           : tool === 'workspace.preview_errors' || tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);

@@ -42,6 +42,7 @@ export type ChatOperations = {
   'plugins.list': { input: Record<string, never>; output: unknown };
   'agent_plugins.list': { input: Record<string, never>; output: unknown };
   'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
+  'chat.multi_agent_preference': { input: { value?: boolean; migrate?: true }; output: { value: boolean } };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
   'chat.creation': { input: { appId: string }; output: { threadId: string } | null };
   'chat.recent': { input: { limit?: number }; output: RecentChat[] };

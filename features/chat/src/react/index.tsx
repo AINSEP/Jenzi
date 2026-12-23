@@ -423,7 +423,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
   return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
     const chats = useScopedThread(app?.id, appChats, open);
-    const preferences = useDockPreferences();
+    const preferences = useDockPreferences(ports.invoke);
     const behavior = useChatBehavior(ports.invoke);
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
@@ -431,7 +431,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const { links, onAppLink } = useAppLinks();
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
-      replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
+      replyLength: preferences.runtime.preferences.replyLength,
       onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction, onAppLink } });
     return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, behavior, engine, transport, byokConnected, repairSender, draftTarget, approvals, links }}>
       <ChatSurfacesProvider surfaces={surfaces}>

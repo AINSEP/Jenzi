@@ -140,7 +140,7 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   assert.ok(input.threadId, 'Repair needs a current app thread');
   assert.equal(input.id, f.id);
   assert.equal(input.selection.model, model);
-  assert.equal(input.preferSubagents, false);
+  assert.equal(Object.hasOwn(input, 'preferSubagents'), false);
   assert.doesNotMatch(input.message ?? '', brokenImport);
   assert.equal(await composer.inputValue(), 'Keep this unsent draft');
   const [launch] = await f.launches();
