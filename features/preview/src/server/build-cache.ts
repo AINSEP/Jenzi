@@ -97,7 +97,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     (face === 'mobile' ? phoneBuilds : lastBuilds).set(id, { revision, ok: false, ...(error instanceof PhoneBundleError && { bundleFailure: true }), error: redactSecrets({ input: message }).slice(0, 2000) });
   }
 
-  /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */
+  /** A Both app's Web face can be ready while the Phone tab still needs to start the Expo download. */
   async function withPhoneSetup(platform: PreviewPlatform | undefined, view: PreviewView): Promise<PreviewView> {
     if (!platform || view.needsExpoSdk) return view;
     if (platform === 'linked') return await preview.linkedPhoneInstalled() ? view : { ...view, needsExpoSdk: true };

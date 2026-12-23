@@ -16,8 +16,8 @@ function Vault() {
   const s = useSecrets();
   const scopeName = (id?: string) => id ? s.apps.find(app => app.id === id)?.name ?? t('Unavailable app') : t('Jenzi (all projects)');
   return <>
-    <p>{s.scope ? t('Tokens saved here apply to all apps unless you choose this app only. An app’s own token is used first.')
-      : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>
+    {s.available && <p>{s.scope ? t('Tokens saved here apply to all apps unless you choose this app only. An app’s own token is used first.')
+      : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>}
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
       <p>{t(token.lead)}</p>
@@ -42,7 +42,7 @@ function Vault() {
           </select>
         </label>}
         <div className="jini-toolbar"><Button type="submit" variant={s.typed[token.key] ? 'primary' : 'secondary'} disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button>
-          {s.scope && <span>{token.target === 'app' ? t('Will be saved for this app only.')
+          {s.scope && s.available && <span>{token.target === 'app' ? t('Will be saved for this app only.')
             : token.wide ? token.own ? t('Will replace the token other apps use. This app keeps its own.')
               : t('Will replace the token every app without its own uses.')
               : token.own ? t('Will be saved for all apps. This app keeps using its own token.') : t('Will be saved for all apps.')}</span>}
