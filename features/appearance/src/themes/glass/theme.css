@@ -125,6 +125,10 @@
   --nav-bg: rgb(255 255 255 / 0.07);
   --nav-active-bg: rgb(255 255 255 / 0.18);
   --nav-active-fg: #ffffff;
+  /* --muted has to stay near white on the glass, so the composer gets a darker well where a dimmer
+     placeholder still reads: 4.95:1 with a white picture behind, against 11.6:1 for typed text. */
+  --composer-fill: rgb(0 0 0 / 0.38);
+  --placeholder: #ada59f;
   --ok: #d3f5ce;
   --ok-bg: rgb(195 240 189 / 0.14);
   --danger: #ffdfd9;

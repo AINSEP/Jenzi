@@ -4,11 +4,12 @@
 .design-page > [role="status"] { color: var(--ok); }
 
 .design-toolbar {
-  display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(17rem, 1.6fr) auto auto;
-  align-items: center; gap: var(--space-3); padding: var(--space-3);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3);
 }
+/* The two pickers share the spare width; the buttons keep their own, so none is stretched or orphaned. */
+.design-toolbar > .jini-btn { flex: none; }
 .design-app-picker {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2);
+  flex: 1 1 9rem; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2);
   padding-inline: var(--space-3); min-width: 0;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm);
 }
@@ -18,8 +19,8 @@
 }
 .design-page select.jini-input { appearance: auto; }
 .design-toolbar .jini-btn { min-height: 40px; }
-.design-toolbar .design-board-picker {
-  justify-content: start; text-align: start; min-width: 0; border-color: var(--border);
+.design-toolbar > .design-board-picker {
+  flex: 2 1 14rem; justify-content: start; text-align: start; min-width: 0; border-color: var(--border);
 }
 .design-board-picker i { flex: none; margin-inline-start: auto; color: var(--muted); }
 .design-control-label { color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-strong); }
@@ -134,10 +135,9 @@
 .design-image img { display: block; object-fit: contain; }
 
 @container admin-content (max-width: 760px) {
-  .design-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .design-new-board { position-area: block-end span-inline-end; justify-self: start; }
   .design-workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: 510px auto; height: auto; }
 }
 @container admin-content (max-width: 460px) {
-  .design-app-picker, .design-toolbar .design-board-picker { grid-column: 1 / -1; }
+  .design-app-picker, .design-toolbar > .design-board-picker { flex-basis: 100%; }
 }

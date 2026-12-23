@@ -34,6 +34,11 @@ export function useSecrets() {
   const [invalid, setInvalid] = useState<'appId' | 'name' | 'value'>();
   const [fieldCount, setFieldCount] = useState(0);
   const [error, setError] = useState('');
+  // Which forms hold a typed value: only those show their save button as the primary action.
+  const [typed, setTyped] = useState<Record<string, boolean>>({});
+  const mark = (key: string, value: boolean) => setTyped(current => ({ ...current, [key]: value }));
+  const noteTyped = (key: string, form: HTMLFormElement) =>
+    mark(key, !!(form.elements.namedItem('value') as HTMLInputElement | null)?.value);
   const selected = apps.find(app => app.id === selection);
   const available = !scope || apps.some(app => app.id === scope);
   const hasScope = available && (selection === globalScope || !!selected);
@@ -45,6 +50,7 @@ export function useSecrets() {
     clearError();
     setEditing(row);
     setFieldCount(0);
+    mark('custom', false);
   }
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -87,6 +93,7 @@ export function useSecrets() {
       // Keep rejected drafts in their mounted inputs only. Reset after the
       // server accepts the exact scope, never before awaiting its decision.
       form.reset();
+      mark('custom', false);
       if (!editing && selection === globalScope) setSelection(scope ?? '');
       edit();
       await refresh();
@@ -127,6 +134,7 @@ export function useSecrets() {
     try {
       await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId: scope, value });
       form.reset();
+      mark(key, false);
       await refresh();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
@@ -135,5 +143,5 @@ export function useSecrets() {
   const shown = scope ? rows.filter(row => row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
-    removal, setRemoval, remove };
+    removal, setRemoval, remove, typed, noteTyped };
 }

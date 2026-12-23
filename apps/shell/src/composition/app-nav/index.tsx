@@ -27,7 +27,8 @@ function AppSections({ nav }: { nav: AppNav }) {
     // Chromium can append the CSS-generated "Soon" badge to the link's accessible name.
     return <a className={active ? 'cms-item active' : 'cms-item'} href={section?.href}
       aria-label={section?.soon ? item.label : undefined}
-      aria-current={active ? 'page' : undefined} data-soon={section?.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
+      aria-current={active ? 'page' : undefined} data-soon={section?.soon ? t('Soon') : undefined}
+      {...railTooltipProps(section?.soon ? item.label + ' · ' + t('Soon') : item.label)}>
       <RemixIcon name={section?.icon ?? 'file-line'} size={16} /><span>{item.label}</span>
     </a>;
   };
@@ -86,7 +87,7 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
       {showApp && <AppPanel nav={nav} />}
       {/* Keep the workshop preference binding and footer mounted across tabs and rail changes. */}
       {jenzi}
-      {collapsed && nav.status === 'ready' && <AppSections nav={nav} />}
+      {collapsed && nav.status === 'ready' && <div className="jenzi-app-rail"><AppSections nav={nav} /></div>}
     </div>
   </div>;
 }

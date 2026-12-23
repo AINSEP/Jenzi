@@ -165,7 +165,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   await about.waitFor({ state: 'hidden' });
   assert.equal(await page.getByRole('heading', { name: oldTitle, exact: true }).count(), 0);
   await page.getByText('Expo Only', { exact: true }).first().waitFor();
-  await page.getByText(/Install Expo Go on your phone/).waitFor();
+  await page.getByText(/Install Expo Go first/).waitFor();
   const link = phone.getByText(/^Phone link:/);
   await qr.waitFor();
   assert.equal(await link.innerText(), 'Phone link: ready to scan', 'The Expo page starts the phone preview by itself');

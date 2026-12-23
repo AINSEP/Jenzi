@@ -24,16 +24,18 @@ function Vault() {
         <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
         <p><a className="text-link" href={token.link.href} target="_blank" rel="noopener noreferrer">{t(token.link.label)}</a></p>
       </details>
-      <form onSubmit={event => void s.saveWellKnown(token.key, event)}>
+      <form onSubmit={event => void s.saveWellKnown(token.key, event)} onInput={event => s.noteTyped(token.key, event.currentTarget)}>
         <div className="jini-field" data-agent-ignore="">
-          <label className="jini-field-label" htmlFor={'jenzi-token-value-' + token.key}>{t(token.saved ? 'Replace ' + token.title : token.title)}</label>
+          {/* The card's title already names the field on screen. */}
+          <label className="jini-visually-hidden" htmlFor={'jenzi-token-value-' + token.key}>{t(token.saved ? 'Replace ' + token.title : token.title)}</label>
           <SecretInput className="jini-input" id={'jenzi-token-value-' + token.key} label={t(token.title)} name="value" required
             autoComplete="new-password" maxLength={16_384} disabled={s.busy || !s.available} />
         </div>
-        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
+        <div className="jini-toolbar"><Button type="submit" variant={s.typed[token.key] ? 'primary' : 'secondary'} disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
       </form>
     </section>)}</div>
-    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
+    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}
+      onInput={event => s.noteTyped('custom', event.currentTarget)}>
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong> · {scopeName(s.editing.appId)}</p> : <>
         <div className="jini-field">
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
@@ -71,7 +73,7 @@ function Vault() {
         <Button variant="secondary" disabled={s.busy || s.fieldCount >= 32} onPress={() => s.setFieldCount(s.fieldCount + 1)}>{t('Add value')}</Button>
         {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
           onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
-        <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
+        <Button type="submit" variant={s.typed.custom ? 'primary' : 'secondary'} disabled={s.busy}>{t('Save secret')}</Button>
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
@@ -100,7 +102,8 @@ function Vault() {
 
 const keyIcon = ({ size }: { size: number }) => <RemixIcon name="key-2-line" size={size} />;
 const absent = () => null;
-const tabs = (props: TabBarProps) => <TabBar {...props} />;
+// Jini's screen always draws its tab bar; Jenzi shows one panel, and a single tab is nothing to switch.
+const tabs = (props: TabBarProps) => props.tabs.length > 1 ? <TabBar {...props} /> : null;
 const adminKit = { components: { SecretInput: KitSecretInput } } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
 const securityKit = { TabBar: tabs, AccessTokensIcon: keyIcon, SiteKeyIcon: keyIcon };
 const securityPanels = { AccessTokens: Vault, SiteKey: absent, Totp: absent, RecoveryCodes: absent, Passkeys: absent };

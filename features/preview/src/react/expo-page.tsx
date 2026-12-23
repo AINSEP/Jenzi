@@ -190,11 +190,6 @@ function ExpoPhoneBody({ app, host }: { app: PreviewApp; host: PreviewHost }) {
     </div>
     <PreviewError error={preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
-    <ol className="expo-page-steps">
-      <li>Install Expo Go on your phone.</li>
-      <li>Connect your phone to the same Wi-Fi as this computer.</li>
-      <li>Scan the QR code below: from Expo Go on Android, or with the Camera app on iPhone. It opens this app in Expo Go.</li>
-    </ol>
     <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} surface="expo" showStatus needsExpoSdk={preview.needsExpoSdk}
       assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />

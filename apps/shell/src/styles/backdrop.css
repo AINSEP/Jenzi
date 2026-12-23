@@ -123,13 +123,14 @@
   /* layout.navigation "pill": only the icon rail changes shape. Its items shrink with the window's height
      so the whole menu fits; a list too long even for that scrolls inside the pill. */
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail {
-    --pill-item: clamp(28px, 4vh, 40px);
+    --pill-item: clamp(26px, 3.8vh, 40px);
     align-self: center; width: calc(var(--pill-item) + 18px); max-height: 100%; padding: 8px;
     border-radius: 999px; scrollbar-width: none;
   }
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail::-webkit-scrollbar { display: none; }
-  /* The brand mark links to the same page as Dashboard, and the bar or the expanded sidebar names the app. */
-  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .sidebar-brand { display: none; }
+  /* The logo stays at the head of the pill, one item tall so the menu still fits under it. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .sidebar-brand { flex: none; min-height: 0; height: var(--pill-item); margin: 0; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .brand-mark { width: calc(var(--pill-item) - 8px); height: auto; }
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail :is(.jenzi-app-nav, .jenzi-app-nav-panel) { flex: none; }
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item {
     flex: none; width: var(--pill-item); height: var(--pill-item); padding: 0; border-radius: 50%;
@@ -161,17 +162,15 @@
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
 }
 /* Bars that stay put while content scrolls under them. */
-[data-backdrop] :is(.new-app-actions, .file-tree h2, .code-viewer .gutter, .jini-code-viewer__line-number,
-  .jenzi-app-nav-panel > .cms-foot) {
+[data-backdrop] :is(.new-app-actions, .file-tree h2, .code-viewer .gutter, .jini-code-viewer__line-number) {
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
 }
-/* These two only had a fill to hide what scrolls under them; the blur does that now. Known gap: inside
-   an already frosted sheet the blur repeats that sheet's tint, so the sidebar foot still shows as a
-   faint box, most clearly in light mode. */
-[data-backdrop] :is(.file-tree h2, .jenzi-app-nav-panel > .cms-foot) { background: none; }
+/* The tree heading only had a fill to hide what scrolls under it; the blur does that now. The sidebar foot
+   keeps its own solid fill: a blur inside an already frosted sheet does not hide the rows behind it. */
+[data-backdrop] .file-tree h2 { background: none; }
 /* In the pill the foot scrolls with the icons, so it needs no fill of its own. */
 [data-backdrop][data-nav="pill"] .cms-nav.is-rail .jenzi-app-nav-panel > .cms-foot {
-  position: static; -webkit-backdrop-filter: none; backdrop-filter: none;
+  position: static; background: none;
 }
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */

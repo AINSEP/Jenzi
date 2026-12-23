@@ -1,6 +1,13 @@
 /* Appearance page. Every value is a theme token, so the page previews the look it sets. */
 .appearance-page, .appearance-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
 .appearance-page .jini-ui-tab-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-1); border-bottom: 1px solid var(--border); }
+/* The tabs stay put while their panel scrolls. The offset is the content area's top padding, and the
+   solid fill keeps the rows underneath from showing through a see-through theme. */
+.appearance-page .jini-ui-tab-bar {
+  position: sticky; inset-block-start: calc(-1 * var(--space-5)); z-index: 2;
+  margin-block-start: calc(-1 * var(--space-2)); padding-block-start: var(--space-2);
+  background: var(--shell-tint, var(--bg));
+}
 .appearance-page .jini-ui-tab-bar-item {
   display: flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 10px var(--space-2); border: 0;
   border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); cursor: pointer;

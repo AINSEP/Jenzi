@@ -41,7 +41,10 @@ test('Secrets offers the GitHub and Expo tokens with how-to-get-it help, saved o
     assert.match(await card.innerText(), /Not saved yet/);
   }
   const value = 'github_pat_fixture_value_5c2e';
+  const save = tab.getByRole('button', { name: 'Save token', exact: true }).first();
+  assert.match(await save.getAttribute('class'), /jini-btn-secondary/, 'no primary action before a value is typed');
   await tab.getByLabel('GitHub token', { exact: true }).fill(value);
+  assert.match(await save.getAttribute('class'), /jini-btn-primary/);
   await tab.getByRole('button', { name: 'Save token', exact: true }).first().click();
   await tab.getByRole('button', { name: 'Replace token', exact: true }).waitFor();
   assert.ok(!(await tab.content()).includes(value), 'The saved token must never be shown again');

@@ -188,7 +188,7 @@
 :is(.jenzi-trash, .jenzi-secrets) .jini-toolbar {
   display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
 }
-.jenzi-trash .jini-visually-hidden {
+:is(.jenzi-trash, .jenzi-secrets) .jini-visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
@@ -355,3 +355,11 @@
 }
 .jini-confirm-dialog .jini-confirm-dialog-actions .jini-btn-danger:hover:not(:disabled) { background: var(--danger-bg); opacity: 1; }
 .jini-confirm-dialog .jini-confirm-dialog-actions button:disabled { opacity: 0.5; cursor: default; }
+
+/* Expo tools: links read as links, and the file picker looks like the other buttons. */
+.expo-section a { color: var(--selected-text); text-decoration: underline; text-underline-offset: 2px; }
+.expo-profile input[type="file"] { color: var(--muted); font: var(--text-sm)/1.4 var(--font-ui); }
+.expo-profile input[type="file"]::file-selector-button {
+  margin-inline-end: var(--space-2); padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--fg); font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui); cursor: pointer;
+}
