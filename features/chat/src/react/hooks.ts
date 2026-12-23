@@ -224,6 +224,7 @@ function clearLegacyMultiAgentPreference() {
 
 function useMultiAgentPreference(invoke: ChatInvoke) {
   const [value, setValue] = useState(DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents);
+  const [draft, setDraft] = useState<boolean>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const write = useRef<Promise<void> | null>(null);
@@ -259,6 +260,7 @@ function useMultiAgentPreference(invoke: ChatInvoke) {
   function update(next: boolean) {
     // Serialize user edits and invalidate any read that started before the edit.
     revision.current += 1;
+    setDraft(next);
     const pending = (write.current ?? Promise.resolve()).then(async () => {
       try {
         const result = await invoke('chat.multi_agent_preference', { value: next });
@@ -267,14 +269,23 @@ function useMultiAgentPreference(invoke: ChatInvoke) {
         setLoadFailed(false);
         setSaveFailed(false);
         publishSettingsRefresh([CHAT_DISPLAY_NAMESPACE]);
-      } catch { setSaveFailed(true); }
+      } catch {
+        if (write.current !== pending) return;
+        setSaveFailed(true);
+        setDraft(undefined);
+        // A different window may have saved since our last read.
+        const committed = await invoke('chat.multi_agent_preference', {}).catch(() => undefined);
+        if (committed) setValue(committed.value);
+      }
     }).finally(() => {
-      if (write.current === pending) write.current = null;
+      if (write.current !== pending) return;
+      write.current = null;
+      setDraft(undefined);
     });
     write.current = pending;
   }
 
-  return { value, saveFailed: loadFailed || saveFailed, update };
+  return { value: draft ?? value, saveFailed: loadFailed || saveFailed, update };
 }
 
 export function useDockPreferences(invoke: ChatInvoke) {
