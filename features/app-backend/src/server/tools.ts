@@ -63,7 +63,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
         const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];
         if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
-        if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson).slice(0, 500) });
+        if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson) });
         options?.onApprovalStateChange?.({ pending: true });
         let confirmed = false;
         try {

@@ -1,4 +1,4 @@
-import type { WindowEvent } from '../contract.ts';
+import { replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
@@ -150,6 +150,12 @@ function SwitchedOnNotices({ message }: { message: ChatMessage }) {
     <SwitchedOnNotice key={`${plugin.family}:${plugin.id}`} plugin={plugin} />)}</>;
 }
 
+/** Read from the saved reply events, so it is still there after a reload. */
+function ReplyCutNotice({ message }: { message: ChatMessage }) {
+  const cut = message.events?.find(event => event.kind === 'status' && event.code === replyCutCode);
+  return cut?.kind === 'status' ? <div className="jenzi-chat-retry"><span role="status">{cut.label}</span></div> : null;
+}
+
 function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -199,7 +205,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
-    <SwitchedOnNotices message={message} />
+    <SwitchedOnNotices message={message} /><ReplyCutNotice message={message} />
   </>, [props.renderMessageActions]);
   const { guides } = progress;
   const header = <>{props.header}
