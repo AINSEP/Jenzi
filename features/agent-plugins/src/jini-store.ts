@@ -68,6 +68,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const agentPluginLayout = { ...layout, workspacesDir: dirname(workspaceRoot) };
   const effects = createNodeAgentPluginEffects({ withFileLock, writeJsonFileAtomicAsync, readBootIdentity });
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
+    includeLoginProxyServers: true,
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
     ...pluginArchiveNetwork(trackClient),
