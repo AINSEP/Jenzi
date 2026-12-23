@@ -67,6 +67,8 @@ test('a preview request that never answers leaves a way to retry', { timeout: 60
   assert.equal(ready, true, 'Try again must be offered with Run build and Refresh preview enabled');
 
   hang = false;
-  await retry.click();
+  // A late change event can start a new request before the click and take the button away. That request
+  // is no longer held, so the preview then loads by itself.
+  await retry.click({ timeout: 5_000 }).catch(() => {});
   await page.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Ready at last' }).waitFor({ timeout: 12_000 });
 });
