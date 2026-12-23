@@ -1,4 +1,4 @@
-import { maxChatMessageChars, type ChatBehavior, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
+import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -6,16 +6,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
-import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
-import { useSettingsSlice } from '@jini-ai/ui/panel-kit';
 import { isSelectionNormalizationEcho } from '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo';
 import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
-import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, pickNewestIdleConversation, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
+import { newestIdleChat } from './thread-picker';
 import { displayCitations } from '../workspace-citations.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
@@ -238,45 +237,6 @@ export function useDockPreferences() {
   };
 }
 
-export function useChatBehavior(invoke: ChatInvoke) {
-  const settings = useSettingsSlice<ChatBehavior | null>({
-    defaultValue: null,
-    load: () => invoke('chat.behavior.get', {}),
-    async save({ next, previous }) {
-      if (!next) return [];
-      const keys = (Object.keys(next) as (keyof ChatBehavior)[]).filter(key => next[key] !== previous?.[key]);
-      for (const key of keys) await invoke('chat.behavior.set', { key, value: next[key] });
-      return keys;
-    },
-    namespaces: ['core.chat'],
-    refreshPort: {
-      publish: ({ namespaces }) => publishSettingsRefresh(namespaces),
-      subscribe: ({ listener }) => subscribeToSettingsRefresh(listener),
-    },
-  });
-  const port = (key: keyof ChatBehavior) => ({
-    on: settings.value?.[key] === true,
-    busy: settings.saveState.status === 'saving' || settings.value === null,
-    error: settings.saveState.status === 'error' ? settings.saveState.message : settings.loadError,
-    onChange({ on }: { on: boolean }) {
-      if (settings.value) settings.onChange({ ...settings.value, [key]: on });
-    },
-  });
-  return { alwaysOn: port('alwaysOn'), historyCompaction: port('historyCompaction'), stopOnExit: port('stopOnExit') };
-}
-
-export function useStopChatOnExit({ open, on, composerHandle }: {
-  open: boolean; on: boolean; composerHandle: { current: ({ stopRun?: () => void }) | null };
-}) {
-  const enabled = useRef(on);
-  enabled.current = on;
-  useLayoutEffect(() => {
-    if (!open) return;
-    // The layout cleanup runs before ChatPane clears its published handle.
-    return () => { if (enabled.current) composerHandle.current?.stopRun?.(); };
-  }, [open, composerHandle]);
-}
-
 /** Jini 0.7.5 couples the editor trigger's displayed text and native tooltip. */
 export function useFullDockTitleTooltip(fullTitle: string) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -426,14 +386,6 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
 type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
-
-/** A fresh tab stays blank if the newest chat is busy, leaving its run to the tab that owns it. */
-export async function newestIdleChat(port: Pick<ThreadPort, 'listConversations' | 'loadMessages'>) {
-  const id = pickNewestIdleConversation({ conversations: await port.listConversations() });
-  if (id === null) return null;
-  const messages = await port.loadMessages({ conversationId: id });
-  return messages.some(({ runStatus }) => runStatus === 'queued' || runStatus === 'running') ? null : id;
-}
 
 /** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
  * A closed dock waits: looking reads a transcript. Returns true while the lookup is still pending. */
