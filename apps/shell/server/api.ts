@@ -1,3 +1,5 @@
+import { finished } from 'node:stream/promises';
+import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { publishDoor } from '@jini-ai/sidecar';
@@ -251,6 +253,19 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
+  const previewReplies = new Set<ServerResponse>();
+
+  function trackPreviewReply(response: ServerResponse) {
+    previewReplies.add(response);
+    response.once('close', () => previewReplies.delete(response));
+  }
+
+  // jini-first: glue — Give pending screenshot replies time to flush before Vite destroys sockets.
+  async function drainPreviewReplies() {
+    const { signal, dispose } = createDeadlineSignal({ waitMs: 750 });
+    try { await Promise.allSettled([...previewReplies].map(response => finished(response, { cleanup: true, signal }))); }
+    finally { dispose(); }
+  }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
   if (warmCliInventory) void agents.inventory(false, shutdown.signal).catch(() => {});
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
@@ -1270,6 +1285,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         }
         const { tool, input: value } = body;
         failedTool = tool;
+        if (tool === 'design.preview.capture') trackPreviewReply(response);
         if (tool === 'chat.creation' && !browserAction) return json(response, 403, { error: 'Use the app chat.' });
         const input = object(value);
         if (tool === 'plugins.install' && Object.hasOwn(input, 'upload')) {
@@ -1613,7 +1629,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
+  return { handle, drainPreviewReplies, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
     projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();

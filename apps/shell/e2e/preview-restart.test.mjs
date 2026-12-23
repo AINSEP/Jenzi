@@ -11,6 +11,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
+import * as vite from 'vite';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { launchChromium } from './browser.mjs';
@@ -49,6 +50,12 @@ mock.module(embeddedVite, { namedExports: { async startEmbeddedVite(start) {
   const server = await realEmbeddedVite.startEmbeddedVite(start);
   failedBoot?.staticServers.push(server);
   return server;
+} } });
+
+let skipOptimization = false;
+mock.module('vite', { namedExports: { ...vite, createServer(options) {
+  // Keep the actual Vite HTTP close path with an idle optimizer.
+  return vite.createServer(skipOptimization ? { ...options, optimizeDeps: { noDiscovery: true, include: [] } } : options);
 } } });
 
 const { startShell } = await import('../server/start.mjs');
@@ -652,4 +659,23 @@ test('an in-flight preview screenshot ends on restart and a retry claims a fresh
   assert.equal((await retried).status, 200);
   assert.deepEqual((await f.call('design.board.open', { id, boardId })).assets.map(asset => asset.name), ['Fresh']);
   assert.equal(f.builds.length, initialBuilds, 'Retry uses the existing preview revision');
+});
+
+test('production shell shutdown sends the pending capture reply before Vite closes its sockets', { timeout: 45_000 }, async t => {
+  skipOptimization = true;
+  t.after(() => { skipOptimization = false; });
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const { id } = await f.call('apps.create', { name: 'Shutdown capture', platform: 'react' });
+  const { id: boardId } = await f.call('design.board.create', { id, title: 'Shutdown' });
+  const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
+  const pending = f.request('design.preview.capture', { id, boardId });
+  void pending.catch(() => {});
+  const deadline = AbortSignal.timeout(5000);
+  while (!await f.call('design.preview.poll', viewer)) await delay(25, undefined, { signal: deadline });
+  const closing = f.close();
+  void closing.catch(() => {});
+  const response = await pending;
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /restart.*try again/i);
+  await closing;
 });
