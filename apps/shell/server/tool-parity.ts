@@ -29,6 +29,8 @@ const transport = { exempt: 'transport', reason: 'Internal shell transport.' } a
 
 export const parity = {
   'apps.inspect': { tool: 'apps.inspect' },
+  'chat.behavior.get': { tool: 'settings_get_effective' },
+  'chat.behavior.set': { tool: 'settings_set_value' },
   'chat.run_history': { tool: 'chat.run_history' },
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
   'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'Jenzi Settings reads the owner’s cross-app chat permission.' },

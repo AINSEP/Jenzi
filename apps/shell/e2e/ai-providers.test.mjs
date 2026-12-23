@@ -669,3 +669,52 @@ test('An agent changes execution settings only after owner approval', { timeout:
   assert.equal((await read()).byok.apiKey, '');
   await tab.getByRole('tab', { name: 'AI agent', selected: true }).waitFor(visible);
 });
+
+test('assistant chat behavior writes need no card and use the same saved settings as the dock', { timeout: 120_000 }, async t => {
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
+  const namespace = 'core.chat';
+  const read = () => fixture.call('chat.behavior.get', {});
+  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false });
+  const tab = await fixture.page();
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click(visible);
+  await tab.getByRole('menuitem', { name: /More settings/ }).click(visible);
+  const dialog = tab.getByRole('dialog', { name: 'Chat settings' });
+  await dialog.getByRole('tab', { name: 'Agent behavior' }).click(visible);
+  assert.equal(await dialog.getByRole('switch', { name: 'Always on' }).isChecked(), true);
+  assert.equal(await dialog.getByRole('switch', { name: 'Compact chat history' }).isChecked(), true);
+  const stopOnExit = dialog.getByRole('switch', { name: 'Stop AI chat when you exit chat assistant' });
+  assert.equal(await stopOnExit.isChecked(), false);
+  const toolResponse = tool => tab.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.tool === tool, visible);
+  const saved = toolResponse('chat.behavior.set');
+  await stopOnExit.check(visible);
+  assert.equal((await saved).status(), 200);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click(visible);
+  await dock.locator('textarea.jini-composer-input').fill('Fixture watchdog idle');
+  const started = toolResponse('agent.reply.start');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  assert.equal((await started).status(), 202);
+  await dock.getByRole('button', { name: 'Stop run', exact: true }).waitFor(visible);
+  const stopping = toolResponse('agent.reply.stop');
+  await dock.getByRole('button', { name: 'Close assistant', exact: true }).click(visible);
+  const stopped = await stopping;
+  assert.equal(stopped.status(), 200);
+  assert.equal((await stopped.json()).status, 'canceled');
+  await tab.close();
+  const expected = { alwaysOn: false, historyCompaction: false, stopOnExit: true };
+  const steps = Object.entries(expected).map(([key, value]) => ({
+    toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value },
+  }));
+  steps.push({ toolId: 'settings_get_effective', input: { namespace } });
+  const { results, approvals } = await fixture.turn(steps, undefined, {
+    message: 'Change my chat behavior and read it back.',
+    onApproval: () => assert.fail('Chat behavior must not request approval'),
+  });
+  assert.equal(approvals, 0);
+  const output = toolOutput(results.at(-1), 'settings_get_effective');
+  assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), expected);
+  assert.deepEqual(await read(), expected);
+  await fixture.restartShell();
+  assert.deepEqual(await read(), expected);
+});

@@ -245,7 +245,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { designId } = projects.design;
   const { agents, history, attachments } = await bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills: withOffPluginsNote(installedSkills, plugins.service, agentPlugins.service),
-    engineCredentials, toolCallJsonMaxBytes });
+    engineCredentials, toolCallJsonMaxBytes, chatBehavior: execution.chatBehavior });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });

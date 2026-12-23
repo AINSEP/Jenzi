@@ -24,6 +24,13 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
   .map(tool => tool.name === 'settings_set_value' ? { ...tool,
     inputExample: { namespace: EXECUTION_NAMESPACE, key: 'mode', scope: 'workspace', value: 'local-cli' },
   } : tool);
+const chatBehaviorNamespace = 'core.chat';
+const chatBehaviorDefaults = { alwaysOn: true, historyCompaction: true, stopOnExit: false };
+type ChatBehaviorKey = keyof typeof chatBehaviorDefaults;
+const chatBehaviorKeys = Object.keys(chatBehaviorDefaults) as ChatBehaviorKey[];
+const chatBehaviorDefinitions = chatBehaviorKeys.map((key): SettingDefinitionSpec => ({
+  key, schema: { type: 'boolean' }, defaultValue: chatBehaviorDefaults[key], scopes: SCOPE_BIT.user,
+}));
 const agentEditableKeys = new Set(['mode', 'localCli.model', 'byok.model']);
 type ConfirmExecutionSetting = NonNullable<SettingsToolDeps['confirmWrite']>;
 
@@ -123,6 +130,23 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
       namespace: EXECUTION_NAMESPACE, definitions, systemPrincipalId: operator.id,
     });
     await expandProviderChoices(deps, operator.id);
+    await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
+      namespace: chatBehaviorNamespace, definitions: chatBehaviorDefinitions, systemPrincipalId: operator.id,
+    });
+    const chatBehavior = {
+      async get() {
+        const values = await Promise.all(chatBehaviorKeys.map(async key => {
+          const row = await getEffective({ deps, namespace: chatBehaviorNamespace, key, scopeContext: owner });
+          return [key, row?.value === true] as const;
+        }));
+        return Object.fromEntries(values) as typeof chatBehaviorDefaults;
+      },
+      async set(key: ChatBehaviorKey, value: boolean) {
+        await set({ deps, input: { namespace: chatBehaviorNamespace, key, scope: 'user',
+          value, ...owner, callerPrincipalId: operator.id } });
+        return chatBehavior.get();
+      },
+    };
     const ledger = createExecutionSettingsLedger({
       defaults: defaultExecution,
       isUnregisteredNamespace: () => false,
@@ -139,7 +163,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
       },
     });
     return {
-      credentials,
+      credentials, chatBehavior,
       load: () => ledger.loadExecutionConfig({}),
       toolRegistrations(confirmWrite: ConfirmExecutionSetting) {
         const ready = Promise.resolve();

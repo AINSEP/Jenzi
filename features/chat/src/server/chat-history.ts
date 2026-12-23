@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
+import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
@@ -367,5 +368,8 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
       default: throw invalidInput('Unknown chat action.');
     }
   }
-  return { dispatch, runs, close: () => connection.client.close() };
+  return { dispatch, runs,
+    compactHistory: () => createChatMaintenanceForKernel({ kernel: connection.kernel }).compactFinishedRuns?.({}),
+    close: () => connection.client.close(),
+  };
 }

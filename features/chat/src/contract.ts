@@ -32,7 +32,10 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
 export type CodeCitation = { path: string; start?: number; end?: number };
+export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean };
 export type ChatOperations = {
+  'chat.behavior.get': { input: Record<string, never>; output: ChatBehavior };
+  'chat.behavior.set': { input: { key: keyof ChatBehavior; value: boolean }; output: ChatBehavior };
   'plugins.disable': { input: { id: string }; output: object };
   'agent_plugins.disable': { input: { id: string }; output: object };
   // Read through isStillOn. `unknown` leaves the app's fuller row types intact where the contracts are combined.
