@@ -1,12 +1,12 @@
 import { chromium } from 'playwright';
-import { bindShellSession } from './browser-session.mjs';
+import { bindShellSession, shellWindow } from './browser-session.mjs';
 import { startShell } from './start.mjs';
 
 const shell = await startShell();
 try {
   const browser = await chromium.launch({ headless: false, executablePath: process.env.JENZI_E2E_CHROMIUM });
   try {
-    const context = await browser.newContext();
+    const context = await browser.newContext(shellWindow);
     await bindShellSession(context, shell);
     const page = await context.newPage();
     await page.goto(shell.url);
