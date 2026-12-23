@@ -26,6 +26,7 @@ function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedE
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
   return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
+// jini-first: glue — names the starter files a saved app keeps fixed and copies the starter's own lockfile for npm; it never checks or edits one.
 const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|css|json|svg)$`;
 export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;

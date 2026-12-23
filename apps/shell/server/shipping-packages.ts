@@ -1,6 +1,6 @@
 // jini-first: glue — which shared Expo SDK packages a saved Jenzi phone app uses but its package.json files leave out
-import { linkedLayout } from '@jenzi/preview/server';
 import { build } from 'esbuild';
+import { linkedLayout } from './composition/linked-layout.ts';
 import { packageNameForImport } from './dependencies.ts';
 
 type Files = Readonly<Record<string, string>>;
