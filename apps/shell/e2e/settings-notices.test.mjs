@@ -168,7 +168,7 @@ for (const feature of ['apps', 'pages']) {
       const failure = () => feature === 'apps' ? window.probe.state.loadError : window.probe.state.error;
       await until(failure);
       const shown = !!failure();
-      await act(() => window.probe.state.retry());
+      await act(() => window.probe.state[feature === 'apps' ? 'refresh' : 'retry']());
       await until(() => reads === 2 && !failure());
       return { shown, reads, cleared: !failure() };
     }, feature);

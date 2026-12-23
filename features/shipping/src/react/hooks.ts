@@ -88,14 +88,16 @@ export function useCloudflarePages(port: CloudflarePort, describeFailure: Descri
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal).then(value => {
-      if (!controller.signal.aborted) setMetadata(value);
+      if (controller.signal.aborted) return;
+      setMetadata(value);
+      setError(undefined);
     }, cause => {
       if (!controller.signal.aborted) setError(describeFailure(cause,
         'Cloudflare Pages settings could not be loaded.', 'CLOUDFLARE_CONNECTION_READ_FAILED'));
     });
     return () => controller.abort();
   }, [load, describeFailure, attempt]);
-  const retry = () => { setError(undefined); setAttempt(count => count + 1); };
+  const retry = () => setAttempt(count => count + 1);
   async function save(form: HTMLFormElement) {
     if (busy || !metadata) return;
     setBusy(true);

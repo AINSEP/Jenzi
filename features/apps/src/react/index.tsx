@@ -2,10 +2,12 @@ import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, ConfirmDialog, IconButton, TextField } from '@jini-ai/ui-kit/react';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform, type AppSummary } from '../contract';
 import { appLook } from '../look';
 import { useAppsPageControls, type useApps } from './hooks';
 import './look.css';
+import '@jini-ai/ui/load-failure.css';
 
 export { useApps, type AppsPort } from './hooks';
 const platformOptions = [
@@ -97,10 +99,8 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         </footer>
       </form>}
       {model.error && !model.showForm && <p role="alert" className="page-error">{model.error}</p>}
-      {model.loadError && <div role="alert" className="page-error">
-        <p>{model.loadError}</p>
-        <Button variant="secondary" onPress={model.retry}>Try again</Button>
-      </div>}
+      {model.loadError && <LoadFailureNotice message="Could not load your apps." detail={model.loadError}
+        onRetry={model.refresh} retryLabel="Try again" retryingLabel="Trying again…" />}
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => model.renaming?.id === app.id ? <li key={app.id}>

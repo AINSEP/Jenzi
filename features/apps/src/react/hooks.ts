@@ -52,8 +52,6 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (ap
     return () => controller.abort();
   }, [port, route, refreshCount]);
 
-  const retry = () => { setLoadError(''); setLoading(true); refresh(); };
-
   async function create() {
     if (!name.trim() || creating) return;
     setCreating(true);
@@ -108,7 +106,7 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (ap
     finally { setDeleting(undefined); }
   }
 
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, loadError, retry, create, rename, deleting, moveToTrash, refresh,
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, loadError, create, rename, deleting, moveToTrash, refresh,
     renaming, savingName, saveName, editName, changeName: (value: string) => {
       if (renaming) setRenaming({ id: renaming.id, name: value.slice(0, 80) });
     },
