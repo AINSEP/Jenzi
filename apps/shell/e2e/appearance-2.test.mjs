@@ -712,3 +712,30 @@ test('a theme folder reports a missing font without substituting a file from ano
   assert.deepEqual((await call('appearance.get', {})).imported.find(theme => theme.name === 'Paper').fonts ?? [], []);
   await tab.getByText(/Not used:.*fonts\/package-serif\.woff2/).waitFor();
 });
+
+fixTest('Glass export keeps active navigation ink readable with a white accent', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const { effectiveTokens } = await import('@jenzi/appearance/contract');
+  const { resolveToken } = await import('@jini-ai/theming');
+  const colors = (css, scheme) => {
+    const tokens = effectiveTokens([css], scheme);
+    return { accent: resolveToken(tokens, '--highlight'),
+      ink: resolveToken(tokens, '--nav-pill-ink') || resolveToken(tokens, '--highlight-ink'),
+      highlightInk: resolveToken(tokens, '--highlight-ink') };
+  };
+  await call('appearance.set', { theme: 'glass', accent: null });
+  const shipped = await call('appearance.export', {});
+  for (const scheme of ['light', 'dark']) {
+    assert.deepEqual(colors(shipped.css, scheme), { accent: '#e8741a', ink: '#ffffff', highlightInk: '#ffffff' });
+  }
+  await call('appearance.set', { theme: 'glass', accent: '#ffffff' });
+  const exported = await call('appearance.export', {});
+  const imported = await call('appearance.import', { package: { ...exported, manifest: { ...exported.manifest, name: 'White accent' } } });
+  const css = imported.imported.find(theme => theme.id === imported.theme).css;
+  for (const scheme of ['light', 'dark']) {
+    const { accent, ink, highlightInk } = colors(css, scheme);
+    assert.equal(accent, '#ffffff');
+    assert.notEqual(highlightInk, accent);
+    assert.equal(ink, highlightInk);
+  }
+});
