@@ -674,15 +674,17 @@ test('the multi-agent preference persists without granting native tools or subpr
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await settings.click();
   await checked(false);
-  await toggle.click();
-  await checked(true);
   const other = await workspace(t, { setupPage: page => page.addInitScript(() => {
-    localStorage.setItem('jenzi:preferSubagents', 'false');
+    localStorage.setItem('jenzi:preferSubagents', 'true');
   }) });
   await dock(other.page).getByRole('button', { name: 'Settings', exact: true }).click();
   const otherToggle = other.page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'true',
+  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'false',
     'The second browser did not use the server preference');
+  await toggle.click();
+  await checked(true);
+  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'true',
+    'The open window did not refresh after the server preference changed');
   assert.equal(await readPreference(), true);
   await settings.click();
   const third = await send(page, 'Fixture multiagent restored');

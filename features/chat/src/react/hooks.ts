@@ -294,12 +294,8 @@ export function useDockPreferences(invoke: ChatInvoke) {
       saveFailed: saveFailed || multiAgent.saveFailed,
       update({ preferSubagents, ...patch }: Partial<typeof runtime>) {
         if (preferSubagents !== undefined) multiAgent.update(preferSubagents);
-        if (patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength })) {
-          setSaveFailed(true);
-          return;
-        }
         setRuntime(previous => ({ ...previous, ...patch }));
-        setSaveFailed(false);
+        setSaveFailed(!!patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
       },
     },
     plugins: { mode: plugins, saveFailed, update(mode: typeof plugins) {
