@@ -503,8 +503,8 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
       tools('secrets.list', {}, true), tools('secrets.delete', { id: '$step1.0.id' }),
     ], undefined, { button, async check(card, srcdoc) {
       const text = await card.innerText();
-      assert.ok(text.includes(id) && text.includes(target.name), 'The card identifies the selected credential scope');
-      assert.ok(!text.includes(sibling.id));
+      assert.ok(text.includes(`Delete ${target.name} from ${app.name} · ${id.slice(0, 8)}?`), 'The card identifies the selected credential scope');
+      assert.ok(!text.includes(sibling.name) && !text.includes(sibling.id.slice(0, 8)));
       noRaw(srcdoc);
       assert.deepEqual(await ownerRows(), savedRows, 'All rows survive while the card is awaiting a decision');
     } });
