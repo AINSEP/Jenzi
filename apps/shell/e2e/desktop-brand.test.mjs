@@ -96,3 +96,10 @@ test('Stopping the Jenzi desktop command stops its branded child', {
   for (let attempt = 0; stillRunning(brandedPid) && attempt < 40; attempt++) await sleep(250);
   assert.ok(!stillRunning(brandedPid), 'Stopping the original desktop command left the branded child running');
 });
+
+test('a taken port is explained in a window, not only in the console', async () => {
+  const { startFailureNotice } = await import(brandModule);
+  const taken = Object.assign(new Error('Jenzi shell port 5410 is in use.'), { code: 'JENZI_SHELL_PORT_IN_USE' });
+  assert.match(startFailureNotice(taken), /Quit it, then open Jenzi again\.[\s\S]*5410/);
+  assert.equal(startFailureNotice(new Error('Something else')), undefined);
+});

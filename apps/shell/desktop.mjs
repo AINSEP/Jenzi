@@ -19,7 +19,7 @@ import { createPortPlan } from './server/port-plan.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
 import { pagePaths } from './src/shared/shell-pages.ts';
-import { applyDesktopDockIcon, desktopIconPath, desktopName, prepareDesktopBundle } from './desktop-brand.mjs';
+import { applyDesktopDockIcon, desktopIconPath, desktopName, prepareDesktopBundle, startFailureNotice } from './desktop-brand.mjs';
 
 const preloadPath = fileURLToPath(new URL('./preview-preload.cjs', import.meta.url));
 const ownerPaths = Object.values(pagePaths);
@@ -323,5 +323,7 @@ async function launchDesktop() {
 
 if (!process.defaultApp || process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) void launchDesktop().catch((error) => {
   console.error(`Jenzi desktop failed to start: ${error instanceof Error ? error.message : error}`);
+  const notice = startFailureNotice(error);
+  if (notice) dialog.showErrorBox('Jenzi could not start', notice);
   app.exit(1);
 });
