@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 
@@ -54,15 +55,16 @@ test('a preview request that never answers leaves a way to retry', { timeout: 60
   assert.equal(await build.isDisabled(), true);
   assert.equal(await refresh.isDisabled(), true);
 
-  // A late first change event starts a new request, and with it a new 30 s wait. One jump can land before that.
+  // A late first change event starts a new request, and with it a new 30 s wait. It can land before a jump or
+  // just after the retry appears, so look for the retry and the enabled buttons together.
   const retry = page.getByRole('button', { name: 'Try again' });
-  for (let jump = 0; jump < 5 && !await retry.isVisible(); jump++) {
+  const offered = async () => await retry.isVisible() && await build.isEnabled() && await refresh.isEnabled();
+  let ready = await offered();
+  for (let jump = 0; jump < 5 && !ready; jump++) {
     await page.clock.fastForward(31_000);
-    await retry.waitFor({ timeout: 3_000 }).catch(() => {});
+    for (const until = Date.now() + 3_000; !(ready = await offered()) && Date.now() < until;) await delay(50);
   }
-  await retry.waitFor({ timeout: 3_000 });
-  assert.equal(await build.isDisabled(), false);
-  assert.equal(await refresh.isDisabled(), false);
+  assert.equal(ready, true, 'Try again must be offered with Run build and Refresh preview enabled');
 
   hang = false;
   await retry.click();
