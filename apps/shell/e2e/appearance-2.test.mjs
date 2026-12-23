@@ -660,3 +660,41 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
   await nav.getByRole('checkbox', { name: 'Trash', exact: true }).check();
   await nav.getByRole('link', { name: 'Trash', exact: true }).waitFor();
 });
+
+test('a pending theme file cannot overwrite a newer upload or pasted CSS', { timeout: 90_000 }, async t => {
+  const { tab } = await appearancePage(t);
+  await openTab(tab, 'Theme files');
+  await tab.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'slow.css') await new Promise(resolve => { window.releaseThemeFile = resolve; });
+      return read.call(this);
+    };
+  });
+  const upload = tab.getByLabel('Upload theme.css');
+  const editor = tab.getByLabel('Theme file contents');
+  const name = tab.getByLabel('Theme name');
+  const pick = (name, css) => upload.setInputFiles({ name, mimeType: 'text/css', buffer: Buffer.from(css) });
+  const slow = async () => {
+    await pick('slow.css', ':root { --surface: #aaaaaa; }');
+    await waitFor(tab, () => typeof window.releaseThemeFile === 'function');
+  };
+  const release = () => tab.evaluate(async () => {
+    window.releaseThemeFile();
+    delete window.releaseThemeFile;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const current = async () => [await editor.inputValue(), await name.inputValue()];
+  const uploadCss = ':root { --surface: #bbbbbb; }';
+  const pastedCss = ':root { --surface: #cccccc; }';
+  await slow();
+  await pick('latest.css', uploadCss);
+  await waitFor(tab, css => document.querySelector('.appearance-css').value === css, uploadCss);
+  await release();
+  const afterUpload = await current();
+
+  await slow();
+  await editor.fill(pastedCss);
+  await release();
+  assert.deepEqual([afterUpload, await current()], [[uploadCss, 'latest'], [pastedCss, afterUpload[1]]]);
+});

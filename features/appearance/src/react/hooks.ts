@@ -175,6 +175,9 @@ export function useAppearance(port: AppearancePort) {
   const setName = (value: string) => setThemeName({ value, typed: value.trim() !== '' });
   const fillName = (value: string) => setThemeName({ value, typed: false });
   const [css, setCss] = useState('');
+  // An upload can finish after another file selection or an edit has replaced it.
+  const cssChoice = useRef(0);
+  const editCss = (value: string) => { cssChoice.current++; setCss(value); };
   // `badFile` marks a refusal of the theme.css itself, as opposed to a name clash or a failed save.
   const [importError, setImportError] = useState({ detail: '', badFile: false });
   const refuseFile = (detail: string) => setImportError({ detail, badFile: true });
@@ -202,12 +205,13 @@ export function useAppearance(port: AppearancePort) {
       refuseFile(checked.error);
       return;
     }
-    void run(() => port.importTheme({ name: themeName.value.trim() || undefined, css }), () => { setCss(''); fillName(''); });
+    void run(() => port.importTheme({ name: themeName.value.trim() || undefined, css }), () => { editCss(''); fillName(''); });
   }
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
+    const choice = ++cssChoice.current;
     if (file.size > maxThemeCssBytes) {
       refuseFile('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
       return;
@@ -216,9 +220,10 @@ export function useAppearance(port: AppearancePort) {
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     } catch {
-      refuseFile('Theme CSS must be a valid UTF-8 file.');
+      if (choice === cssChoice.current) refuseFile('Theme CSS must be a valid UTF-8 file.');
       return;
     }
+    if (choice !== cssChoice.current) return;
     setCss(text);
     const fileName = file.name.replace(/\.css$/i, '').replace(/^theme$/i, '');
     setThemeName(current => current.typed ? current : { value: fileName, typed: false });
@@ -226,7 +231,7 @@ export function useAppearance(port: AppearancePort) {
   }
   function duplicate() {
     const active = look.themes.find(theme => theme.id === look.theme);
-    setCss(exportThemeCss(look));
+    editCss(exportThemeCss(look));
     fillName((active?.name ?? 'Theme') + ' copy');
     reportImport('');
   }
@@ -288,7 +293,7 @@ export function useAppearance(port: AppearancePort) {
 
   return {
     look, error, busy, change, changeAccent,
-    importer: { name: themeName.value, setName, css, setCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
+    importer: { name: themeName.value, setName, css, setCss: editCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
     packages: { error: packageError, note: packageNote, upload: uploadPackage, exportDesignSystem, downloadTemplate },
   };
 }
