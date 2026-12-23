@@ -24,7 +24,7 @@ export default function AudioScreen() {
       const file = new File(Paths.cache, 'probe-tone.wav');
       if (file.exists) file.delete();
       file.create();
-      file.write(tone());
+      await file.write(tone());
       player?.remove();
       player = createAudioPlayer({ uri: file.uri });
       player.play();
