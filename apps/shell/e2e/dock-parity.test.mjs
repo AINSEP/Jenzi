@@ -1090,7 +1090,7 @@ test('text typed while an app page is still finding its app stays in that app’
   await Promise.race([typed, visible(dock(page).getByRole('status').getByText('Restoring chat…', { exact: true }))]);
   await pending.release();
   await typed;
-  await visible(dock(page).getByText('What do you want to build?', { exact: true }));
+  await visible(dock(page).getByText('What should we change in Dock workspace?', { exact: true }));
   assert.equal(await composer.inputValue(), draft, 'Opening the app discarded the typed text');
   const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start');
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
