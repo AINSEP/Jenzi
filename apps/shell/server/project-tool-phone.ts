@@ -29,20 +29,46 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
     return scope.windowId;
   }
 
+  async function capturePhone(id: string, sessionId: string, target: unknown, signal: AbortSignal, currentWindow: () => boolean) {
+    const runtime = expo.phone.runtime(id, sessionId);
+    const devices = runtime?.snapshot().devices ?? phoneSnapshot(id)?.devices ?? [];
+    if (!devices.length) throw new BadRequest('No phone is connected. Open this app’s Preview in Expo Go and try again.');
+    if (!runtime) throw new BadRequest('The phone session changed. Read workspace.phone_logs again.');
+    const connected = () => runtime.snapshot().devices.some(device => device.id === target);
+    if (!connected()) throw new BadRequest('Select a connected phone from workspace.phone_logs and try again.');
+
+    const requireConnection = () => {
+      signal.throwIfAborted();
+      if (!currentWindow()) throw new BadRequest('Use the chat in this app’s Jenzi window to capture its phone preview.');
+      if (expo.phone.runtime(id, sessionId) !== runtime || !connected()) {
+        throw new BadRequest('The phone disconnected during capture. Reconnect in Expo Go and try again.');
+      }
+    };
+    const result = await runtime.control('capture', target, signal).catch(() => {
+      requireConnection();
+      throw new BadRequest('Could not capture the phone. Check the connection in Expo Go and try again.');
+    });
+    requireConnection();
+    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect in Expo Go or attach a screenshot manually.');
+    // Jini forwards typed MCP content to the model without turning the screenshot into chat text.
+    return { content: [{ type: 'image', mimeType: 'image/png', data: result.screenshot }] };
+  }
+
   async function controlPhone(scope: AgentToolScope, workspace: WorkspaceScope, args: Record<string, unknown>, signal: AbortSignal) {
     const { id } = workspace;
     if (!appFaces(workspace.snapshot.platform, workspace.snapshot.files).mobile) throw new BadRequest('This app does not use Expo.');
     const windowId = phoneWindow(scope, id);
     const { action, target } = args;
     const sessionId = string(args.sessionId, 36);
+    if (action === 'capture') return capturePhone(id, sessionId, target, signal, () => phoneWindow(scope, id) === windowId);
     const runtime = expo.phone.runtime(id, sessionId);
     if (!runtime) throw new BadRequest('The phone session changed. Read workspace.phone_logs again.');
-    const individual = action === 'capture' || action === 'openDebugger';
+    const individual = action === 'openDebugger';
     const connected = () => runtime.snapshot().devices.some(device => device.id === target);
     if (individual ? !connected() : target !== undefined) {
       throw new BadRequest('Select a connected device for capture or debugging. Omit target for Expo broadcasts.');
     }
-    const result = await runtime.control(action, target, signal).catch(() => {
+    await runtime.control(action, target, signal).catch(() => {
       signal.throwIfAborted();
       throw new BadRequest('Could not reach the phone. Check the connection in Expo Go.');
     });
@@ -50,10 +76,7 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
     if (phoneWindow(scope, id) !== windowId || expo.phone.runtime(id, sessionId) !== runtime || (individual && !connected())) {
       throw new BadRequest('The connected phone changed. Read workspace.phone_logs again.');
     }
-    if (action !== 'capture') return { sent: true, action };
-    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect in Expo Go or attach a screenshot manually.');
-    // Jini forwards typed MCP content to the model. Never serialize the screenshot as chat text.
-    return { content: [{ type: 'image', mimeType: 'image/png', data: result.screenshot }] };
+    return { sent: true, action };
   }
 
   async function phoneConflict(id: string) {

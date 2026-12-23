@@ -8,7 +8,7 @@ import { phonePng, phoneSource } from './phone-runtime.mjs';
 
 /** Run the actual dev producer and a known throwing fixture. No inspector, user
  * source or socket-supplied JS executes. The receiver records the wire receipt. */
-export async function connectBridge(t, { cwd, port, platform = 'ios', name = 'Birch' }) {
+export async function connectBridge(t, { cwd, port, platform = 'ios', name = 'Birch', disconnectOnCapture = false }) {
   const origin = 'ws://127.0.0.1:' + port;
   const commands = [], received = [];
   const messages = new WebSocket(origin + '/message?role=' + platform);
@@ -50,6 +50,7 @@ export async function connectBridge(t, { cwd, port, platform = 'ios', name = 'Bi
           captures++;
           assert.equal(options.result, 'base64');
           assert.equal(options.format, 'png');
+          if (disconnectOnCapture) close();
           await delay(100);
           return phonePng;
         },
