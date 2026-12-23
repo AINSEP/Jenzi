@@ -75,7 +75,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
   assert.match(await tab.locator('.jenzi-secrets .page-kicker').textContent(), label(first));
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
-  await tab.locator('[data-jini-part="security.header"] .jini-page-kicker').filter({ hasText: label(second) }).waitFor();
+  await tab.locator('.jenzi-secrets .page-kicker').filter({ hasText: label(second) }).waitFor();
 });
 
 test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {
