@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
-import { changePackages } from '../server/dependencies.ts';
+import { changePackages, linkedPackageEdits } from '../server/dependencies.ts';
 import { createProjects } from '../server/projects.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
@@ -328,7 +328,7 @@ function earlierPins(commit) {
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100', '2966482']) {
+  for (const commit of ['7fc3d8f', '2966482', '5db0922', 'f0b42d9']) {
     const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
@@ -564,4 +564,14 @@ test('more than 400 assets leave the 400-source-file allowance intact', async t 
   const source = await projects.readSource('fixture', signal);
   assert.equal(Object.keys(source.assets).length, 401);
   assert.equal(source.files['core/rules.ts'], 'export {};');
+});
+
+test('an approved package replaces an earlier starter’s version, not one the owner wrote', () => {
+  const files = version => ({
+    'package.json': JSON.stringify({ dependencies: { 'lucide-react': version } }),
+    'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { 'lucide-react': '0.450.0' } } } }),
+  });
+  const pins = { 'lucide-react': '0.500.0' };
+  assert.deepEqual(linkedPackageEdits(files('0.450.0'), pins), pins);
+  assert.deepEqual(linkedPackageEdits(files('0.499.0'), pins), {});
 });

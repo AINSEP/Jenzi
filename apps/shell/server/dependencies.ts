@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
@@ -233,22 +232,17 @@ export async function refreshPhoneOutputLock(directory: string, signal: AbortSig
   }
 }
 
-/** Apply app-approved pins over the linked starter, preserving owner-written values. */
+/**
+ * Apply app-approved pins over the starter's own versions, keeping versions the owner wrote.
+ * An app's lockfile records what its own starter asked for, so apps made with an earlier starter count too.
+ */
 export function linkedPackageEdits(files: Record<string, string>, pins: Record<string, string>) {
-  const manifest = files['package.json'] ?? '{}';
-  const { dependencies = {}, devDependencies = {} } = JSON.parse(manifest);
-  const { pinnedDigests, earlierDigests } = linkedLayout(files);
-  const olderStarter = (path: string, source: string) => {
-    const digest = createHash('sha256').update(source).digest('hex');
-    return digest === pinnedDigests?.[path] || earlierDigests?.[path]?.includes(digest);
-  };
-  const lock = files['package-lock.json'];
-  const baseline = lock && olderStarter('package-lock.json', lock)
-    ? JSON.parse(lock).packages?.['']?.dependencies ?? linkedStarter.dependencies : linkedStarter.dependencies;
-  const untouched = olderStarter('package.json', manifest);
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(files['package.json'] ?? '{}');
+  const locked = JSON.parse(files['package-lock.json'] ?? '{}').packages?.['']?.dependencies;
+  const starter = { ...linkedStarter.dependencies, ...locked };
   return Object.fromEntries(Object.entries(pins).filter(([name, version]) =>
     version !== dependencies[name] && !Object.hasOwn(devDependencies, name) &&
-    (!Object.hasOwn(dependencies, name) || untouched || dependencies[name] === baseline[name])));
+    (!Object.hasOwn(dependencies, name) || dependencies[name] === starter[name])));
 }
 
 function linkedOutputManifests(files: Record<string, string>, edits: Record<string, string>, shared: Record<string, string>) {
