@@ -23,9 +23,6 @@
  "features/ai-providers/src/credentials.ts": [
   "csv-xlsx"
  ],
- "features/chat/src/react/hooks.ts": [
-  "scheduler"
- ],
  "features/chat/src/react/index.tsx": [
   "scheduler"
  ],
@@ -37,8 +34,5 @@
  ],
  "features/preview/src/server/linked-web-build.mjs": [
   "csv-xlsx"
- ],
- "features/preview/src/server/linked.ts": [
-  "package-lock"
  ]
 }

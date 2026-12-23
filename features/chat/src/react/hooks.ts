@@ -576,8 +576,8 @@ function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
     let alive = true;
     const load = () => { invoke('chat.recent', { limit: Number.MAX_SAFE_INTEGER }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
     load();
-    const timer = setInterval(load, 8000);
-    return () => { alive = false; clearInterval(timer); };
+    const stop = startVisibleInterval({ tick: load, periodMs: 8_000 });
+    return () => { alive = false; stop(); };
   }, [enabled, invoke, tick]);
   const reload = useCallback(() => setTick(count => count + 1), []);
   return { recent, reload };

@@ -4,7 +4,7 @@ import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jin
 import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
-import { linkedLayout } from '@jenzi/preview/server';
+import { linkedLayout } from './composition/linked-layout.ts';
 import linkedStarter from '../../../examples/linked-task-list/package.json' with { type: 'json' };
 import { expoDependencies } from './starter.ts';
 import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
