@@ -223,6 +223,7 @@ test('the preview gets most of a 1280x800 window, and a lost-connection message 
   const banner = tab.locator('.workbench-error');
   await banner.waitFor(visible);
   offline = false;
-  await banner.getByRole('button', { name: 'Try again', exact: true }).click();
+  // A preview update can re-read the source first and clear the message before the press lands.
+  await banner.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2_500 }).catch(() => {});
   await banner.waitFor({ state: 'detached', timeout: 12_000 });
 });
