@@ -1,3 +1,9 @@
+// Playwright's default context pretends every page is 1280x720 on a non-Retina screen.
+// In a real window on a Retina screen that draws framed previews at twice their width,
+// and the page never follows the window's size. Use the window as it really is.
+/** @type {import('playwright').BrowserContextOptions} */
+export const shellWindow = { viewport: null };
+
 /** @param {string} path */
 export function isSessionPath(path) {
   return path.startsWith('/api/');
