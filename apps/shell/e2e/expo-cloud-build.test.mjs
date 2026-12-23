@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -8,7 +9,8 @@ import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import expoCatalog from '@jenzi/preview/expo-catalog' with { type: 'json' };
 import { withCodeChecks } from '../server/app-code-checks.ts';
 import { expoFacesFiles } from '../server/starter.ts';
-import { registryFixture } from './package-registry-fixture.mjs';
+import { registryFixture, name as cleanPackage, version as cleanVersion, withForeignDependency } from './package-registry-fixture.mjs';
+import { bindExpoBuild } from '../server/composition/slices/expo-build.ts';
 import { createFakeEas, prepareFakeEasApp } from './fixtures/fake-eas.mjs';
 
 // The production staging path runs npm, so serve the starter's SDK packages and the
@@ -241,4 +243,25 @@ test('a cloud build declares the shared phone packages the app imports', { timeo
   assert.equal(staged.length, 1);
   assert.equal(staged[0].root['expo-camera'], expoCatalog['expo-camera']);
   assert.equal(staged[0].packages['node_modules/expo-camera'].version, expoCatalog['expo-camera'].replace(/^~/, ''));
+});
+
+test('checks only the cloud dependencies added by Jenzi before running EAS', async t => {
+  await registryFixture(t, { foreign: true, packages: [{ name: 'expo-dev-client', version: '1.0.0' }] });
+  const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-cloud-lock-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const fake = createFakeEas();
+  const service = bindExpoBuild({ dataDir, secrets: { openWellKnown: async () => 'fixture-token' }, run: fake.run });
+  const files = {
+    'package.json': '{"name":"cloud-lock-fixture","private":true}',
+    'mobile/package.json': '{"name":"phone-fixture","dependencies":{"expo-dev-client":"1.0.0"}}',
+    'mobile/app.json': '{"expo":{"android":{"package":"com.example.lock"}}}',
+    'core/model.ts': 'export const model = 1;',
+  };
+  const start = { id: 'fixture', files, signal: new AbortController().signal };
+  await assert.rejects(service.start({ ...start, packages: { [withForeignDependency]: cleanVersion } }), /approved registry/);
+  assert.deepEqual(fake.calls, []);
+  const owner = { ...files, 'package.json': JSON.stringify({ name: 'cloud-lock-fixture', private: true,
+    dependencies: { [withForeignDependency]: cleanVersion } }) };
+  const receipt = await service.start({ ...start, files: owner, packages: { [cleanPackage]: cleanVersion } });
+  assert.equal(receipt.buildId, 'fixture-build-1');
 });

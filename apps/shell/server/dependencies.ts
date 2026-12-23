@@ -168,21 +168,57 @@ function verifyRegistryLock(lockfileText: string, registry: string, requests: re
   throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
 }
 
+type OutputAdditions = Readonly<Record<string, readonly string[]>>;
+type NpmQueryNode = { name: string; location: string; from: string[]; to: string[] };
+
+function addedLocations(nodes: NpmQueryNode[], additions: OutputAdditions) {
+  const found = new Set<string>();
+  for (const [scope, names] of Object.entries(additions)) {
+    for (const name of names) {
+      const node = nodes.find(item => item.name === name && item.from.includes(scope));
+      if (!node) throw new ToolInputError({ message: 'The phone lockfile is missing the added package ' + name + '.' });
+      found.add(node.location);
+    }
+  }
+  return found;
+}
+
+/** npm supplies the actual edges, including hoisted dependencies and peers. Only check
+ * packages reachable from the dependencies Jenzi put into the staged manifests. */
+async function verifyPhoneAdditions(directory: string, lock: string, additions: OutputAdditions, registry: string, signal: AbortSignal) {
+  if (!Object.values(additions).some(names => names.length)) return;
+  const result = await execFileBuffered('npm', ['query', '--package-lock-only', '--cache', join(directory, '.npm-cache'), '*'],
+    { cwd: directory, env: appNpmEnv(directory), signal, timeout: 20_000, maxBuffer: 24 * 1024 * 1024 });
+  signal.throwIfAborted();
+  if (!result.ok) throw new ToolInputError({ message: 'Could not inspect the staged phone dependencies.' });
+  const nodes: NpmQueryNode[] = JSON.parse(result.stdout);
+  const edges = new Map(nodes.map(node => [node.location, node.to]));
+  const included = addedLocations(nodes, additions);
+  for (const location of included) for (const next of edges.get(location) ?? []) included.add(next);
+  const { packages } = JSON.parse(lock);
+  const selected = Object.fromEntries([...included].map(location => [location, packages[location] ?? null]));
+  verifyRegistryLock(JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...selected } }), registry, [], true);
+}
+
 /** Update a shipping copy using npm's own resolver and the reviewed lock as its starting point. */
-export async function refreshPhoneOutputLock(directory: string, signal: AbortSignal) {
+export async function refreshPhoneOutputLock(directory: string, signal: AbortSignal, additions: OutputAdditions = {}) {
   const path = join(directory, 'package-lock.json');
   const registry = packageRegistry(process.env.JENZI_NPM_REGISTRY);
-  const previous = await readIfPresent(path);
-  if (previous !== undefined) verifyRegistryLock(previous, registry, [], true);
   const cache = join(directory, '.npm-cache');
-  const result = await execFileBuffered('npm', [
-    'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
-    '--registry', registry, '--cache', cache,
-    '--userconfig', join(directory, '.npmrc-user'), '--globalconfig', join(directory, '.npmrc-global'),
-  ], { cwd: directory, env: appNpmEnv(directory), signal, timeout: 90_000 }).finally(() => rm(cache, { recursive: true, force: true }));
-  signal.throwIfAborted();
-  if (!result.ok) throw new ToolInputError({ message: 'Could not update the phone output lockfile. ' + redactSecrets({ input: result.stderr }).slice(-700) });
-  return readFile(path, 'utf8');
+  try {
+    const result = await execFileBuffered('npm', [
+      'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
+      '--registry', registry, '--cache', cache,
+      '--userconfig', join(directory, '.npmrc-user'), '--globalconfig', join(directory, '.npmrc-global'),
+    ], { cwd: directory, env: appNpmEnv(directory), signal, timeout: 90_000 });
+    signal.throwIfAborted();
+    if (!result.ok) throw new ToolInputError({ message: 'Could not update the phone output lockfile. ' + redactSecrets({ input: result.stderr }).slice(-700) });
+    const lock = await readFile(path, 'utf8');
+    await verifyPhoneAdditions(directory, lock, additions, registry, signal);
+    return lock;
+  } finally {
+    await rm(cache, { recursive: true, force: true });
+  }
 }
 
 /** Apply app-approved pins over the linked starter, preserving owner-written values. */

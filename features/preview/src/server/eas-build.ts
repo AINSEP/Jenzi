@@ -60,10 +60,12 @@ function json(raw: string): unknown {
   }
 }
 
+type RefreshLock = (directory: string, signal: AbortSignal, additions: Readonly<Record<string, readonly string[]>>) => Promise<unknown>;
+
 /** EAS installs from the shared root when the phone face is an npm workspace. */
 async function stagePackages({ files, stage, prefix, packages, phonePackages, replacePackages, signal, refreshLock }: {
   files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Readonly<Record<string, string>>;
-  phonePackages: Readonly<Record<string, string>>; replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
+  phonePackages: Readonly<Record<string, string>>; replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: RefreshLock;
 }) {
   if (!Object.keys(packages).length && !Object.keys(phonePackages).length) return;
   const sharedRoot = Boolean(prefix && files['package.json']);
@@ -75,12 +77,16 @@ async function stagePackages({ files, stage, prefix, packages, phonePackages, re
     (replacePackages.includes(name) || !Object.hasOwn(manifest.dependencies ?? {}, name)));
   manifest.dependencies = { ...manifest.dependencies, ...Object.fromEntries(additions) };
   if (sharedRoot && refreshLock) manifest.workspaces ??= [prefix.slice(0, -1)];
-  if (Object.keys(phonePackages).length) {
+  const mobileAdditions = Object.keys(phonePackages).filter(name => !Object.hasOwn(phone.dependencies ?? {}, name));
+  if (mobileAdditions.length) {
     phone.dependencies = { ...phonePackages, ...phone.dependencies };
     await writeFile(join(stage, prefix, 'package.json'), JSON.stringify(phone, null, 2) + '\n');
   }
   await writeFile(join(stage, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
-  await refreshLock?.(sharedRoot ? stage : join(stage, prefix), signal);
+  await refreshLock?.(sharedRoot ? stage : join(stage, prefix), signal, {
+    '': additions.map(([name]) => name),
+    ...(sharedRoot && { [prefix.slice(0, -1)]: mobileAdditions }),
+  });
 }
 
 /**
@@ -89,7 +95,7 @@ async function stagePackages({ files, stage, prefix, packages, phonePackages, re
  */
 export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock }: {
   dataDir: string; openToken: (appId: string) => Promise<string | undefined>; run?: EasRunner;
-  refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
+  refreshLock?: RefreshLock;
 }) {
   const { read, save, exclusive, usage, review } = easHistory(dataDir);
   const environment = (token: string) => ({
