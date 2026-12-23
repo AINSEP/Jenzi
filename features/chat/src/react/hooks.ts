@@ -197,7 +197,9 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     try { await pane.sendPrompt(text); }
     finally { retry.current = undefined; }
   }
-  return { ...pane, conversation: { ...pane.conversation, messages, cancel }, retryPrompt };
+  // Jenzi offers its own guarded Retry (retry-turn.ts), so Jini's second "Retry turn" button is left off.
+  const { retryTurn: _unguardedRetry, ...kept } = pane;
+  return { ...kept, conversation: { ...pane.conversation, messages, cancel }, retryPrompt };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {

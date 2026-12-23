@@ -440,6 +440,7 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   await visible(dock(page).getByText('Migrated answer'));
   assert.equal(await active(page), legacyId);
   await openChats(page);
+  await page.getByTestId('conversation-actions-' + freshId).click();
   await page.getByTestId('conversation-delete-' + freshId).click();
   const dialog = page.getByRole('dialog');
   await visible(dialog);
