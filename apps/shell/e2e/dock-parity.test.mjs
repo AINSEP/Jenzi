@@ -1078,6 +1078,25 @@ test('the dock cannot lose a draft to New chat after reloading a workspace', { t
   assert.notEqual(fresh.threadId, first.threadId);
 });
 
+test('text typed while an app page is still finding its app stays in that app’s chat', { timeout: 30_000 }, async t => {
+  const { page, id } = await workspace(t, { setupPage: stubInventory });
+  const pending = await holdChatResponse(t, page, 'apps.list');
+  await page.reload();
+  await pending.arrived;
+  const composer = dock(page).locator('textarea.jini-composer-input');
+  const draft = 'Fixture typed as the app opens';
+  // Playwright types as soon as the message box accepts text, as a quick owner would.
+  const typed = composer.fill(draft);
+  await Promise.race([typed, visible(dock(page).getByRole('status').getByText('Restoring chat…', { exact: true }))]);
+  await pending.release();
+  await typed;
+  await visible(dock(page).getByText('What do you want to build?', { exact: true }));
+  assert.equal(await composer.inputValue(), draft, 'Opening the app discarded the typed text');
+  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start');
+  await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
+  assert.equal((await request).postDataJSON().input.id, id);
+});
+
 test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
   const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
   const first = await send(page, 'Fixture saved thread');

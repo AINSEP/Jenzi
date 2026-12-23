@@ -51,7 +51,7 @@ test('the suite\'s reply and tool checks accept right answers and reject wrong o
   assert.throws(() => checkTurnTools(expected('no-tests-yet', 1), used(['workspace.run_tests'])), /asked not to use/);
 });
 
-test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 900_000 }, async t => {
+test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 360_000 }, async t => {
   useFixturePorts(t, '5850-5859');
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-everyday-selftest-'));
   const traceFile = join(scratch, 'everyday-trace.sqlite');
@@ -71,32 +71,6 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   });
   const page = await fixture.page();
   page.setDefaultTimeout(3000);
-  // TEMPORARY: finds out why Send stays disabled. Remove before merging.
-  const calls = [];
-  let opened = Date.now(), sending = Date.now();
-  page.on('framenavigated', frame => { if (frame === page.mainFrame()) { opened = Date.now(); calls.length = 0; } });
-  page.on('console', message => { if (message.type() === 'error') calls.push({ tool: 'console: ' + message.text().slice(0, 200), at: Date.now(), ms: 0 }); });
-  page.on('pageerror', error => calls.push({ tool: 'pageerror: ' + String(error).slice(0, 300), at: Date.now(), ms: 0 }));
-  page.on('request', request => {
-    const url = new URL(request.url());
-    if (!url.pathname.startsWith('/api/')) return;
-    let tool = url.pathname;
-    try { tool = request.postDataJSON()?.tool ?? tool; } catch { /* Not JSON. */ }
-    const row = { tool, at: Date.now(), request };
-    calls.push(row);
-    const done = () => { row.ms = Date.now() - row.at; };
-    void request.response().then(done, done);
-    if (tool === 'agent.reply.start') console.log(`DIAG start: ${row.at - sending} ms after send began, ${row.at - opened} ms after the page opened`);
-  });
-  const composer = () => page.evaluate(() => {
-    const dock = document.querySelector('.jini-composer-input')?.closest('[role="complementary"], aside') ?? document.body;
-    const input = dock.querySelector('.jini-composer-input');
-    return { draft: input?.value?.length, inputDisabled: input?.disabled, send: dock.querySelector('.jini-composer-send')?.outerHTML.slice(0, 120),
-      status: [...dock.querySelectorAll('[role="status"], [role="alert"]')].map(node => node.textContent.slice(0, 160)),
-      buttons: [...dock.querySelectorAll('button[aria-label]')].map(node => node.getAttribute('aria-label') + (node.disabled ? ' (disabled)' : '')).join(' | ').slice(0, 900) };
-  });
-  const describe = async label => console.log('DIAG ' + label + ' ' + JSON.stringify({ url: page.url(), sinceOpen: Date.now() - opened, sinceSend: Date.now() - sending,
-    composer: await composer().catch(String), calls: calls.map(({ tool, at, ms }) => `${tool}@${at - opened}:${ms ?? 'pending'}`) }));
   await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
     ? route.fulfill({ json: [
       { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },
@@ -116,13 +90,8 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
       '\nFixture reply text ' + Buffer.from(reply).toString('base64url') + (options.stopAfter ? ' pause' : '');
     const turn = { ...options, say };
     await beforeEverydayTurn(ctx, turn, turns);
-    sending = Date.now();
     const finished = await sendTurn({ page, turn, selection, seconds: 40, trace,
-      afterSend: turn.review ? () => answerFileReview(ctx, before, turn.review) : undefined }).catch(async error => {
-      await describe('failed');
-      for (let second = 0; second < 5; second++) { await page.waitForTimeout(3000); await describe('later'); }
-      throw error;
-    });
+      afterSend: turn.review ? () => answerFileReview(ctx, before, turn.review) : undefined });
     finished.prompt = say;
     turns.push(finished);
     await checkEverydayTurn(ctx, before, finished, turns, turn).catch(async error => {
@@ -136,34 +105,6 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
 
   await seed({ seedFiles: true, otherApp: true });
   await pick(page, selection);
-  const cdp = await page.context().newCDPSession(page);
-  const began = Date.now();
-  for (let round = 0; round < 36 && Date.now() - began < 660_000; round++) {
-    const rate = [1, 4, 8][round % 3], busy = round % 2 === 1;
-    try {
-      if (busy) await send([write({ [path]: heading('Edited Notes') })], {});
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
-      await seed();
-      sending = Date.now();
-      const dock = page.getByRole('complementary', { name: 'Assistant' });
-      const input = dock.locator('textarea.jini-composer-input');
-      await input.fill('A first message', { timeout: 20_000 });
-      const filled = Date.now() - sending;
-      const button = dock.getByRole('button', { name: 'Send', exact: true });
-      let ready, told = false;
-      while (Date.now() - sending < 18_000) {
-        if (await button.isEnabled({ timeout: 1000 }).catch(() => false)) { ready = Date.now() - sending; break; }
-        if (!told && Date.now() - sending > 3000) { told = true; await describe('slow ' + round); }
-        await page.waitForTimeout(50);
-      }
-      console.log(`DIAG round ${round} rate ${rate} busy ${busy}: typed ${filled} ms, Send ready ${ready ?? 'NEVER'} ms, draft ${(await input.inputValue()).length}`);
-      if (!ready) await describe('stuck ' + round);
-    } catch (error) {
-      console.log(`DIAG round ${round} rate ${rate} busy ${busy} error ${String(error).slice(0, 300)}`);
-      await describe('error ' + round);
-    } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); }
-  }
-  if (before) return;
   const files = Object.fromEntries(Object.entries(before.files).filter(([name]) => name.includes('/draft-')));
   const paths = Object.keys(files);
   assert.equal(paths.length, 2);
