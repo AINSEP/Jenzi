@@ -36,6 +36,7 @@
   },
   "devDependencies": {
     "@jini-ai/agent-plugins": "0.7.47",
+    "@jini-ai/devops": "0.7.47",
     "oxlint": "1.95.0",
     "tsrs": "7.1.0-rc.2",
     "typescript": "^5.6.0",

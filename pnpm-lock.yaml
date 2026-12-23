@@ -27,6 +27,9 @@ importers:
       '@jini-ai/agent-plugins':
         specifier: 0.7.47
         version: 0.7.47(@jini-ai/core@0.7.47)(better-sqlite3@13.2.0)(react@19.3.0)
+      '@jini-ai/devops':
+        specifier: 0.7.47
+        version: 0.7.47(electron@43.8.13)(oxlint@1.95.0)(react@19.3.0)(undici@7.30.5)
       oxlint:
         specifier: 1.95.0
         version: 1.95.0
