@@ -10,7 +10,7 @@ vi.mock('react', () => ({
 }));
 vi.mock('@jini-ai/ui/admin-widgets', () => ({ useDebouncedHtmlPreview: vi.fn() }));
 
-const scope = { id: 'app', viewId: 'view', leaseVersion: 1, revision: 'first', serverOrigin: undefined };
+const scope = { id: 'app', viewId: 'view', leaseVersion: 1, revision: 'first', artifactKey: 'build-one', serverOrigin: undefined };
 const report = { kind: 'error', message: 'Startup failed' };
 const runtimeEvent = 'fixture:runtime';
 
@@ -41,6 +41,7 @@ test('retries a refused report once on the replacement lease and refreshes repai
   view.emit();
   await vi.waitFor(() => expect(view.onReport).toHaveBeenCalledTimes(1));
   expect(send.mock.calls.map(([input]) => input.leaseVersion)).toEqual([1, 2]);
+  expect(send.mock.calls.map(([input]) => input.artifactKey)).toEqual(['build-one', 'build-one']);
   expect(view.reportFailure).not.toHaveBeenCalled();
   view.unmount();
 });

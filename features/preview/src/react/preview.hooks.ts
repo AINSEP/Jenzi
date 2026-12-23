@@ -110,7 +110,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     }).catch(() => {});
     return () => { mounted = false; };
   }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
-  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, serverOrigin: view.serverOrigin };
+  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, artifactKey, serverOrigin: view.serverOrigin };
   const requestFailed = !preview.loading && preview.error !== null;
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure : view.error ?? checkpointError,
@@ -143,28 +143,28 @@ async function deliverPreviewReport(host: PreviewHost, input: Parameters<Preview
   }
 }
 
-/** Only the mounted preview iframe can report errors for its offered revision. */
-export function usePreviewErrors({ id, viewId, leaseVersion, revision }: ReturnType<typeof useLivePreview>['reportScope'], host: PreviewHost, onReport?: () => void) {
+/** Only the mounted preview iframe can report errors for its offered build. */
+export function usePreviewErrors({ id, viewId, leaseVersion, revision, artifactKey }: ReturnType<typeof useLivePreview>['reportScope'], host: PreviewHost, onReport?: () => void) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const visibleRevision = useRef<string | undefined>(undefined);
+  const visibleBuild = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    visibleRevision.current = revision;
-    return () => { visibleRevision.current = undefined; };
-  }, [id, viewId, revision]);
+    visibleBuild.current = artifactKey;
+    return () => { visibleBuild.current = undefined; };
+  }, [id, viewId, artifactKey]);
   useLayoutEffect(() => {
-    if (leaseVersion === undefined || !revision) return;
+    if (leaseVersion === undefined || !revision || !artifactKey) return;
     const receive = (event: MessageEvent) => {
       const shown = frame.current;
       const source = shown?.contentWindow;
       if (!source || event.source !== source) return;
       const report = runtimeReport(event.data, host);
       if (!report) return;
-      const stillShown = () => frame.current === shown && visibleRevision.current === revision && !shown.closest('[hidden]');
-      void deliverPreviewReport(host, { id, viewId, leaseVersion, revision, report }, stillShown, onReport);
+      const stillShown = () => frame.current === shown && visibleBuild.current === artifactKey && !shown.closest('[hidden]');
+      void deliverPreviewReport(host, { id, viewId, leaseVersion, revision, artifactKey, report }, stillShown, onReport);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [host, id, viewId, leaseVersion, revision, onReport]);
+  }, [host, id, viewId, leaseVersion, revision, artifactKey, onReport]);
   return frame;
 }
 

@@ -517,12 +517,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     finally { pending.delete(task); }
   }
 
-  function previewErrorLease(view: PreviewConnection, version: number, revision: unknown) {
-    if (view.deliberatelyClosed) return {};
+  function previewErrorLease(view: PreviewConnection, version: number, { revision, artifactKey }: Record<string, unknown>) {
+    if (view.deliberatelyClosed || typeof artifactKey !== 'string') return {};
+    const shown = view.shown;
+    if (shown && shown.version > version && shown.artifact.key !== artifactKey) return {};
     const matches = (candidate: number) => {
       const artifact = view.offers.get(candidate);
       if (view.shown?.version === candidate && !view.shown.visible) return;
-      if (artifact?.reportsErrors && artifact.revision === revision) return artifact;
+      if (artifact?.reportsErrors && artifact.revision === revision && artifact.key === artifactKey) return artifact;
     };
     if (view.offers.has(version)) return { artifact: matches(version) };
     // An offer can be retired before the first frame finishes posting its startup errors.
@@ -532,7 +534,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function recordPreviewError(view: PreviewConnection, version: number, input: Record<string, unknown>) {
-    const { artifact, retry } = previewErrorLease(view, version, input.revision);
+    const { artifact, retry } = previewErrorLease(view, version, input);
     if (retry !== undefined) return { status: 'retry' as const, leaseVersion: retry };
     if (!artifact?.revision) return { status: 'dropped' as const };
     const report = webReport(input.report);

@@ -24,7 +24,7 @@ export type PreviewHost = {
   /** Owner-safe copy for a failed render request. */
   renderFailure: (cause: unknown) => string;
   shown: (input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible: boolean }) => Promise<PreviewShownResult>;
-  report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }) => Promise<PreviewReportResult>;
+  report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; artifactKey: string; report: PreviewRuntimeReport }) => Promise<PreviewReportResult>;
   reportFailure: () => void;
   repairState: (input: { id: string; viewId: string; leaseVersion: number; observed?: true }, signal: AbortSignal) => Promise<PreviewRepairState>;
   runtimeEvent: string;

@@ -136,7 +136,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
     if (platform === 'linked') assert.ok(preview.artifact?.webUrl && !('expoUrl' in preview.artifact), preview.error);
-    return { ...preview, offer: () => call('workspace.preview', { id, viewId }),
+    return { ...preview, viewId, offer: () => call('workspace.preview', { id, viewId }),
       shown: (visible = true, leaseVersion = preview.leaseVersion) => call('workspace.preview_shown', { id, viewId, leaseVersion, visible }),
       disconnect: () => stream.body.cancel() };
   }
@@ -707,4 +707,27 @@ test('an interrupted Design upload receives a retry response during shutdown', {
   for await (const chunk of reply) chunks.push(chunk);
   assert.match(JSON.parse(Buffer.concat(chunks)).error, /restart.*try again/i);
   await closing;
+});
+
+test('a retired lease cannot send an error from a different build of the same revision', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Preview report build', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': 'document.body.textContent = "Preview";' } });
+  const view = await f.open(id, randomUUID(), 'react');
+  t.after(() => view.disconnect().catch(() => {}));
+  await f.call('workspace.refresh_preview', { id });
+  const next = await view.offer();
+  assert.equal(next.artifact.revision, view.artifact.revision);
+  assert.notEqual(next.artifact.key, view.artifact.key);
+  const input = { id, viewId: view.viewId, leaseVersion: view.leaseVersion, revision: view.artifact.revision,
+    artifactKey: view.artifact.key, report: { kind: 'error', message: 'Old build error' } };
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'dropped' });
+  assert.deepEqual(await f.call('workspace.preview_errors', { ...input, leaseVersion: next.leaseVersion }), { status: 'dropped' });
+
+  const renewal = await view.offer();
+  assert.equal(renewal.artifact.key, next.artifact.key);
+  const current = { ...input, leaseVersion: next.leaseVersion, artifactKey: next.artifact.key };
+  assert.deepEqual(await f.call('workspace.preview_errors', current), { status: 'retry', leaseVersion: renewal.leaseVersion });
+  assert.deepEqual(await f.call('workspace.preview_errors', { ...current, leaseVersion: renewal.leaseVersion }), { status: 'accepted' });
 });
