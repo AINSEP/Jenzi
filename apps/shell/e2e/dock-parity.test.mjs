@@ -625,6 +625,8 @@ test('the multi-agent preference persists without granting native tools or subpr
     return (await response.json()).value;
   };
   const waitForPreference = expected => until(readPreference, value => value === expected, 'The server did not save the multi-agent preference');
+  const waitForReply = reply => until(() => call('chat.messages', { appId: id, id: reply.threadId }).then(r => r.json()),
+    rows => rows.some(row => row.id === reply.replyId && row.runStatus === 'succeeded'), 'The scripted reply did not settle');
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
   await settings.click();
   const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
@@ -654,6 +656,7 @@ test('the multi-agent preference persists without granting native tools or subpr
   await settings.click();
   const first = await send(page, 'Fixture multiagent on');
   assert.equal(Object.hasOwn(first, 'preferSubagents'), false);
+  await waitForReply(first);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
   await settings.click();
   await toggle.click();
@@ -669,11 +672,10 @@ test('the multi-agent preference persists without granting native tools or subpr
   };
   await page.route('**/api/tools/call', legacyReply);
   const second = await send(page, 'Fixture multiagent off');
+  await waitForReply(second);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await page.unroute('**/api/tools/call', legacyReply);
   assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
-  await until(() => call('chat.messages', { appId: id, id: second.threadId }).then(r => r.json()),
-    rows => rows.some(({ id, runStatus }) => id === second.replyId && runStatus === 'succeeded'), 'The disabled run did not settle');
   await page.reload();
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await settings.click();
@@ -693,6 +695,7 @@ test('the multi-agent preference persists without granting native tools or subpr
   await settings.click();
   const third = await send(page, 'Fixture multiagent restored');
   assert.equal(Object.hasOwn(third, 'preferSubagents'), false);
+  await waitForReply(third);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(2));
   const rows = await logRows();
   const runs = ['on', 'off', 'restored'].map(state => rows.find(r => r.prompt?.includes('Fixture multiagent ' + state)));
