@@ -3,7 +3,7 @@ import { bindDefaultObservabilityProviders, defaultObservabilityProviderContract
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { OperationTracker, TraceIds } from '@jini-ai/core/contracts/observability';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
@@ -23,7 +23,7 @@ export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type Mem
 
 export const versions = {
   app: manifest.version,
-  jini: JSON.parse(readFileSync(new URL('../package.json', import.meta.resolve('@jini-ai/core')), 'utf8')).version as string,
+  jini: (createRequire(import.meta.url)('@jini-ai/core/package.json') as { version: string }).version,
 };
 
 type AppIncidentScope = { appId: string; revision?: string };
