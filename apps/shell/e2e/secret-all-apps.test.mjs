@@ -71,3 +71,32 @@ test('"This app only" for a deleted app is refused on save and retry, never save
   assert.deepEqual(appIds, [app.id]);
   assert.deepEqual(await fx.call('secrets.list', {}), []);
 });
+
+test('an in-progress app token keeps its scope when the saved app token is deleted', timeout, async t => {
+  const { fx, app, save, open } = await fixture(t);
+  const shared = await save(undefined);
+  await save(app.id);
+  const { card, form } = await open();
+  const usedBy = card.getByLabel('Used by');
+  assert.equal(await usedBy.inputValue(), 'app');
+  await card.getByLabel('Replace Expo access token', { exact: true }).fill(secret());
+
+  const { tab: other } = await open();
+  const deleteOwn = other.getByRole('button', { name: 'Delete EXPO_TOKEN · Pantry' });
+  await deleteOwn.click();
+  await other.getByRole('button', { name: 'Delete', exact: true }).click();
+  await deleteOwn.waitFor({ state: 'detached' });
+
+  // Saving an unrelated secret refreshes the list without remounting the token form.
+  await form.getByLabel('Secret name', { exact: true }).fill('TEST_REFRESH_KEY');
+  await form.getByLabel('Secret value', { exact: true }).fill(secret());
+  await form.getByRole('button', { name: 'Save secret' }).click();
+  await card.getByRole('status').filter({ hasText: 'Saved for all apps' }).waitFor();
+  assert.equal(await usedBy.inputValue(), 'app');
+
+  await card.getByRole('button', { name: 'Save token' }).click();
+  await card.getByRole('status').filter({ hasText: 'Saved for this app' }).waitFor();
+  const tokens = (await fx.call('secrets.list', {})).filter(row => row.name === 'EXPO_TOKEN');
+  assert.equal(tokens.find(row => !row.appId)?.id, shared.id);
+  assert.ok(tokens.some(row => row.appId === app.id));
+});
