@@ -68,7 +68,6 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const agentPluginLayout = { ...layout, workspacesDir: dirname(workspaceRoot) };
   const effects = createNodeAgentPluginEffects({ withFileLock, writeJsonFileAtomicAsync, readBootIdentity });
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
-    includeLoginProxyServers: true,
     formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
     seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
     ...pluginArchiveNetwork(trackClient),
@@ -79,7 +78,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       async remove() {},
       notifyRosterChanged: () => mcpRoster.refresh(),
     },
-  });
+  }, { includeLoginProxyServers: true });
 
   async function isEnabled(pluginId: string) {
     // The activation record can outlive a removed package during cleanup.
