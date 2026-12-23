@@ -143,7 +143,7 @@ jobs:
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage screens probe swiftui-glass
       - id: p-rest
-        name: 'Through Jenzi: the other 16 screens'
+        name: 'Through Jenzi: the other 15 screens'
         if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
         timeout-minutes: 20
         run: bash development/phone-qa/device.sh ios --stage screens probe --rest glass swiftui-glass

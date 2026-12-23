@@ -163,11 +163,12 @@ stop_server() {
 probe_screens() { # probe_screens <app dir> : the probe's screen ids, in list order
   grep -ho "id: '[a-z0-9-]*'" "$@" | sed "s/id: '\(.*\)'/\1/"
 }
-probe_ids() { # probe_ids : every probe screen id of $app
+probe_ids() { # probe_ids : every probe screen id of $app that this platform can draw
+  local other=compose; [ "$platform" = ios ] || other=swiftui-glass
   case "$app" in
     probe) probe_screens "$work/probe/mobile/src/probe/screens.ts" ;;
     probe-vanilla) probe_screens "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
-  esac
+  esac | grep -vx "$other"
 }
 notice() { # notice <notice|error> <title> <message> : a GitHub annotation, also readable in a local run
   local title="$platform $app / $2"; title=${title//[:,]/ }
