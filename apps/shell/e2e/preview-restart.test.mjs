@@ -52,13 +52,15 @@ mock.module(embeddedVite, { namedExports: { async startEmbeddedVite(start) {
 } } });
 
 const { startShell } = await import('../server/start.mjs');
+const { createApi } = await import('../server/api.ts');
+const { createPortPlan } = await import('../server/port-plan.ts');
 const { unseal, toolOutput } = await import('./action-fixture.mjs');
 const scratch = fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/preview-restart/', import.meta.url));
 const ports = '5690-5699';
 const buildChannel = channel('jenzi.preview.build');
 const boundedFetch = (url, options) => fetch(url, { signal: AbortSignal.timeout(5000), ...options });
 
-async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports } = {}) {
+async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports, launch = startShell } = {}) {
   useFixturePorts(t, portRange);
   assert.ok(!process.env.JENZI_SHELL_DATA_DIR, 'Do not run against a configured shell profile');
   await mkdir(profileParent, { recursive: true });
@@ -80,7 +82,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
   let shell, browser;
-  const start = async () => { shell = await startShell({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
+  const start = async () => { shell = await launch({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   // A page belongs to one launch. Its routes must never read the next shell's credentials.
   async function browserPage() {
     browser ??= await launchChromium();
@@ -117,7 +119,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   async function call(tool, input) {
     const response = await request(tool, input);
     const body = await response.json();
-    assert.equal(response.status, 200, tool + ': ' + (body.error ?? response.status));
+    assert.equal(response.status, 200, tool + ': ' + (body?.error ?? response.status));
     return body;
   }
   async function open(id, windowId, platform = 'linked') {
@@ -596,14 +598,28 @@ test('Linked static and Board API listeners both restore on budget', { timeout: 
   t.diagnostic('Linked static and Board restore: ' + elapsed + ' ms ' + (elapsed > 1000 ? '>' : '≤') + ' 1000 ms provisional');
 });
 
+// This case has a fake renderer calling the production API, so it can restart without Vite.
+async function startScreenshotApi({ defaultDataDir, port }) {
+  const origin = 'http://127.0.0.1:' + port;
+  const api = await createApi({ origin, portPlan: createPortPlan(port), dataDir: defaultDataDir,
+    repoRoot: fileURLToPath(new URL('../../../', import.meta.url)), folderPicker: async () => undefined });
+  const server = createServer((request, response) => api.handle(request, response, () => response.writeHead(404).end()));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  return { url: origin, sessionHeaders: api.sessionHeaders, async close() {
+    await api.close();
+    await new Promise(resolve => server.close(resolve));
+  } };
+}
+
 test('an in-flight preview screenshot ends on restart and a retry claims a fresh job', { timeout: 45_000 }, async t => {
-  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
   const { id } = await f.call('apps.create', { name: 'Screenshot restart', platform: 'react' });
   const { revision } = await f.call('workspace.read_source', { id });
   await f.call('workspace.write_files', { id, revision, files: {
     'web/src/main.jsx': "document.getElementById('root').textContent = 'Capture me';",
   } });
   const { id: boardId } = await f.call('design.board.create', { id, title: 'Restart' });
+  const initialBuilds = f.builds.length;
   const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
   async function claim() {
     const deadline = AbortSignal.timeout(5000);
@@ -635,4 +651,5 @@ test('an in-flight preview screenshot ends on restart and a retry claims a fresh
   assert.equal((await f.postShot(fresh.requestId, viewer.viewId, png)).status, 200);
   assert.equal((await retried).status, 200);
   assert.deepEqual((await f.call('design.board.open', { id, boardId })).assets.map(asset => asset.name), ['Fresh']);
+  assert.equal(f.builds.length, initialBuilds, 'Retry uses the existing preview revision');
 });

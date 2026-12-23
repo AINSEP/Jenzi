@@ -17,26 +17,33 @@ type Cycle = {
   busy: boolean;
 };
 
+type Shot = Parameters<Cycle['send']>[1];
+
+async function renderShot(app: string, work: Work, shown: ReturnType<Cycle['frame']>, { render, capture }: Cycle): Promise<Shot> {
+  if (render) {
+    const result = await render(app, work);
+    return 'snapshot' in result ? result : { png: result };
+  }
+  if (!capture) return { failed: 'Open Preview with the Jenzi desktop app running.' };
+  if (!shown) throw new Error('The preview closed.');
+  return { png: await capture(shown.rect) };
+}
+
 /** One heartbeat. While a preview is on screen it offers to take the agent's screenshot; true means it took one. */
-export async function previewShotCycle({ frame, poll, capture, send, busy, activeApp, render }: Cycle) {
-  const shown = frame();
-  const app = activeApp ?? shown?.app;
+export async function previewShotCycle(cycle: Cycle) {
+  const shown = cycle.frame();
+  const app = cycle.activeApp ?? shown?.app;
   if (!app) return false;
-  const work = await poll(app, busy);
+  const work = await cycle.poll(app, cycle.busy);
   if (!work) return false;
-  let result: Parameters<Cycle['send']>[1];
+  let result: Shot;
   try {
-    if (render) {
-      const rendered = await render(app, work);
-      result = 'snapshot' in rendered ? rendered : { png: rendered };
-    } else if (!capture) result = { failed: 'Open Preview with the Jenzi desktop app running.' };
-    else if (shown) result = { png: await capture(shown.rect) };
-    else throw new Error('The preview closed.');
+    result = await renderShot(app, work, shown, cycle);
   } catch (error) {
     result = { failed: (error as Error).message || 'The preview could not take a screenshot.' };
   }
   // A server restart can invalidate the claim during capture. Send one result for that claim.
-  await send(work.requestId, result);
+  await cycle.send(work.requestId, result);
   return true;
 }
 
@@ -44,8 +51,9 @@ export async function previewShotCycle({ frame, poll, capture, send, busy, activ
 function visibleFrame() {
   for (const surface of document.querySelectorAll<HTMLElement>('.preview-render[data-app]')) {
     const frame = surface.querySelector('iframe');
-    const rect = frame?.getBoundingClientRect();
-    if (surface.dataset.app && frame && rect && rect.width > 1 && rect.height > 1 && frame.offsetParent !== null
+    if (!frame) continue;
+    const rect = frame.getBoundingClientRect();
+    if (surface.dataset.app && rect.width > 1 && rect.height > 1 && frame.offsetParent !== null
       && frame.dataset.loaded && frame.dataset.loaded === surface.dataset.revision) {
       return { app: surface.dataset.app, revision: surface.dataset.revision, frame,
         rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
@@ -87,38 +95,46 @@ function unobstructed(frame: HTMLIFrameElement, rect: Rect) {
 }
 
 /** Revalidate after navigation, paint and capture. A stale or moved frame must never supply board pixels. */
-async function captureWork(app: string, work: Work, signal: AbortSignal, openPreview: (id: string) => void) {
-  const desktop = window.jenziPreview;
-  if (currentApp() !== app) throw new Error('Return to this app in Jenzi.');
-  if (work.phoneHtml) {
-    // The desktop host already has this job's Expo web build. No renderer HTML is accepted.
-    if (!desktop?.capture || !desktop.capturePhone) return { snapshot: '' };
-    const png = await desktop.capturePhone(app, work.phoneHtml, work.screen);
-    if (currentApp() !== app) throw new Error('The active app changed.');
-    return png;
+async function captureFrame(app: string, work: Work, shown: NonNullable<ReturnType<typeof visibleFrame>>) {
+  const capture = window.jenziPreview?.capture;
+  const nodes = await waitForScreen(shown.frame, work.screen, !capture);
+  const stable = () => currentApp() === app && visibleFrame()?.frame === shown.frame
+    && shown.frame.dataset.loaded === work.revision && Object.entries(shown.rect)
+      .every(([key, value]) => shown.frame.getBoundingClientRect()[key as keyof Rect] === value);
+  if (!stable()) return;
+  if (!unobstructed(shown.frame, shown.rect)) throw new Error('Show the whole Preview without any open dialogs, then retry.');
+  if (!capture) {
+    const { width, height } = shown.rect;
+    return { snapshot: JSON.stringify({ width: Math.round(width), height: Math.round(height), nodes }) };
   }
+  const png = await capture(shown.rect);
+  if (!stable() || !unobstructed(shown.frame, shown.rect)) throw new Error('The preview changed during capture.');
+  return png;
+}
+
+async function captureWeb(app: string, work: Work, signal: AbortSignal, openPreview: (id: string) => void) {
   if (!visibleFrame() && readPageContext().tab !== 'preview') openPreview(app);
   for (const until = Date.now() + 7500; Date.now() < until && currentApp() === app;) {
     signal.throwIfAborted();
     const shown = visibleFrame();
-    if (shown?.app === app && shown.revision === work.revision) {
-      const nodes = await waitForScreen(shown.frame, work.screen, !desktop?.capture);
-      const stable = () => currentApp() === app && visibleFrame()?.frame === shown.frame
-        && shown.frame.dataset.loaded === work.revision && Object.entries(shown.rect)
-          .every(([key, value]) => shown.frame.getBoundingClientRect()[key as keyof Rect] === value);
-      if (!stable()) continue;
-      if (!unobstructed(shown.frame, shown.rect)) throw new Error('Show the whole Preview without any open dialogs, then retry.');
-      if (!desktop?.capture) {
-        const { width, height } = shown.rect;
-        return { snapshot: JSON.stringify({ width: Math.round(width), height: Math.round(height), nodes }) };
-      }
-      const png = await desktop.capture(shown.rect);
-      if (!stable() || !unobstructed(shown.frame, shown.rect)) throw new Error('The preview changed during capture.');
-      return png;
+    if (shown && shown.app === app && shown.revision === work.revision) {
+      const result = await captureFrame(app, work, shown);
+      if (result) return result;
     }
     await new Promise(resolve => setTimeout(resolve, 80));
   }
   throw new Error('The current app revision did not open in Preview. Check the build and try again.');
+}
+
+async function captureWork(app: string, work: Work, signal: AbortSignal, openPreview: (id: string) => void) {
+  if (currentApp() !== app) throw new Error('Return to this app in Jenzi.');
+  if (!work.phoneHtml) return captureWeb(app, work, signal, openPreview);
+  // The desktop host already has this job's Expo web build. No renderer HTML is accepted.
+  const desktop = window.jenziPreview;
+  if (!desktop?.capture || !desktop.capturePhone) return { snapshot: '' };
+  const png = await desktop.capturePhone(app, work.phoneHtml, work.screen);
+  if (currentApp() !== app) throw new Error('The active app changed.');
+  return png;
 }
 
 /** A phone screenshot can start from Code, before this window has a visible preview. */
