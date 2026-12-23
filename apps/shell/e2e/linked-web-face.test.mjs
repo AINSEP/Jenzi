@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
+import { changePackages } from '../server/dependencies.ts';
 import { createProjects } from '../server/projects.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
@@ -451,6 +452,29 @@ test('a linked source archive installs the inbox from its root manifest and lock
   assert.equal(JSON.parse(backup['package.json']).dependencies['lucide-react'], '0.499.0');
   assert.deepEqual(JSON.parse(backup['mobile/package.json']).dependencies, sdk);
   assert.equal(JSON.parse(backup['package-lock.json']).packages['node_modules/lucide-react'].version, '0.499.0');
+});
+
+test('linked source uses the installed graph offline and explains an omitted unresolved lock', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const { approved, requests, goOffline } = await registryFixture(t);
+  const name = '@jenzi-fixture/label';
+  const version = '1.2.3';
+  const app = join(files, '..');
+  await writeFile(join(files, 'package.json'), '{"name":"offline-fixture","private":true}');
+  await writeFile(join(files, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"":{}}}');
+  await changePackages(app, { action: 'add', requests: [{ name, version }] }, approved, signal, undefined, async () => {});
+  const before = requests.length;
+  const archive = await projects.readShippingSource('fixture', signal, 'source-zip');
+  assert.equal(JSON.parse(archive.files['package-lock.json']).packages['node_modules/' + name].version, version);
+  assert.equal(requests.length, before, 'the installed graph must be sufficient');
+  goOffline();
+  await writeFile(join(app, 'deps/package.json'), JSON.stringify({ dependencies: { [name]: version, 'unavailable-fixture': '2.0.0' } }));
+  for (const purpose of ['source-zip', 'github-source']) {
+    const result = await projects.readShippingSource('fixture', signal, purpose);
+    assert.equal(JSON.parse(result.files['package.json']).dependencies['unavailable-fixture'], '2.0.0', purpose);
+    assert.equal(result.files['package-lock.json'], undefined, purpose);
+    assert.ok(result.skipped.some(file => file.path === 'package-lock.json' && /npm install/i.test(file.reason)), purpose);
+  }
 });
 
 test('saved text assets and face-local asset names are included byte for byte', async t => {

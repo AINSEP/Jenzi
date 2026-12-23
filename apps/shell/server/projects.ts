@@ -407,7 +407,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const archive = publish === 'source-zip' ? { ...files } : mobileBackup(snapshot, {});
         delete archive[facesManifestPath];
         const shared = preview.sharedRequirements ? await usedSharedPackages({ platform, files: archive }, preview.sharedRequirements, isAppTestPath) : {};
-        return { files: await linkedOutputPackages(archive, await dependencyPins(deps), shared, signal), revision: revision.revisionId, ...binary };
+        const output = await linkedOutputPackages(archive, await dependencyPins(deps), shared, deps, signal);
+        return { files: output.files, revision: revision.revisionId, ...binary,
+          ...(output.skipped && { skipped: [...binary.skipped ?? [], output.skipped] }) };
       }
       if (publish !== 'github-source' && !(publish === 'source-zip' && faces.mobile) && (!hasReactWeb({ platform, faces }) || !files[reactSources(Object.keys(files)).entry])) {
         throw new ToolInputError({ message: 'Save a React web app before shipping.' });
