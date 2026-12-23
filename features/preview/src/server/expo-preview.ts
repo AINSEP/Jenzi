@@ -1,9 +1,9 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoDownloadStatus } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { createExpoCache, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { activateExpoSdk, createExpoCache, ExpoSdkRollbackError, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
 import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
@@ -97,8 +97,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     if (!await sdkReady(nextModules)) throw new Error('Expo preview setup did not install all required Expo Go packages.');
     signal.throwIfAborted();
     await writeFile(join(next, '.installed'), '');
-    await rm(sdk, { recursive: true, force: true });
-    await rename(next, sdk);
+    await activateExpoSdk(next, sdk);
   }
 
   /** Only the Expo download below calls this, for Preview or phone_qr. No build can install. */
@@ -127,7 +126,8 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
         const earlier = await earlierCopy(kind);
         try { await (kind === 'linked' ? linked.installApproved(signal) : installApproved(signal)); }
         catch (error) {
-          started.error = (earlier ? 'Expo could not be updated. The earlier copy was left as it was. ' : '') + (error as Error).message;
+          const kept = earlier && !(error instanceof ExpoSdkRollbackError);
+          started.error = (kept ? 'Expo could not be updated. The earlier copy was left as it was. ' : '') + (error as Error).message;
           return;
         }
         downloads.delete(kind);

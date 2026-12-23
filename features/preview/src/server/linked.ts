@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile, rename } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
@@ -10,7 +10,7 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -213,8 +213,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
       await writeFile(join(next, '.installed'), '');
-      await rm(batch, { recursive: true, force: true });
-      await rename(next, batch);
+      await activateExpoSdk(next, batch);
     } });
     // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
     // after releasing the starter lock, so the two installs never write into the same tree.
