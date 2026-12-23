@@ -719,7 +719,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       ownerStopped: () => isOwnerStop(signal),
       onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
-      pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
+      pageContext: windowId ? turnPageContext(input.pageContext) : null,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
     if (admitted && !id && threadId && replyId) {
@@ -757,6 +757,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry && !id) scope.retryReads = new Map();
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
+      scope.preferSubagents = !repair && await execution.multiAgentPreference();
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }

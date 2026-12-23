@@ -699,7 +699,7 @@ export function useAppLinks() {
 type ScopedTransportSettings = {
   onAppLink: (link: AppLink) => void;
   runtimeAccess: RuntimeAccess; unsupportedReason?: string;
-  appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
+  appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>, detached?: boolean) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
@@ -723,7 +723,7 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
 function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
-  const { appId, executionMode, preferSubagents, replyLength } = config;
+  const { appId, executionMode, replyLength } = config;
   if (executionMode === 'local-cli') {
     if (config.unsupportedReason) throw new Error(config.unsupportedReason);
     const { runnable, blocked } = config.runtimeAccess.current();
@@ -736,7 +736,7 @@ function buildReplyInput({ ports, config, input, message }: {
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
-    previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
+    previewRepair,
     previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: previewRepair ? undefined : input.folders,
@@ -925,14 +925,14 @@ function bindScopedTransport({ ports, config, activeThread }: {
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
-  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, preferSubagents, onResult, onSettled,
+  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, onResult, onSettled,
     onConfirmation, onTerminalAction, onAppLink } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
     [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
-      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
+      replyLength, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
 }
 
 /** Attach explanations only to the dialog identified by this pane's own runtime trigger. */

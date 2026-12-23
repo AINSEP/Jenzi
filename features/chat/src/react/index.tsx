@@ -418,7 +418,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const { links, onAppLink } = useAppLinks();
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
-      replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
+      replyLength: preferences.runtime.preferences.replyLength,
       onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction, onAppLink } });
     return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, draftTarget, approvals, links }}>
       <ChatSurfacesProvider surfaces={surfaces}>
