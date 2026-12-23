@@ -38,7 +38,7 @@ export async function bindPlugins(dataDir: string, handlers?: PluginSurfaceHandl
       if (typeof id !== 'string') return;
       const plugin = await registry.get(id);
       if (!plugin) return;
-      return { title: 'Remove this plugin?', description: 'Its installed files will be deleted. You can install it again from its original folder.',
+      return { title: 'Remove this plugin?', description: 'Its installed files will be deleted. You can install it again from its original folder.', danger: true,
         details: [{ label: 'Plugin', value: `${plugin.name} ${plugin.version}` }] };
     },
   };

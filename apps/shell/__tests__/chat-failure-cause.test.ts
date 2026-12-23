@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { expect, test } from 'vitest';
-import { mergeRunFailure, noReplyCause, replyError } from '@jenzi/chat/server/run-failure';
+import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from '@jenzi/chat/server/run-failure';
 import { describeChatFailure } from '../server/chat-failure';
 import { createObservability } from '../server/composition/observability';
 
@@ -69,4 +69,10 @@ test('an engine that ends without an error message says how it ended', async () 
       .toContain('(SIGKILL)');
     expect(noReplyCause(undefined)).toBeUndefined();
   });
+});
+
+test('the CLI error keeps the lines after it, where the reset time is', () => {
+  const stderr = 'starting\nError: you have reached your usage limit.\nTry again in 3 hours.\n';
+  expect(cliErrorText(stderr)).toBe('Error: you have reached your usage limit.\nTry again in 3 hours.\n');
+  expect(cliErrorText('starting\ndone\n')).toBeUndefined();
 });

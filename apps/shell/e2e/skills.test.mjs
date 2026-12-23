@@ -284,7 +284,8 @@ test('Skills AI removal waits for the owner and honors denial', { timeout: 120_0
   for (const decision of ['deny', 'approve']) {
     const { results, approvals } = await turn([{ toolId: id, input: { toolId } }], undefined, {
       message: 'Remove the Round A skill.',
-      async onApproval() {
+      async onApproval({ card }) {
+        assert.equal(card.danger, true, 'A card that deletes files is marked as dangerous');
         assert.deepEqual(await list(), [installed]);
         return decision;
       },

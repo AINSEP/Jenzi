@@ -339,14 +339,14 @@ function saveDrawing(board: BoardLayout, incoming: DrawingElement[], { current }
     mark.x = element.x;
     mark.y = element.y;
     const text = typeof element.originalText === 'string' ? element.originalText : element.text;
-    if (mark.kind === 'note' && typeof text === 'string') mark.text = text.slice(0, 240);
+    if (mark.kind === 'note' && typeof text === 'string') mark.text = text;
     return true;
   });
   board.drawing = kept;
 }
 function drawingSummary(drawing: DrawingElement[]) {
   const text = drawing.filter(row => typeof row.text === 'string' && row.text.trim()).slice(0, 50)
-    .map(row => ({ id: row.id, x: Math.round(row.x), y: Math.round(row.y), text: String(row.text).slice(0, 240) }));
+    .map(row => ({ id: row.id, x: Math.round(row.x), y: Math.round(row.y), text: String(row.text) }));
   return { elements: drawing.length, text };
 }
 function frame(value: unknown): Frame {

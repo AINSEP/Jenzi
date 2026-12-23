@@ -84,16 +84,20 @@ export function useCloudflarePages(port: CloudflarePort, describeFailure: Descri
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [load] = useState(() => port.connection);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal).then(value => {
-      if (!controller.signal.aborted) setMetadata(value);
+      if (controller.signal.aborted) return;
+      setMetadata(value);
+      setError(undefined);
     }, cause => {
       if (!controller.signal.aborted) setError(describeFailure(cause,
         'Cloudflare Pages settings could not be loaded.', 'CLOUDFLARE_CONNECTION_READ_FAILED'));
     });
     return () => controller.abort();
-  }, [load, describeFailure]);
+  }, [load, describeFailure, attempt]);
+  const retry = () => setAttempt(count => count + 1);
   async function save(form: HTMLFormElement) {
     if (busy || !metadata) return;
     setBusy(true);
@@ -107,5 +111,5 @@ export function useCloudflarePages(port: CloudflarePort, describeFailure: Descri
       setError(describeFailure(cause, 'Could not save Cloudflare Pages settings.', 'CLOUDFLARE_CONNECTION_WRITE_FAILED'));
     } finally { setBusy(false); }
   }
-  return { metadata, error, busy, save };
+  return { metadata, error, busy, save, retry };
 }

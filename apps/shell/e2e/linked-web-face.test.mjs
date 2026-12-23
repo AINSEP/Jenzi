@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
 import { changePackages, linkedPackageEdits } from '../server/dependencies.ts';
 import { createProjects } from '../server/projects.ts';
+import { createTurnChanges } from '../server/turn-changes.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
 import { registryFixture } from './package-registry-fixture.mjs';
@@ -237,6 +238,24 @@ test('an engine edit with no usable receipt still lands as a restorable history 
   const undone = await projects.undoTurn('fixture', turn.turnId, signal, undefined, paths => paths.includes(file));
   assert.equal(undone.conflicts.length, 0);
   assert.equal(await readFile(join(files, file), 'utf8'), 'export const v = 1;');
+});
+
+test('an undo that restored the files is not reported as failed when only its history cannot be saved', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'jenzi-undo-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const journal = join(directory, 'turns.jsonl');
+  const changes = [{ path: 'a.ts', before: 'old', after: 'new' }];
+  await writeFile(journal, JSON.stringify({ turnId: 'turn', at: '', version: 2, changes }) + '\n');
+  const source = { files: { 'a.ts': 'new' }, revision: { generation: 1 } };
+  const turns = createTurnChanges(() => directory, 1000);
+  const result = await turns.undo('app', 'turn', new AbortController().signal, async () => source, async () => {
+    // A folder where the history file was makes only the history write fail.
+    await rm(journal);
+    await mkdir(join(journal, 'blocked'), { recursive: true });
+    return source;
+  });
+  assert.equal(result.workspace, source);
+  assert.match(result.warning, /files were restored/);
 });
 
 test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
