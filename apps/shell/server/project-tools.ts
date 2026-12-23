@@ -16,6 +16,7 @@ import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts
 import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
+import { timedClients } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { LocalAccessPolicy } from './local-access.ts';
@@ -25,6 +26,7 @@ import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
 import { dependencyPins, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
+import { usedSharedPackages } from './shipping-packages.ts';
 import { ToolInputError } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { appFaces, appKind, appPlatforms, hasReactWeb, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -38,7 +40,8 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
-import { expoDependencies, offlineTodoFiles, phoneSwitch } from './starter.ts';
+import { assetFiles, type ChatFile } from './asset-sources.ts';
+import { expoDependencies, offlineTodoFiles, phoneSwitch, unusedPhoneStarterHooks } from './starter.ts';
 import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
@@ -52,7 +55,7 @@ type ExpoKind = 'expo' | 'linked';
 const expoWaitMs = 150_000;
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
-export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -110,6 +113,16 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
   }));
 }
 
+function retryAssetReads(scope: AgentToolScope, workspace: WorkspaceScope, paths: string[]) {
+  if (!scope.retryReads) return;
+  for (const path of paths) {
+    const asset = workspace.snapshot.assets?.[path];
+    if (asset && scope.retryReads.get('asset:' + path) !== asset.sha256) {
+      throw new BadRequest(`Read ${path} with workspace.read before replacing or deleting it.`);
+    }
+  }
+}
+
 function revision(value: unknown) {
   const { generation, revisionId } = object(value);
   if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0) throw new BadRequest('Invalid revision.');
@@ -132,7 +145,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
   managedServer.onOriginChange(onChanged);
-  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter);
   const androidPhone = createAndroidPhone(expo.phone.androidShare, androidPhoneRun);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
@@ -141,8 +154,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
-  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
+    trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
+  // A cloud build installs from package.json alone: the app's own pins, plus the shared SDK packages it uses.
+  const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> }) => ({
+    ...await dependencyPins(join(apps.location(id), 'deps')),
+    ...await usedSharedPackages(source, expo.sharedRequirements, workspaceScaffold.isAppTestPath),
+  });
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
@@ -272,12 +291,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued: false };
   }
 
-  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
+  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
-      : sourceFiles(fileEntries(input.files));
+      : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
+    const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
+    if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
+    // A new phone screen takes the starter's now unused sample hook with it, in the same revision.
+    const deletePaths = !editorSave && Object.hasOwn(patch, 'mobile/src/App.tsx')
+      ? unusedPhoneStarterHooks((await projects.readSource(id, signal)).files, patch) : [];
     const workspace = await projects.update({
-      id, expectedRevision: revision(input.revision), patch,
+      id, expectedRevision: revision(input.revision), patch, assetPatch, deletePaths,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);
@@ -401,9 +425,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         // Only an admitted, same-origin shell action can acknowledge a missing
         // Expo receipt. The delegated handler always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
-        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged,
-          platform: input.platform, profile: input.profile,
-          packages: await dependencyPins(join(apps.location(id), 'deps')) });
+        const source = await projects.readOutputSource(id, signal);
+        const { files, assetBytes } = source;
+        return expoBuild.start({ id, files, assetBytes, signal, acknowledged,
+          platform: input.platform, profile: input.profile, packages: await cloudPackages(id, source) });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
       case 'expo.dev_build_usage': {
@@ -483,16 +508,23 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
     try {
-      const files = await planFeature(snapshot.files, input.files);
+      const source = await projects.readOutputSource(id, signal);
+      if (!sameRepairRevision(source.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
+      const selected = new Map<string, string>();
+      const notMoved = new Set<string>();
+      const files = await planFeature(source.files, input.files, { paths: Object.keys(source.assetBytes), selected, skipped: notMoved });
+      const assets = Object.fromEntries([...selected].map(([path, from]) => [path, source.assetBytes[from]!]));
       const faces = appFaces('react', files);
       const phone = faces.mobile ? await structureFor('mobile-ui') : '';
       const app = await apps.create(name, 'react', async (newId, root) => {
-        await projects.initializeFeature(newId, root, files, signal);
+        await projects.initializeFeature(newId, root, files, signal, assets);
         const current = await projects.readSource(id, signal);
         signal.throwIfAborted();
         if (!sameRepairRevision(current.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
       });
-      return { id: app.id, name, faces, sourceUnchanged: true,
+      return { id: app.id, name, faces, sourceUnchanged: true, ...(notMoved.size && {
+        skipped: [...notMoved].map(path => ({ path, reason: 'Referenced by a URL or string. Copy it and update the path in the new app.' })),
+      }),
         guidance: ['The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.', phone].filter(Boolean).join(' ') };
     } catch (error) {
       creating.delete(scope);
@@ -517,9 +549,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       throw new ToolInputError({ message: 'App saved (' + app.id + '). Use apps.open and continue in its app chat. Do not create it again.' });
     }
     const starter = {
-      react: 'Empty React app. Write web/src/App.jsx or web/src/main.jsx and put shared logic in core/.',
-      expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] with useState(false) and put this inside Host: ' + phoneSwitch,
-      linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
+      react: 'Empty React app. Write web/src/App.tsx and put each feature\'s logic and hooks in core/<feature>/.',
+      expo: 'Empty Expo app. Write mobile/src/App.tsx and its hooks in core/<feature>/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] from a useQuietMode hook in core/quiet-mode/hooks.ts and put this inside Host: ' + phoneSwitch,
+      linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/<feature>/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
     };
     return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], await structureFor(app.platform),
@@ -578,7 +610,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
-      return inspectChat({ apps, readWorkspace: projects.readWorkspace, recentRuns }, tool, args, () => scope.workspace?.id, signal);
+      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns }, tool, args, () => scope.workspace?.id, signal);
     }
     if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });
@@ -734,12 +766,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.readSource(workspace.id, signal);
       if (typeof args.path === 'string') {
         const path = args.path;
+        const asset = output.assets?.[path];
+        if (asset) scope.retryReads?.set('asset:' + path, asset.sha256);
+        if (asset && !Object.hasOwn(output.files, path)) return { path, ...asset };
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         scope.retryReads?.set(path, output.files[path]);
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
-      return { platform: output.platform, files: Object.keys(output.files),
+      return { platform: output.platform, files: Object.keys(output.files), assets: output.assets, ...(output.skipped && { skipped: output.skipped }),
         ...(args.includeRevision === true && { id: workspace.id, revision: output.revision }) };
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
@@ -795,9 +830,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { ...output, revision: restored?.revision, ...(restored && unpublished(workspace.id, restored)) };
     }
     if (tool === 'expo.dev_build') {
-      return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
-        platform: object(args).platform, profile: object(args).profile,
-        packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
+      const source = await projects.readOutputSource(workspace.id, signal);
+      if (!sameRepairRevision(source.revision, workspace.snapshot.revision)) throw new BadRequest('Source changed. Read the current revision before starting Expo.');
+      return expoBuild.start({ id: workspace.id, files: source.files, assetBytes: source.assetBytes, signal,
+        platform: object(args).platform, profile: object(args).profile, packages: await cloudPackages(workspace.id, source) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return addPackages(args, workspace, signal);
@@ -829,18 +865,21 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
       checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);
+      retryAssetReads(scope, workspace, deletePaths);
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }),
+      return { revision: output.revision, deleted: deletePaths, ...(danger && { danger }),
         ...unpublished(workspace.id, output) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {
-        checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.files !== undefined) checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+        if (input.assets !== undefined) retryAssetReads(scope, workspace, Object.keys(object(input.assets)));
       }
       const repair = scope.previewRepair;
       if (repair) {
+        if (input.assets !== undefined) throw new BadRequest('Repair the failing face using source files.');
         if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
         if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
         repair.writeAttempted = true;
@@ -852,15 +891,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
         ? await structureFor('mobile-ui') : '';
+      const previousAssets = workspace.snapshot.assets;
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
-        : await save(scopedInput, signal, false, workspace.turnId);
+        : await save(scopedInput, signal, false, workspace.turnId, scope.chatFiles);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
-      if (output.changes.length) workspace.updated = output;
+      if (output.changes.length || input.assets !== undefined) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
+        ...(output.skipped && { skipped: output.skipped }),
         ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),
-        changed: output.changes.map(({ path }) => path) };
+        changed: [...new Set([...output.changes.map(({ path }) => path),
+          ...Object.entries(output.assets ?? {}).filter(([path, asset]) => previousAssets?.[path]?.sha256 !== asset.sha256)
+            .map(([path]) => path)])] };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       const view = await projects.readPreview(workspace.id, { force: true, signal });

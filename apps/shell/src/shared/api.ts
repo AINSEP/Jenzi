@@ -2,9 +2,12 @@ import { createBrowserObservabilityPort } from '@jini-ai/diagnostics/observabili
 import { browserObservabilityPath } from './paths';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { createHttpTransport } from '@jini-ai/admin/core';
+import { createTracedFetch } from '@jini-ai/ui/browser';
 import type { Invoke } from './contracts';
 
 const browserObservability = createBrowserObservabilityPort({ path: browserObservabilityPath });
+// Adds a trace header to every request, so use it only for paths on Jenzi's own server.
+const tracedFetch = createTracedFetch({ observability: browserObservability });
 
 let windowId: string | undefined;
 export const shellWindowId = () => (windowId ??= crypto.randomUUID());
@@ -44,7 +47,7 @@ export const invoke: Invoke = async (tool, input, signal) => {
   const tracker = browserObservability.trackRequest({ method: 'POST', path });
   let statusCode = 0;
   try {
-    const response = await fetch(path, {
+    const response = await tracedFetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
     });
     statusCode = response.status;

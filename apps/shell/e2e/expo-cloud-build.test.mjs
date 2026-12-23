@@ -189,3 +189,22 @@ test('a lost Expo receipt blocks delegated retries until the owner checks Expo a
   await page.getByRole('link', { name: 'Open the build on Expo' }).waitFor();
   assert.equal(launches, 2);
 });
+
+test('a cloud build declares the shared phone packages the app imports', { timeout: 90_000 }, async t => {
+  const fake = createFakeEas();
+  const staged = [];
+  const easRunner = async (args, options) => {
+    if (args[0] === 'build') staged.push(JSON.parse(await readFile(join(options.cwd, 'package.json'), 'utf8')).dependencies);
+    return fake.run(args, options);
+  };
+  const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner } });
+  const { id } = await f.call('apps.create', { name: 'Shared pins', platform: 'expo', phoneStarter: true });
+  await prepareFakeEasApp({ profile: f.profile, id });
+  await writeFile(join(f.profile, id, 'files/mobile/src/App.tsx'),
+    "import 'expo-camera';\nexport default function App() { return null; }\n");
+  await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+  const step = { toolId: 'expo.dev_build', input: {} };
+  const turn = await f.turn([step], id, { onApproval: () => 'approve' });
+  assert.equal(toolOutput(turn.results[0], step.toolId).buildId, 'fixture-build-1');
+  assert.match(staged[0]['expo-camera'], /^~?\d+\.\d+\.\d+$/);
+});

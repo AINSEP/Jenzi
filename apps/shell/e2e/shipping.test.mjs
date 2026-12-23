@@ -60,6 +60,35 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
 
 const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
 const repo = 'octo/backups';
+
+const assetPath = 'assets/photo.jpg';
+const assetFixture = new URL('./fixtures/asset-blue.jpg', import.meta.url);
+
+test('a Both source ZIP preserves the saved JPEG', { timeout: 120_000 }, async t => {
+  const { fx } = await fixture(t);
+  const { id } = await fx.call('apps.create', { name: 'Both with source assets', platform: 'linked' });
+  const bytes = await readFile(assetFixture);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  const logo = 'web/assets/café logo.svg';
+  const svg = Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>');
+  await fx.call('workspace.write_files', { id, revision, assets: { [assetPath]: bytes.toString('base64'), [logo]: svg.toString('base64') } });
+  const output = await fx.call('shipping.download', { id, webOnly: false });
+  const tab = await fx.page('/workspace?app=' + id);
+  const url = new URL(output.url, fx.url).href;
+  const archive = await tab.evaluate(async url => [...new Uint8Array(await (await fetch(url)).arrayBuffer())], url);
+  const dir = await mkdtemp(join(scratchRoot, 'asset-zip-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'source.zip');
+  await writeFile(path, Buffer.from(archive));
+  const { execFileSync } = await import('node:child_process');
+  const saved = execFileSync('/usr/bin/unzip', ['-p', path, assetPath]);
+  assert.equal(createHash('sha256').update(saved).digest('hex'), createHash('sha256').update(bytes).digest('hex'));
+  // Read the UTF-8 member name from the ZIP flag, independently of Info-ZIP's locale conversion.
+  const savedSvg = execFileSync('python3', ['-c',
+    'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))', path, logo]);
+  assert.deepEqual(savedSvg, svg);
+});
+
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   const { fx, id, github } = await fixture(t);
   const other = (await fx.call('apps.create', { name: 'Other fixture', platform: 'react' })).id;
@@ -664,3 +693,82 @@ for (const kind of ['linked', 'add-mobile', 'expo']) {
     assert.deepEqual(github.unexpected, []);
   });
 }
+
+
+test('odd asset names stay on disk and do not block opening, saving, preview or export', { timeout: 120_000 }, async t => {
+  const { fx, id } = await fixture(t);
+  const invalid = ['Icon\r', 'shot 12:30.png', 'a?.png', 'space.png ', 'dot.png.'];
+  const excluded = ['vault.svg', 'credentials.json', '100%.png', 'cafe\u0301.png', 'Screenshot\u202f12.png', 'data.db', 'restore-point-test.svg'];
+  const root = join(fx.profile, id, 'files', 'assets');
+  await mkdir(root, { recursive: true });
+  const names = [...invalid, ...excluded];
+  for (const name of names) await writeFile(join(root, name), 'fixture');
+  const source = await fx.call('workspace.read_source', { id });
+  assert.deepEqual(source.skipped.map(row => row.path).sort(), invalid.map(name => 'assets/' + name).sort());
+  const saved = await fx.call('workspace.write_files', { id, revision: source.revision, files: entry('Working with stray assets') });
+  assert.deepEqual(saved.skipped, source.skipped);
+  const preview = await fx.call('workspace.preview', { id });
+  assert.match(preview.artifact.html, /Working with stray assets/);
+  assert.deepEqual(preview.skipped, source.skipped);
+  const zip = await fx.call('shipping.download', { id });
+  assert.deepEqual(zip.skipped.map(row => row.path).sort(), names.map(name => 'assets/' + name).sort());
+  assert.ok(zip.skipped.every(row => row.reason));
+  for (const name of names) assert.equal(await readFile(join(root, name), 'utf8'), 'fixture');
+});
+
+test('ZIP and GitHub planning refuse omitted dependencies and respect included winners', { timeout: 120_000 }, async t => {
+  const { fx, id, github } = await fixture(t);
+  github.folder = 'jenzi-' + id;
+  await fx.call('shipping.credential_save', { id, providerId: 'github', repository: repo });
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, files: entry('Review imports') });
+  const root = join(fx.profile, id, 'files');
+  const token = 'ghp_' + 'A'.repeat(36);
+  const secretModule = 'export default ' + JSON.stringify(token) + ';';
+  const main = 'web/src/main.jsx';
+  const index = 'web/index.html';
+  const html = await readFile(join(root, index), 'utf8');
+  const cases = [
+    { label: 'exact', omitted: 'assets/100%.png', specifier: '../../assets/100%.png' },
+    { label: 'extensionless', omitted: 'core/api.js', specifier: '../../core/api' },
+    { label: 'directory index', omitted: 'core/api/index.js', specifier: '../../core/api' },
+    { label: 'HTML script', omitted: main, markup: '<script type="module" src="/src/main.jsx"></script>' },
+    { label: 'HTML stylesheet', omitted: 'web/src/style.css', markup: '<link href="./src/style.css?theme=dark" rel="stylesheet">' },
+    { label: 'included exact match', omitted: 'core/api.js', specifier: '../../core/api.json',
+      included: { 'core/api.json': '{"ready":true}' } },
+    { label: 'included extension winner', omitted: 'core/api.jsx', specifier: '../../core/api',
+      included: { 'core/api.js': 'export default true;' } },
+  ];
+  for (const scenario of cases) await t.test(scenario.label, async () => {
+    const { omitted, specifier, markup, included } = scenario;
+    await writeFile(join(root, index), markup ?? html);
+    await writeFile(join(root, main), specifier
+      ? `import value from ${JSON.stringify(specifier)}; document.body.textContent = value;`
+      : 'document.body.textContent = "Ready";');
+    const content = omitted.endsWith('.css') ? '/* ' + token + ' */' : secretModule;
+    const changed = { [omitted]: content, ...included };
+    for (const [path, text] of Object.entries(changed)) {
+      await mkdir(join(root, path, '..'), { recursive: true });
+      await writeFile(join(root, path), text);
+    }
+    try {
+      const results = [
+        await fx.request('shipping.download', { id }),
+        await fx.request('shipping.push_plan', { id, repo, windowId: randomUUID() }),
+      ];
+      for (const result of results) {
+        const body = await result.json();
+        if (included) {
+          assert.equal(result.status, 200, JSON.stringify(body));
+          assert.ok(body.skipped.some(file => file.path === omitted));
+        } else {
+          assert.equal(result.status, 400, JSON.stringify(body));
+          assert.ok(body.error.includes('Rename ' + omitted), body.error);
+        }
+      }
+      assert.deepEqual(github.writes(), []);
+    } finally {
+      for (const path of Object.keys(changed)) if (path !== main) await rm(join(root, path));
+    }
+  });
+});

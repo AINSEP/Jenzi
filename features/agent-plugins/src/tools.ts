@@ -4,7 +4,7 @@ import { isAgentPluginName } from '@jini-ai/agent-plugins/lifecycle';
 import { ToolInputError } from '@jini-ai/core';
 import { AgentPluginError } from './errors.ts';
 import { maxZipBytes, readLocalZip, zipSizeError } from './zip.ts';
-import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
 
 export type AgentPluginToolId = keyof typeof agentPluginCapabilities;
 type Effect = 'read' | 'write' | 'delete';
@@ -19,7 +19,7 @@ export const agentPluginCapabilities = {
       'Use when: the user asks which Agent plugins or bundled/owner skill packages are installed, enabled, or linked to regular plugins.\n' +
       'Don\'t use when: listing HTML/JS UI plugins — use plugins.list instead; listing standalone GitHub skills — use skills.list instead; reading a skill\'s guidance text — use agent_plugins.read_skill instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin?, switchOn? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
+      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
       'Side effects: None; read-only and never exposes store filesystem paths.\n' +
       'Fails when: the local Agent plugin store cannot be read.\n' +
       'Keywords: agent plugins, skill packages, assistant extensions. Example requests: "Which agent plugins are installed?"; "Show my available skill packs and whether they are on".',
@@ -39,6 +39,20 @@ export const agentPluginCapabilities = {
       skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.' },
       file: { type: 'string', description: 'A supporting text file relative to the skill folder. Omit to read SKILL.md.' } },
   },
+  'agent_plugins.read_file': {
+    description:
+      'Read one file of an installed Agent plugin package.\n' +
+      'Use when: the user asks what a file in an Agent plugin contains, including plugin.json or a file outside its skills.\n' +
+      'Don\'t use when: loading a skill\'s instructions — use agent_plugins.read_skill instead; listing a plugin\'s files — use agent_plugins.list instead.\n' +
+      'Arguments: id (required string, from agent_plugins.list); file (required string, up to 4096 chars — a path from that row\'s files); archiveDigest (optional string — the row\'s archiveDigest, when more than one version is installed).\n' +
+      'Returns: { relativePath, sizeBytes, content, omitted }. content is null when omitted is binary, too-large, symlink or unreadable.\n' +
+      'Side effects: None; read-only and never executes plugin code.\n' +
+      'Fails when: the plugin is not installed, the file is not one of its files, or its folder cannot be read (ToolInputError).\n' +
+      'Keywords: view plugin file, open package file, plugin source. Example requests: "Show me plugin.json in that agent plugin"; "What is in this skill pack\'s script?".',
+    risk: 'read', required: ['id', 'file'], inputExample: { id: 'ui-ux-design', file: 'plugin.json' }, properties: { id: pluginId,
+      file: { type: 'string', description: 'A file path from the plugin\'s row in agent_plugins.list.' },
+      archiveDigest: { type: 'string', description: 'The row\'s archiveDigest. Omit to read the first installed version.' } },
+  },
   'agent_plugins.install': {
     description:
       'Install an Agent plugin from a local folder or .zip archive on this computer.\n' +
@@ -54,24 +68,24 @@ export const agentPluginCapabilities = {
   'agent_plugins.enable': {
     description:
       'Turn an installed Agent plugin on so its skills are active.\n' +
-      'Use when: the user wants to enable a standalone or bundled Agent plugin that is not tied to a regular plugin.\n' +
-      'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; toggling an Agent plugin tied to a regular plugin (has providerPlugin) — use plugins.enable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
+      'Use when: the person\'s current request plainly needs an Agent plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message, while its skill text can be read now with agent_plugins.read_skill.\n' +
+      'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
-      'Returns: Updated AgentPluginToolRow for id with enabled set to true.\n' +
-      'Side effects: Updates the plugin\'s enabled flag to true in the Agent plugin store; does not modify plugin files.\n' +
-      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), or plugin is linked to a regular plugin (AGENT_PLUGIN_LINKED).\n' +
+      'Returns: Updated AgentPluginToolRow for id with enabled set to true, plus changed (false when it was already on).\n' +
+      'Side effects: Updates the plugin\'s enabled flag to true; a plugin with providerPlugin switches that regular plugin on too. Does not modify plugin files.\n' +
+      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: enable agent plugin, turn on skill pack, activate agent plugin. Example requests: "Turn on the UI design agent plugin"; "Enable this skill package".',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
   'agent_plugins.disable': {
     description:
       'Turn an installed Agent plugin off without removing its files.\n' +
-      'Use when: the user wants to deactivate an unlinked Agent plugin.\n' +
-      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; toggling a plugin linked to a regular plugin (has providerPlugin) — use plugins.disable instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
+      'Use when: the user wants to deactivate an Agent plugin.\n' +
+      'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: Updated AgentPluginToolRow for id with enabled set to false.\n' +
-      'Side effects: Updates the plugin\'s enabled flag to false in the Agent plugin store; does not delete plugin files.\n' +
-      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), or plugin is linked to a regular plugin (AGENT_PLUGIN_LINKED).\n' +
+      'Side effects: Updates the plugin\'s enabled flag to false; a plugin with providerPlugin switches that regular plugin off too. Does not delete plugin files.\n' +
+      'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: disable agent plugin, turn off skill pack, pause agent plugin. Example requests: "Turn off the UI design agent plugin"; "Disable that skill package for now".',
     risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
@@ -90,7 +104,7 @@ export const agentPluginCapabilities = {
 } as const;
 
 export const agentPluginEffects: Record<AgentPluginToolId, readonly Effect[]> = {
-  'agent_plugins.list': ['read'], 'agent_plugins.read_skill': ['read'], 'agent_plugins.install': ['write'], 'agent_plugins.enable': ['write'],
+  'agent_plugins.list': ['read'], 'agent_plugins.read_skill': ['read'], 'agent_plugins.read_file': ['read'], 'agent_plugins.install': ['write'], 'agent_plugins.enable': ['write'],
   'agent_plugins.disable': ['write'], 'agent_plugins.uninstall': ['delete'],
 };
 
@@ -100,7 +114,7 @@ export const isAgentPluginTool = (tool: unknown): tool is AgentPluginToolId => t
 /** Fields a chat model or a page may see: no store paths. */
 export const agentPluginToolRow = ({ pluginId: id, displayName, version, description, skills, enabled, origin, providerPlugin, files, archiveDigest, keywords, mcpServerIds }: AgentPluginRow) =>
   ({ id, name: displayName, version, description, skills: skills.map(skill => skill.name), enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails: skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })),
-    ...(providerPlugin ? { providerPlugin, switchOn: `Plugins page (${providerPlugin})` } : {}) });
+    ...(providerPlugin ? { providerPlugin } : {}) });
 
 export type AgentPluginToolRow = ReturnType<typeof agentPluginToolRow>;
 
@@ -109,7 +123,8 @@ function text(value: unknown, field: string, max: number) {
   return value;
 }
 
-export function createAgentPluginTools(service: AgentPluginsService, readSkill: (input: AgentPluginSkillInput) => Promise<AgentPluginSkillContent>) {
+export function createAgentPluginTools(service: AgentPluginsService, readSkill: (input: AgentPluginSkillInput) => Promise<AgentPluginSkillContent>,
+  readFile: (input: AgentPluginFileInput) => Promise<AgentPluginFile>) {
   return {
     async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>) {
       switch (tool) {
@@ -122,6 +137,9 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
           return readSkill({ id, ...(skill === undefined ? {} : { skill: text(skill, 'skill name', 256) }),
             ...(file === undefined ? {} : { file: text(file, 'skill file', 4096) }) });
         }
+        case 'agent_plugins.read_file':
+          return readFile({ id: text(input.id, 'id', 64), file: text(input.file, 'file', 4096),
+            ...(input.archiveDigest === undefined ? {} : { archiveDigest: text(input.archiveDigest, 'archiveDigest', 256) }) });
         case 'agent_plugins.install': {
           if (typeof input.zipBase64 === 'string') {
             if (input.zipBase64.length > Math.ceil(maxZipBytes / 3) * 4) throw zipSizeError();
@@ -137,8 +155,11 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
         }
         case 'agent_plugins.enable': case 'agent_plugins.disable': {
           const id = text(input.id, 'id', 64);
-          await service.setEnabled(id, tool === 'agent_plugins.enable');
-          return (await service.list()).map(agentPluginToolRow).find(row => row.id === id);
+          const enabled = tool === 'agent_plugins.enable';
+          const before = (await service.list()).find(row => row.pluginId === id)?.enabled;
+          await service.setEnabled(id, enabled);
+          const after = (await service.list()).map(agentPluginToolRow).find(row => row.id === id);
+          return after && enabled ? { ...after, changed: !before } : after;
         }
         case 'agent_plugins.uninstall': {
           const id = text(input.id, 'id', 64);

@@ -33,6 +33,25 @@ export async function sdkPackages(nodeModules: string, core: Readonly<Record<str
   return { ...expoGoDependencies(bundled ?? published, Object.keys(core)), ...core };
 }
 
+/** `names` plus the peers their installed copies require, as far as the SDK has them. npm would otherwise pick the newest
+ * peer in range, not the SDK's. Before the SDK is installed there is no copy to read, so no peers are added. */
+export async function withSdkPeers(nodeModules: string, names: readonly string[], sdk: Readonly<Record<string, string>>) {
+  const wanted = new Set(names.filter(name => Object.hasOwn(sdk, name)));
+  // A Set also visits what is added while iterating, so peers of peers are included.
+  for (const name of wanted) {
+    let manifest;
+    try { manifest = JSON.parse(await readFile(join(nodeModules, name, 'package.json'), 'utf8')); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
+      if (!manifest.peerDependenciesMeta?.[peer]?.optional && Object.hasOwn(sdk, peer)) wanted.add(peer);
+    }
+  }
+  return [...wanted];
+}
+
 async function configPluginEntry(nodeModules: string, name: string): Promise<boolean> {
   const dir = join(nodeModules, name);
   try {

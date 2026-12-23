@@ -10,7 +10,13 @@ export async function readSuite(file, { cloud, handsets }) {
     assert.match(item.id, /^[a-z0-9][a-z0-9-]*$/);
     assert.ok(item.turns.length >= 2 && item.turns.length <= 8 && item.turns.every(turn => turn.say?.trim()), item.id);
     assert.ok(item.checks.includes('trace'), 'Each suite case must check its trace');
-    assert.ok(new Set(item.tools?.flat() ?? []).size >= 2, 'Expected cross-tool evidence for ' + item.id);
+    assert.ok(Array.isArray(item.tools) && item.tools.every(group => Array.isArray(group) && group.length),
+      'Expected tool groups for ' + item.id);
+    if (item.checks.includes('everyday-work')) {
+      assert.ok(item.turns.some(turn => turn.expect), 'Expected an observable everyday outcome for ' + item.id);
+    } else {
+      assert.ok(new Set(item.tools.flat()).size >= 2, 'Expected cross-tool evidence for ' + item.id);
+    }
   }
   const skip = item => Boolean(item.macOnly && (cloud || item.handset && !handsets));
   return { ...plan, cases: plan.cases.filter(item => !skip(item)), skipped: plan.cases.filter(skip) };

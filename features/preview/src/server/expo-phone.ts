@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
@@ -13,7 +14,8 @@ import { sdkConfigPlugins, sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
-type PhoneSource = { revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone;
+type AssetBytes = Record<string, Uint8Array>;
+type PhoneSource = { assetBytes?: AssetBytes; revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone;
   layout?: 'src' | 'faces'; appModules?: string };
 type Update = (PhoneRuntimeUpdate | { type: 'revision'; revision: string; restartRequired?: true }) & { sessionId: string };
 type Listener = (update: Update) => void;
@@ -63,11 +65,12 @@ config.resolver.resolveRequest = (context, name, platform) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {} }: {
+export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
   expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
+  reporter?: Pick<ErrorReporter, 'record'>;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
     viewers: number; release?: ReturnType<typeof setTimeout>; pinned: boolean;
@@ -124,7 +127,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     joinShare?: { session?: number; send: (url: string, revision: string, notice?: string) => void };
     prepare: (signal: AbortSignal, refresh?: boolean) => Promise<PhoneSource>;
     update?: Listener;
-    onChecked?: (revision: string, files: Files) => void;
+    onChecked?: (revision: string, files: Files, assetBytes?: AssetBytes) => void;
     onFailure?: (revision: string | null, error: unknown) => void;
   }) {
     requestSignal.throwIfAborted();
@@ -178,7 +181,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     let attempted: string | null = null;
     session = active;
     tails.set(id, '');
-    active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules }) => runPhone({
+    active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules, assetBytes }) => runPhone({
       signal, clearCache: assistant === 'restart' || Boolean(clearSession),
       onMetro(child) { active.metro = child; },
       onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
@@ -188,7 +191,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         send(url, notice);
         if (update) active.listeners.add(update);
         if (origin) {
-          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge });
+          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge, reporter });
           transport.connect(origin);
           if (onChecked && refresh) {
             active.queue = phoneRefreshQueue(signal, () => refresh!(origin), error => {
@@ -221,6 +224,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
           + phoneResolver(sdkNames, configPlugins, '../'.repeat(face.split('/').length - 1), linked?.modules)
+          + (face ? '\nconfig.watchFolders.push(require("node:path").resolve(__dirname, '
+            + JSON.stringify('../'.repeat(face.split('/').length - 1) + 'assets') + '));\n' : '')
           + bridgeMetro;
         // Preserve the app's settings, entry and assets on every revision, omitting Markdown documentation.
         function stageFiles(input: PhoneSource): Files {
@@ -241,6 +246,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           return { ...projectFiles, ...bridge, [appPath]: settings, [configPath]: metro };
         }
         let staged = stageFiles({ app, files, linked });
+        let stagedAssets = assetBytes;
+        if (face) await mkdir(join(root, 'assets'), { recursive: true });
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
         if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
         await symlink(expoModules, join(root, 'node_modules'), 'dir');
@@ -248,7 +255,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           await symlink(appModules, join(root, 'app_modules'), 'dir');
         }
         const mirror = phoneMirror(root);
-        await mirror(staged, signal);
+        await mirror({ ...staged, ...stagedAssets }, signal);
         let board = linked?.board;
         refresh = async origin => {
           if (active.restartRequired || !active.link) return;
@@ -263,20 +270,21 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
             return;
           }
           try {
-            await mirror(next, signal);
+            await mirror({ ...next, ...input.assetBytes }, signal);
             await recheckPhone(origin, signal);
             signal.throwIfAborted();
           } catch (error) {
             // A failed edit must not replace the checked snapshot or the Board bound to this QR.
-            if (!signal.aborted) await mirror(staged, signal).catch(() => requireRestart(active));
+            if (!signal.aborted) await mirror({ ...staged, ...stagedAssets }, signal).catch(() => requireRestart(active));
             throw error;
           }
           if (active.restartRequired) return;
           staged = next;
+          stagedAssets = input.assetBytes;
           active.failed = false;
           board = input.linked?.board;
           active.link.revision = input.revision;
-          onChecked?.(input.revision, input.files);
+          onChecked?.(input.revision, input.files, input.assetBytes);
           emit({ type: 'revision', revision: input.revision });
         };
         // Sessions are disposable. Keep only Metro transforms, scoped to this profile, app and SDK.

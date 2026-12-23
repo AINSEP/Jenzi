@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createChatHistory } from '@jenzi/chat/server';
+import { createChatRuns } from '../server/chat-runs.ts';
+import { withoutReplySecrets } from '../server/reply-secrets.ts';
+
+async function chat(t) {
+  const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-reply-secrets-'));
+  const opened = [];
+  const open = async cleanReply => {
+    const history = await createChatHistory(dir, async () => undefined, {
+      isAppId: value => /^[\w-]+$/.test(value), invalidInput: message => new Error(message),
+      object: value => value, string: value => String(value ?? ''), cleanReply,
+    });
+    opened.push(history);
+    return history;
+  };
+  const history = await open();
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const scope = 'app-a';
+  const { id: thread } = await history.dispatch('chat.create', { appId: scope });
+  const { row } = history.runs.claim({ owner: 'jenzi-operator', scope, thread, replyId: 'test-reply' }, 'test');
+  const messages = from => from.dispatch('chat.messages', { appId: scope, id: thread });
+  return { history, row, messages, open };
+}
+
+test('a failed clean-up still ends the reply', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const reported = [];
+  const store = { ...history.runs, rewrite: () => { throw new Error('disk'); } };
+  const runs = createChatRuns(store, new AbortController().signal, error => reported.push(error));
+  await runs.launch(row, undefined, async () => ({ text: 'Done.' }), () => {});
+  const [reply] = await messages(history);
+  assert.equal(reply.runStatus, 'succeeded');
+  assert.equal(reported.length, 1);
+});
+
+test('a key repeated by the assistant is not kept in the saved reply', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  // Joined here so that no scanner takes the made-up key for a real one.
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  const after = ' Then open http://192.168.1.20:8081 and set password={password}.';
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'text', text: `Your key is ${key.slice(0, 11)}` });
+    event({ kind: 'text', text: key.slice(11) });
+    event({ kind: 'text', text: after });
+    event({ kind: 'tool_use', id: 'read', name: 'read', input: {} });
+    event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key}`, isError: false });
+    return { text: '' };
+  }, () => {});
+  const [reply] = await messages(history);
+  assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
+  assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
+  assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
+});
+
+test('a mentioned key header keeps the text after it; key blocks are still removed', () => {
+  const clean = text => withoutReplySecrets([{ kind: 'text', text }])[0].text;
+  const line = kind => ['-----', kind, ' PRIVATE', ' KEY-----'].join('');
+  const body = 'MIIEvQIBADAN'.repeat(4);
+  const mention = `A PEM file starts with ${line('BEGIN')} and then base64. Keep this.`;
+  assert.equal(clean(mention), mention);
+  assert.equal(clean(`${line('BEGIN')}\n${body}\n${line('END')}\nafter`), '[REDACTED:private_key]\nafter');
+  assert.equal(clean(`cut off: ${line('BEGIN')}\n${body}`), 'cut off: [REDACTED:private_key]');
+  assert.equal(clean(`     1\t${line('BEGIN')}\n     2\t${body}`), '     1\t[REDACTED:private_key]');
+  assert.equal(clean(`${mention}\n${line('BEGIN')}\n${body}\n${line('END')}`), `${mention}\n[REDACTED:private_key]`);
+});
+
+test('a reply cut off by a crash is cleaned at the next start, and a failed clean-up still opens', async t => {
+  const { history, row, messages, open } = await chat(t);
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  history.runs.checkpoint(row.runId, 'status', { status: 'running' }, 'running');
+  history.runs.checkpoint(row.runId, 'agent', { kind: 'text', text: key.slice(0, 11) });
+  history.runs.checkpoint(row.runId, 'agent', { kind: 'text', text: key.slice(11) });
+  history.close();
+  const reopened = await open(withoutReplySecrets);
+  assert.equal((await messages(reopened))[0].content, '[REDACTED:credential]');
+  const second = reopened.runs.claim({ owner: 'jenzi-operator', scope: 'app-a', thread: row.thread, replyId: 'second' }, 'test');
+  reopened.runs.checkpoint(second.row.runId, 'agent', { kind: 'text', text: 'Half a reply' });
+  reopened.close();
+  const after = await open(() => { throw new Error('broken'); });
+  t.after(() => after.close());
+  assert.equal((await messages(after))[1].runStatus, 'failed');
+});
+
+test('a header before a very long line of key fields comes back unchanged and quickly', () => {
+  const text = `${['-----BEGIN', ' PRIVATE', ' KEY-----'].join('')}\n${'Comment: '.repeat(20_000)}`;
+  const started = Date.now();
+  assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, text);
+  assert.ok(Date.now() - started < 10_000);
+});

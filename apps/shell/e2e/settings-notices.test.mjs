@@ -21,6 +21,11 @@ const bundle = await build({
         const root = createRoot(document.body.appendChild(document.createElement('main')));
         function Probe() { window.probe.state = useHook(...args, api.toolActionNotice); return null; }
         return act(() => root.render(createElement(Probe)));
+      }, async until(done) {
+        // Loads are not awaited by the hooks, so act alone can return before one arrives.
+        const deadline = Date.now() + 5000;
+        do await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+        while (!done() && Date.now() < deadline);
       } };
     `,
   },
@@ -41,26 +46,31 @@ async function probe(t, run, input) {
 for (const mode of ['locked', 'open']) {
   test(`Local access reconciles after a change to ${mode}`, async t => {
     const actual = await probe(t, async mode => {
-      const { act, mount, publishSettingsRefresh } = window.probe;
+      const { act, mount, publishSettingsRefresh, until } = window.probe;
       const previous = mode === 'locked' ? { mode: 'open' } : { mode: 'locked', mcpToken: 'previous' };
       const saved = mode === 'locked' ? { mode, mcpToken: 'current' } : { mode };
       const deferred = Promise.withResolvers();
       let session = previous;
       let reads = 0;
+      let staleReadArrived = false;
       window.fetch = async (_url, { body, headers }) => {
         if (JSON.parse(body).tool === 'settings.local_access.session') {
           if (++reads === 2) return deferred.promise;
           return Response.json(session);
         }
         session = saved;
-        return headers.Accept === 'text/event-stream'
+        return new Headers(headers).get('accept') === 'text/event-stream'
           ? new Response('event: result\ndata: ' + JSON.stringify(saved) + '\n\n')
           : Response.json(saved);
       };
       await mount('access');
+      await until(() => window.probe.state.session);
       await act(() => publishSettingsRefresh(['local-access']));
+      await until(() => reads === 2);
       await act(() => window.probe.state.change());
-      await act(() => { deferred.resolve({ ok: true, json: async () => previous }); });
+      await until(() => reads === 3 && window.probe.state.session.mode === mode);
+      await act(() => { deferred.resolve({ ok: true, json: async () => { staleReadArrived = true; return previous; } }); });
+      await until(() => staleReadArrived);
       return { session: window.probe.state.session, reads };
     }, mode);
     assert.deepEqual(actual.session, mode === 'locked' ? { mode, mcpToken: 'current' } : { mode });
@@ -70,19 +80,24 @@ for (const mode of ['locked', 'open']) {
 
 test('Chat permissions clears a recovered read notice and retains a save notice', async t => {
   const actual = await probe(t, async () => {
-    const { act, mount } = window.probe;
+    const { act, mount, until } = window.probe;
     let first = true;
+    let loads = 0;
     window.fetch = async (_url, { body }) => {
       if (JSON.parse(body).tool === 'settings.chat_edits.set') throw new TypeError('transport detail');
       if (first) { first = false; throw new TypeError('transport detail'); }
-      return Response.json({ enabled: false });
+      return { ok: true, status: 200, json: async () => { loads++; return { enabled: false }; } };
     };
     await mount('chat');
+    await until(() => window.probe.state.error);
     const firstNotice = window.probe.state.error;
     await act(() => dispatchEvent(new Event('focus')));
+    await until(() => loads === 1);
     const recovered = { error: window.probe.state.error, enabled: window.probe.state.enabled };
     await act(() => window.probe.state.change(true));
+    const loadsBeforeFocus = loads;
     await act(() => dispatchEvent(new Event('focus')));
+    await until(() => loads > loadsBeforeFocus);
     return { firstNotice, recovered, save: window.probe.state.error };
   });
   assert.deepEqual(actual.recovered, { error: undefined, enabled: false });
@@ -93,7 +108,7 @@ test('Chat permissions clears a recovered read notice and retains a save notice'
 for (const feature of ['chat', 'pages', 'github']) {
   test(`${feature} save displays safe request notices`, async t => {
     const actual = await probe(t, async feature => {
-      const { act, invoke, mount } = window.probe;
+      const { act, invoke, mount, until } = window.probe;
       const incident = 'ERR-1234-abcd-5678-ef90';
       let failure;
       window.fetch = async (_url, { body }) => {
@@ -109,6 +124,7 @@ for (const feature of ['chat', 'pages', 'github']) {
         listCredentials: async () => ({ credentials: [] }),
         createCredential: ({ connection }) => invoke('shipping.credential_save', { id: 'fixture', ...connection }),
       });
+      if (feature === 'chat') await until(() => window.probe.state.enabled === false);
       const save = {
         chat: () => window.probe.state.change(true),
         pages: () => window.probe.state.save(document.createElement('form')),

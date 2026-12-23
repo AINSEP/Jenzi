@@ -5,7 +5,7 @@ import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } fr
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { FacesManifestError, summaryFaces } from '../src/shared/contracts.ts';
+import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shared/contracts.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
@@ -35,7 +35,7 @@ export type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description'
 
 export function deletionPaths(value: unknown) {
   if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
-    || value.some(path => typeof path !== 'string' || !isSourcePath(path)) || new Set(value).size !== value.length) {
+    || value.some(path => typeof path !== 'string' || (!isSourcePath(path) && !isBinaryAssetPath(path))) || new Set(value).size !== value.length) {
     throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app. Deletion outside the current app is refused.' });
   }
   return value as string[];
@@ -112,12 +112,12 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
 
   function deletionDanger(workspace: AgentToolScope['workspace'], paths: string[]) {
     if (!workspace) throw new ToolInputError({ message: 'Open the app before deleting its files.' });
-    if (paths.some(path => !Object.hasOwn(workspace.snapshot.files, path))) {
+    if (paths.some(path => !Object.hasOwn(workspace.snapshot.files, path) && !Object.hasOwn(workspace.snapshot.assets ?? {}, path))) {
       throw new ToolInputError({ message: 'Every file to delete must exist in the current app’s editable source.' });
     }
     const { undoAvailable, createdThisTurn } = deletionFacts(workspace.id, workspace.turnId, paths);
     const risks: string[] = [];
-    if (!undoAvailable) risks.push('these files may not be recoverable with Undo and will not go to Trash');
+    if (!undoAvailable || paths.some(path => Object.hasOwn(workspace.snapshot.assets ?? {}, path))) risks.push('these files may not be recoverable with Undo and will not go to Trash');
     if (paths.some(path => /(?:^|\/)(?:app\.json|package\.json|(?:[\w.-]+[.-])?lock(?:\.[\w-]+)?|(?:[\w.-]+\.)?config(?:\.[\w-]+)?|tsconfig(?:\.[\w-]+)?\.json)$/i.test(path))) {
       risks.push('the batch contains config, package, or lock files');
     }

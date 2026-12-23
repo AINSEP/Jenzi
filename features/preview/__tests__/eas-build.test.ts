@@ -77,6 +77,15 @@ describe('Expo cloud development build', () => {
     expect(calls).toEqual([]);
   });
 
+  it('stages the saved JPEG bytes for Expo', async () => {
+    const photo = Buffer.from([255, 216, 255, 217]);
+    const run = fake();
+    await builds(async (args, options) => {
+      expect(await readFile(join(options.env.EAS_PROJECT_ROOT!, 'assets/photo.jpg'))).toEqual(photo);
+      return run(args, options);
+    }).start({ id: 'a1', files: mobile, assetBytes: { 'assets/photo.jpg': photo }, signal });
+  });
+
   it('starts one Android development build from a staged copy with a minimal eas.json and the token only in the environment', async () => {
     const result = await builds(fake()).start({ id: 'a1', files: mobile, signal });
     expect(result).toMatchObject({ buildId: 'b-1', url: 'https://expo.dev/accounts/octo/projects/demo/builds/b-1', platform: 'android', profile: 'development' });

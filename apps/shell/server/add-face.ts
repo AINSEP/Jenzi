@@ -1,13 +1,14 @@
 import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { buildSync } from 'esbuild';
-import { appFacesFiles, corePorts, expoFacesFiles } from './starter.ts';
+import { isExpoProjectPath } from '../src/shared/contracts.ts';
+import { appFacesFiles, corePorts, expoFacesFiles, webStarter } from './starter.ts';
 
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
 const coreSource = /^core\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/;
 const notImportable = /\.(?:test|spec|d)\.[jt]sx?$/;
-const faceEntry: Record<Face, string> = { mobile: 'mobile/src/App.tsx', web: 'web/src/App.jsx' };
+const faceEntry: Record<Face, string> = { mobile: 'mobile/src/App.tsx', web: 'web/src/App.tsx' };
 const webScreen = `import React from 'react';
 
 export default function App() {
@@ -56,9 +57,10 @@ function importsCore([path, contents]: [string, string]) {
 
 /** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
 function faceScreens(face: Face, screens: Files): Files {
-  const entry = faceEntry[face];
-  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/'));
-  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src; shared code stays in core/.` });
+  const entry = face === 'web' && Object.hasOwn(screens, 'web/src/App.jsx') ? 'web/src/App.jsx' : faceEntry[face];
+  const route = (path: string) => face === 'mobile' && path.startsWith('mobile/app/') && isExpoProjectPath(path, 'faces');
+  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/') && !route(path));
+  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src${face === 'mobile' ? ' and Expo Router routes under mobile/app' : ''}; shared code stays in core/.` });
   if (!Object.hasOwn(screens, entry)) throw new ToolInputError({ message: `Send ${entry} too: it is the new ${face} face's entry screen.` });
   if (!Object.entries(screens).some(importsCore)) {
     throw new ToolInputError({ message: `None of these screens imports from core/. Build the ${face} face on the shared rules in core/ (for example import from '../../core/...'), not on logic copied into ${face}/src.` });
@@ -71,13 +73,14 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
   facesManifestPath: string;
   sourceLayout: (paths: string[]) => string;
 }) {
-  function facesScaffold(platform: Platform, files: Files): Files {
+  function facesScaffold(platform: Platform, files: Files, patch: Files = {}): Files {
     const faces = appFaces(platform, files);
+    const web = webStarter({ ...files, ...patch });
     if (!faces.web || !faces.mobile) {
-      const starter = faces.mobile ? expoFacesFiles : appFacesFiles;
+      const starter = faces.mobile ? expoFacesFiles : web;
       return Object.keys(files).length ? starter : { ...starter, 'core/ports.ts': corePorts };
     }
-    return { ...appFacesFiles, ...expoFacesFiles,
+    return { ...web, ...expoFacesFiles,
       'package.json': mergePackages(appFacesFiles['package.json']!, expoFacesFiles['package.json']!),
       [facesManifestPath]: '{"version":1,"faces":["web","mobile"]}\n' };
   }
@@ -98,7 +101,7 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
     const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
     if (screens) Object.assign(patch, faceScreens(face, screens));
     else if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
-    else patch['web/src/App.jsx'] = webScreen;
+    else patch['web/src/App.tsx'] = webScreen;
     for (const path of Object.keys(patch)) {
       if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
     }

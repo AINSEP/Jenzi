@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defaultCredentialForProvider } from '@jini-ai/devops/deploy/react/rules';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared.ts';
 import { credentialFile, fail, type Row, type ShippingCredential, type CloudflareCredential } from './vault.ts';
+import { shareWithAllApps } from './share.ts';
 
 export type { SecretMetadata, WellKnownKey } from '../shared.ts';
 export type { ShippingCredential } from './vault.ts';
@@ -35,6 +36,7 @@ function selected(rows: Row[], name: string, appId?: string) {
     .map(row => ({ providerId: row.name, isDefault: row.appId === appId, row }));
   return defaultCredentialForProvider({ credentials, providerId: name })?.row;
 }
+// Pages may use the GitHub token, but only when no token made for Pages is saved for this app or for all apps.
 function lookup(rows: Row[], name: string, appId?: string) {
   return selected(rows, name, appId) ?? (name === 'GITHUB_PAGES_TOKEN' ? selected(rows, 'GITHUB_TOKEN', appId) : undefined);
 }
@@ -49,9 +51,23 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
   const available = async (appId: string) => isId(appId) && (await active()).has(appId);
   async function list() {
     const [rows, ids] = await Promise.all([read(), active()]);
-    return rows.filter(row => !row.appId || ids.has(row.appId)).filter(row => !row.shipping && !reserved(row.name)).map(metadata);
+    const listed = rows.filter(row => !row.appId || ids.has(row.appId));
+    // A Cloudflare connection keeps its token's ID: the page warns before an action that changes it.
+    const connected = new Set(listed.map(row => row.secretId));
+    return listed.filter(row => !row.shipping && !reserved(row.name))
+      .map(row => connected.has(row.id) ? { ...metadata(row), cloudflare: true as const } : metadata(row));
+  }
+  async function share(input: Record<string, unknown>, signal: AbortSignal) {
+    const key = requireId(input.id, 'secret');
+    return mutate(signal, async rows => {
+      const index = rows.findIndex(row => row.id === key);
+      const row = rows[index];
+      if (!row?.appId || row.shipping || reserved(row.name) || !(await available(row.appId))) return fail('Secret not found.');
+      return metadata(await shareWithAllApps(rows, { index, replaceId: input.replaceId }, { open, seal }));
+    });
   }
   async function save(input: Record<string, unknown>, signal: AbortSignal) {
+    if (input.useForAllApps === true) return share(input, signal);
     const value = input.value;
     if (!validValue(value)) return fail(secretSaveErrors.value);
     const replace = input.id === undefined ? undefined : requireId(input.id, 'secret');

@@ -1,3 +1,5 @@
+import { bindWorkspacePreview } from '../server/composition/slices/preview.ts';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -10,7 +12,7 @@ import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
-const { actionFixture } = await import('./action-fixture.mjs');
+const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 // No Expo SDK is needed for the Web face, so this runs in the normal CI shards. A repo-local run keeps its scratch
 // under the repo, the way actionFixture requires.
 const fixtureOptions = { previewListeners: true, ...process.env.JENZI_TEST_SCRATCH_ROOT && { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT } };
@@ -33,19 +35,20 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-async function budgetFixture(t, ports = {}, apps = {}) {
+async function budgetFixture(t, ports = {}, apps = {}, publisher) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
   const signal = new AbortController().signal;
   let builds = 0;
   const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }), ...apps },
-    () => ({
+    host => ({
+      ...publisher?.(host),
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
       forgetPhone: () => {}, build: async () => { builds++; return { preview: null }; },
       rememberBuild: async () => ({ artifact: null }),
       ...ports,
-    }), () => {});
+    }), () => {}, { record: () => {} });
   t.after(async () => {
     try { await projects.close(); }
     finally { await rm(app, { recursive: true, force: true }); }
@@ -54,6 +57,59 @@ async function budgetFixture(t, ports = {}, apps = {}) {
   return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
     update: (expectedRevision, patch, editorSave = false, more = {}) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave, ...more }) };
 }
+
+test('saved source lists binary assets separately from text and excludes protected paths', async t => {
+  const { files, projects } = await budgetFixture(t);
+  assert.deepEqual((await projects.readSource('fixture')).assets, {});
+  await mkdir(join(files, 'assets'));
+  const jpg = Buffer.from([255, 216, 255, 217]);
+  await writeFile(join(files, 'assets/photo.jpg'), jpg);
+  await writeFile(join(files, 'assets/.env'), jpg);
+  await writeFile(join(files, 'outside.jpg'), jpg);
+  const source = await projects.readSource('fixture');
+  assert.deepEqual(source.files, {});
+  assert.deepEqual(source.assets, {
+    'assets/photo.jpg': { sha256: createHash('sha256').update(jpg).digest('hex'), size: jpg.length },
+  });
+});
+
+test('the project saves, replaces and deletes binary assets as revision changes', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  await writeFile(join(files, 'core/logic.ts'), 'export {};');
+  const id = 'fixture';
+  const path = 'assets/photo.jpg';
+  const initial = await projects.readSource(id);
+  const update = (snapshot, edit) => projects.update({ id, signal, expectedRevision: snapshot.revision, ...edit });
+  const added = await update(initial, { assetPatch: { [path]: Buffer.from([255, 216, 255, 217]) } });
+  assert.equal(added.assets[path].size, 4);
+  await assert.rejects(update(added, { assetPatch: { 'assets/../outside.jpg': Buffer.from([255]) } }), /outside the editable/);
+  await assert.rejects(update(added, { assetPatch: { 'assets/../../outside.jpg': Buffer.from([255]) } }), /outside the editable/);
+  const replaced = await update(added, { assetPatch: { [path]: Buffer.from([255, 216, 128, 255, 217]) } });
+  assert.equal(replaced.assets[path].size, 5);
+  const saved = await projects.readOutputSource(id, signal);
+  const removed = await update(replaced, { deletePaths: [path] });
+  assert.deepEqual(removed.assets, {});
+  assert.deepEqual(Buffer.from(saved.assetBytes[path]), Buffer.from([255, 216, 128, 255, 217]));
+});
+
+test('undo refuses the whole turn when it changed a binary asset and text', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const id = 'fixture';
+  const sourcePath = 'core/logic.ts';
+  const assetPath = 'assets/photo.jpg';
+  await writeFile(join(files, sourcePath), 'export {};');
+  const initial = await projects.readSource(id);
+  const { turnId } = projects.beginTurn(id, initial, await realpath(files));
+  await projects.update({ id, signal, turnId, expectedRevision: initial.revision,
+    patch: { [sourcePath]: 'export const saved = true;' }, assetPatch: { [assetPath]: Buffer.from([255, 216, 255, 217]) } });
+  const finished = await projects.finishTurn(id, turnId, signal);
+  assert.equal(finished.binaryEdit, true);
+  assert.equal((await projects.listTurns(id))[0].binaryEdit, true);
+  await assert.rejects(projects.undoTurn(id, turnId, signal), /turn changed a binary file/i);
+  const current = await projects.readSource(id);
+  assert.equal(current.files[sourcePath], 'export const saved = true;');
+  assert.equal(current.assets[assetPath].size, 4);
+});
 
 test('a save stays a save when the preview cannot be activated', async t => {
   const failures = [];
@@ -231,6 +287,33 @@ test('A Both app builds its Web face with no Expo download, and only the phone a
   assert.match((await phone.json()).error, /Download the Expo SDK/);
 });
 
+test('a Both web preview serves saved JPEG bytes and replaces them on rebuild', { timeout: 120_000 }, async t => {
+  useFixturePorts(t, '5760-5769');
+  const f = await actionFixture(t, fixtureOptions);
+  const { id } = await f.call('apps.create', { name: 'Both with an image', platform: 'linked' });
+  const path = 'assets/photo.jpg';
+  const logo = 'web/assets/café logo.svg';
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"><rect width="3" height="3"/></svg>');
+  const tab = await f.page();
+  async function check(name) {
+    const bytes = await readFile(new URL('./fixtures/' + name, import.meta.url));
+    const { revision } = await f.call('workspace.read_source', { id });
+    await f.call('workspace.write_files', { id, revision, assets: { [path]: bytes.toString('base64'), [logo]: svg.toString('base64') }, files: {
+      'web/src/main.tsx': "import { createRoot } from 'react-dom/client'; import photo from '../../assets/photo.jpg'; import logo from '../assets/café logo.svg'; createRoot(document.getElementById('root')!).render(<><img src={photo} alt='Photo' /><img src={logo} alt='Logo' /></>);",
+    } });
+    const view = await f.call('workspace.preview', { id });
+    assert.ok(view.artifact?.webUrl, view.error);
+    const reply = await fetch(new URL(path, view.artifact.webUrl));
+    assert.equal(reply.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await reply.arrayBuffer()), bytes);
+    await tab.goto(view.artifact.webUrl);
+    await tab.waitForFunction(() => document.querySelector('img[alt="Photo"]')?.naturalWidth === 2);
+    await tab.waitForFunction(() => document.querySelector('img[alt="Logo"]')?.naturalWidth === 3);
+    return view.artifact.webUrl;
+  }
+  assert.notEqual(await check('asset-red.jpg'), await check('asset-blue.jpg'));
+});
+
 // CI checks out full history. Read the exact reviewed starter bytes so dependency upgrades
 // cannot silently change the old lockfiles this compatibility check exercises.
 function earlierPins(commit) {
@@ -340,4 +423,73 @@ process.exit(1);
   await page.locator('.expo-download').getByRole('button', { name: 'Try again' }).waitFor();
   assert.equal(downloads[0], 'start');
   assert.equal(await readFile(receipt, 'utf8'), 'run\n');
+});
+
+
+test('saved text assets and face-local asset names are included byte for byte', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const entries = {
+    'assets/logo.svg': Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    'assets/empty.json': Buffer.alloc(0),
+    'web/assets/café au lait.jpg': Buffer.from([255, 216, 255, 217]),
+    'mobile/assets/photo.jpg': Buffer.from([255, 216, 255, 217]),
+  };
+  for (const [path, bytes] of Object.entries(entries)) {
+    await mkdir(join(files, path, '..'), { recursive: true });
+    await writeFile(join(files, path), bytes);
+  }
+  const source = await projects.readOutputSource('fixture', signal);
+  const archive = await projects.readShippingSource('fixture', signal, 'source-zip');
+  for (const [path, bytes] of Object.entries(entries)) {
+    assert.equal(source.assets[path]?.size, bytes.length, path);
+    assert.deepEqual(Buffer.from(source.assetBytes[path]), bytes);
+    assert.deepEqual(Buffer.from(archive.assetBytes[path]), bytes);
+  }
+});
+
+
+test('both web publish kinds bundle an imported saved JPEG', async t => {
+  const { files, projects, signal } = await budgetFixture(t, {}, { summary: async () => ({ platform: 'react' }) }, host =>
+    bindWorkspacePreview(() => files, { sharedPackages: async () => ({}) }, host));
+  const photo = Buffer.from([255, 216, 255, 217]);
+  await mkdir(join(files, 'assets'));
+  await mkdir(join(files, 'src'));
+  await writeFile(join(files, 'assets/photo.jpg'), photo);
+  await writeFile(join(files, 'src/main.jsx'), "import photo from '../assets/photo.jpg'; document.body.textContent = photo;");
+  for (const kind of [true, 'assets']) {
+    const published = await projects.readShippingSource('fixture', signal, kind);
+    assert.match(published.html ?? published.assets?.script, /data:image\/jpeg;base64,\/9j\/2Q==/);
+  }
+});
+
+
+test('assets-only saves, inspection and Code list the saved image', { timeout: 120_000 }, async t => {
+  const f = await actionFixture(t, { ...fixtureOptions, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Asset list', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Saved';" } });
+  const path = 'assets/photo.jpg';
+  const toolId = 'workspace.write_files';
+  const turn = await f.turn([{ toolId, input: { assets: { [path]: '/9j/2Q==' } } }], id);
+  assert.deepEqual(toolOutput(turn.results[0], toolId).changed, [path]);
+  const inspection = await f.turn([{ toolId: 'apps.inspect', input: { id }, read: true }], id);
+  assert.deepEqual(toolOutput(inspection.results[0], 'apps.inspect').apps[0].assets, [{ path, size: 4 }]);
+  const tab = await f.page('/workspace?app=' + id + '&tab=code');
+  await tab.getByRole('treeitem', { name: 'assets', exact: true }).click();
+  const row = tab.getByRole('treeitem', { name: 'photo.jpg', exact: true });
+  assert.equal(await row.getAttribute('data-asset-size'), '4 bytes');
+  await row.click();
+  await tab.getByText('4 bytes', { exact: true }).waitFor();
+});
+
+
+test('more than 400 assets leave the 400-source-file allowance intact', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const assets = join(files, 'assets');
+  await mkdir(assets);
+  await Promise.all(Array.from({ length: 401 }, (_, index) => writeFile(join(assets, index + '.svg'), '<svg/>')));
+  await writeFile(join(files, 'core/rules.ts'), 'export {};');
+  const source = await projects.readSource('fixture', signal);
+  assert.equal(Object.keys(source.assets).length, 401);
+  assert.equal(source.files['core/rules.ts'], 'export {};');
 });

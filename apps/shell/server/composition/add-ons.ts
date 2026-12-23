@@ -4,6 +4,7 @@ import { integrationsWorkspaceId, openIntegrationsStore } from '@jenzi/integrati
 import { attachInstalledSkills } from './installed-extension-tools.ts';
 import { bindIntegrations } from './slices/integrations.ts';
 import type { ShellObservability } from './observability.ts';
+import { timedClients } from './call-timings.ts';
 
 export function describePluginRefusal(error: unknown) {
   if (error instanceof PluginError || error instanceof AgentPluginError) {
@@ -17,7 +18,7 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
   isPluginEnabled: (id: string) => Promise<boolean>;
 }) {
   // HTTP, UI and delegated tool admission all use the same live store and federation.
-  const store = openIntegrationsStore(dataDir, testOrigin);
+  const store = openIntegrationsStore(dataDir, testOrigin, timedClients(observability.outbound));
   const installedSkills = attachInstalledSkills(skills, ownerId, observability.reporter, { store, testOrigin, isPluginEnabled }, guidance);
   const integrations = bindIntegrations({ origin, ownerId, observability, store, federation: installedSkills.federation });
   const mcpRoster: PluginMcpRoster = {

@@ -38,8 +38,8 @@ function refusal(name: string) {
   return { where: `${goFile}:${line}`, reason: (bullet ?? '').replace(/^\s*\*\s*-\s*/, '').split(':')[0]!.trim() };
 }
 
-// move-feature's resolver, called the way project-tools does, with the staged module set.
-let planFeature: ((source: Record<string, string>, files: unknown, expoGo: ReadonlySet<string>) => Promise<unknown>) | undefined;
+// Use the same resolver as the workspace feature extraction tool.
+let planFeature: ((source: Record<string, string>, files: unknown) => Promise<unknown>) | undefined;
 let planFeatureError: string | undefined;
 try { ({ planFeature } = await import('../../apps/shell/server/move-feature.ts')); }
 catch (error) { planFeatureError = String((error as Error).message ?? error).slice(0, 300); }
@@ -51,7 +51,7 @@ async function moveFeatureAccepts(path: string) {
     'mobile/src/App.tsx': `import { mix } from '../../core/mix';\nimport * as probe from '${path}';\nexport default function App() { return [mix, probe]; }\n`,
   };
   try {
-    await planFeature(source, Object.keys(source).map((from) => ({ from, path: from })), goModules);
+    await planFeature(source, Object.keys(source).map((from) => ({ from, path: from })));
     return { ok: true };
   } catch (error) { return { ok: false, error: String((error as Error).message ?? error).slice(0, 200) }; }
 }

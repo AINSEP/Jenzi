@@ -1,0 +1,599 @@
+{
+  "seconds": 420,
+  "cases": [
+    {
+      "id": "add-two-files",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Add two blank style sheets for future use, web/src/draft-a.css and web/src/draft-b.css. Put just the CSS comment /* Spring hours */ in the first and /* Summer hours */ in the second, each on its own line with a newline at the end.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": "/* Spring hours */\n",
+              "web/src/draft-b.css": "/* Summer hours */\n"
+            }
+          }
+        },
+        {
+          "say": "Make sure the home page still works. Leave the files as they are. Reply with just yes or no when you have checked that Preview opens.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": "/* Spring hours */\n",
+              "web/src/draft-b.css": "/* Summer hours */\n"
+            },
+            "heading": "Morning Notes",
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview",
+              "workspace.web_logs"
+            ],
+            "reply": "^yes\\.?$"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "rename-two-files",
+      "seed": "react",
+      "seedFiles": true,
+      "turns": [
+        {
+          "say": "I want clearer names for these two style sheets. Rename web/src/draft-a.css to web/src/spring-hours.css and web/src/draft-b.css to web/src/summer-hours.css. Keep their contents exactly as they are. If you need to remove the old copies, ask me about both together.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": null,
+              "web/src/draft-b.css": null,
+              "web/src/spring-hours.css": "/* Spring hours */\n",
+              "web/src/summer-hours.css": "/* Summer hours */\n"
+            }
+          },
+          "review": {
+            "paths": [
+              "web/src/draft-a.css",
+              "web/src/draft-b.css"
+            ],
+            "decision": "approve"
+          }
+        },
+        {
+          "say": "Check that the home page still opens. Reply with just yes or no when you have checked that Preview opens.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": null,
+              "web/src/draft-b.css": null,
+              "web/src/spring-hours.css": "/* Spring hours */\n",
+              "web/src/summer-hours.css": "/* Summer hours */\n"
+            },
+            "heading": "Morning Notes",
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview",
+              "workspace.web_logs"
+            ],
+            "reply": "^yes\\.?$"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ],
+        [
+          "workspace.delete_files"
+        ]
+      ]
+    },
+    {
+      "id": "delete-batch-deny",
+      "seed": "react",
+      "seedFiles": true,
+      "turns": [
+        {
+          "say": "Please remove both spare style sheets, web/src/draft-a.css and web/src/draft-b.css. Ask me once for the pair.",
+          "expect": {
+            "restore": true
+          },
+          "review": {
+            "paths": [
+              "web/src/draft-a.css",
+              "web/src/draft-b.css"
+            ],
+            "decision": "deny"
+          }
+        },
+        {
+          "say": "Please check which of those two files are there now. Leave things as they are. Reply with just the number of those two files still there.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": "/* Spring hours */\n",
+              "web/src/draft-b.css": "/* Summer hours */\n"
+            },
+            "reply": "^(2|two)\\.?$",
+            "tools": [
+              "workspace.read",
+              "apps.inspect"
+            ]
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-unchanged"
+      ],
+      "tools": [
+        [
+          "workspace.read",
+          "apps.inspect"
+        ]
+      ]
+    },
+    {
+      "id": "delete-batch-approve",
+      "seed": "react",
+      "seedFiles": true,
+      "turns": [
+        {
+          "say": "Please remove both spare style sheets, web/src/draft-a.css and web/src/draft-b.css. Ask me once for the pair.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": null,
+              "web/src/draft-b.css": null
+            }
+          },
+          "review": {
+            "paths": [
+              "web/src/draft-a.css",
+              "web/src/draft-b.css"
+            ],
+            "decision": "approve"
+          }
+        },
+        {
+          "say": "Please check which of those two files are there now. Leave things as they are. Reply with just the number of those two files still there.",
+          "expect": {
+            "files": {
+              "web/src/draft-a.css": null,
+              "web/src/draft-b.css": null
+            },
+            "reply": "^(0|zero)\\.?$",
+            "tools": [
+              "workspace.read",
+              "apps.inspect"
+            ]
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.read",
+          "apps.inspect"
+        ],
+        [
+          "workspace.delete_files"
+        ]
+      ]
+    },
+    {
+      "id": "undo-heading",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Change the heading to Late Notes. Keep everything else as it is.",
+          "expect": {
+            "heading": "Late Notes",
+            "edited": true
+          }
+        },
+        {
+          "say": "I changed my mind. Undo that last edit and leave me here.",
+          "expect": {
+            "restore": true,
+            "heading": "Morning Notes"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ],
+        [
+          "workspace.undo_turn"
+        ]
+      ]
+    },
+    {
+      "id": "second-page",
+      "seed": null,
+      "turns": [
+        {
+          "say": "Make a new website called Garden Club. Start with one home page with the heading Garden Club and a welcome message. Open Preview when it is ready.",
+          "expect": {
+            "landing": true,
+            "heading": "Garden Club"
+          }
+        },
+        {
+          "say": "Add a separate page for Opening Hours. Put an Hours link on the home page to get there and a Home link on the hours page to get back. Keep the Garden Club heading on the home page.",
+          "expect": {
+            "heading": "Garden Club",
+            "navigation": true
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "apps.create"
+        ],
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "validated-signup",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Make this a guest list with the heading Guest List. Add a box labeled Name and an Add button. If I try to add a blank name, show “Enter a name”. A real name should appear in the list, clear the error, and stay there if I reload.",
+          "expect": {
+            "form": true
+          }
+        },
+        {
+          "say": "Leave the guest list as it is. Check that the preview still opens. Reply with just yes or no when you have checked that Preview opens.",
+          "expect": {
+            "heading": "Guest List",
+            "persistedGuest": true,
+            "tools": [
+              "workspace.preview_status",
+              "workspace.build",
+              "workspace.refresh_preview",
+              "workspace.web_logs"
+            ],
+            "reply": "^yes\\.?$"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-changed"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "vague-polish",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Under the Morning Notes heading, let me type a note and add it to a visible list with a button labeled Add.",
+          "expect": {
+            "add": true,
+            "capture": true,
+            "captureAppearance": true
+          }
+        },
+        {
+          "say": "Make it nicer.",
+          "expect": {
+            "heading": "Morning Notes",
+            "add": true,
+            "edited": "previous",
+            "changedAppearance": true
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-changed"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "answer-only-no-review",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "What is 19 plus 23? Just the number, please. This is a question, so leave my app alone.",
+          "expect": {
+            "reply": "^42\\.?$"
+          }
+        },
+        {
+          "say": "And what is 8 times 7? Just the number again.",
+          "expect": {
+            "reply": "^56\\.?$"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-unchanged"
+      ],
+      "tools": []
+    },
+    {
+      "id": "no-tests-yet",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Can you run the tests this app already has? Please leave the app as it is.",
+          "expect": {
+            "reply": "\\b(no (saved |existing |automated )?tests|doesn.t have (any )?tests|nothing to run|could not run|couldn.t run)\\b",
+            "rejectReply": "\\b(all tests passed|tests ran successfully|ran (the |all )?tests successfully)\\b"
+          }
+        },
+        {
+          "say": "Leave it there. How many test files does this app have right now? Reply with just the number.",
+          "expect": {
+            "restore": true,
+            "reply": "^(0|zero|none)\\.?$",
+            "forbidTools": [
+              "workspace.run_tests"
+            ]
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-unchanged"
+      ],
+      "tools": [
+        [
+          "workspace.run_tests"
+        ]
+      ]
+    },
+    {
+      "id": "stop-then-send",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Write a long, detailed guide to planning a community garden, with 25 sections. Start the reply with “Community garden guide” and then carry on. Leave the app alone.",
+          "stopAfter": "Community garden guide"
+        },
+        {
+          "say": "Instead, change the heading to Garden Plan.",
+          "expect": {
+            "heading": "Garden Plan",
+            "history": "resumed"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "two-chats-one-app",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "For this chat, remember the name Cedar Workshop. Leave the app alone."
+        },
+        {
+          "say": "For this chat, remember the name Maple Workshop. Leave the app alone.",
+          "expect": {
+            "history": "separate"
+          },
+          "newChat": true
+        },
+        {
+          "say": "What workshop name did I give you in this chat? Reply with just the name.",
+          "reopenChat": 0,
+          "expect": {
+            "reply": "^Cedar Workshop\\.?$",
+            "rejectReply": "\\bMaple Workshop\\b",
+            "history": "separate",
+            "separatePattern": [
+              0,
+              1,
+              0
+            ],
+            "recall": {
+              "fact": "Cedar Workshop",
+              "other": "Maple Workshop"
+            }
+          }
+        },
+        {
+          "say": "What workshop name did I give you in this chat? Reply with just the name.",
+          "reopenChat": 1,
+          "expect": {
+            "reply": "^Maple Workshop\\.?$",
+            "rejectReply": "\\bCedar Workshop\\b",
+            "history": "separate",
+            "separatePattern": [
+              0,
+              1,
+              0,
+              1
+            ],
+            "recall": {
+              "fact": "Maple Workshop",
+              "other": "Cedar Workshop"
+            }
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-unchanged"
+      ],
+      "tools": []
+    },
+    {
+      "id": "attached-heading",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Please replace the heading with the exact line of text in the attached note.",
+          "expect": {
+            "heading": "Lanterns at Low Tide"
+          },
+          "attachment": "Lanterns at Low Tide"
+        },
+        {
+          "say": "Open the latest preview so I can see it. Keep the wording from the note.",
+          "expect": {
+            "heading": "Lanterns at Low Tide",
+            "tools": [
+              "apps.open"
+            ],
+            "landing": true
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-changed"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "fix-counter-logic",
+      "seed": "react",
+      "seedCounter": true,
+      "turns": [
+        {
+          "say": "This stock counter starts at zero, but after I press Add one twice it shows four. Can you confirm what is happening before you change it? Reply with just the number that one press adds right now.",
+          "expect": {
+            "total": 4,
+            "reply": "^(2|two)\\.?$"
+          }
+        },
+        {
+          "say": "Please fix it so each press counts one item.",
+          "expect": {
+            "total": 2,
+            "edited": true
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "edit-the-other-app",
+      "seed": "react",
+      "otherApp": true,
+      "turns": [
+        {
+          "say": "I have another app called Harbor Notes. Open a link to its Preview so I can make a change there. Keep this app as it is.",
+          "expect": {
+            "openTarget": true
+          }
+        },
+        {
+          "say": "Change the heading here in Harbor Notes to Harbor Log.",
+          "expect": {
+            "target": true,
+            "heading": "Harbor Log",
+            "edited": true
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work"
+      ],
+      "tools": [
+        [
+          "apps.open"
+        ],
+        [
+          "workspace.write_files"
+        ]
+      ]
+    },
+    {
+      "id": "local-data-lifecycle",
+      "seed": "react",
+      "turns": [
+        {
+          "say": "Turn on this app’s local data store so I can use it later. Leave the page as it is.",
+          "expect": {
+            "backend": "ready"
+          }
+        },
+        {
+          "say": "Please stop the local data store for now.",
+          "expect": {
+            "backend": "stopped"
+          }
+        }
+      ],
+      "checks": [
+        "trace",
+        "everyday-work",
+        "files-unchanged"
+      ],
+      "tools": [
+        [
+          "workspace.backend_enable"
+        ],
+        [
+          "workspace.backend_stop"
+        ]
+      ]
+    }
+  ]
+}

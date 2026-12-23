@@ -1,6 +1,6 @@
 import type { WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
-import type { ChatDockPorts } from './ports';
+import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
 export { ToolConfirmationCard } from './tool-confirmation';
@@ -13,6 +13,8 @@ import { interpolate } from '@jini-ai/core/text';
 import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
 import { citationLabel } from '../workspace-citations.ts';
 import { useCitationChips } from './citation-hooks';
+import { useSwitchOff } from './switched-on-hooks';
+import { switchedOn, type SwitchedOn } from '../switched-on.ts';
 import {
   ApprovalCard, ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
@@ -24,7 +26,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, type DraftTarget, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -120,6 +122,22 @@ function CitationChips({ message }: { message: ChatMessage }) {
     <button type="button" key={index} title={link.path} onClick={() => ports.openCode(appId, link)}>{citationLabel(link)}</button>)}</div>;
 }
 
+function SwitchedOnNotice({ plugin }: { plugin: SwitchedOn }) {
+  const { ports } = useDockHost();
+  const { state, switchOff } = useSwitchOff(ports.invoke, plugin);
+  return <div className="jenzi-chat-retry">
+    <span role="status">{state === 'off' ? `Switched off ${plugin.name}.` :
+      state === 'failed' ? `Couldn’t switch off ${plugin.name}.` : `Switched on ${plugin.name}.`}</span>
+    {state !== 'off' && state !== 'checking' && <Button variant="secondary" agentHandle={false} disabled={state === 'busy'} onPress={switchOff}>Switch off</Button>}
+  </div>;
+}
+
+function SwitchedOnNotices({ message }: { message: ChatMessage }) {
+  if (message.role !== 'assistant') return null;
+  return <>{switchedOn(message.events ?? []).map(plugin =>
+    <SwitchedOnNotice key={`${plugin.family}:${plugin.id}`} plugin={plugin} />)}</>;
+}
+
 function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -181,6 +199,7 @@ function ScopedChatPane(props: ChatPaneProps) {
   </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
+    <SwitchedOnNotices message={message} />
   </>, [props.renderMessageActions]);
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}

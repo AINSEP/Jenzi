@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
@@ -6,7 +7,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createNativeTurnCapture, planTurnUndo, type NativeEvidence, type TurnTreeRevision } from '@jini-ai/vibecoding/core';
-import { changedFiles, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
+import { binaryUndoMessage, changedFiles, type Assets, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
 
 type Change = WorkspaceTurn['changes'][number];
 type Pending = { kind: 'shell' } | { kind: 'edit'; name: string; fields: Record<string, unknown>; paths: unknown[] };
@@ -17,11 +18,21 @@ type ActiveTurn = {
   turnId: string; at: string; previewRepair?: true;
   capture: ReturnType<typeof createNativeTurnCapture>;
   observed: Files;
+  assets: Assets;
+  binaryEdit?: true;
   pending: Map<string, Pending>;
 };
 
 const tree = ({ files, revision }: WorkspaceSource): TurnTreeRevision => ({ files, generation: revision.generation });
 const pendingShell = (turn: ActiveTurn) => [...turn.pending.values()].some(operation => operation.kind === 'shell');
+
+function observeAssets(turn: ActiveTurn, assets: Assets) {
+  if (Object.keys(turn.assets).length !== Object.keys(assets).length ||
+      Object.entries(assets).some(([path, { sha256 }]) => turn.assets[path]?.sha256 !== sha256)) {
+    turn.binaryEdit = true;
+  }
+  turn.assets = assets;
+}
 
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const untrackedMessage = "Can't undo: edited outside Jenzi's tracking";
@@ -80,7 +91,8 @@ function declaredEdit(edit: Extract<Pending, { kind: 'edit' }>, before: string |
   return text;
 }
 
-export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
+export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
   async function list(id: string): Promise<WorkspaceTurn[]> {
@@ -103,7 +115,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     sourceLimit: (path: string) => number | undefined, previewRepair?: true) {
     const turnId = randomUUID();
     const turn: ActiveTurn = { turnId, at: new Date().toISOString(), previewRepair,
-      capture: createNativeTurnCapture({ turnId, initial: tree(source) }), observed: { ...source.files }, pending: new Map() };
+      capture: createNativeTurnCapture({ turnId, initial: tree(source) }), observed: { ...source.files }, assets: source.assets ?? {}, pending: new Map() };
     let group = active.get(id);
     if (!group) active.set(id, group = new Set());
     group.add(turn);
@@ -119,6 +131,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
           files[key] = content;
         }
       } catch {
+        reporter?.record({ error: new Error('The source files could not be read after an edit.'), step: 'Capture edits from disk', operation: 'jenzi.workspace' });
         return [{ kind: 'untracked' }];
       }
       return changedFiles(turn.observed, files).map(({ path, after }) => ({ kind: 'unverified', path, after }));
@@ -168,6 +181,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       turn.capture.committed({ before, source: tree(result), authorTurnId: actor,
         canAttribute: group.size === 1, pendingShell: pendingShell(turn) });
       turn.observed = { ...result.files };
+      if (result.assets) observeAssets(turn, result.assets);
     }
   }
 
@@ -179,15 +193,17 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       const changes: Change[] = receipt.changes.map(({ id: path, ...change }) => ({ path, ...change }))
         .filter(change => change.before !== change.after || change.interleaved);
       const untracked = receipt.untrackedChanges ? { untrackedNativeEdit: true as const } : {};
-      if (changes.length || receipt.untrackedChanges) {
-        await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, previewRepair: turn.previewRepair, ...untracked }, ...await list(id)]));
+      const binary = turn.binaryEdit ? { binaryEdit: true as const } : {};
+      if (changes.length || receipt.untrackedChanges || turn.binaryEdit) {
+        await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, previewRepair: turn.previewRepair, ...untracked, ...binary }, ...await list(id)]));
       }
-      return { changes, ...untracked };
+      return { changes, ...untracked, ...binary };
     };
     let source: WorkspaceSource;
     let receipt: ReturnType<typeof turn.capture.finish>;
     try {
       source = await read();
+      observeAssets(turn, source.assets ?? {});
       const revision = tree(source);
       const canAttribute = group.size === 1;
       for (const running of group) {
@@ -215,6 +231,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       const turns = await list(id);
       const record = turns.find(turn => turn.turnId === turnId && !turn.undone);
       if (!record) throw new ToolInputError({ message: 'This AI turn is not available to undo.' });
+      if (record.binaryEdit) throw new ToolInputError({ message: binaryUndoMessage });
       const source = await read();
       const receipt = { turnId, changes: record.changes.map(({ path, ...change }) => ({ id: path, ...change })),
         ...(record.untrackedNativeEdit ? { untrackedChanges: true as const } : {}) };
@@ -240,7 +257,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     const turn = [...(active.get(id) ?? [])].find(item => item.turnId === turnId);
     const preview = turn?.capture.preview();
     return {
-      undoAvailable: !!turn && !pendingShell(turn) && Boolean(preview?.undoAvailable),
+      undoAvailable: !!turn && !turn.binaryEdit && !pendingShell(turn) && Boolean(preview?.undoAvailable),
       createdThisTurn: Boolean(preview && paths.every(path => preview.createdPaths.includes(path) &&
         preview.receipt.changes.some(change => change.id === path && !change.unverified && !change.interleaved))),
     };

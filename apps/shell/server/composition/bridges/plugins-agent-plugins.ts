@@ -2,7 +2,9 @@ import type { AgentPluginsService, ProviderActivationPort } from '@jenzi/agent-p
 import type { PluginsService } from '@jenzi/plugins';
 
 export function providerActivations(plugins: PluginsService): ProviderActivationPort {
-  return { isEnabled: async id => plugins.isEnabled(id) };
+  return { isEnabled: async id => plugins.isEnabled(id),
+    setEnabled: async (id, enabled) => { await (enabled ? plugins.enable(id) : plugins.disable(id)); },
+    faceOf: async id => (await plugins.list()).find(plugin => plugin.id === id)?.agentPlugin };
 }
 
 export async function followPluginActivation(plugins: PluginsService, agentPlugins: AgentPluginsService) {

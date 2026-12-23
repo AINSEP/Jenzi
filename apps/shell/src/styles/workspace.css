@@ -170,6 +170,12 @@
 .file-tree .jini-ui-file-tree__row { min-height: 32px; }
 .file-tree .jini-ui-file-tree__indent { max-width: 25%; }
 .file-tree .jini-ui-file-tree__label { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.file-tree .jini-ui-file-tree__row[data-asset-size]::after {
+  content: attr(data-asset-size);
+  margin-inline-start: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
 /* The open file keeps a short pill in the theme's selection color inside its tinted row. An inset edge shadow followed the
    rounded corners and read as a dark bracket. */
 .file-tree .jini-ui-file-tree__row { position: relative; }

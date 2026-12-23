@@ -48,7 +48,7 @@ test('app links use unique readable slugs and old ID links still open the same a
   await nav.getByRole('link', { name: 'Secrets', exact: true }).click();
   await tab.waitForURL('**/secrets?app=pass-around');
   await tab.getByRole('heading', { name: 'Secrets', exact: true }).waitFor(visible);
-  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, first.id);
+  await tab.waitForFunction(() => document.querySelector('#jenzi-secret-scope')?.value === 'global');
   const old = await fx.page('/workspace?app=' + first.id);
   await old.getByRole('tab', { name: 'Round Two', exact: true }).waitFor(visible);
   await fx.call('apps.delete', { id: first.id });
@@ -141,7 +141,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   const main = tab.locator('main');
   await main.getByRole('rowheader', { name: 'CHORE_TOKEN', exact: true }).waitFor(visible);
   assert.equal(await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).count(), 0, 'Another app’s secret leaked into this app’s Secrets');
-  assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), apps.react.id, 'New secrets default to this app');
+  assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), 'global', 'New secrets default to all apps');
 
   // Switching apps keeps the section, and a linked app gains its phone preview.
   await switcher.selectOption({ label: 'Garden Log' });

@@ -1,9 +1,14 @@
 import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { PluginPackageFile } from '@jini-ai/core/contracts/site/host-node';
 
 export type AgentPluginOrigin = 'bundled' | 'operator-installed';
 
 export type AgentPluginSkillInput = { id: string; skill?: string; file?: string };
 export type AgentPluginSkillContent = { pluginId: string; skillName: string; guidance: string; files: readonly string[]; note?: string };
+
+export type AgentPluginFileInput = { id: string; file: string; archiveDigest?: string };
+/** One package file: its text, or why there is none (binary, too large, a link, unreadable). */
+export type AgentPluginFile = PluginPackageFile;
 
 export interface AgentPluginRow {
   pluginId: string;
@@ -31,9 +36,12 @@ export interface AgentPluginStore {
   reconcileLinked?(pluginId: string, resolveEnabled: () => Promise<boolean>): Promise<boolean>;
 }
 
-/** Regular Plugins owns the switch; Agent plugins can only read it. */
+/** Regular Plugins owns the switch; switching a linked face switches it. */
 export interface ProviderActivationPort {
   isEnabled(providerPluginId: string): Promise<boolean>;
+  setEnabled(providerPluginId: string, enabled: boolean): Promise<void>;
+  /** The agent plugin the regular plugin names as its face. A face's manifest alone links nothing. */
+  faceOf(providerPluginId: string): Promise<string | undefined>;
 }
 
 export interface AgentPluginsService {
@@ -50,6 +58,7 @@ export interface AgentPluginsService {
 
 /** What the page talks to: the service over HTTP in the app, a fake in tests. */
 export interface AgentPluginsClient {
+  readFile(pluginId: string, file: string, archiveDigest: string): Promise<AgentPluginFile>;
   list(): Promise<AgentPluginRow[]>;
   installFolder(path: string): Promise<void>;
   installZip(fileName: string, bytes: Uint8Array): Promise<void>;

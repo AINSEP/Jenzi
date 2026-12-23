@@ -9,7 +9,7 @@ import { easHistory, EasBuildInputError, type EasBuildStarted } from './eas-hist
 export { EasBuildInputError, type EasBuildStarted };
 
 export type EasRunner = (args: readonly string[], options: { cwd: string; env: Record<string, string>; signal: AbortSignal }) =>
-  Promise<{ ok: boolean; stdout: string; stderr: string; missing?: boolean }>;
+  Promise<{ ok: boolean; stdout: string; stderr: string; missing?: boolean; exit?: string }>;
 
 export type EasBuildStatus = { started: false } | ({ started: true; status: string; installUrl?: string } & EasBuildStarted);
 
@@ -41,8 +41,12 @@ function signingStep({ platform, profile }: BuildTarget) {
 /** The real CLI. EAS reads the token from EXPO_TOKEN, so it never appears in an argument. */
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {
   const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
+  const endedBy = (result.error as (Error & { signal?: string | null }) | null)?.signal;
   return { ok: result.ok, stdout: result.stdout, stderr: result.stderr || result.error?.message || '',
-    missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT' };
+    missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT',
+    ...(result.ok ? {} : { exit: endedBy ? 'signal ' + endedBy
+      : typeof result.code === 'number' ? 'exit code ' + result.code
+      : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'eas could not be started' }) };
 };
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -93,13 +97,13 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       if (signing && noSigning.test(result.stderr + result.stdout)) {
         throw new EasSigningError(`${signingStep(signing)}${detail ? ' Expo said: ' + detail : ''}`);
       }
-      throw new EasBuildInputError(`${what}${detail ? ' ' + detail : ''}`);
+      throw new EasBuildInputError(`${what}${result.exit ? ` (${result.exit})` : ''}${detail ? ' ' + detail : ''}`);
     }
     return result.stdout;
   }
 
   /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
-  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
+  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
     platform?: unknown; profile?: unknown };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
@@ -117,7 +121,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     });
   }
 
-  async function submit({ id, files, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
     const target = buildTarget(wanted);
     if (!target) throw new EasBuildInputError(buildTargetChoices);
     const { platform, profile } = target;
@@ -142,8 +146,8 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     }
     const stage = await mkdtemp(join(tmpdir(), 'jenzi-eas-'));
     try {
-      for (const [path, content] of Object.entries(files)) {
-        if (path.startsWith('/') || path.split('/').includes('..')) continue;
+      for (const [path, content] of Object.entries({ ...files, ...assetBytes })) {
+        if (path.includes('\\') || /^[A-Za-z]:/.test(path) || path.startsWith('/') || path.split('/').includes('..')) continue;
         await mkdir(dirname(join(stage, path)), { recursive: true });
         await writeFile(join(stage, path), content);
       }

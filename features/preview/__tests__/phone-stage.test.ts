@@ -29,11 +29,11 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 
 /** Start a phone preview for these files and report what Metro would have been given. */
 async function stage(files: Record<string, string>, layout: 'src' | 'faces', appModules?: string,
-  { id = 'app-1', name = 'Pocket Steps', linkedLayout }: { id?: string; name?: string; linkedLayout?: keyof typeof linkedLayouts } = {}) {
+  { id = 'app-1', name = 'Pocket Steps', linkedLayout, assetBytes }: { id?: string; name?: string; linkedLayout?: keyof typeof linkedLayouts; assetBytes?: Record<string, Uint8Array> } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
   let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: { expo: { slug: string } };
-    packageJson: unknown; index: string; metro: string; appModules?: string; help?: string } | undefined;
+    packageJson: unknown; index: string; metro: string; appModules?: string; help?: string; photo?: Buffer } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
     const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
@@ -42,6 +42,7 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
     seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: staged, appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
       packageJson: JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')), index: await readFile(join(cwd, 'index.js'), 'utf8'),
       help: staged.includes(join(base, 'assets/help.md')) ? await readFile(join(cwd, 'assets/help.md'), 'utf8') : undefined,
+      photo: staged.includes('assets/photo.jpg') ? await readFile(join(root, 'assets/photo.jpg')) : undefined,
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8'), appModules: await realpath(join(root, 'app_modules')).catch(() => undefined) };
     send('exp://192.0.2.10:8081');
   };
@@ -49,11 +50,19 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
   const linked = linkedLayout && { files, modules: join(dataDir, 'linked-sdk'), mobile: linkedLayouts[linkedLayout].mobile,
     metroConfig: linkedMetroConfig(linkedLayouts[linkedLayout]), board: async () => {} };
   await phone.open({ id, signal: new AbortController().signal, send: () => {},
-    prepare: async () => ({ app: { name }, files, layout, appModules, linked }) });
+    prepare: async () => ({ app: { name }, files, layout, appModules, linked, assetBytes }) });
   return seen!;
 }
 
 describe('a Mobile app on the phone', () => {
+  it('stages exact binary bytes for Metro outside the face directory', async () => {
+    const photo = Buffer.from([255, 216, 255, 217]);
+    const seen = await stage({ 'mobile/src/App.tsx': 'export default null;' }, 'faces', undefined,
+      { assetBytes: { 'assets/photo.jpg': photo } });
+    expect(seen.photo).toEqual(photo);
+    expect(seen.metro).toContain('assets');
+  });
+
   it.each(['src', 'faces'] as const)('keeps Markdown assets for Metro and excludes project docs (%s)', async layout => {
     const prefix = layout === 'faces' ? 'mobile/' : '';
     const help = '# On-device help\n\nPress **Start** to begin.\n';

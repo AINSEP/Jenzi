@@ -52,6 +52,7 @@ export const parity = {
   'plugins.remove': { tool: 'plugins.remove' },
   'agent_plugins.list': { tool: 'agent_plugins.list' },
   'agent_plugins.read_skill': { tool: 'agent_plugins.read_skill' },
+  'agent_plugins.read_file': { tool: 'agent_plugins.read_file' },
   'agent_plugins.install': { tool: 'agent_plugins.install' },
   'agent_plugins.enable': { tool: 'agent_plugins.enable' },
   'agent_plugins.disable': { tool: 'agent_plugins.disable' },

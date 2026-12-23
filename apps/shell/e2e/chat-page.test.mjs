@@ -90,9 +90,9 @@ test('an app created before a failed main reply links to the original conversati
   await tab.goto(fx.url + '/workspace?app=' + id + '&tab=code');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-  await dock.locator('textarea.jini-composer-input').waitFor();
-  assert.match(await dock.locator('textarea.jini-composer-input').getAttribute('placeholder'),
-    /^(Change the main color|Add a search box|Add a settings screen|Make it look good)/, 'an open app suggests changing it');
+  // An open app suggests changing it. The box first shows the general hint, so wait for the suggestion.
+  await dock.getByPlaceholder(/^(Change the main color|Add a search box|Add a settings screen|Make it look good)/)
+    .waitFor({ timeout: 10_000 });
   const creation = { name: /creation (chat|conversation)|chat that created/i };
   const link = dock.getByRole('link', creation).or(dock.getByRole('button', creation));
   await link.waitFor({ timeout: 10_000 });
@@ -197,7 +197,8 @@ test('a hot client recognizes an older chat server once and keeps normal chats a
     await tab.waitForURL(url => url.pathname === '/workspace');
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByText(/restart Jenzi/i).first().waitFor({ timeout: 8_000 });
-    assert.equal(await dock.locator('textarea.jini-composer-input').isEditable(), true);
+    // The composer is held briefly while the dock looks for this app's newest chat.
+    await dock.locator('textarea.jini-composer-input:enabled:not([readonly])').waitFor({ timeout: 8_000 });
     assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
     await tab.goBack();
     await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();

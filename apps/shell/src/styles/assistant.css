@@ -74,6 +74,10 @@
 .admin-chat-dock .jini-chat-pane .jini-composer-input { font-family: var(--font-ui); font-size: var(--text-base); }
 .admin-chat-dock .jini-chat-pane .jini-composer { background: var(--composer-fill, var(--jini-chat-subtle)); }
 .admin-chat-dock .jini-chat-pane .jini-composer-input::placeholder { color: var(--placeholder, var(--jini-theme-chat-muted)); opacity: 1; }
+/* A failed draft is explained under the chat, so the dock stacks while the notice is shown. */
+.admin-chat-dock:has(> .draft-failure) { flex-direction: column; }
+.admin-chat-dock:has(> .draft-failure) > :not(.draft-failure) { flex: 1 1 0; min-height: 0; }
+.admin-chat-dock > .draft-failure { flex: 0 0 auto; padding: 8px 13px; font-size: var(--text-base); }
 .admin-chat-dock[hidden] { display: none; }
 .admin-chat-dock:focus { outline: none; }
 .jenzi-assistant-pill {
