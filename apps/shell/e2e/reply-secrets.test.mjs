@@ -50,7 +50,7 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
     event({ kind: 'text', text: `Your key is ${key.slice(0, 11)}` });
     event({ kind: 'text', text: key.slice(11) });
     event({ kind: 'text', text: after });
-    event({ kind: 'tool_use', id: 'read', name: 'read', input: {} });
+    event({ kind: 'tool_use', id: 'read', name: 'read', input: { path: 'a.txt', edits: [`KEY ${key}`], limit: 5 } });
     event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key}`, isError: false });
     return { text: '' };
   }, () => {});
@@ -58,6 +58,8 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
   assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
   assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
+  assert.deepEqual(reply.events.find(item => item.kind === 'tool_use').input,
+    { path: 'a.txt', edits: ['KEY [REDACTED:credential]'], limit: 5 });
 });
 
 for (const outcome of ['succeeded', 'failed', 'canceled']) {

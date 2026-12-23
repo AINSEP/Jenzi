@@ -1,6 +1,6 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
-import { streamReplyText, withoutReplySecrets, withoutResultSecrets } from './reply-secrets.ts';
+import { streamReplyText, withoutReplySecrets, withoutToolSecrets } from './reply-secrets.ts';
 
 type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
 type Store = {
@@ -62,7 +62,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         if (event.kind !== 'text' && event.kind !== 'thinking') {
           // Save held text before the step that followed it. The saved reply is cleaned in the same sections.
           if (event.kind !== 'status') startSection('text');
-          persist('agent', withoutResultSecrets(event));
+          persist('agent', withoutToolSecrets(event));
           return;
         }
         if (event.kind !== section.kind) startSection(event.kind);

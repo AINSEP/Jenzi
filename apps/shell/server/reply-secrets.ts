@@ -52,8 +52,14 @@ export function streamReplyText() {
   };
 }
 
-export const withoutResultSecrets = (event: AgentEvent): AgentEvent =>
-  event.kind === 'tool_result' ? { ...event, content: clean(event.content) } : event;
+/** The tool has already received its real input; this event is only shown and saved. */
+export function withoutToolSecrets(event: AgentEvent): AgentEvent {
+  if (event.kind === 'tool_result') return { ...event, content: clean(event.content) };
+  if (event.kind !== 'tool_use') return event;
+  const shown = JSON.stringify({ input: event.input, bridgeCall: event.bridgeCall },
+    (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
+  return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
+}
 
 /**
  * Redacts keys that arrived split over several saved text or thinking pieces. One event is returned per
