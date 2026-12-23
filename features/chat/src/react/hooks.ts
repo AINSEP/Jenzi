@@ -3,9 +3,12 @@ import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
+import { CHAT_DISPLAY_KEYS, CHAT_DISPLAY_NAMESPACE, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
+import { subscribeExecutionConfigRefresh } from '@jini-ai/admin/shell/components/AssistantDock/hooks/execution-config-refresh';
+import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
+import { startVisibleInterval } from '@jini-ai/ui/visible-interval';
 import { isSelectionNormalizationEcho } from '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo';
 import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
@@ -208,28 +211,97 @@ export function writeLocal({ key, value }: { key: string; value: unknown }) {
 }
 
 function readLedger() {
-  const keys = [...Object.values(CHAT_DISPLAY_KEYS), REPLY_LENGTH_KEY, PREFER_SUBAGENTS_KEY, CHAT_AGENT_PLUGINS_KEY];
+  const keys = [...Object.values(CHAT_DISPLAY_KEYS), REPLY_LENGTH_KEY, CHAT_AGENT_PLUGINS_KEY];
   return { values: new Map(keys.map((key) => [key, readLocal({ key: `jenzi:${key}`, fallback: null })])) };
 }
 
-export function useDockPreferences() {
+const legacyMultiAgentKey = `jenzi:${PREFER_SUBAGENTS_KEY}`;
+
+function clearLegacyMultiAgentPreference() {
+  try { localStorage.removeItem(legacyMultiAgentKey); }
+  catch { /* The server's conditional import still prevents an overwrite. */ }
+}
+
+function useMultiAgentPreference(invoke: ChatInvoke) {
+  const [value, setValue] = useState(DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const write = useRef<Promise<void> | null>(null);
+  const revision = useRef(0);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    let reading = false;
+    async function refresh() {
+      if (reading || write.current) return;
+      reading = true;
+      const at = revision.current;
+      const legacy = readLocal<unknown>({ key: legacyMultiAgentKey, fallback: null });
+      try {
+        const result = await invoke('chat.multi_agent_preference',
+          typeof legacy === 'boolean' ? { value: legacy, migrate: true } : {}, lifetime.signal);
+        if (lifetime.signal.aborted || at !== revision.current) return;
+        if (typeof legacy === 'boolean') clearLegacyMultiAgentPreference();
+        setValue(result.value);
+        setLoadFailed(false);
+      } catch {
+        if (!lifetime.signal.aborted && at === revision.current) setLoadFailed(true);
+      } finally { reading = false; }
+    }
+    const unsubscribe = subscribeExecutionConfigRefresh({ revalidate: refresh, deps: {
+      window, document, subscribeToSettingsRefresh, EXECUTION_NAMESPACE: CHAT_DISPLAY_NAMESPACE,
+    } });
+    const stop = startVisibleInterval({ tick: refresh, periodMs: 5_000 });
+    void refresh();
+    return () => { lifetime.abort(); stop(); unsubscribe(); };
+  }, [invoke]);
+
+  function update(next: boolean) {
+    // Serialize user edits and invalidate any read that started before the edit.
+    revision.current += 1;
+    const pending = (write.current ?? Promise.resolve()).then(async () => {
+      try {
+        const result = await invoke('chat.multi_agent_preference', { value: next });
+        clearLegacyMultiAgentPreference();
+        setValue(result.value);
+        setLoadFailed(false);
+        setSaveFailed(false);
+        publishSettingsRefresh([CHAT_DISPLAY_NAMESPACE]);
+      } catch { setSaveFailed(true); }
+    }).finally(() => {
+      if (write.current === pending) write.current = null;
+    });
+    write.current = pending;
+  }
+
+  return { value, saveFailed: loadFailed || saveFailed, update };
+}
+
+export function useDockPreferences(invoke: ChatInvoke) {
   const [display, setDisplay] = useState(() => readChatDisplayPreferences(readLedger()));
   const [runtime, setRuntime] = useState(() => readAssistantRuntimePreferences(readLedger()));
   const [plugins, setPlugins] = useState(() => readChatAgentPlugins(readLedger()));
   const [saveFailed, setSaveFailed] = useState(false);
+  const multiAgent = useMultiAgentPreference(invoke);
   return {
     display: { preferences: display, saveFailed, update(patch: Partial<typeof display>) {
       setDisplay({ ...display, ...patch });
       setSaveFailed(Object.entries(patch).map(([key, value]) =>
         writeLocal({ key: `jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value })).includes(false));
     } },
-    runtime: { preferences: runtime, saveFailed, update(patch: Partial<typeof runtime>) {
-      setRuntime({ ...runtime, ...patch });
-      const writes = [];
-      if (patch.replyLength) writes.push(writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
-      if (patch.preferSubagents !== undefined) writes.push(writeLocal({ key: 'jenzi:' + PREFER_SUBAGENTS_KEY, value: patch.preferSubagents }));
-      setSaveFailed(writes.includes(false));
-    } },
+    runtime: {
+      preferences: { ...runtime, preferSubagents: multiAgent.value },
+      saveFailed: saveFailed || multiAgent.saveFailed,
+      update({ preferSubagents, ...patch }: Partial<typeof runtime>) {
+        if (preferSubagents !== undefined) multiAgent.update(preferSubagents);
+        if (patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength })) {
+          setSaveFailed(true);
+          return;
+        }
+        setRuntime(previous => ({ ...previous, ...patch }));
+        setSaveFailed(false);
+      },
+    },
     plugins: { mode: plugins, saveFailed, update(mode: typeof plugins) {
       setPlugins(mode);
       setSaveFailed(!writeLocal({ key: `jenzi:${CHAT_AGENT_PLUGINS_KEY}`, value: mode }));

@@ -145,8 +145,25 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
         } }),
       },
     });
+    const coordinate = { namespace: CHAT_DISPLAY_NAMESPACE, key: PREFER_SUBAGENTS_KEY };
+    const readMultiAgent = () => getEffective({ deps, ...coordinate, scopeContext: owner });
+    const multiAgentValue = (row: Awaited<ReturnType<typeof readMultiAgent>>) =>
+      row?.value === true;
+    async function multiAgentPreference(write?: { value: boolean; migrate?: boolean }) {
+      if (!write) return multiAgentValue(await readMultiAgent());
+      return repo.transaction(async () => {
+        // A simultaneous import or assistant write must win over a stale browser copy.
+        if (write.migrate) {
+          const current = await readMultiAgent();
+          if (current && current.sourceLayer !== 'default') return multiAgentValue(current);
+        }
+        await set({ deps, input: { ...coordinate, ...owner, scope: 'user', value: write.value,
+          callerPrincipalId: operator.id, skipTransaction: true } });
+        return write.value;
+      });
+    }
     return {
-      credentials,
+      credentials, multiAgentPreference,
       load: () => ledger.loadExecutionConfig({}),
       toolRegistrations(confirmWrite: ConfirmExecutionSetting) {
         const ready = Promise.resolve();

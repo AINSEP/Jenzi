@@ -411,7 +411,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
   return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
     const chats = useScopedThread(app?.id, appChats, open);
-    const preferences = useDockPreferences();
+    const preferences = useDockPreferences(ports.invoke);
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
     const approvals = useConfirmationOffer(ports, app?.id, open && !chats.opening);

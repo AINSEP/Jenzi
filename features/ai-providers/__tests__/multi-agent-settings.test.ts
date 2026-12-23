@@ -32,3 +32,20 @@ test('the owner can discover, change and read the multi-agent preference without
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('only the first browser with a saved value can seed the preference', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'multi-agent-settings-'));
+  const settings = await openExecutionSettings(dir, { id: 'owner' } as Principal);
+  try {
+    expect(await settings.multiAgentPreference()).toBe(true);
+    expect(await Promise.all([
+      settings.multiAgentPreference({ value: false, migrate: true }),
+      settings.multiAgentPreference({ value: true, migrate: true }),
+    ])).toEqual([false, false]);
+    expect(await settings.multiAgentPreference({ value: true })).toBe(true);
+    expect(await settings.multiAgentPreference({ value: false, migrate: true })).toBe(true);
+  } finally {
+    settings.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

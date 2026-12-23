@@ -690,6 +690,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { selection: undefined, credential };
   }
 
+  async function multiAgentPreference(input: Record<string, unknown>) {
+    const { value, migrate } = input;
+    if (value === undefined && migrate === undefined) return { value: await execution.multiAgentPreference() };
+    if (typeof value !== 'boolean' || (migrate !== undefined && migrate !== true)) {
+      throw new BadRequest('Expected a boolean multi-agent preference.');
+    }
+    return { value: await execution.multiAgentPreference({ value, migrate }) };
+  }
+
   function checkReplySlot(runKey: string) {
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
@@ -1499,6 +1508,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!signal.aborted) stream.send('error', { message: incident(error, 'Scan local CLIs', 'jenzi.inventory',
               'Jenzi could not scan local CLIs.', 'Try Rescan again.').error });
           } finally { await stream.close(); }
+          return;
+        }
+        if (tool === 'chat.multi_agent_preference') {
+          const result = await multiAgentPreference(input);
+          if (!response.destroyed) json(response, 200, result);
           return;
         }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
