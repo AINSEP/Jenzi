@@ -19,6 +19,7 @@ vi.mock('../src/react/hooks.ts', () => ({
   usePreviewEntry: () => ({ app: fixture.app }),
   useLivePreviewWindow: () => fixture,
   usePreviewFrame: () => ({}),
+  useRunOnDevice: () => ({ open: false, copied: false }),
 }));
 
 afterEach(() => vi.unstubAllGlobals());

@@ -21,7 +21,8 @@ test('Phone and Design inspection leave Code selected unless apps.open lands aft
     tab.on('request', req => {
       if (req.method() !== 'POST' || !req.url().endsWith('/api/tools/call')) return;
       const { tool, input } = req.postDataJSON() ?? {};
-      if (tool === 'workspace.phone_preview' || tool === 'workspace.expo_download' && input.action !== 'status') ownerCalls.push(tool);
+      if (tool === 'workspace.phone_preview') ownerCalls.push(tool);
+      if (tool === 'workspace.expo_download' && input.action !== 'status') ownerCalls.push(tool + ':' + input.action);
     });
     await codePanel(tab).waitFor();
     return tab;
@@ -57,9 +58,11 @@ test('Phone and Design inspection leave Code selected unless apps.open lands aft
   const destination = toolOutput(results[1], openPhone.toolId);
   assert.equal(toolOutput(results[0], phone.toolId).route, destination.route);
   assert.deepEqual(frames(events), ['app-link']);
+  assert.deepEqual(ownerCalls, [], 'The agent requested a download or started phone sharing');
   await followAppLink(caller, events, url + code, destination.route);
   await caller.getByRole('tabpanel', { name: 'Preview' }).getByRole('region', { name: 'Real phone preview' }).waitFor();
   assert.equal(await caller.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected'), 'true');
   assert.equal(await codePanel(other).isVisible(), true, 'The other window moved away from Code');
-  assert.deepEqual(ownerCalls, [], 'The agent requested a download or started phone sharing');
+  // The visible Phone preview starts a missing Expo download by itself; phone sharing still waits for the owner.
+  assert.deepEqual(ownerCalls.filter(call => call !== 'workspace.expo_download:start'), [], 'Opening Preview started phone sharing or retried a download');
 });

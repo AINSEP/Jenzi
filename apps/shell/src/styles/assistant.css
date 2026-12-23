@@ -236,6 +236,8 @@
   .jini-admin-layout:has(.admin-chat-dock:not(.is-page):not([hidden])) .jini-admin-content::after {
     content: ''; display: block; block-size: 58dvh; pointer-events: none;
   }
+  /* A control brought into view, by Tab for example, stops above the sheet instead of under it. */
+  .jini-admin-layout:has(.admin-chat-dock:not(.is-page):not([hidden])) .jini-admin-content { scroll-padding-block-end: 58dvh; }
 }
 @media (prefers-reduced-motion: reduce) {
   .admin-chat-dock, .chat-fab { transition: none; }

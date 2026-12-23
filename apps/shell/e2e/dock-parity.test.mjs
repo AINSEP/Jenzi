@@ -777,7 +777,7 @@ test('native resumes go back to their own thread after opening another chat', as
   await page.getByTestId('conversation-select-' + first.threadId).click();
   await until(() => active(page), id => id === first.threadId, 'First thread was not selected');
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
-  await visible(dock(page).getByText('Fixture session alpha', { exact: true }));
+  await visible(dock(page).locator('.jini-message-content').getByText('Fixture session alpha', { exact: true }));
   const resumed = await send(page, 'Fixture session alpha continued');
   assert.equal(resumed.threadId, first.threadId);
   assert.equal(resumed.previousReplyId, first.replyId);

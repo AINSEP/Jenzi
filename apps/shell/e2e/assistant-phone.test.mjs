@@ -166,6 +166,10 @@ test('the assistant downloads a missing Expo SDK on start, and a second start re
     await writeFile(log, '');
     await writeFile(offline, '');
     await writeFile(join(f.scratch, 'bin', 'npm'), sdkNpm({ offline, cli: metro(log) }), { mode: 0o700 });
+    // A new Mobile app starts empty; give Metro something to serve once the SDK is there.
+    const { revision } = await f.call('workspace.read_source', { id });
+    await f.call('workspace.write_files', { id, revision,
+      files: { 'mobile/src/App.tsx': 'export default function App() { return null; }', 'core/hooks.ts': 'export {};' } });
     async function action(name) {
       const result = await f.turn([step(name)], id, { onApproval: () => {
         assert.fail('Phone preview ' + name + ' unexpectedly asked for approval');

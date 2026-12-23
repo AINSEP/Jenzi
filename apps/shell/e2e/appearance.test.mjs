@@ -22,11 +22,12 @@ const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
 const openTab = (tab, name) => tab.getByRole('tab', { name, exact: true }).click();
 
-// Without an explicit scope the primary action intentionally uses the disabled palette.
+// Save secret is the primary action only once a value is typed; nothing here submits it.
 async function enableSecretButton(tab) {
   const form = tab.getByRole('form', { name: 'Custom secret', exact: true });
   const button = form.getByRole('button', { name: 'Save secret', exact: true });
   await form.getByLabel('Scope', { exact: true }).selectOption({ label: 'Jenzi (all projects)' });
+  await form.getByLabel('Secret value', { exact: true }).fill('dummy-value');
   assert.ok(await button.isEnabled());
   await button.evaluate(async el => {
     const transitions = el.getAnimations().filter(animation => animation instanceof CSSTransition);
