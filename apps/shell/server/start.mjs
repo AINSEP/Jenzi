@@ -61,6 +61,7 @@ export async function startShell({
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
   const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),

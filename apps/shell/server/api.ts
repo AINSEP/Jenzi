@@ -245,7 +245,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { designId } = projects.design;
   const { agents, history, attachments } = await bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills: withOffPluginsNote(installedSkills, plugins.service, agentPlugins.service),
-    engineCredentials, toolCallJsonMaxBytes });
+    engineCredentials, toolCallJsonMaxBytes, chatBehavior: execution.chatBehavior });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
@@ -1577,7 +1577,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
+  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
     shutdown.abort();
     await agentDoor.close();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
@@ -1589,7 +1589,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }));
     try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
     finally {
-      try { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
+      try { closeIntegrationsStore(); previewViews.clear(); plugins.close(); await history.close(); execution.close(); await attachments.close(); }
       finally { await observability.close(); }
     }
     if (nativeCleanup.status !== 'stopped') {

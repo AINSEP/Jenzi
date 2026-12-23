@@ -78,7 +78,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       async remove() {},
       notifyRosterChanged: () => mcpRoster.refresh(),
     },
-  });
+  }, { includeLoginProxyServers: true });
 
   async function isEnabled(pluginId: string) {
     // The activation record can outlive a removed package during cleanup.

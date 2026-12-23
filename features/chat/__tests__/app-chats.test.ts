@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { mergeAppChats } from '../src/react/hooks.ts';
-import { newestIdleChat } from '../src/react/newest-chat.ts';
+import { newestIdleChat } from '../src/react/thread-picker.ts';
+import type { ChatMessage } from '@jini-ai/chat/core';
 
 const own = [{ id: 'dash-1', title: 'Dashboard chat', titleSource: 'fallback' as const, messageCount: 2, createdAt: 1, updatedAt: 5 }];
 const names = new Map([['app-a', 'Stillwave']]);
@@ -26,9 +27,9 @@ test('every app chat stays reachable from the Dashboard list', () => {
 });
 
 test('a fresh tab opens the newest chat, but not one with a running reply', async () => {
-  const port = (runStatus: string) => ({
-    listConversations: async () => [{ id: 'old', updatedAt: 1 }, { id: 'new', updatedAt: 2 }],
-    loadMessages: async () => [{ runStatus }],
+  const port = (runStatus: ChatMessage['runStatus']) => ({
+    listConversations: async () => [{ ...own[0], id: 'old', updatedAt: 1 }, { ...own[0], id: 'new', updatedAt: 2 }],
+    loadMessages: async (): Promise<ChatMessage[]> => [{ id: 'reply', role: 'assistant', content: '', createdAt: 2, runStatus }],
   });
   expect(await newestIdleChat(port('succeeded'))).toBe('new');
   expect(await newestIdleChat(port('running'))).toBeNull();

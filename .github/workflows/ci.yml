@@ -161,6 +161,8 @@ jobs:
         with: {fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
+      - name: Install the locked root tools
+        run: corepack pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v4
         with: {pattern: 'fixture-tools-*', path: .ci}
       - run: node development/ci/check-tool-coverage.mjs .ci 5

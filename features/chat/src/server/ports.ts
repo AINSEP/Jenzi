@@ -49,6 +49,7 @@ type Connector = { command: string; args: string[]; env: Record<string, string> 
 export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>> {
   operator: Principal;
   reporter: ErrorReporter;
+  readAlwaysOn?: () => Promise<boolean>;
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;

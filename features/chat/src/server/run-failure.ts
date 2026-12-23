@@ -4,7 +4,12 @@ import type { FailureRecord } from '@jini-ai/core/redaction';
 /** The daemon puts `failure` on a run's `error` and `end` events. Later facts win. */
 export function mergeRunFailure(previous: FailureRecord | undefined, event: { kind: string; payload: unknown }) {
   if (event.kind !== 'error' && event.kind !== 'end') return previous;
-  const next = (event.payload as { failure?: FailureRecord } | undefined)?.failure;
+  const payload = event.payload as { failure?: FailureRecord; error?: { code: string; message: string } } | undefined;
+  const refusal = payload?.error;
+  // Jini supplies the capability names in its message as well as in error.details.keys.
+  const next = refusal?.code === 'NATIVE_TOOL_APPROVAL_REQUIRED'
+    ? { code: refusal.code, vendorMessage: refusal.message }
+    : payload?.failure;
   return next ? { ...previous, ...next } : previous;
 }
 

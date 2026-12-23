@@ -14,8 +14,8 @@ import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus,
 import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
+import { newestIdleChat } from './thread-picker';
 import { displayCitations } from '../workspace-citations.ts';
-import { newestIdleChat } from './newest-chat.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
@@ -513,13 +513,19 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
+  const adminClient = { useAssistantChats(...args: Parameters<typeof chatClient.useAssistantChats>) {
+    const chats = chatClient.useAssistantChats(...args);
+    return { ...chats, async persistUserTurn(input: Parameters<typeof chats.persistUserTurn>[0]) {
+      await chats.persistUserTurn(input);
+    } };
+  } };
   return function useScopedThread(appId?: string, links?: AppChatLinks, visible = true): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
     const { lastConversation, rememberedId, port } = useMemo(() =>
       bindThreadScope({ appId, scope, invoke, isAppId, chatClient, markRestored: () => setRestored(true) }), [appId, scope]);
-    const chats = useAssistantChats({ port, client: chatClient, lastConversation });
+    const chats = useAssistantChats({ port, client: adminClient, lastConversation });
     useLayoutEffect(() => {
       // Jini commits the transcript and active ID together. The list response alone is
       // not enough to let controls on the placeholder pane accept input.

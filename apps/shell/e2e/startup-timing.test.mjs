@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { decodeSseFrames } from '@jini-ai/agent-runtime/providers/sse-decode';
@@ -22,6 +24,22 @@ mock.module(embeddedVite, { namedExports: { async startEmbeddedVite(start) {
     await holdVite.release.promise;
   }
   return realVite.startEmbeddedVite(start);
+} } });
+const requireChat = createRequire(new URL('../../../features/chat/package.json', import.meta.url));
+const chatStore = pathToFileURL(requireChat.resolve('@jini-ai/chat/store/runtime')).href;
+const realChatStore = await import(chatStore);
+let holdCompaction;
+mock.module(chatStore, { exports: { ...realChatStore, createChatMaintenanceForKernel(required, options) {
+  const maintenance = realChatStore.createChatMaintenanceForKernel(required, options);
+  const stall = holdCompaction;
+  if (!stall) return maintenance;
+  return { ...maintenance, async compactFinishedRuns(_input, { signal } = {}) {
+    stall.entered.resolve(signal);
+    await stall.release.promise;
+    // The current row still needs its database after shutdown signals it to stop.
+    await required.kernel.run(db => db.selectFrom('ai_chat_messages').select('id').limit(1).execute());
+    stall.finished = true;
+  } };
 } } });
 const { actionFixture } = await import('./action-fixture.mjs');
 const timeout = { timeout: 110_000 };
@@ -64,6 +82,31 @@ test('Shell ready names the blocking phase', timeout, async t => {
   }
   assert.deepEqual(events.map(({ phase, state }) => [phase, state]),
     [['api', 'start'], ['api', 'end'], ['vite', 'start'], ['vite', 'end']]);
+});
+
+test('Shell startup leaves chat compaction in the background and shutdown drains its current row', timeout, async t => {
+  const stall = holdCompaction = { ...gate(), finished: false };
+  const pending = actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  let closing;
+  try {
+    assert.equal(await Promise.race([pending.then(() => 'ready'), stall.entered.promise.then(() => 'compacting')]),
+      'ready', 'Shell readiness must not wait for chat history compaction');
+    const f = await pending;
+    const signal = await stall.entered.promise;
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal((await f.call('chat.behavior.get', {})).historyCompaction, true);
+    const aborted = new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    holdCompaction = undefined;
+    closing = f.restartShell();
+    await Promise.race([aborted, closing.then(() => assert.fail('Shell closed without aborting compaction'))]);
+    assert.equal(stall.finished, false, 'The current row is still in progress at abort');
+  } finally {
+    holdCompaction = undefined;
+    stall.release.resolve();
+    await pending;
+    await closing;
+  }
+  assert.equal(stall.finished, true, 'The current row must finish before its database is closed');
 });
 
 test('First paint survives a stalled font', timeout, async t => {

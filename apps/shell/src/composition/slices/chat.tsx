@@ -34,7 +34,7 @@ const ports: ChatDockPorts = {
   isAppId: id => appIdPattern.test(id),
   readPageContext,
   refreshLocalAccess: () => publishSettingsRefresh(['local-access']),
-  refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE]),
+  refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE, 'core.chat']),
   completeWindowTurn(appId, landing) {
     publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
     if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
