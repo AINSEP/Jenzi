@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { expect, test } from 'vitest';
-import { mergeRunFailure, replyError } from '../../../features/chat/src/server/run-failure';
+import { mergeRunFailure, replyError } from '@jenzi/chat/server/run-failure';
 import { describeChatFailure } from '../server/chat-failure';
 import { createObservability } from '../server/composition/observability';
 

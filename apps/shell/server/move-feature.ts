@@ -30,7 +30,7 @@ export const moveFeatureCapability = {
   required: ['id', 'name', 'revision', 'files'],
 } as const;
 
-const { planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 const webEntries = ['web/src/App.tsx', 'web/src/App.jsx'];
 const phoneEntry = 'mobile/src/App.tsx';
 const isRoute = (path: string) => path.startsWith('mobile/app/') && isExpoProjectPath(path, 'faces');

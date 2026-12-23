@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
@@ -52,7 +52,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
       # Keep the source check mandatory and still collect this shard's trace on a source failure.
       - if: "!cancelled() && steps.setup.outcome == 'success'"
-        run: node development/ci/run-suite.mjs ${{ matrix.shard }} 4
+        run: node development/ci/run-suite.mjs ${{ matrix.shard }} 5
         env:
           JENZI_TRACE_SQLITE: ${{ github.workspace }}/.ci/trace-${{ matrix.shard }}.sqlite
           JENZI_TRACE_SCENARIO: ci-shard-${{ matrix.shard }}
@@ -165,4 +165,4 @@ jobs:
         run: corepack pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v4
         with: {pattern: 'fixture-tools-*', path: .ci}
-      - run: node development/ci/check-tool-coverage.mjs .ci 4
+      - run: node development/ci/check-tool-coverage.mjs .ci 5
