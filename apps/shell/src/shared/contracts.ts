@@ -35,7 +35,7 @@ export function isProjectModule(path: string) {
 }
 // Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
 // their (group), [param], [...rest] and +special names, and legacy text assets.
-const expoConfig = /^(?:app\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
+const expoConfig = /^(?:app\.json|eas\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
 const routeDirectory = /^(?:\([\w-]+\)|\[(?:\.\.\.)?[\w-]+\]|[\w-]+)$/;
 const routeFile = /^(?:\[(?:\.\.\.)?[\w-]+\]|\+?[\w-]+)(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 const assetFile = /^[\w@-]+(?:\.[\w-]+)*\.(?:svg|json|txt|md|csv|html|css)$/;
