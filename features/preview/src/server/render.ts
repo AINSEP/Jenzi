@@ -127,8 +127,9 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
     const diagnostics = error.errors?.filter(({ location, pluginName }) =>
       location?.namespace === 'workspace' || location?.file.startsWith('workspace:') || pluginName === 'workspace-files');
     if (diagnostics?.length) {
-      throw new ToolInputError({ message: diagnostics.map(({ location, text }) =>
-        location ? `${location.file}:${location.line}: ${text}` : text).join('\n').slice(0, 2000) });
+      const message = diagnostics.map(({ location, text }) =>
+        location ? `${location.file}:${location.line}: ${text}` : text).join('\n');
+      throw new ToolInputError({ message: message.length > 2000 ? message.slice(0, 2000) + '\n[Cut here. The rest is not shown.]' : message });
     }
     throw error;
   });

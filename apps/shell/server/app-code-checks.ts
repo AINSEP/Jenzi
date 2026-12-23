@@ -76,7 +76,8 @@ function checkResult(result: BufferedCommandResult, revision: string) {
   else if (!ok && !incomplete && !stdout.includes(' error ')) {
     detail = 'Code checks could not finish. Check the Jenzi tool installation and try again.\n' + stdout;
   }
-  const output = redactSecretShapes({ text: detail.slice(0, 8000), policy: {} }).text;
+  const shown = detail.length > 8000 ? detail.slice(0, 8000) + '\n[Cut here. The rest is not shown.]' : detail;
+  const output = redactSecretShapes({ text: shown, policy: {} }).text;
   return { ok, revision, output };
 }
 
