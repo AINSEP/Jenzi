@@ -1,3 +1,4 @@
+import { appEntryRegistrations } from '@jenzi/app-backend/server/tools';
 import type { ToolExecutionContext, ToolRegistration } from '@jini-ai/core';
 import { expect, it, vi } from 'vitest';
 import { withGuideApproval } from '../server/composition/guide-approval.ts';
@@ -24,4 +25,17 @@ it('waits for owner approval before sending and runs ordinary writes directly', 
   const write = withGuideApproval(registration, ['write'], 'owner', () => confirm);
   await expect(write.handler(context)).resolves.toBe('done');
   expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it('shows every new field on the approval card for a published record', async () => {
+  const confirm = vi.fn(async (_card: { details: { label: string; value: string }[] }): Promise<'deny' | 'confirm'> => 'deny');
+  const entry = { id: 'entry', version: 1, status: 'published', title: 'Keyboard' };
+  const entries = (run: (ownerId: string, deps: never) => unknown) =>
+    run('owner', { workspaceId: 'app', entryRepo: { findById: async () => entry } } as never);
+  const update = appEntryRegistrations(() => ({ entries: entries as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'collections_entry_update')!;
+  const fieldsJson = { note: 'x'.repeat(600), last: 'visible' };
+  await update.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: { id: 'entry', expectedVersion: 1, fieldsJson }, signal: new AbortController().signal });
+  expect(confirm.mock.calls[0]![0].details).toContainEqual({ label: 'New fields', value: JSON.stringify(fieldsJson) });
 });
