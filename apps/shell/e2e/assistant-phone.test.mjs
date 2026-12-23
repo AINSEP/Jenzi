@@ -247,3 +247,26 @@ test('the app assistant sees live phone errors, captures one device as an image 
     assert.equal(bridge.commands.filter(packet => packet.method === 'reload').length, 1);
     proveTool(t, 'workspace.phone_control', 'workspace');
   });
+
+test('the assistant gets actionable text when no phone is connected or it disconnects during capture',
+  { timeout: 120_000 }, async t => {
+    const fx = await phoneDev(t, { source: phoneSource });
+    const { cwd, port } = await fx.start();
+    const logs = { toolId: 'workspace.phone_logs', input: {}, read: true };
+    const capture = target => ({ toolId: 'workspace.phone_control', input: { action: 'capture', sessionId: '$step0.sessionId', target } });
+    async function attempt(target) {
+      const { results } = await fx.send(fx.tab, [logs, capture(target)], 'Capture the connected phone preview.');
+      const [, result] = results;
+      assert.equal(result.isError, true);
+      assert.ok(result.content.length > 0);
+      assert.ok(result.content.every(block => block.type === 'text'));
+      return result.content.map(block => block.text).join('\n');
+    }
+    const absent = await attempt(randomUUID());
+    const bridge = await connectBridge(t, { cwd, port, disconnectOnCapture: true });
+    await fx.panel.getByRole('alert').filter({ hasText: 'Missing trolley price' }).waitFor();
+    const disconnected = await attempt('$step0.devices.0.id');
+    assert.equal(bridge.captures, 1);
+    assert.match(absent, /no phone is connected.*preview.*connect a phone.*try again/i);
+    assert.match(disconnected, /phone disconnected.*reconnect.*preview.*try again/i);
+  });

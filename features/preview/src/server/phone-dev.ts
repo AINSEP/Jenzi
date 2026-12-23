@@ -43,7 +43,7 @@ export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, repor
   // Prefer the app channel, and keep socket addresses private to the USB matcher.
   const snapshot = (): PhoneRuntimeUpdate => ({ type: 'devices', devices: connected.size
     ? [...connected.values()].map(({ id, name, platform, diagnostics }) => ({ id, name, platform, diagnostics: diagnostics.snapshot() }))
-    : [...phones.values()].map(phone => phone.snapshot()) });
+    : [...phones.values()].filter(phone => !phone.disconnected()).map(phone => phone.snapshot()) });
   let refresh: ReturnType<typeof setTimeout> | undefined;
   let publish: ReturnType<typeof setTimeout> | undefined;
   // Coalesce bursts of console events into a single bounded update on the existing preview stream.

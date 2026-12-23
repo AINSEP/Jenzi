@@ -1,4 +1,5 @@
 import { ExpoPhonePanel, LivePreviewEntry, WhatIsExpo, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
+import { rendererReporter } from '../../app/browser-telemetry';
 import { mobileStoreFixture } from '../app-nav/hooks';
 import { shippingPath } from '../../shared/shell-pages';
 import { invoke, shellWindowId, toolActionNotice } from '../../shared/api';
@@ -31,6 +32,9 @@ export const previewHost: PreviewHost = {
   renderFailure: cause => toolActionNotice(cause, 'The preview could not load.', 'PREVIEW_LOAD_FAILED'),
   shown: input => invoke('workspace.preview_shown', input),
   report: input => invoke('workspace.preview_errors', input),
+  reportFailure: () => {
+    rendererReporter.record({ error: new Error('Could not deliver preview report.'), step: 'Report preview errors', operation: 'jenzi.preview' });
+  },
   repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),
   runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
   isAppId: id => appIdPattern.test(id),

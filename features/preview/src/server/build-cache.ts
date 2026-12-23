@@ -97,6 +97,13 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     (face === 'mobile' ? phoneBuilds : lastBuilds).set(id, { revision, ok: false, ...(error instanceof PhoneBundleError && { bundleFailure: true }), error: redactSecrets({ input: message }).slice(0, 2000) });
   }
 
+  function rememberPreviewFailure(id: string, entry: BuildEntry, revisionId: string, error: unknown) {
+    // Setup is transient. Advancing the cache key here would pair it with the previous result.
+    if (preview.isSetupRequired(error)) return;
+    entry.revisionId = revisionId;
+    rememberBuildFailure(id, revisionId, error);
+  }
+
   /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */
   async function withPhoneSetup(platform: PreviewPlatform | undefined, view: PreviewView): Promise<PreviewView> {
     if (!platform || view.needsExpoSdk) return view;
@@ -130,8 +137,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         return await withPhoneSetup(phone, { ...await rememberBuild(id, revision, output), ...(skipped && { skipped }) });
       } catch (error) {
         signal.throwIfAborted();
-        entry.revisionId = revision.revisionId;
-        rememberBuildFailure(id, revision.revisionId, error);
+        rememberPreviewFailure(id, entry, revision.revisionId, error);
         throw error;
       }
     } catch (error) {

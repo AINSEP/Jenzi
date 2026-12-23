@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { createTrash, trashRecord } from '@jenzi/trash/server';
 import { appIdPattern, appKind, appKindLabels, appPlatforms, platformFaces, type AppPlatform } from '../../../src/shared/contracts.ts';
 import { createDesignTools, type DesignTools } from '@jenzi/design/server';
-export { DesignUploadRefused, designCapabilities, type DesignTools, type DesignTurn, type PreviewRenderer } from '@jenzi/design/server';
+export { DesignUploadRefused, designCapabilities, previewShotRestartMessage, type DesignTools, type DesignTurn, type PreviewRenderer } from '@jenzi/design/server';
 import { designPath } from '../../../src/shared/design.ts';
 import { reverseChanges } from '../../../src/shared/reverse-changes.ts';
 import { loadSampleBoard, sampleBoardTitle } from '../../design/samples.ts';

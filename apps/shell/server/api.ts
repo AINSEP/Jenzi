@@ -1,3 +1,5 @@
+import { finished } from 'node:stream/promises';
+import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { publishDoor } from '@jini-ai/sidecar';
@@ -26,7 +28,7 @@ import { createSseStream, readBodyBytes } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
 import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
 import { sendBoundedBodyRefusal, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
-import { DesignUploadRefused } from './composition/slices/trash.ts';
+import { DesignUploadRefused, previewShotRestartMessage } from './composition/slices/trash.ts';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewOperation, type AgentReply, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
@@ -200,7 +202,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; phone: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number;
+    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number; latestOffer?: number;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     logs: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
@@ -251,6 +253,19 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
+  const previewReplies = new Set<ServerResponse>();
+
+  function trackPreviewReply(response: ServerResponse) {
+    previewReplies.add(response);
+    response.once('close', () => previewReplies.delete(response));
+  }
+
+  // jini-first: glue — Give pending screenshot replies time to flush before Vite destroys sockets.
+  async function drainPreviewReplies() {
+    const { signal, dispose } = createDeadlineSignal({ waitMs: 750 });
+    try { await Promise.allSettled([...previewReplies].map(response => finished(response, { cleanup: true, signal }))); }
+    finally { dispose(); }
+  }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
   if (warmCliInventory) void agents.inventory(false, shutdown.signal).catch(() => {});
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
@@ -502,63 +517,92 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     finally { pending.delete(task); }
   }
 
+  function previewErrorLease(view: PreviewConnection, version: number, { revision, artifactKey }: Record<string, unknown>) {
+    if (!view.notify || view.deliberatelyClosed) return {};
+    const shown = view.shown;
+    if (shown && shown.version > version && shown.artifact.key !== artifactKey) return {};
+    const matches = (candidate: number) => {
+      const artifact = view.offers.get(candidate);
+      if (view.shown?.version === candidate && !view.shown.visible) return;
+      if (artifact?.key && artifact.reportsErrors && artifact.revision === revision && artifact.key === artifactKey) return artifact;
+    };
+    if (view.offers.has(version)) return { artifact: matches(version) };
+    // An offer can be retired before the first frame finishes posting its startup errors.
+    const current = view.latestOffer;
+    if (current !== undefined && version < current && matches(current)) return { retry: current };
+    return {};
+  }
+
+  function recordPreviewError(view: PreviewConnection, version: number, input: Record<string, unknown>) {
+    const { artifact, retry } = previewErrorLease(view, version, input);
+    if (retry !== undefined) return { status: 'retry' as const, leaseVersion: retry };
+    if (!artifact?.revision) return { status: 'dropped' as const };
+    const report = webReport(input.report);
+    const shown = view.shown;
+    if (report.kind === 'render' && shown && shown.visible && shown.artifact === artifact) {
+      // Keep durable incidents generic. The redacted exception belongs to this live window only.
+      observability.withApp({ appId: view.id, revision: artifact.revision }, () => reporter.record({
+        error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
+      }, { tracker: 'skip' }));
+    }
+    // Startup errors can arrive before acknowledgement. Only the shown key is observable.
+    const row = { revision: artifact.revision, key: artifact.key, ...report };
+    view.logs.push(row);
+    view.logs.splice(0, view.logs.length - 50);
+    if (isWebFault(report.kind)) {
+      view.errors.push(row);
+      if (view.errors.length > 20) view.errors.shift();
+    }
+    return { status: 'accepted' as const };
+  }
+
+  function storePreviewOffer(view: PreviewConnection, leaseVersion: number, artifact: PreviewArtifact | null, platform?: string) {
+    // Vue also renders HTML. Its shown acknowledgement does not use the React restart cache.
+    const react = artifact && 'html' in artifact && platform !== 'vue' ? artifact : undefined;
+    if (react) {
+      const previous = view.lastReactOffer;
+      if (previous !== undefined && view.shown?.version !== previous) view.offers.delete(previous);
+      view.lastReactOffer = leaseVersion;
+    }
+    view.latestOffer = Math.max(leaseVersion, view.latestOffer ?? 0);
+    view.offers.set(leaseVersion, artifact ? { revision: artifact.revision, key: artifact.key, react,
+      linked: projects.linkedMarker(artifact), reportsErrors: true } : { reportsErrors: false });
+  }
+
+  async function offerPreview(view: PreviewConnection, signal: AbortSignal) {
+    const { id } = view;
+    const preview = await projects.dispatch('workspace.preview', { id }, signal);
+    const artifact: PreviewArtifact | null = preview.artifact;
+    const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
+    // Removal can race this read. Keep the answer so the open frame can still retire.
+    const source = await projects.readSource(id, signal).catch(() => undefined);
+    const leaseVersion = await view.lease.offer(url, signal);
+    storePreviewOffer(view, leaseVersion, artifact, source?.platform);
+    return { ...preview, leaseVersion, sourceRevision: source?.revision.revisionId, assistantPhoneSession: projects.assistantPhoneSession(id) };
+  }
+
   async function previewAction(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
     const viewId = string(input.viewId, 36);
     const view = previewViews.get(viewId);
-    if (!view || view.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
-    if (tool === 'workspace.preview') {
-      const preview = await projects.dispatch('workspace.preview', { id }, signal);
-      const artifact: PreviewArtifact | null = preview.artifact;
-      const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
-      // Removal can race this read. Keep the answer so the open frame can still retire.
-      const source = await projects.readSource(id, signal).catch(() => undefined);
-      const leaseVersion = await view.lease.offer(url, signal);
-      // Vue also renders HTML. Sending it through the React restart cache rejects the
-      // acknowledgement before the shown frame can own a runtime repair offer.
-      const react = artifact && 'html' in artifact && source?.platform !== 'vue' ? artifact : undefined;
-      if (react) {
-        if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
-        view.lastReactOffer = leaseVersion;
-      }
-      view.offers.set(leaseVersion, { revision: artifact?.revision,
-        key: artifact?.key, react,
-        linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
-      const sourceRevision = source?.revision.revisionId;
-      return { ...preview, leaseVersion, sourceRevision, assistantPhoneSession: projects.assistantPhoneSession(id) };
-    }
+    if (view?.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
+    if (tool === 'workspace.preview') return offerPreview(view, signal);
     const version = input.leaseVersion;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
+    if (tool === 'workspace.preview_errors') return recordPreviewError(view, version, input);
     const artifact = view.offers.get(version);
-    // An older acknowledgement or report can arrive after the shell has replaced its frame.
     if (!artifact) return {};
-    if (tool === 'workspace.preview_shown') {
-      if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
-      signal.throwIfAborted();
-      // As with native Return, drain a deliberate hide already admitted when quit starts.
-      return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
-        input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
-    }
-    if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
-      if (!view.notify || view.deliberatelyClosed || (view.shown?.version === version && !view.shown.visible)) return {};
-      const report = webReport(input.report);
-      if (report.kind === 'render' && view.shown?.visible && view.shown.version === version && view.shown.artifact === artifact) {
-        // Keep durable incidents generic. The redacted exception belongs to this live window only.
-        observability.withApp({ appId: id, revision: artifact.revision }, () => reporter.record({
-          error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
-        }, { tracker: 'skip' }));
-      }
-      // Startup errors can arrive before the frame is acknowledged. Only the
-      // shown key is observable, and console traffic never evicts a repair.
-      const row = { revision: artifact.revision, key: artifact.key, ...report };
-      view.logs.push(row);
-      if (view.logs.length > 50) view.logs.shift();
-      if (isWebFault(report.kind)) {
-        view.errors.push(row);
-        if (view.errors.length > 20) view.errors.shift();
-      }
-    }
-    return {};
+    return acknowledgePreviewInput(viewId, view, version, artifact, input, signal);
+  }
+
+  function acknowledgePreviewInput(viewId: string, view: PreviewConnection, version: number, artifact: Offer,
+    input: Record<string, unknown>, signal: AbortSignal) {
+    if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
+    signal.throwIfAborted();
+    // As with native Return, drain a deliberate hide already admitted when quit starts.
+    const hiding = input.visible === false;
+    return acknowledgePreview(viewId, view, version, artifact, !hiding,
+      hiding ? new AbortController().signal : signal, hiding && input.phone === true);
   }
 
   function webReport(input: unknown): PreviewRuntimeReport {
@@ -1023,6 +1067,21 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     ingress(() => handleRequest(request, response, next));
   }
 
+  async function designRequestFailed(error: unknown, request: IncomingMessage, response: ServerResponse, signal: AbortSignal) {
+    if (response.destroyed || response.headersSent) return;
+    if (shutdown.signal.aborted && request.method === 'POST') {
+      response.setHeader('Connection', 'close');
+      return json(response, 503, { error: 'The server restarted during the Design upload. Try again when it is back.' });
+    }
+    if (signal.aborted) return;
+    // Only inbound Design upload refusals own this HTTP response.
+    if (error instanceof DesignUploadRefused) return sendBoundedBodyRefusal({ res: response, failure: error.failure });
+    const refused = refusal(error);
+    if (refused) return json(response, refused.status, refused.body);
+    json(response, 500, incident(error, 'Handle Design request', 'jenzi.design',
+      'Jenzi could not finish the Design request.', 'Try the action again.'));
+  }
+
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
     const { status } = access.admit(request);
     if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
@@ -1107,6 +1166,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const isDesign = /^\/api\/design\/(?:asset|capture|preview-shot)(?:\?|$)/.test(request.url ?? '');
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
     if (isDesign) {
+      if (request.method === 'POST') trackPreviewReply(response);
       const controller = new AbortController();
       response.once('close', () => controller.abort());
       const signal = AbortSignal.any([controller.signal, shutdown.signal]);
@@ -1122,10 +1182,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!browserAction) return json(response, 403, { error: 'Capture Preview from the local Jenzi window.' });
             const [requestId, viewId] = [params.get('request') ?? '', params.get('view') ?? ''];
             const render = params.get('render') === 'browser';
-            if (params.has('failed')) await projects.design.previewShots.fail(requestId, viewId, params.get('failed') ?? '');
-            else if (render && !renderBrowserPreview) await projects.design.previewShots.fail(requestId, viewId, 'Keep the Jenzi desktop app running for browser captures.');
-            else await projects.design.previewShots.complete(requestId, viewId, request, signal, render ? renderBrowserPreview : undefined);
-            if (!response.destroyed) json(response, 200, {});
+            const failure = params.has('failed') ? params.get('failed') ?? '' : render && !renderBrowserPreview
+              ? 'Keep the Jenzi desktop app running for browser captures.' : undefined;
+            const accepted = failure === undefined
+              ? await projects.design.previewShots.complete(requestId, viewId, request, signal, render ? renderBrowserPreview : undefined)
+              : await projects.design.previewShots.fail(requestId, viewId, failure);
+            if (!response.destroyed) {
+              if (accepted) json(response, 200, {});
+              else json(response, 409, { error: 'This preview screenshot request ended. Try taking the screenshot again.' });
+            }
             return;
           }
           if (pathname !== '/api/design/asset') return json(response, 405, { error: 'Unsupported Design request.' });
@@ -1140,16 +1205,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!response.destroyed) json(response, 200, asset);
           } else json(response, 405, { error: 'Unsupported Design request.' });
         } catch (error) {
-          if (!signal.aborted && !response.destroyed) {
-            // jini-first: glue — Only refusals from the inbound Design upload own this HTTP response.
-            if (error instanceof DesignUploadRefused) {
-              await sendBoundedBodyRefusal({ res: response, failure: error.failure });
-              return;
-            }
-            const refused = refusal(error);
-            json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
-              'Jenzi could not finish the Design request.', 'Try the action again.'));
-          }
+          await designRequestFailed(error, request, response, signal);
         }
       })();
       pending.add(task);
@@ -1252,6 +1308,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         }
         const { tool, input: value } = body;
         failedTool = tool;
+        if (tool === 'design.preview.capture') trackPreviewReply(response);
         if (tool === 'chat.creation' && !browserAction) return json(response, 403, { error: 'Use the app chat.' });
         const input = object(value);
         if (tool === 'plugins.install' && Object.hasOwn(input, 'upload')) {
@@ -1523,7 +1580,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
-        if (signal.aborted || response.destroyed) return;
+        if (response.destroyed || controller.signal.aborted) return;
+        if (shutdown.signal.aborted && failedTool === 'design.preview.capture') {
+          return json(response, 503, { error: previewShotRestartMessage });
+        }
+        if (signal.aborted) return;
         const refused = refusal(error);
         const snapshot = !refused && failedApp ? await projects.readSource(failedApp, signal).catch(() => undefined) : undefined;
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
@@ -1591,7 +1652,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
+  return { handle, drainPreviewReplies, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
+    projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
