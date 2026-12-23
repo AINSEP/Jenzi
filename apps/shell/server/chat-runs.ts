@@ -50,22 +50,24 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
       let result: AgentReply;
       let sawText = false;
-      let replyText = streamReplyText();
-      const publishText = (text: string) => {
-        if (text) persist('agent', { kind: 'text', text });
+      let section = { kind: 'text' as 'text' | 'thinking', redactor: streamReplyText() };
+      const publish = (text: string) => {
+        if (text) persist('agent', { kind: section.kind, text });
+      };
+      const startSection = (kind: typeof section.kind) => {
+        publish(section.redactor.flush());
+        section = { kind, redactor: streamReplyText() };
       };
       const agent = (event: AgentEvent) => {
-        if (event.kind !== 'text') {
+        if (event.kind !== 'text' && event.kind !== 'thinking') {
           // Save held text before the step that followed it. The saved reply is cleaned in the same sections.
-          if (event.kind !== 'status') {
-            publishText(replyText.flush());
-            replyText = streamReplyText();
-          }
+          if (event.kind !== 'status') startSection('text');
           persist('agent', withoutResultSecrets(event));
           return;
         }
-        if (event.text) sawText = true;
-        publishText(replyText.push(event.text));
+        if (event.kind !== section.kind) startSection(event.kind);
+        if (event.kind === 'text' && event.text) sawText = true;
+        publish(section.redactor.push(event.text));
       };
       let landing: WindowEvent | undefined;
       try {
@@ -88,7 +90,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
       const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
       if (!sawText && result.text) agent({ kind: 'text', text: result.text });
-      publishText(replyText.flush());
+      publish(section.redactor.flush());
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') {

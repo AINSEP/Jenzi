@@ -506,12 +506,15 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   await visible(dock(page).getByText('Migrated answer'));
   assert.equal(await active(page), legacyId);
   await openChats(page);
+  const unsent = `jenzi:queue:v1:${id}:${freshId}`;
+  await page.evaluate(key => localStorage.setItem(key, '[]'), unsent);
   await page.getByTestId('conversation-actions-' + freshId).click();
   await page.getByTestId('conversation-delete-' + freshId).click();
   const dialog = page.getByRole('dialog');
   await visible(dialog);
   await dialog.getByRole('button', { name: 'Delete conversation', exact: true }).click();
   await hidden(page.getByTestId('conversation-item-' + freshId));
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), unsent), null);
   assert.equal(await active(page), legacyId);
   const other = await call('apps.create', { name: 'Unrelated project' }).then(r => r.json());
   await page.goto(shell.url + '/workspace?app=' + other.id);

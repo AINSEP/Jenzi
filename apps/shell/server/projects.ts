@@ -6,7 +6,7 @@ import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { lstat, realpath } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, posix, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -30,11 +30,14 @@ async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyM
   return skipped.length ? { skipped } : {};
 }
 
-async function checkSkippedImports(files: Files, assets: Record<string, unknown>, skipped: SkippedFile[] = []) {
-  if (!skipped.length) return;
-  const path = await importedOmission(files, new Set(skipped.map(file => file.path)),
+/** A build only calls a left-out file's import unsupported. Say what to rename, and leave any other failure as it is. */
+async function explainSkippedImport({ error, files, assets = {}, skipped = [] }:
+  { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) {
+  const message = error instanceof Error ? error.message : '';
+  const named = skipped.filter(({ path }) => message.includes(posix.basename(path)));
+  const path = await importedOmission(files, new Set(named.map(file => file.path)),
     new Set([...Object.keys(files), ...Object.keys(assets)]));
-  if (path) throw new ToolInputError({ message: `Rename ${path} and update its imports before building.` });
+  return path ? new ToolInputError({ message: `Rename ${path} and update its imports before building.` }) : error;
 }
 
 // The generated linked starter lock is 402,179 bytes with the development checks.
@@ -103,6 +106,7 @@ export type WorkspacePreviewHost = {
   readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
+  explainFailure: (failure: { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) => Promise<unknown>;
 };
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
@@ -183,6 +187,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
+    explainFailure: explainSkippedImport,
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
@@ -232,7 +237,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const listing = reader.list(required);
           return { ...listing, files: admitWorkspaceAssets(listing.files, {
             isAsset: isAssetLocation, isPortableAsset: isBinaryAssetPath, isSource: relativePath => sourcePolicy({ relativePath, platform }),
-            reason: path => path.split('/').some(isProtectedWorkspaceAssetSegment) ? 'The filename is protected.' : undefined, skipped,
+            // Jini refuses the whole project for a path that is too deep, so leave that one file out here.
+            reason: path => path.split('/').some(isProtectedWorkspaceAssetSegment) ? 'The filename is protected.'
+              : path.split('/').length > maxDepth ? 'The file is inside too many folders.' : undefined, skipped,
           }) };
         } };
       } };
@@ -372,11 +379,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return source;
   }
 
-  async function readOutputSource(id: string, signal: AbortSignal) {
-    const source = await readSavedSource(id, signal, true);
-    await checkSkippedImports(source.files, source.assets, source.skipped);
-    return source;
-  }
+  const readOutputSource = (id: string, signal: AbortSignal) => readSavedSource(id, signal, true);
 
   // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
   // and the app's layout policy instead of walking the profile or exporting generated directories.
@@ -659,14 +662,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const omissions = await skippedFiles(project, skipped);
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
-          assetsChanged ? undefined : currentRevision.revisionId)).catch(async error => {
+          assetsChanged ? undefined : currentRevision.revisionId)).catch(async cause => {
           signal.throwIfAborted();
-          if (preview.isSetupRequired(error)) {
+          if (preview.isSetupRequired(cause)) {
             awaitingSetup = true;
             return { preview: null };
           }
+          const error = await explainSkippedImport({ error: cause, files, assets: { ...previousAssets, ...candidateAssets }, ...omissions });
           preview.rememberBuildFailure(id, null, error);
-          await checkSkippedImports(files, { ...previousAssets, ...candidateAssets }, omissions.skipped);
           if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;
         });

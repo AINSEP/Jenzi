@@ -126,12 +126,19 @@ export function useDockQueueRecovery() {
     retryTurn: visible.retryTurn ? () => actions.current.retryTurn?.() : undefined };
 }
 
+const queueStorageFor = (scope: string) => createBrowserChatQueueStorage({ prefix: `jenzi:queue:v1:${encodeURIComponent(scope)}:` });
+/** Deletes a chat and the unsent messages this browser kept for it. */
+async function deleteChat(invoke: ChatInvoke, appId: string | undefined, id: string) {
+  await invoke('chat.delete', { appId, id });
+  queueStorageFor(appId ?? 'agent').write({ conversationId: id, value: null });
+}
+
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
   waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string, draftTarget?: DraftTarget) {
   const scope = appId ?? 'agent';
-  const queueStorage = createBrowserChatQueueStorage({ prefix: `jenzi:queue:v1:${encodeURIComponent(scope)}:` });
+  const queueStorage = queueStorageFor(scope);
   const publishRecovery = useContext(QueueRecoverySlot);
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
@@ -520,7 +527,7 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         message.role === 'user' ? AbortSignal.timeout(8000) : undefined);
     },
     async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
-    async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
+    async deleteConversation({ id }: { id: string }) { await deleteChat(invoke, appId, id); },
   } };
 }
 
@@ -692,7 +699,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
     const remove: UseAssistantChats['remove'] = async input => {
       const owner = merged.foreign.get(input.id);
       if (!owner) return chats.remove(input);
-      await invoke('chat.delete', { appId: owner, id: input.id });
+      await deleteChat(invoke, owner, input.id);
       reload();
     };
     const rename: UseAssistantChats['rename'] = async input => {

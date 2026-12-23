@@ -112,6 +112,27 @@ test('text held back for cleaning is saved before the tool step that followed it
   assert.equal(text(saved.slice(tool + 1)), 'Done.');
 });
 
+test('a key split across thinking pieces is never sent, and thinking stays apart from the reply', async t => {
+  const { history, row } = await chat(t);
+  t.after(() => history.close());
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  let live;
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'thinking', text: `Use ${key.slice(0, 11)}` });
+    event({ kind: 'thinking', text: `${key.slice(11)} here` });
+    event({ kind: 'text', text: 'Done.' });
+    await new Promise(resolve => setImmediate(resolve));
+    live = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+    return { text: '' };
+  }, () => {});
+  const text = kind => live.filter(event => event.kind === kind).map(event => event.text).join('');
+  assert.equal(text('thinking'), 'Use [REDACTED:credential] here');
+  assert.equal(JSON.stringify(live).includes(key.slice(11)), false);
+  const saved = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+  assert.equal(saved.filter(event => event.kind === 'text').map(event => event.text).join(''), 'Done.');
+});
+
 test('a mentioned key header keeps the text after it; key blocks are still removed', () => {
   const clean = text => withoutReplySecrets([{ kind: 'text', text }])[0].text;
   const line = kind => ['-----', kind, ' PRIVATE', ' KEY-----'].join('');
