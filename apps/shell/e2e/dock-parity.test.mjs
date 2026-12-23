@@ -658,16 +658,18 @@ test('the multi-agent preference persists without granting native tools or subpr
   await toggle.click();
   await checked(false);
   await settings.click();
+  let originalReplyInput;
   const legacyReply = async route => {
     const request = route.request().postDataJSON();
     if (request.tool !== 'agent.reply.start') return route.fallback();
+    originalReplyInput = request.input;
     await route.continue({ postData: JSON.stringify({ ...request, input: { ...request.input, preferSubagents: true } }) });
   };
   await page.route('**/api/tools/call', legacyReply);
   const second = await send(page, 'Fixture multiagent off');
-  await page.unroute('**/api/tools/call', legacyReply);
-  assert.equal(Object.hasOwn(second, 'preferSubagents'), false);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
+  await page.unroute('**/api/tools/call', legacyReply);
+  assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
   await until(() => call('chat.messages', { appId: id, id: second.threadId }).then(r => r.json()),
     rows => rows.some(({ id, runStatus }) => id === second.replyId && runStatus === 'succeeded'), 'The disabled run did not settle');
   await page.reload();
