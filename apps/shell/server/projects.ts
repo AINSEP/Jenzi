@@ -16,9 +16,8 @@ import { changePackages, dependencyPins, linkedOutputPackages, manifestPatch, pa
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles, webStarter } from './starter.ts';
-import { usedSharedPackages } from './shipping-packages.ts';
 
-const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 400;
@@ -80,6 +79,9 @@ function checkProposedTree(files: Files, platform: AppPlatform) {
 export type WorkspaceScaffoldPort = {
   checkEntry: string;
   isAppTestPath: (path: string) => boolean;
+  /** Shared SDK packages a phone app uses but its package.json files leave out, at the SDK's versions. */
+  usedSharedPackages: (source: { platform: string; files: Files }, requirements: WorkspacePreviewPort['sharedRequirements'],
+    isTest: (path: string) => boolean) => Promise<Record<string, string>>;
   prepareStarter: (files: Files) => Files;
   withCodeChecks: (files: Files) => Files;
   codeCheckPatch: (files: Files) => Files;
@@ -155,7 +157,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
-  const { checkEntry, isAppTestPath, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
+  const { checkEntry, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
