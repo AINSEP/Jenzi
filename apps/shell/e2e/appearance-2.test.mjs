@@ -698,3 +698,17 @@ test('a pending theme file cannot overwrite a newer upload or pasted CSS', { tim
   await release();
   assert.deepEqual([afterUpload, await current()], [[uploadCss, 'latest'], [pastedCss, afterUpload[1]]]);
 });
+
+test('a theme folder reports a missing font without substituting a file from another directory', { timeout: 90_000 }, async t => {
+  const { tab, call } = await appearancePage(t);
+  const root = join(scratchRoot, 'folder-font-' + Date.now());
+  const folder = await packageFolder(root, 'paper', { font: false });
+  await mkdir(join(folder, 'backups'));
+  await writeFile(join(folder, 'backups/package-serif.woff2'), await readFile(katex));
+
+  await openTab(tab, 'Themes');
+  await tab.getByLabel('Upload theme folder').setInputFiles(folder);
+  await choice(tab, 'Themes', 'Paper').waitFor();
+  assert.deepEqual((await call('appearance.get', {})).imported.find(theme => theme.name === 'Paper').fonts ?? [], []);
+  await tab.getByText(/Not used:.*fonts\/package-serif\.woff2/).waitFor();
+});

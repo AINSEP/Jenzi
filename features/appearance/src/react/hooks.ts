@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { resolveActiveTabId } from '@jini-ai/core/text';
+import { isThemeFont, maxPackageFonts } from '@jini-ai/theming';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../shared/appearance';
 import {
   checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
-  toBase64, type PackageManifest,
+  toBase64, type PackageManifest, type ThemeFont,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
 import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
@@ -119,14 +120,49 @@ const packageFiles = (manifest: PackageManifest, css: string, fonts: PackageFile
   { path: 'manifest.json', data: JSON.stringify(manifest, null, 2) + '\n' }, { path: 'theme.css', data: css }, ...fonts,
 ];
 
+function packageUploadPaths(all: File[]) {
+  const folder = all.every(file => file.webkitRelativePath);
+  const top = folder ? all[0].webkitRelativePath.split('/')[0] + '/' : '';
+  const loose = all.filter(file => !file.webkitRelativePath);
+  // A picked folder arrives as folder/manifest.json; drop that shared top folder.
+  const byPath = new Map(all.map(file => [
+    file.webkitRelativePath ? file.webkitRelativePath.slice(top.length) : file.name, file,
+  ]));
+  return { folder, find: (path: string) => byPath.get(path) ?? loose.find(file => file.name === path.split('/').at(-1)) };
+}
+
+function canSkipMissingFont(font: ThemeFont) {
+  // Keep malformed entries for the shared validator. Jini accepts the manifest's optional font defaults.
+  const weight = font.weight ?? '400';
+  return isThemeFont({ ...font, weight: typeof weight === 'number' ? String(weight) : weight, style: font.style ?? 'normal' });
+}
+
+async function readPackageFonts(listed: ThemeFont[], find: (path: string) => File | undefined, fontBytes: number, folder: boolean) {
+  const files: Record<string, Uint8Array> = {};
+  const used = new Set<File>();
+  const missing = new Set<ThemeFont>();
+  const maySkip = folder && listed.length <= maxPackageFonts;
+  let total = 0;
+  for (const font of listed) {
+    const file = typeof font?.file === 'string' ? find(font.file) : undefined;
+    if (!file) {
+      if (maySkip && font && canSkipMissingFont(font)) missing.add(font);
+      continue;
+    }
+    used.add(file);
+    if (Object.hasOwn(files, font.file)) continue;
+    total += file.size;
+    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
+    if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
+    files[font.file] = new Uint8Array(await file.arrayBuffer());
+  }
+  return { files, used, missing };
+}
+
 /** Read a picked folder or set of files into a package: manifest.json, theme.css and the fonts the manifest lists. */
 async function readPackage(list: FileList, fontBytes: number) {
   const all = Array.from(list);
-  const paths = all.map(file => file.webkitRelativePath || file.name);
-  // A picked folder arrives as folder/manifest.json; drop that shared top folder.
-  const top = paths.every(path => path.includes('/')) ? paths[0].split('/')[0] + '/' : '';
-  const byPath = new Map(all.map((file, index) => [top && paths[index].startsWith(top) ? paths[index].slice(top.length) : paths[index], file]));
-  const find = (path: string) => byPath.get(path) ?? all.find(file => file.name === path.split('/').at(-1));
+  const { folder, find } = packageUploadPaths(all);
   const manifestFile = find('manifest.json');
   if (!manifestFile) throw new Error('A theme package needs a manifest.json. Open “What a theme needs” for the files.');
   const cssFile = find('theme.css');
@@ -142,18 +178,12 @@ async function readPackage(list: FileList, fontBytes: number) {
   }
   const css = await text(cssFile, 'theme.css');
   const listed = manifest && typeof manifest === 'object' && Array.isArray((manifest as PackageManifest).fonts) ? (manifest as PackageManifest).fonts : [];
-  const files: Record<string, Uint8Array> = {};
-  let total = 0;
-  for (const font of listed) {
-    const file = typeof font?.file === 'string' ? find(font.file) : undefined;
-    if (!file || files[font.file]) continue;
-    total += file.size;
-    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
-    if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
-    files[font.file] = new Uint8Array(await file.arrayBuffer());
-  }
-  const used = new Set([manifestFile, cssFile, ...listed.map(font => typeof font?.file === 'string' ? find(font.file) : undefined)]);
+  const { files, used, missing } = await readPackageFonts(listed, find, fontBytes, folder);
+  if (missing.size) manifest = { ...manifest as PackageManifest, fonts: listed.filter(font => !missing.has(font)) };
+  used.add(manifestFile);
+  used.add(cssFile);
   const skipped = all.filter(file => !used.has(file) && !/^(?:\.|preview\.)/i.test(file.name)).map(file => file.name);
+  skipped.push(...Array.from(missing, font => font.file));
   return { manifest, css, files, skipped };
 }
 
