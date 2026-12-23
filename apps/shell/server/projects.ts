@@ -1,3 +1,4 @@
+import { importedOmission } from './asset-references.ts';
 import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, maxSourcePathLength, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isAssetLocation, isBinaryAssetPath, isProtectedWorkspaceAssetSegment, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, linkedOutputPackages, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -23,12 +24,19 @@ export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 400;
 const maxDepth = 32;
 
-function assetPathReason(path: string) {
-  if (!isBinaryAssetPath(path)) return 'The filename is protected or is not portable.';
-  if (path.length > maxSourcePathLength || path.split('/').length > maxDepth) {
-    return 'The path exceeds Jini’s filename or depth limit.';
-  }
+async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyMap<string, SkippedFile>) {
+  const skipped = [...protectedAssets.values(), ...(await project.listSkippedFiles()).map(({ relativePath, message }) =>
+    ({ path: relativePath, reason: message }))];
+  return skipped.length ? { skipped } : {};
 }
+
+async function checkSkippedImports(files: Files, assets: Record<string, unknown>, skipped: SkippedFile[] = []) {
+  if (!skipped.length) return;
+  const path = await importedOmission(files, new Set(skipped.map(file => file.path)),
+    new Set([...Object.keys(files), ...Object.keys(assets)]));
+  if (path) throw new ToolInputError({ message: `Rename ${path} and update its imports before building.` });
+}
+
 // The generated linked starter lock is 402,179 bytes with the development checks.
 // Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
 const maxLockBytes = 416_000;
@@ -223,14 +231,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         return { ...reader, list(required) {
           const listing = reader.list(required);
           return { ...listing, files: admitWorkspaceAssets(listing.files, {
-            isAsset: isAssetLocation, isSource: relativePath => sourcePolicy({ relativePath, platform }),
-            reason: assetPathReason, skipped,
+            isAsset: isAssetLocation, isPortableAsset: isBinaryAssetPath, isSource: relativePath => sourcePolicy({ relativePath, platform }),
+            reason: path => path.split('/').some(isProtectedWorkspaceAssetSegment) ? 'The filename is protected.' : undefined, skipped,
           }) };
         } };
       } };
       const project = await openFileTreeProject({ filesystem: projectFilesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
         policy: { allows: ({ relativePath }) => isAssetLocation(relativePath)
-          ? !assetPathReason(relativePath) && !skipped.has(relativePath)
+          ? !skipped.has(relativePath)
           : sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
         maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
@@ -345,7 +353,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
-          return { files, assets, assetBytes, platform, revision, changes: [], ...(skipped.size && { skipped: [...skipped.values()] }), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
+          return { files, assets, assetBytes, platform, revision, changes: [], ...await skippedFiles(project, skipped), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
@@ -364,7 +372,11 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return source;
   }
 
-  const readOutputSource = (id: string, signal: AbortSignal) => readSavedSource(id, signal, true);
+  async function readOutputSource(id: string, signal: AbortSignal) {
+    const source = await readSavedSource(id, signal, true);
+    await checkSkippedImports(source.files, source.assets, source.skipped);
+    return source;
+  }
 
   // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
   // and the app's layout policy instead of walking the profile or exporting generated directories.
@@ -644,6 +656,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             Object.keys(previousAssets).filter(path => !deletePaths.includes(path) && !Object.hasOwn(candidateAssets, path)), signal),
           ...candidateAssets,
         });
+        const omissions = await skippedFiles(project, skipped);
+        if (!editorSave && !addChecks) await checkSkippedImports(files, { ...previousAssets, ...candidateAssets }, omissions.skipped);
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
           assetsChanged ? undefined : currentRevision.revisionId)).catch(error => {
@@ -687,7 +701,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             if (!sourcePolicy({ relativePath: path, platform })) continue;
             try { files[path] = sourceDecoder.decode(bytes); } catch { /* Binary assets have no text entry. */ }
           }
-          const source = { files, assets, platform, ...(skipped.size && { skipped: [...skipped.values()] }), ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
+          const source = { files, assets, platform, ...omissions, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);
