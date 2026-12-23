@@ -3,8 +3,9 @@ import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-ca
 import { createFacePlanner } from '../server/add-face.ts';
 import { planFeature } from '../server/move-feature.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
+import { isExpoProjectPath } from '../src/shared/contracts.ts';
 
-const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 it('pins one React in both starters', () => {
   for (const starter of [appFacesFiles, expoFacesFiles]) {

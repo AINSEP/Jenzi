@@ -4,10 +4,11 @@ import { phoneStarter, vueAppFiles } from '../../starter.ts';
 import { checkEntry, codeCheckPatch, withCodeChecks } from '../../app-code-checks.ts';
 import { addAppTestLayout, isAppTestPath } from '../../app-test-layout.ts';
 import type { WorkspaceScaffoldPort } from '../../projects.ts';
+import { usedSharedPackages } from '../../shipping-packages.ts';
 import { provisionLinkedStarter } from './preview.ts';
 
 export const workspaceScaffold: WorkspaceScaffoldPort = {
-  checkEntry, codeCheckPatch, isAppTestPath, withCodeChecks,
+  checkEntry, codeCheckPatch, isAppTestPath, usedSharedPackages, withCodeChecks,
   prepareStarter: files => addAppTestLayout(withCodeChecks(files)),
 };
 

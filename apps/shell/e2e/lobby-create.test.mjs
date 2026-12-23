@@ -126,7 +126,7 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   }
   assert.equal(events.find(frame => frame.kind === 'workspace')?.data.revision.revisionId, saved.revision.revisionId);
   assert.match(app.guidance, /workspace\.read/);
-  assert.match(app.guidance, platform === 'expo' ? /core\/hooks.ts/ : /web\/src/);
+  assert.match(app.guidance, platform === 'expo' ? /core\/<feature>\/hooks\.ts/ : /web\/src/);
   if (platform === 'linked') assert.match(app.guidance, /mobile\/src/);
   await tab.close();
   await f.restartShell();
