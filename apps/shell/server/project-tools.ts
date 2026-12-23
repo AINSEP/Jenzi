@@ -13,7 +13,7 @@ import type { ExecutionSettings } from './composition/slices/execution.ts';
 import type { SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts';
 import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
-import { bindExpoBuild, type EasRunner } from './composition/slices/expo-build.ts';
+import { bindExpoBuild, buildTarget, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { timedClients } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
@@ -156,16 +156,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   // A cloud build installs from package.json alone: the app's own pins, plus the shared SDK packages it uses.
-  const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> }) => {
+  const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> },
+    target: { platform?: unknown; profile?: unknown }) => {
     const pins = await dependencyPins(join(apps.location(id), 'deps'));
-    const linkedEdits = source.platform === 'linked' ? linkedPackageEdits(source.files, pins) : {};
-    return {
-      packages: {
-        ...source.platform === 'linked' ? linkedEdits : pins,
-        ...await usedSharedPackages(source, expo.sharedRequirements, workspaceScaffold.isAppTestPath),
-      },
-      replacePackages: Object.keys(linkedEdits),
-    };
+    const linked = source.platform === 'linked';
+    const extra = linked && buildTarget(target)?.profile === 'development' ? ['expo-dev-client'] : [];
+    const shared = await usedSharedPackages(source, expo.sharedRequirements, workspaceScaffold.isAppTestPath, extra);
+    const edits = linked ? linkedPackageEdits(source.files, pins) : {};
+    return linked ? { packages: edits, replacePackages: Object.keys(edits), phonePackages: shared }
+      : { packages: { ...pins, ...shared } };
   };
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);
@@ -412,7 +411,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const source = await projects.readOutputSource(id, signal);
         const { files, assetBytes } = source;
         return expoBuild.start({ id, files, assetBytes, signal, acknowledged,
-          platform: input.platform, profile: input.profile, ...await cloudPackages(id, source) });
+          platform: input.platform, profile: input.profile, ...await cloudPackages(id, source, input) });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
       case 'expo.dev_build_usage': {
@@ -818,7 +817,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const source = await projects.readOutputSource(workspace.id, signal);
       if (!sameRepairRevision(source.revision, workspace.snapshot.revision)) throw new BadRequest('Source changed. Read the current revision before starting Expo.');
       return expoBuild.start({ id: workspace.id, files: source.files, assetBytes: source.assetBytes, signal,
-        platform: object(args).platform, profile: object(args).profile, ...await cloudPackages(workspace.id, source) });
+        platform: object(args).platform, profile: object(args).profile, ...await cloudPackages(workspace.id, source, object(args)) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace, signal);

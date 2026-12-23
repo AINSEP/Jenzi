@@ -204,13 +204,30 @@ export function linkedPackageEdits(files: Record<string, string>, pins: Record<s
 }
 
 /** Linked source exports have a reviewed starter lock and store app additions in deps/. */
-export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>, signal: AbortSignal) {
-  const manifest = manifestPatch(files, linkedPackageEdits(files, pins), false)['package.json'];
-  if (manifest === undefined) return files;
-  const input = { 'package.json': manifest, ...(files['package-lock.json'] && { 'package-lock.json': files['package-lock.json'] }) };
-  const lock = await withAppTaskStage({ files: input, signal }, cwd => refreshPhoneOutputLock(cwd, signal));
-  verifyRegistryLock(lock, packageRegistry(process.env.JENZI_NPM_REGISTRY), [], true);
-  return { ...files, 'package.json': manifest, 'package-lock.json': lock };
+export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>,
+  shared: Record<string, string>, signal: AbortSignal) {
+  const mobile = linkedLayout(files).mobile;
+  const phonePath = mobile + '/package.json';
+  const patch = manifestPatch(files, linkedPackageEdits(files, pins), false);
+  const input = { 'package.json': patch['package.json'] ?? files['package.json']! };
+  if (Object.keys(shared).length) {
+    const phone = JSON.parse(files[phonePath] ?? '{}');
+    const root = JSON.parse(input['package.json']);
+    root.workspaces ??= [mobile];
+    input['package.json'] = JSON.stringify(root, null, 2) + '\n';
+    Object.assign(input, { [phonePath]: JSON.stringify({ ...phone, dependencies: { ...shared, ...phone.dependencies } }, null, 2) + '\n' });
+  }
+  if (!patch['package.json'] && !Object.hasOwn(input, phonePath)) return files;
+  const lock = await withAppTaskStage({ files: { ...input, ...(files['package-lock.json'] && { 'package-lock.json': files['package-lock.json'] }) }, signal },
+    cwd => refreshPhoneOutputLock(cwd, signal));
+  const tree = JSON.parse(lock);
+  // npm records the staged phone workspace as a local link, rather than as a downloaded package.
+  delete tree.packages[mobile];
+  for (const [path, entry] of Object.entries(tree.packages)) {
+    if (record(entry) && entry.link === true && entry.resolved === mobile) delete tree.packages[path];
+  }
+  verifyRegistryLock(JSON.stringify(tree), packageRegistry(process.env.JENZI_NPM_REGISTRY), [], true);
+  return { ...files, ...input, 'package-lock.json': lock };
 }
 
 /** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */

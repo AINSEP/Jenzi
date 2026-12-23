@@ -407,19 +407,24 @@ test('A running Web face leaves room for the task form while offering the Phone 
 
 
 test('a linked source archive installs the inbox from its root manifest and lock', async t => {
-  const { files, projects, signal } = await budgetFixture(t);
+  const sdk = { 'expo-camera': '58.0.14', 'expo-router': '58.0.20', 'expo-font': '58.0.12' };
+  const { files, projects, signal } = await budgetFixture(t, {
+    sharedRequirements: async names => Object.fromEntries(names.filter(name => name in sdk).map(name => [name, sdk[name]])),
+  });
   const name = '@jini-ai/rn-app-modules';
   const pin = '0.1.1';
   await registryFixture(t, { packages: [
     { name, version: pin, dependencies: { '@jini-ai/core': '^0.7.31' } },
     { name: '@jini-ai/core', version: '0.7.46' },
+    ...Object.entries(sdk).map(([name, version]) => ({ name, version })),
     ...['0.468.0', '0.499.0', '0.500.0'].map(version => ({ name: 'lucide-react', version })),
   ] });
   const saved = {
     'package.json': '{"name":"inbox-fixture","private":true,"dependencies":{"lucide-react":"0.468.0"}}',
     'package-lock.json': '{"name":"inbox-fixture","lockfileVersion":3,"packages":{"":{"name":"inbox-fixture"}}}',
-    'mobile/package.json': '{"private":true,"main":"index.js"}',
-    'mobile/src/App.tsx': "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
+    'mobile/package.json': '{"private":true,"main":"expo-router/entry"}',
+    'mobile/app.json': '{"expo":{"plugins":[["expo-font",{}]]}}',
+    'mobile/src/App.tsx': "import 'expo-camera'; export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
     'core/inbox/client.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
   };
   for (const [path, content] of Object.entries(saved)) {
@@ -435,6 +440,8 @@ test('a linked source archive installs the inbox from its root manifest and lock
   assert.equal(lock[''].dependencies[name], pin);
   assert.equal(lock['node_modules/' + name].version, pin);
   assert.equal(lock['node_modules/lucide-react'].version, '0.500.0');
+  assert.deepEqual(JSON.parse(archive['mobile/package.json']).dependencies, sdk);
+  assert.deepEqual(lock.mobile.dependencies, sdk);
   assert.equal(lock['node_modules/@jini-ai/core'].version, '0.7.46');
   assert.equal(archive['core/inbox/client.ts'], saved['core/inbox/client.ts']);
   assert.equal(archive['mobile/src/App.tsx'], saved['mobile/src/App.tsx']);
@@ -442,6 +449,7 @@ test('a linked source archive installs the inbox from its root manifest and lock
   await writeFile(join(files, 'package.json'), saved['package.json'].replace('0.468.0', '0.499.0'));
   const backup = (await projects.readShippingSource('fixture', signal, 'github-source')).files;
   assert.equal(JSON.parse(backup['package.json']).dependencies['lucide-react'], '0.499.0');
+  assert.deepEqual(JSON.parse(backup['mobile/package.json']).dependencies, sdk);
   assert.equal(JSON.parse(backup['package-lock.json']).packages['node_modules/lucide-react'].version, '0.499.0');
 });
 
