@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -29,7 +29,10 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 
 /** Start a phone preview for these files and report what Metro would have been given. */
 async function stage(files: Record<string, string>, layout: 'src' | 'faces', appModules?: string,
-  { id = 'app-1', name = 'Pocket Steps', linkedLayout, assetBytes }: { id?: string; name?: string; linkedLayout?: keyof typeof linkedLayouts; assetBytes?: Record<string, Uint8Array> } = {}) {
+  { id = 'app-1', name = 'Pocket Steps', linkedLayout, assetBytes, inspect }: {
+    id?: string; name?: string; linkedLayout?: keyof typeof linkedLayouts; assetBytes?: Record<string, Uint8Array>;
+    inspect?: (root: string, cwd: string) => Promise<void>;
+  } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
   let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: { expo: { slug: string } };
@@ -44,9 +47,10 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
       help: staged.includes(join(base, 'assets/help.md')) ? await readFile(join(cwd, 'assets/help.md'), 'utf8') : undefined,
       photo: staged.includes('assets/photo.jpg') ? await readFile(join(root, 'assets/photo.jpg')) : undefined,
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8'), appModules: await realpath(join(root, 'app_modules')).catch(() => undefined) };
+    await inspect?.(root, cwd);
     send('exp://192.0.2.10:8081');
   };
-  const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles });
+  const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles, expoDependencies: { react: '19.3.0' } });
   const linked = linkedLayout && { files, modules: join(dataDir, 'linked-sdk'), mobile: linkedLayouts[linkedLayout].mobile,
     metroConfig: linkedMetroConfig(linkedLayouts[linkedLayout]), board: async () => {} };
   await phone.open({ id, signal: new AbortController().signal, send: () => {},
@@ -189,4 +193,43 @@ describe('a Mobile app on the phone', () => {
     expect(seen.metro).toContain('app_modules');
     expect(seen.metro).toContain('nodeModulesPaths.unshift(appModules)');
   });
+});
+
+it('stages the inbox and its universal core with app modules alongside the shared SDK', async () => {
+  const deps = await mkdtemp(join(tmpdir(), 'jenzi-inbox-stage-'));
+  dirs.push(deps);
+  const modules = join(deps, 'node_modules');
+  const native = '@jini-ai/rn-app-modules';
+  const core = '@jini-ai/core';
+  const manifests = {
+    [native]: { version: '0.1.1', exports: {
+      './notifications': { 'react-native': './dist/notifications/index.js' },
+      './notifications/core': { import: './dist/notifications/core/index.js' },
+    }, dependencies: { [core]: '^0.7.31' }, peerDependencies: { react: '^19.0.0', 'react-native': '*' } },
+    [core]: { version: '0.7.46' },
+  };
+  for (const [name, manifest] of Object.entries(manifests)) {
+    await mkdir(join(modules, name), { recursive: true });
+    await writeFile(join(modules, name, 'package.json'), JSON.stringify(manifest));
+  }
+  const screen = "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';";
+  const logic = "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';";
+  for (const layout of ['src', 'faces'] as const) {
+    const entry = layout === 'faces' ? 'mobile/src/App.tsx' : 'src/App.tsx';
+    const shared = layout === 'faces' ? 'core/inbox/client.ts' : 'src/inbox/client.ts';
+    const files = { ...(layout === 'faces' ? expoFacesFiles : expoAppFiles), [entry]: screen, [shared]: logic };
+    const seen = await stage(files, layout, modules, {
+      linkedLayout: layout === 'faces' ? 'faces' : undefined,
+      async inspect(root, cwd) {
+        expect(await readFile(join(cwd, 'src/App.tsx'), 'utf8')).toBe(screen);
+        expect(await readFile(join(root, shared), 'utf8')).toBe(logic);
+        for (const [name, manifest] of Object.entries(manifests)) {
+          expect(JSON.parse(await readFile(join(root, 'app_modules', name, 'package.json'), 'utf8'))).toEqual(manifest);
+        }
+      },
+    });
+    expect(seen.metro).toContain('nodeModulesPaths.unshift(appModules)');
+    expect(seen.metro).toContain('"react"');
+    expect(seen.metro).toContain('nodeModulesPaths: [sdkModules]');
+  }
 });
