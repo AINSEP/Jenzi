@@ -85,7 +85,7 @@ export function linkedLayout(files: Files): LinkedLayout {
 /** An editable source path, in the given layout or in either one. */
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
   return (layout ? [layout] : [faces, legacy]).some(({ source, mobile, web }) =>
-    source.test(path) || path === mobile + '/app.json' || path === web + '/index.html');
+    source.test(path) || path === mobile + '/app.json' || path === mobile + '/eas.json' || path === web + '/index.html');
 }
 /**
  * The scaffold files a linked preview still requires to match the starter: the package manifests and lockfile, since

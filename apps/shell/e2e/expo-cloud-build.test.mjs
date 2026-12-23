@@ -260,7 +260,10 @@ test('a linked cloud build stages the approved pin and the phone SDK packages to
   const starter = await f.call('workspace.read_source', { id });
   await prepareFakeEasApp({ profile: f.profile, id });
   await writeFile(join(app, 'files/mobile/package.json'), starter.files['mobile/package.json']);
-  await writeFile(join(app, 'files/package.json'), '{"name":"linked-cloud-fixture","dependencies":{"lucide-react":"0.468.0"}}');
+  const { dependencies } = JSON.parse(expoFacesFiles['package.json']);
+  await writeFile(join(app, 'files/package.json'), JSON.stringify({
+    name: 'linked-cloud-fixture', dependencies: { ...dependencies, 'lucide-react': '0.468.0' },
+  }));
   await rm(join(app, 'files/package-lock.json'));
   await writeFile(join(app, 'files/mobile/src/App.tsx'), "import 'expo-camera'; export default function App() { return null; }");
   await mkdir(join(app, 'deps'), { recursive: true });

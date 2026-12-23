@@ -408,7 +408,7 @@ test('A running Web face leaves room for the task form while offering the Phone 
 
 
 test('a linked source archive installs the inbox from its root manifest and lock', async t => {
-  const sdk = { 'expo-camera': '58.0.14', 'expo-router': '58.0.20', 'expo-font': '58.0.12' };
+  const sdk = { 'expo-camera': '58.0.14', 'expo-router': '58.0.20', 'expo-font': '58.0.12', 'expo-dev-client': '58.0.22' };
   const { files, projects, signal } = await budgetFixture(t, {
     sharedRequirements: async names => Object.fromEntries(names.filter(name => name in sdk).map(name => [name, sdk[name]])),
   });
@@ -425,6 +425,7 @@ test('a linked source archive installs the inbox from its root manifest and lock
     'package-lock.json': '{"name":"inbox-fixture","lockfileVersion":3,"packages":{"":{"name":"inbox-fixture"}}}',
     'mobile/package.json': '{"private":true,"main":"expo-router/entry"}',
     'mobile/app.json': '{"expo":{"plugins":[["expo-font",{}]]}}',
+    'mobile/eas.json': '{"build":{"development":{"developmentClient":true}}}',
     'mobile/src/App.tsx': "import 'expo-camera'; export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
     'core/inbox/client.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
   };

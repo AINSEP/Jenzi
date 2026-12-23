@@ -310,7 +310,7 @@ export async function linkedOutputPackages(files: Record<string, string>, pins: 
   const seed = await installedLockSeed(files['package-lock.json'], deps, edits);
   const additions = { '': Object.keys(edits), [linkedLayout(files).mobile]: Object.keys(shared) };
   const lock = await sourcePhoneLock(input, seed, additions, signal);
-  const output = { ...files, ...input };
+  const output: Record<string, string> = { ...files, ...input };
   if (lock !== undefined) return { files: { ...output, 'package-lock.json': lock } };
   delete output['package-lock.json'];
   return { files: output, skipped: { path: 'package-lock.json', reason: refreshLockNotice } };

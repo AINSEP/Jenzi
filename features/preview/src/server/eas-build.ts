@@ -63,32 +63,53 @@ function json(raw: string): unknown {
 
 type RefreshLock = (directory: string, signal: AbortSignal, additions: Readonly<Record<string, readonly string[]>>) => Promise<unknown>;
 
+type Dependencies = Readonly<Record<string, string>>;
+type StagedPackages = {
+  files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Dependencies;
+  phonePackages: Dependencies; linked: boolean; replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: RefreshLock;
+};
+type InstallManifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; workspaces?: unknown };
+
+function declaredPackages(manifest: InstallManifest) {
+  return { ...manifest.devDependencies, ...manifest.dependencies };
+}
+
+function newPackages(pins: Dependencies, manifest: InstallManifest, replace: readonly string[] = [], phone: InstallManifest = {}) {
+  const local = declaredPackages(phone);
+  const current = declaredPackages(manifest);
+  return Object.fromEntries(Object.entries(pins).filter(([name]) =>
+    replace.includes(name) || (!Object.hasOwn(local, name) && !Object.hasOwn(current, name))));
+}
+
+async function writeManifest(path: string, manifest: InstallManifest, additions: Dependencies) {
+  if (Object.keys(additions).length) manifest.dependencies = { ...manifest.dependencies, ...additions };
+  await writeFile(path, JSON.stringify(manifest, null, 2) + '\n');
+}
+
 /** EAS installs from the shared root when the phone face is an npm workspace. */
-async function stagePackages({ files, stage, prefix, packages, phonePackages, replacePackages, linked, signal, refreshLock }: {
-  files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Readonly<Record<string, string>>;
-  phonePackages: Readonly<Record<string, string>>; linked: boolean; replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: RefreshLock;
-}) {
+async function stagePhoneWorkspace({ files, stage, prefix, packages, phonePackages, replacePackages, signal, refreshLock }: StagedPackages) {
+  const root = JSON.parse(files['package.json']!);
+  const phonePath = prefix + 'package.json';
+  const phone = JSON.parse(files[phonePath] ?? '{}');
+  const mobile = prefix.slice(0, -1);
+  const additions = newPackages(packages, root, replacePackages, phone);
+  const phoneAdditions = newPackages(phonePackages, phone);
+  if (refreshLock) root.workspaces ??= [mobile];
+  if (Object.keys(phoneAdditions).length) await writeManifest(join(stage, phonePath), phone, phoneAdditions);
+  await writeManifest(join(stage, 'package.json'), root, additions);
+  await refreshLock?.(stage, signal, { '': Object.keys(additions), [mobile]: Object.keys(phoneAdditions) });
+}
+
+async function stagePackages(input: StagedPackages) {
+  const { files, stage, prefix, packages, phonePackages, linked, signal, refreshLock } = input;
   const createLock = linked && !Object.hasOwn(files, 'package-lock.json');
-  if (!createLock && !Object.keys(packages).length && !Object.keys(phonePackages).length) return;
-  const sharedRoot = Boolean(prefix && files['package.json']);
-  const manifestPath = sharedRoot ? 'package.json' : prefix + 'package.json';
-  const manifest = JSON.parse(files[manifestPath] ?? '{}');
-  const phone = sharedRoot ? JSON.parse(files[prefix + 'package.json'] ?? '{}') : {};
-  const additions = Object.entries(packages).filter(([name]) =>
-    !Object.hasOwn(phone.dependencies ?? {}, name) &&
-    (replacePackages.includes(name) || !Object.hasOwn(manifest.dependencies ?? {}, name)));
-  if (additions.length) manifest.dependencies = { ...manifest.dependencies, ...Object.fromEntries(additions) };
-  if (sharedRoot && refreshLock) manifest.workspaces ??= [prefix.slice(0, -1)];
-  const mobileAdditions = Object.keys(phonePackages).filter(name => !Object.hasOwn(phone.dependencies ?? {}, name));
-  if (mobileAdditions.length) {
-    phone.dependencies = { ...phonePackages, ...phone.dependencies };
-    await writeFile(join(stage, prefix, 'package.json'), JSON.stringify(phone, null, 2) + '\n');
-  }
-  await writeFile(join(stage, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
-  await refreshLock?.(sharedRoot ? stage : join(stage, prefix), signal, {
-    '': additions.map(([name]) => name),
-    ...(sharedRoot && { [prefix.slice(0, -1)]: mobileAdditions }),
-  });
+  if (!createLock && !Object.keys({ ...packages, ...phonePackages }).length) return;
+  if (prefix && Object.hasOwn(files, 'package.json')) return stagePhoneWorkspace(input);
+  const path = prefix + 'package.json';
+  const manifest = JSON.parse(files[path] ?? '{}');
+  const additions = newPackages({ ...packages, ...phonePackages }, manifest);
+  await writeManifest(join(stage, path), manifest, additions);
+  await refreshLock?.(join(stage, prefix), signal, { '': Object.keys(additions) });
 }
 
 /**
