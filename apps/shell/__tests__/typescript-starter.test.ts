@@ -2,9 +2,9 @@ import { renderReactPreview } from '@jenzi/preview/server';
 import { expect, it } from 'vitest';
 import { createFacePlanner } from '../server/add-face.ts';
 import { appFacesFiles, expoFacesFiles, offlineTodoFiles, phoneStarter, prepareWebArchive, unusedPhoneStarterHooks } from '../server/starter.ts';
-import { appFaces, facesManifestPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, isExpoProjectPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
 
-const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 it('starts new web apps, new web faces and the offline starter in TypeScript', () => {
   expect(facesScaffold('react', {})['web/index.html']).toContain('/src/main.tsx');
