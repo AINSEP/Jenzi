@@ -26,7 +26,7 @@ import { createSseStream, readBodyBytes } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
 import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
 import { sendBoundedBodyRefusal, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
-import { DesignUploadRefused } from './composition/slices/trash.ts';
+import { DesignUploadRefused, previewShotRestartMessage } from './composition/slices/trash.ts';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewOperation, type AgentReply, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
@@ -1123,10 +1123,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!browserAction) return json(response, 403, { error: 'Capture Preview from the local Jenzi window.' });
             const [requestId, viewId] = [params.get('request') ?? '', params.get('view') ?? ''];
             const render = params.get('render') === 'browser';
-            if (params.has('failed')) await projects.design.previewShots.fail(requestId, viewId, params.get('failed') ?? '');
-            else if (render && !renderBrowserPreview) await projects.design.previewShots.fail(requestId, viewId, 'Keep the Jenzi desktop app running for browser captures.');
-            else await projects.design.previewShots.complete(requestId, viewId, request, signal, render ? renderBrowserPreview : undefined);
-            if (!response.destroyed) json(response, 200, {});
+            const failure = params.has('failed') ? params.get('failed') ?? '' : render && !renderBrowserPreview
+              ? 'Keep the Jenzi desktop app running for browser captures.' : undefined;
+            const accepted = failure === undefined
+              ? await projects.design.previewShots.complete(requestId, viewId, request, signal, render ? renderBrowserPreview : undefined)
+              : await projects.design.previewShots.fail(requestId, viewId, failure);
+            if (!response.destroyed) {
+              if (accepted) json(response, 200, {});
+              else json(response, 409, { error: 'This preview screenshot request ended. Try taking the screenshot again.' });
+            }
             return;
           }
           if (pathname !== '/api/design/asset') return json(response, 405, { error: 'Unsupported Design request.' });
@@ -1524,7 +1529,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
-        if (signal.aborted || response.destroyed) return;
+        if (response.destroyed || controller.signal.aborted) return;
+        if (shutdown.signal.aborted && failedTool === 'design.preview.capture') {
+          return json(response, 503, { error: previewShotRestartMessage });
+        }
+        if (signal.aborted) return;
         const refused = refusal(error);
         const snapshot = !refused && failedApp ? await projects.readSource(failedApp, signal).catch(() => undefined) : undefined;
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
@@ -1593,6 +1602,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
   return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
+    projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();
     for (const view of previewViews.values()) clearTimeout(view.expiry);

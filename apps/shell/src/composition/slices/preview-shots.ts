@@ -24,16 +24,19 @@ export async function previewShotCycle({ frame, poll, capture, send, busy, activ
   if (!app) return false;
   const work = await poll(app, busy);
   if (!work) return false;
+  let result: Parameters<Cycle['send']>[1];
   try {
     if (render) {
-      const result = await render(app, work);
-      await send(work.requestId, 'snapshot' in result ? result : { png: result });
-    }
-    else if (!capture) await send(work.requestId, { failed: 'Open Preview with the Jenzi desktop app running.' });
-    else if (shown) await send(work.requestId, { png: await capture(shown.rect) });
+      const rendered = await render(app, work);
+      result = 'snapshot' in rendered ? rendered : { png: rendered };
+    } else if (!capture) result = { failed: 'Open Preview with the Jenzi desktop app running.' };
+    else if (shown) result = { png: await capture(shown.rect) };
     else throw new Error('The preview closed.');
+  } catch (error) {
+    result = { failed: (error as Error).message || 'The preview could not take a screenshot.' };
   }
-  catch (error) { await send(work.requestId, { failed: (error as Error).message || 'The preview could not take a screenshot.' }); }
+  // A server restart can invalidate the claim during capture. Send one result for that claim.
+  await send(work.requestId, result);
   return true;
 }
 
@@ -94,7 +97,7 @@ async function captureWork(app: string, work: Work, signal: AbortSignal, openPre
     if (currentApp() !== app) throw new Error('The active app changed.');
     return png;
   }
-  if (!visibleFrame()) openPreview(app);
+  if (!visibleFrame() && readPageContext().tab !== 'preview') openPreview(app);
   for (const until = Date.now() + 7500; Date.now() < until && currentApp() === app;) {
     signal.throwIfAborted();
     const shown = visibleFrame();
@@ -140,8 +143,9 @@ export function usePreviewShots(openPreview: (id: string) => void) {
             send: async (request, result) => {
               const query = new URLSearchParams({ request, view: viewId, ...('failed' in result ? { failed: result.failed } : {}) });
               if ('snapshot' in result) query.set('render', 'browser');
-              await fetch('/api/design/preview-shot?' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+              const response = await fetch('/api/design/preview-shot?' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
                 body: 'snapshot' in result ? result.snapshot : 'png' in result ? new Blob([result.png as BlobPart]) : undefined, signal: controller.signal });
+              if (!response.ok) throw new Error('The server did not accept the preview screenshot.');
             } }).finally(() => { busy = false; });
           backoff.reset();
         }

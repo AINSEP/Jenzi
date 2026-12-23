@@ -6,7 +6,9 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { Server as TcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
@@ -107,10 +109,13 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   });
   await start();
   const url = shell.url;
-  async function call(tool, input) {
-    const response = await boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
+  function request(tool, input) {
+    return boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
       ...shell.sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
     }, body: JSON.stringify({ tool, input }) });
+  }
+  async function call(tool, input) {
+    const response = await request(tool, input);
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + (body.error ?? response.status));
     return body;
@@ -147,7 +152,13 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), [{ toolId: step.toolId, input: {} }]);
     return toolOutput(rows[0].result, step.toolId);
   }
-  return { data, url, browserPage, start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
+  function postShot(requestId, viewId, bytes) {
+    const query = new URLSearchParams({ request: requestId, view: viewId });
+    return boundedFetch(url + '/api/design/preview-shot?' + query, { method: 'POST', headers: {
+      ...shell.sessionHeaders(), origin: url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream',
+    }, body: bytes });
+  }
+  return { data, url, browserPage, start, close, request, postShot, closePreviewWindow: id => shell.closePreviewWindow(id),
     async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
@@ -583,4 +594,45 @@ test('Linked static and Board API listeners both restore on budget', { timeout: 
   assert.ok(JSON.parse(records.body));
   const elapsed = Math.round(performance.now() - start);
   t.diagnostic('Linked static and Board restore: ' + elapsed + ' ms ' + (elapsed > 1000 ? '>' : '≤') + ' 1000 ms provisional');
+});
+
+test('an in-flight preview screenshot ends on restart and a retry claims a fresh job', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const { id } = await f.call('apps.create', { name: 'Screenshot restart', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: {
+    'web/src/main.jsx': "document.getElementById('root').textContent = 'Capture me';",
+  } });
+  const { id: boardId } = await f.call('design.board.create', { id, title: 'Restart' });
+  const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
+  async function claim() {
+    const deadline = AbortSignal.timeout(5000);
+    for (;;) {
+      const job = await f.call('design.preview.poll', viewer);
+      if (job) return job;
+      await delay(25, undefined, { signal: deadline });
+    }
+  }
+  const capture = () => f.request('design.preview.capture', { id, boardId, name: 'Fresh' });
+  const pending = capture();
+  void pending.catch(() => {});
+  const abandoned = await claim();
+  const closing = f.close();
+  void closing.catch(() => {});
+  const interrupted = await pending;
+  assert.equal(interrupted.status, 503);
+  assert.match((await interrupted.json()).error, /restart.*(retry|try again)/i);
+
+  await closing;
+  await f.start();
+  const retried = capture();
+  void retried.catch(() => {});
+  const fresh = await claim();
+  assert.notEqual(fresh.requestId, abandoned.requestId);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSwQAAAAASUVORK5CYII=', 'base64');
+  const expired = await f.postShot(abandoned.requestId, viewer.viewId, png);
+  assert.equal(expired.status, 409);
+  assert.equal((await f.postShot(fresh.requestId, viewer.viewId, png)).status, 200);
+  assert.equal((await retried).status, 200);
+  assert.deepEqual((await f.call('design.board.open', { id, boardId })).assets.map(asset => asset.name), ['Fresh']);
 });
