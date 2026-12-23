@@ -1,6 +1,6 @@
 import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
 export { opencodeEngineId, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
-import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewShownResult } from '../../composition/preview-contract.ts';
+import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewReportResult, PreviewShownResult } from '../../composition/preview-contract.ts';
 export { buildCheck } from '../../composition/preview-contract.ts';
 export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
@@ -185,7 +185,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.phone_control': { input: PhoneControl | { id: string; sessionId: string; action: 'stop' }; output: PhoneControlResult };
   'workspace.android_phone': { input: AndroidPhoneInput; output: AndroidPhoneResult };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible?: boolean }; output: PreviewShownResult };
-  'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
+  'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: PreviewReportResult };
   'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };
   'workspace.expo_offer': { input: { id: string }; output: { html?: string; update?: boolean } };
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };

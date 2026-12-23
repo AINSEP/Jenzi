@@ -200,7 +200,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; phone: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number;
+    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number; latestOffer?: number;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     logs: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
@@ -502,6 +502,42 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     finally { pending.delete(task); }
   }
 
+  function previewErrorLease(view: PreviewConnection, version: number, revision: unknown) {
+    if (view.deliberatelyClosed) return {};
+    const matches = (candidate: number) => {
+      const artifact = view.offers.get(candidate);
+      if (view.shown?.version === candidate && !view.shown.visible) return;
+      if (artifact?.reportsErrors && artifact.revision === revision) return artifact;
+    };
+    if (view.offers.has(version)) return { artifact: matches(version) };
+    // An offer can be retired before the first frame finishes posting its startup errors.
+    const current = view.latestOffer;
+    if (current !== undefined && version < current && matches(current)) return { retry: current };
+    return {};
+  }
+
+  function recordPreviewError(view: PreviewConnection, version: number, input: Record<string, unknown>) {
+    const { artifact, retry } = previewErrorLease(view, version, input.revision);
+    if (retry !== undefined) return { status: 'retry' as const, leaseVersion: retry };
+    if (!artifact?.revision) return { status: 'dropped' as const };
+    const report = webReport(input.report);
+    if (report.kind === 'render' && view.shown?.visible && view.shown.version === version && view.shown.artifact === artifact) {
+      // Keep durable incidents generic. The redacted exception belongs to this live window only.
+      observability.withApp({ appId: view.id, revision: artifact.revision }, () => reporter.record({
+        error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
+      }, { tracker: 'skip' }));
+    }
+    // Startup errors can arrive before acknowledgement. Only the shown key is observable.
+    const row = { revision: artifact.revision, key: artifact.key, ...report };
+    view.logs.push(row);
+    if (view.logs.length > 50) view.logs.shift();
+    if (isWebFault(report.kind)) {
+      view.errors.push(row);
+      if (view.errors.length > 20) view.errors.shift();
+    }
+    return { status: 'accepted' as const };
+  }
+
   async function previewAction(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
     const viewId = string(input.viewId, 36);
@@ -521,6 +557,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
         view.lastReactOffer = leaseVersion;
       }
+      view.latestOffer = Math.max(leaseVersion, view.latestOffer ?? 0);
       view.offers.set(leaseVersion, { revision: artifact?.revision,
         key: artifact?.key, react,
         linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
@@ -529,36 +566,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
     const version = input.leaseVersion;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
+    if (tool === 'workspace.preview_errors') return recordPreviewError(view, version, input);
     const artifact = view.offers.get(version);
-    // An older acknowledgement or report can arrive after the shell has replaced its frame.
     if (!artifact) return {};
-    if (tool === 'workspace.preview_shown') {
-      if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
-      signal.throwIfAborted();
-      // As with native Return, drain a deliberate hide already admitted when quit starts.
-      return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
-        input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
-    }
-    if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
-      if (!view.notify || view.deliberatelyClosed || (view.shown?.version === version && !view.shown.visible)) return {};
-      const report = webReport(input.report);
-      if (report.kind === 'render' && view.shown?.visible && view.shown.version === version && view.shown.artifact === artifact) {
-        // Keep durable incidents generic. The redacted exception belongs to this live window only.
-        observability.withApp({ appId: id, revision: artifact.revision }, () => reporter.record({
-          error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
-        }, { tracker: 'skip' }));
-      }
-      // Startup errors can arrive before the frame is acknowledged. Only the
-      // shown key is observable, and console traffic never evicts a repair.
-      const row = { revision: artifact.revision, key: artifact.key, ...report };
-      view.logs.push(row);
-      if (view.logs.length > 50) view.logs.shift();
-      if (isWebFault(report.kind)) {
-        view.errors.push(row);
-        if (view.errors.length > 20) view.errors.shift();
-      }
-    }
-    return {};
+    if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
+    signal.throwIfAborted();
+    // As with native Return, drain a deliberate hide already admitted when quit starts.
+    return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
+      input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
   }
 
   function webReport(input: unknown): PreviewRuntimeReport {

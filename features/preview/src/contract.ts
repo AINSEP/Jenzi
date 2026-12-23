@@ -31,6 +31,7 @@ export type PreviewRuntimeReport = {
   kind: typeof reportKinds[number];
   message: string; stack?: string; at?: string;
 };
+export type PreviewReportResult = { status: 'accepted' | 'dropped' } | { status: 'retry'; leaseVersion: number };
 export const isWebReportKind = (value: unknown): value is PreviewRuntimeReport['kind'] => reportKinds.some(kind => kind === value);
 export const isWebFault = (value: PreviewRuntimeReport['kind']) => faultKinds.some(kind => kind === value);
 // A rejected build-gated edit never receives a committed revision.
