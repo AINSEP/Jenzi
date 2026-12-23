@@ -1,9 +1,9 @@
 import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { buildSync } from 'esbuild';
-import { isExpoProjectPath } from '../src/shared/contracts.ts';
 import { appFacesFiles, corePorts, expoFacesFiles, webStarter } from './starter.ts';
 
+type ExpoProjectPath = (path: string, layout: 'src' | 'faces') => boolean;
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
 const coreSource = /^core\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/;
@@ -56,7 +56,7 @@ function importsCore([path, contents]: [string, string]) {
 }
 
 /** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
-function faceScreens(face: Face, screens: Files): Files {
+function faceScreens(face: Face, screens: Files, isExpoProjectPath: ExpoProjectPath): Files {
   const entry = face === 'web' && Object.hasOwn(screens, 'web/src/App.jsx') ? 'web/src/App.jsx' : faceEntry[face];
   const route = (path: string) => face === 'mobile' && path.startsWith('mobile/app/') && isExpoProjectPath(path, 'faces');
   const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/') && !route(path));
@@ -68,9 +68,10 @@ function faceScreens(face: Face, screens: Files): Files {
   return screens;
 }
 
-export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, sourceLayout }: {
+export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout }: {
   appFaces: (platform: Platform, files: Files) => Record<Face, boolean>;
   facesManifestPath: string;
+  isExpoProjectPath: ExpoProjectPath;
   sourceLayout: (paths: string[]) => string;
 }) {
   function facesScaffold(platform: Platform, files: Files, patch: Files = {}): Files {
@@ -99,7 +100,7 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
     }
     const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
     const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
-    if (screens) Object.assign(patch, faceScreens(face, screens));
+    if (screens) Object.assign(patch, faceScreens(face, screens, isExpoProjectPath));
     else if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
     else patch['web/src/App.tsx'] = webScreen;
     for (const path of Object.keys(patch)) {

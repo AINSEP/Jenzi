@@ -54,7 +54,8 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     await scope.waitFor();
     assert.equal(await scope.isDisabled(), true);
     assert.ok(await token.isDisabled());
-    assert.equal(await tab.getByText(/Tokens saved here apply to all apps/).count(), 0);
+    // An app's page never shows the all-apps page's wording, even before the app is known.
+    assert.equal(await tab.getByText(/Save an override on the app’s Secrets page/).count(), 0);
     apps.resolve();
     await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await scope.isDisabled(), true);
