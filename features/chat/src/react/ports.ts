@@ -39,3 +39,9 @@ export interface ChatDockPorts extends ConfirmationTransport {
     useComposerVoiceInput: AssistantDockBinding['state']['hooks']['useComposerVoiceInput'];
   };
 }
+
+/** Where the shell hands over a drafted message, and how it learns the app's chat is open. */
+export type DraftTarget = {
+  current: ((text: string, image?: File) => Promise<void>) | null;
+  opened?: (appId: string) => Promise<boolean>;
+};

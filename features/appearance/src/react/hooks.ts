@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { resolveActiveTabId } from '@jini-ai/core/text';
+import { isThemeFont, maxPackageFonts } from '@jini-ai/theming';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../shared/appearance';
 import {
   checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
-  toBase64, type PackageManifest,
+  toBase64, type PackageManifest, type ThemeFont,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
 import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
@@ -119,14 +120,49 @@ const packageFiles = (manifest: PackageManifest, css: string, fonts: PackageFile
   { path: 'manifest.json', data: JSON.stringify(manifest, null, 2) + '\n' }, { path: 'theme.css', data: css }, ...fonts,
 ];
 
+function packageUploadPaths(all: File[]) {
+  const folder = all.every(file => file.webkitRelativePath);
+  const top = folder ? all[0].webkitRelativePath.split('/')[0] + '/' : '';
+  const loose = all.filter(file => !file.webkitRelativePath);
+  // A picked folder arrives as folder/manifest.json; drop that shared top folder.
+  const byPath = new Map(all.map(file => [
+    file.webkitRelativePath ? file.webkitRelativePath.slice(top.length) : file.name, file,
+  ]));
+  return { folder, find: (path: string) => byPath.get(path) ?? loose.find(file => file.name === path.split('/').at(-1)) };
+}
+
+function canSkipMissingFont(font: ThemeFont) {
+  // Keep malformed entries for the shared validator. Jini accepts the manifest's optional font defaults.
+  const weight = font.weight ?? '400';
+  return isThemeFont({ ...font, weight: typeof weight === 'number' ? String(weight) : weight, style: font.style ?? 'normal' });
+}
+
+async function readPackageFonts(listed: ThemeFont[], find: (path: string) => File | undefined, fontBytes: number, folder: boolean) {
+  const files: Record<string, Uint8Array> = {};
+  const used = new Set<File>();
+  const missing = new Set<ThemeFont>();
+  const maySkip = folder && listed.length <= maxPackageFonts;
+  let total = 0;
+  for (const font of listed) {
+    const file = typeof font?.file === 'string' ? find(font.file) : undefined;
+    if (!file) {
+      if (maySkip && font && canSkipMissingFont(font)) missing.add(font);
+      continue;
+    }
+    used.add(file);
+    if (Object.hasOwn(files, font.file)) continue;
+    total += file.size;
+    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
+    if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
+    files[font.file] = new Uint8Array(await file.arrayBuffer());
+  }
+  return { files, used, missing };
+}
+
 /** Read a picked folder or set of files into a package: manifest.json, theme.css and the fonts the manifest lists. */
 async function readPackage(list: FileList, fontBytes: number) {
   const all = Array.from(list);
-  const paths = all.map(file => file.webkitRelativePath || file.name);
-  // A picked folder arrives as folder/manifest.json; drop that shared top folder.
-  const top = paths.every(path => path.includes('/')) ? paths[0].split('/')[0] + '/' : '';
-  const byPath = new Map(all.map((file, index) => [top && paths[index].startsWith(top) ? paths[index].slice(top.length) : paths[index], file]));
-  const find = (path: string) => byPath.get(path) ?? all.find(file => file.name === path.split('/').at(-1));
+  const { folder, find } = packageUploadPaths(all);
   const manifestFile = find('manifest.json');
   if (!manifestFile) throw new Error('A theme package needs a manifest.json. Open “What a theme needs” for the files.');
   const cssFile = find('theme.css');
@@ -142,18 +178,12 @@ async function readPackage(list: FileList, fontBytes: number) {
   }
   const css = await text(cssFile, 'theme.css');
   const listed = manifest && typeof manifest === 'object' && Array.isArray((manifest as PackageManifest).fonts) ? (manifest as PackageManifest).fonts : [];
-  const files: Record<string, Uint8Array> = {};
-  let total = 0;
-  for (const font of listed) {
-    const file = typeof font?.file === 'string' ? find(font.file) : undefined;
-    if (!file || files[font.file]) continue;
-    total += file.size;
-    if (file.size > maxPackageFontBytes) throw new Error('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
-    if (total > fontBytes) throw new Error(themeFontLimitMessage(fontBytes));
-    files[font.file] = new Uint8Array(await file.arrayBuffer());
-  }
-  const used = new Set([manifestFile, cssFile, ...listed.map(font => typeof font?.file === 'string' ? find(font.file) : undefined)]);
+  const { files, used, missing } = await readPackageFonts(listed, find, fontBytes, folder);
+  if (missing.size) manifest = { ...manifest as PackageManifest, fonts: listed.filter(font => !missing.has(font)) };
+  used.add(manifestFile);
+  used.add(cssFile);
   const skipped = all.filter(file => !used.has(file) && !/^(?:\.|preview\.)/i.test(file.name)).map(file => file.name);
+  skipped.push(...Array.from(missing, font => font.file));
   return { manifest, css, files, skipped };
 }
 
@@ -175,6 +205,9 @@ export function useAppearance(port: AppearancePort) {
   const setName = (value: string) => setThemeName({ value, typed: value.trim() !== '' });
   const fillName = (value: string) => setThemeName({ value, typed: false });
   const [css, setCss] = useState('');
+  // An upload can finish after another file selection or an edit has replaced it.
+  const cssChoice = useRef(0);
+  const editCss = (value: string) => { cssChoice.current++; setCss(value); };
   // `badFile` marks a refusal of the theme.css itself, as opposed to a name clash or a failed save.
   const [importError, setImportError] = useState({ detail: '', badFile: false });
   const refuseFile = (detail: string) => setImportError({ detail, badFile: true });
@@ -202,12 +235,13 @@ export function useAppearance(port: AppearancePort) {
       refuseFile(checked.error);
       return;
     }
-    void run(() => port.importTheme({ name: themeName.value.trim() || undefined, css }), () => { setCss(''); fillName(''); });
+    void run(() => port.importTheme({ name: themeName.value.trim() || undefined, css }), () => { editCss(''); fillName(''); });
   }
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
+    const choice = ++cssChoice.current;
     if (file.size > maxThemeCssBytes) {
       refuseFile('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
       return;
@@ -216,9 +250,10 @@ export function useAppearance(port: AppearancePort) {
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     } catch {
-      refuseFile('Theme CSS must be a valid UTF-8 file.');
+      if (choice === cssChoice.current) refuseFile('Theme CSS must be a valid UTF-8 file.');
       return;
     }
+    if (choice !== cssChoice.current) return;
     setCss(text);
     const fileName = file.name.replace(/\.css$/i, '').replace(/^theme$/i, '');
     setThemeName(current => current.typed ? current : { value: fileName, typed: false });
@@ -226,7 +261,7 @@ export function useAppearance(port: AppearancePort) {
   }
   function duplicate() {
     const active = look.themes.find(theme => theme.id === look.theme);
-    setCss(exportThemeCss(look));
+    editCss(exportThemeCss(look));
     fillName((active?.name ?? 'Theme') + ' copy');
     reportImport('');
   }
@@ -288,7 +323,7 @@ export function useAppearance(port: AppearancePort) {
 
   return {
     look, error, busy, change, changeAccent,
-    importer: { name: themeName.value, setName, css, setCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
+    importer: { name: themeName.value, setName, css, setCss: editCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
     packages: { error: packageError, note: packageNote, upload: uploadPackage, exportDesignSystem, downloadTemplate },
   };
 }

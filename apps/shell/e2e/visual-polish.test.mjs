@@ -207,7 +207,8 @@ test('an unavailable app’s sidebar tab shows its whole label', { timeout: 120_
 
 test('the preview gets most of a 1280x800 window, and a lost-connection message clears on the next good read', { timeout: 120_000 }, async t => {
   const { app, page } = await shell(t);
-  const tab = await page('/workspace?app=' + app.id);
+  // A new app is empty and so opens on Code; ask for Preview.
+  const tab = await page('/workspace?app=' + app.id + '&tab=preview');
   await tab.setViewportSize({ width: 1280, height: 800 });
   await tab.reload();
   const surface = tab.locator('.preview-pane .preview-render');
@@ -222,6 +223,7 @@ test('the preview gets most of a 1280x800 window, and a lost-connection message 
   const banner = tab.locator('.workbench-error');
   await banner.waitFor(visible);
   offline = false;
-  await banner.getByRole('button', { name: 'Try again', exact: true }).click();
+  // A preview update can re-read the source first and clear the message before the press lands.
+  await banner.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2_500 }).catch(() => {});
   await banner.waitFor({ state: 'detached', timeout: 12_000 });
 });

@@ -166,6 +166,10 @@ test('the assistant downloads a missing Expo SDK on start, and a second start re
     await writeFile(log, '');
     await writeFile(offline, '');
     await writeFile(join(f.scratch, 'bin', 'npm'), sdkNpm({ offline, cli: metro(log) }), { mode: 0o700 });
+    // A new Mobile app starts empty; give Metro something to serve once the SDK is there.
+    const { revision } = await f.call('workspace.read_source', { id });
+    await f.call('workspace.write_files', { id, revision,
+      files: { 'mobile/src/App.tsx': 'export default function App() { return null; }', 'core/hooks.ts': 'export {};' } });
     async function action(name) {
       const result = await f.turn([step(name)], id, { onApproval: () => {
         assert.fail('Phone preview ' + name + ' unexpectedly asked for approval');
@@ -305,4 +309,27 @@ test('the app assistant sees live phone errors, captures one device as an image 
     assert.equal(bridge.captures, 1);
     assert.equal(bridge.commands.filter(packet => packet.method === 'reload').length, 1);
     proveTool(t, 'workspace.phone_control', 'workspace');
+  });
+
+test('the assistant gets actionable text when no phone is connected or it disconnects during capture',
+  { timeout: 120_000 }, async t => {
+    const fx = await phoneDev(t, { source: phoneSource });
+    const { cwd, port } = await fx.start();
+    const logs = { toolId: 'workspace.phone_logs', input: {}, read: true };
+    const capture = target => ({ toolId: 'workspace.phone_control', input: { action: 'capture', sessionId: '$step0.sessionId', target } });
+    async function attempt(target) {
+      const { results } = await fx.send(fx.tab, [logs, capture(target)], 'Capture the connected phone preview.');
+      const [, result] = results;
+      assert.equal(result.isError, true);
+      assert.ok(result.content.length > 0);
+      assert.ok(result.content.every(block => block.type === 'text'));
+      return result.content.map(block => block.text).join('\n');
+    }
+    const absent = await attempt(randomUUID());
+    const bridge = await connectBridge(t, { cwd, port, disconnectOnCapture: true });
+    await fx.panel.getByRole('alert').filter({ hasText: 'Missing trolley price' }).waitFor();
+    const disconnected = await attempt('$step0.devices.0.id');
+    assert.equal(bridge.captures, 1);
+    assert.match(absent, /no phone is connected.*preview.*connect a phone.*try again/i);
+    assert.match(disconnected, /phone disconnected.*reconnect.*preview.*try again/i);
   });

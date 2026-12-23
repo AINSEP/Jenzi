@@ -112,3 +112,9 @@ Codex Cloud selects Jini's external driver with `JINI_EXTERNAL_DRIVER=1` and
 uses headless Chromium. The pinned Jini package currently lacks the adapter and
 `jini-driver` CLI, so the runner stops before opening the live session. Dry runs
 show the selected runtime and the cases excluded on Linux.
+
+`everyday-work.json` uses the same shared-session runner and 420-second turn
+budget. It checks batched source review, undo, Preview interactions, saved
+chats, attachments and app scope. The driver answers only the fixture's
+file-deletion reviews. Print its plan with
+`node evals/run.mjs --suite evals/suites/everyday-work.json --headless --dry-run`.

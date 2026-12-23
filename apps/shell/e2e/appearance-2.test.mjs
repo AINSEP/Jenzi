@@ -91,15 +91,19 @@ fixTest('all built-ins import their own export', async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const { effectiveTokens } = await import('@jenzi/appearance/contract');
   const glide = await readFile(new URL('../../../features/appearance/src/themes/glide/theme.css', import.meta.url), 'utf8');
-  for (const theme of ['glide', 'mono', 'classic']) {
-    await call('appearance.set', { theme });
-    const exported = await call('appearance.export', {});
-    const state = await call('appearance.import', { package: exported });
-    const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
-    for (const scheme of ['light', 'dark']) {
-      for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
-      assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
-    }
+  const builtIns = (await call('appearance.get', {})).themes.filter(theme => theme.builtIn);
+  assert.ok(builtIns.length, 'The app advertised built-in themes');
+  for (const { id: theme } of builtIns) {
+    await t.test(theme, async () => {
+      await call('appearance.set', { theme });
+      const exported = await call('appearance.export', {});
+      const state = await call('appearance.import', { package: exported });
+      const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
+        assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
+      }
+    });
   }
 });
 
@@ -659,4 +663,83 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
   await links.click();
   await nav.getByRole('checkbox', { name: 'Trash', exact: true }).check();
   await nav.getByRole('link', { name: 'Trash', exact: true }).waitFor();
+});
+
+test('a pending theme file cannot overwrite a newer upload or pasted CSS', { timeout: 90_000 }, async t => {
+  const { tab } = await appearancePage(t);
+  await openTab(tab, 'Theme files');
+  await tab.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'slow.css') await new Promise(resolve => { window.releaseThemeFile = resolve; });
+      return read.call(this);
+    };
+  });
+  const upload = tab.getByLabel('Upload theme.css');
+  const editor = tab.getByLabel('Theme file contents');
+  const name = tab.getByLabel('Theme name');
+  const pick = (name, css) => upload.setInputFiles({ name, mimeType: 'text/css', buffer: Buffer.from(css) });
+  const slow = async () => {
+    await pick('slow.css', ':root { --surface: #aaaaaa; }');
+    await waitFor(tab, () => typeof window.releaseThemeFile === 'function');
+  };
+  const release = () => tab.evaluate(async () => {
+    window.releaseThemeFile();
+    delete window.releaseThemeFile;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const current = async () => [await editor.inputValue(), await name.inputValue()];
+  const uploadCss = ':root { --surface: #bbbbbb; }';
+  const pastedCss = ':root { --surface: #cccccc; }';
+  await slow();
+  await pick('latest.css', uploadCss);
+  await waitFor(tab, css => document.querySelector('.appearance-css').value === css, uploadCss);
+  await release();
+  const afterUpload = await current();
+
+  await slow();
+  await editor.fill(pastedCss);
+  await release();
+  assert.deepEqual([afterUpload, await current()], [[uploadCss, 'latest'], [pastedCss, afterUpload[1]]]);
+});
+
+test('a theme folder reports a missing font without substituting a file from another directory', { timeout: 90_000 }, async t => {
+  const { tab, call } = await appearancePage(t);
+  const root = join(scratchRoot, 'folder-font-' + Date.now());
+  const folder = await packageFolder(root, 'paper', { font: false });
+  await mkdir(join(folder, 'backups'));
+  await writeFile(join(folder, 'backups/package-serif.woff2'), await readFile(katex));
+
+  await openTab(tab, 'Themes');
+  await tab.getByLabel('Upload theme folder').setInputFiles(folder);
+  await choice(tab, 'Themes', 'Paper').waitFor();
+  assert.deepEqual((await call('appearance.get', {})).imported.find(theme => theme.name === 'Paper').fonts ?? [], []);
+  await tab.getByText(/Not used:.*fonts\/package-serif\.woff2/).waitFor();
+});
+
+fixTest('Glass export keeps active navigation ink readable with a white accent', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const { effectiveTokens } = await import('@jenzi/appearance/contract');
+  const { resolveToken } = await import('@jini-ai/theming');
+  const colors = (css, scheme) => {
+    const tokens = effectiveTokens([css], scheme);
+    return { accent: resolveToken(tokens, '--highlight'),
+      ink: resolveToken(tokens, '--nav-pill-ink') || resolveToken(tokens, '--highlight-ink'),
+      highlightInk: resolveToken(tokens, '--highlight-ink') };
+  };
+  await call('appearance.set', { theme: 'glass', accent: null });
+  const shipped = await call('appearance.export', {});
+  for (const scheme of ['light', 'dark']) {
+    assert.deepEqual(colors(shipped.css, scheme), { accent: '#e8741a', ink: '#ffffff', highlightInk: '#ffffff' });
+  }
+  await call('appearance.set', { theme: 'glass', accent: '#ffffff' });
+  const exported = await call('appearance.export', {});
+  const imported = await call('appearance.import', { package: { ...exported, manifest: { ...exported.manifest, name: 'White accent' } } });
+  const css = imported.imported.find(theme => theme.id === imported.theme).css;
+  for (const scheme of ['light', 'dark']) {
+    const { accent, ink, highlightInk } = colors(css, scheme);
+    assert.equal(accent, '#ffffff');
+    assert.notEqual(highlightInk, accent);
+    assert.equal(ink, highlightInk);
+  }
 });

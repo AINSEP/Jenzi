@@ -68,9 +68,11 @@ export async function registryFixture(t, { foreign = false, prefix = false, pack
     dependencies: { 'sibling-alias': 'npm:sibling-leaf@' + version } }, approved, 'with-sibling-dependency.tgz') : undefined;
   const pathname = new URL(approved).pathname;
   const requests = [];
+  let offline = false;
   await listen(registryPort, (req, res) => {
     const path = decodeURIComponent(req.url);
     requests.push(path);
+    if (offline) return res.writeHead(503).end();
     const metadata = path === pathname + name ? label : path === pathname + withForeignDependency ? withForeign
       : path === pathname + withSiblingDependency ? withSibling : path === pathname + 'sibling-leaf' ? sibling : undefined;
     if (metadataByPath.has(path)) {
@@ -101,7 +103,7 @@ export async function registryFixture(t, { foreign = false, prefix = false, pack
     if (previous === undefined) delete process.env.JENZI_NPM_REGISTRY;
     else process.env.JENZI_NPM_REGISTRY = previous;
   });
-  return { requests, unexpectedRequests, approved };
+  return { requests, unexpectedRequests, approved, goOffline() { offline = true; } };
 }
 
 /** Record the real npm arguments in this actionFixture's private bin without replacing npm's behavior. */

@@ -18,7 +18,7 @@ export const createJiniHarness: HarnessFactory = async ({ bundled }) => {
   const scratch = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'agent-plugins-jini-'));
   const bundledDirs = await Promise.all(bundled.map((files, index) => writeFolder(join(scratch, `bundled-${index}`), files)));
   const providers = createMemoryProviderActivations();
-  const store = await createJiniAgentPluginStore({ root: join(scratch, 'data'), workspaceId: 'test-workspace', productName: 'Jenzi',
+  const store = await createJiniAgentPluginStore({ root: join(scratch, 'data'), workspaceId: 'test-workspace', productName: 'Jenzi', faceOf: providers.faceOf,
     bundled: bundledDirs.map(sourceDir => ({ sourceDir })) });
   let counter = 0;
   return { service: createAgentPluginsService({ store, providers }), providers,

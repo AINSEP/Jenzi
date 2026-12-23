@@ -17,10 +17,10 @@ const workspaceId = guidanceWorkspaceId;
 // The guide versions Jenzi was written against. There are no digests: a different version still loads (it is logged),
 // and the lockfile already covers a tampered @jini-ai/agent-plugins. Owner 12-14: hand-rolled digest pins broke on every Jini update.
 // CI verifies the installed payload against the matching published @jini-ai/plugin-catalog.
-const jiniPins = [
-  { pluginId: 'software-engineering', version: '0.4.4' },
-  { pluginId: 'react', version: '0.1.1' },
-  { pluginId: 'expo-rn', version: '0.1.3' },
+export const jiniPins = [
+  { pluginId: 'software-engineering', version: '0.4.5' },
+  { pluginId: 'react', version: '0.1.2' },
+  { pluginId: 'expo-rn', version: '0.1.4' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
   { pluginId: 'operations', version: '0.1.0' },
@@ -31,7 +31,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.19' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.20' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);

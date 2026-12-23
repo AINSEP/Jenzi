@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { createApi } from './api.ts';
+import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
 import { createPortPlan, portInUse } from './port-plan.ts';
 
@@ -60,10 +61,14 @@ export async function startShell({
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
   const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
-    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+    async close() {
+      const closing = api.close();
+      await Promise.all([closing, api.drainPreviewReplies().then(() => closeVite(server))]);
+    } };
 }
 
 /** @param {'127.0.0.1' | '::1'} host @param {number} port */
@@ -226,26 +231,4 @@ function bindShellUpgrades(http, admitUpgrade) {
       socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     });
   }
-}
-
-/** Vite 7.3's optimizer close() cancels only the bundle run it can see at that moment. A close
- * during the first dependency scan lets the scan finish afterwards and bundle into cacheDir (the
- * profile's .vite), so close() resolved while Vite was still writing there. Close only once the
- * optimizer is idle: the scan done and every discovered dependency's bundle run settled.
- * @param {import('vite').ViteDevServer} server */
-async function closeVite(server) {
-  for (const { depsOptimizer: optimizer } of Object.values(server.environments)) {
-    if (!optimizer) continue;
-    /** @type {Promise<void>[]} */
-    let settled = [];
-    const pending = () => Object.values(optimizer.metadata?.discovered ?? {})
-      .flatMap(({ processing }) => processing && !settled.includes(processing) ? [processing] : []);
-    while (optimizer.scanProcessing || pending().length) {
-      await optimizer.scanProcessing;
-      const runs = pending();
-      await Promise.allSettled(runs);
-      settled = settled.concat(runs);
-    }
-  }
-  await server.close();
 }

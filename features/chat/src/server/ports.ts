@@ -49,6 +49,7 @@ type Connector = { command: string; args: string[]; env: Record<string, string> 
 export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>> {
   operator: Principal;
   reporter: ErrorReporter;
+  readAlwaysOn?: () => Promise<boolean>;
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
@@ -78,8 +79,9 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   installedSkills?: {
     /** Guidance navigation for the system prompt; `platform` adds that app platform's structure skills. */
     guidancePrompt: (platform?: string, snapshot?: S, onLoaded?: (ids: readonly string[]) => void,
-      turn?: { repair: boolean; userMessage?: string }) => Promise<string>;
-    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'>>;
+      turn?: { repair: boolean; userMessage?: string; message?: object }) => Promise<string>;
+    /** `message` is one object per chat message, shared with `guidancePrompt` so both use one plugin read. */
+    prepare: (input?: Pick<Scope, 'onConfirm'> & { message?: object }) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'>>;
   };
   runHostedTurn: (input: {
     credential: ResolvedProviderCredential;

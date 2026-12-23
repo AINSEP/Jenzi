@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { useFixturePorts } from './sandbox-shell.mjs';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -139,7 +140,7 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   assert.ok(input.threadId, 'Repair needs a current app thread');
   assert.equal(input.id, f.id);
   assert.equal(input.selection.model, model);
-  assert.equal(input.preferSubagents, false);
+  assert.equal(Object.hasOwn(input, 'preferSubagents'), false);
   assert.doesNotMatch(input.message ?? '', brokenImport);
   assert.equal(await composer.inputValue(), 'Keep this unsent draft');
   const [launch] = await f.launches();
@@ -161,6 +162,36 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   await frame(tab).getByRole('heading', { name: 'After the repair' }).waitFor();
   await panel(tab).getByRole('alert').filter({ hasText: brokenImport }).waitFor({ state: 'hidden' });
   assert.equal((await f.read()).files[path], repaired);
+});
+
+test('Fix it pressed while the chat is still being found sends once, to that chat', timeout, async t => {
+  const f = await setup(t);
+  const { id: threadId } = await f.call('chat.create', { appId: f.id });
+  await f.call('chat.save', { appId: f.id, id: threadId, message: { id: randomUUID(), role: 'user', content: 'Earlier request' } });
+  const tab = await buildFailure(f);
+  await requireOffer(tab, 'Saved build failure');
+  assert.equal(await tab.getByRole('complementary', { name: 'Assistant' }).isVisible(), false, 'The click must open the chat');
+  await f.script(repaired);
+  let release, asked;
+  const held = new Promise(resolve => { release = resolve; });
+  const lookup = new Promise(resolve => { asked = resolve; });
+  let replies = 0;
+  await tab.route('**/api/tools/call', async route => {
+    const { tool } = route.request().postDataJSON() ?? {};
+    if (tool === 'agent.reply') replies += 1;
+    if (tool === 'chat.list') { asked(); await held; }
+    await route.fallback();
+  });
+  const sent = clickRepair(tab);
+  await lookup;
+  // Long enough for a repair that does not wait to be refused or sent to an empty chat.
+  await tab.waitForTimeout(1000);
+  assert.equal(replies, 0);
+  release();
+  assert.equal((await sent).threadId, threadId);
+  await frame(tab).getByRole('heading', { name: 'After the repair' }).waitFor();
+  assert.equal(replies, 1);
+  assert.equal((await f.launches()).length, 1);
 });
 
 test('Fix it repairs only the current window’s React runtime error and Undo restores its checkpoint', timeout, async t => {

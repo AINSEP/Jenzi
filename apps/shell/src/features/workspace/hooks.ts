@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
-import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
+import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, reactSources, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
@@ -42,8 +42,8 @@ export function useFirstChange() {
 }
 
 /** The Code tab lists exactly the files in the current snapshot. */
-export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
-  return useMemo(() => Object.keys(files ?? {}), [files]);
+export function useFilePaths(files: WorkspaceSource['files'] | undefined, assets?: WorkspaceSource['assets']) {
+  return useMemo(() => [...new Set([...Object.keys(files ?? {}), ...Object.keys(assets ?? {})])], [files, assets]);
 }
 
 /** Any build action can land the owner on the Preview tab in one click. */
@@ -188,8 +188,8 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   // Both apps made before slice 2 keep their core in packages/core.
   const preferredPath = snapshot?.platform === 'linked' ? (Object.hasOwn(files, 'packages/core/logic.ts') ? 'packages/core/logic.ts' : 'core/logic.ts')
     : snapshot?.platform === 'vue' ? 'src/main.js'
-      : sourceLayouts[sourceLayout(Object.keys(files))][snapshot?.platform === 'expo' ? 'expo' : 'react'].app;
-  const webEntry = sourceLayouts[sourceLayout(Object.keys(files))].react.entry;
+      : snapshot?.platform === 'expo' ? sourceLayouts[sourceLayout(Object.keys(files))].expo.app : reactSources(Object.keys(files)).app;
+  const webEntry = reactSources(Object.keys(files)).entry;
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
     : Object.hasOwn(files, webEntry) ? webEntry : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
   const draft = drafts.get(path);
@@ -426,7 +426,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
       ? await invoke('apps.remove_added_face', { id, revision: snapshot.revision })
       : await invoke('apps.add_face', { id, face });
     applySnapshot(updated);
-    if (selectedPath && !Object.hasOwn(updated.files, selectedPath)) setPath(undefined);
+    if (selectedPath && !Object.hasOwn(updated.files, selectedPath) && !Object.hasOwn(updated.assets ?? {}, selectedPath)) setPath(undefined);
   }
   const faceControls = { faces: faces ?? undefined, missingFace, changeFace, canUndo: !!snapshot?.canRemoveAddedFace,
     disabled: saving || busy || undoing || drafts.size > 0 };

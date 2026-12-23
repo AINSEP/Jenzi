@@ -25,10 +25,10 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const { id } = await call('apps.create', { name: 'Web recovery fixture', platform: 'react' });
   await call('workspace.offline_todo', { id });
   const initial = await call('workspace.read_source', { id });
-  const broken = initial.files['web/src/App.jsx'].replace('export default function App() {',
+  const broken = initial.files['web/src/App.tsx'].replace('export default function App() {',
     'export default function App() { if (globalThis.__obsCrash) { globalThis.__obsReached = true; throw new Error("token=' + secret + '"); }');
-  assert.notEqual(initial.files['web/src/App.jsx'], broken);
-  await call('workspace.write_files', { id, revision: initial.revision, files: { 'web/src/App.jsx': broken } });
+  assert.notEqual(initial.files['web/src/App.tsx'], broken);
+  await call('workspace.write_files', { id, revision: initial.revision, files: { 'web/src/App.tsx': broken } });
 
   const tab = await page('/__obs_fixture__.txt');
   await tab.setViewportSize(width);
@@ -84,7 +84,7 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const blank = await call('workspace.read_source', { id: app.id });
   const created = await call('workspace.write_files', { id: app.id, revision: blank.revision,
     files: { 'web/src/App.jsx': 'export default function App() { return null; }' } });
-  assert.equal(created.files['web/src/main.jsx'], files['web/src/main.jsx']);
+  assert.equal(created.files['web/src/main.tsx'], files['web/src/main.tsx']);
 });
 
 test('linked web crash reaches the AI log and stale or foreign frame does not', { timeout: 180_000 }, async t => {

@@ -31,6 +31,7 @@ export type PreviewRuntimeReport = {
   kind: typeof reportKinds[number];
   message: string; stack?: string; at?: string;
 };
+export type PreviewReportResult = { status: 'accepted' | 'dropped' } | { status: 'retry'; leaseVersion: number };
 export const isWebReportKind = (value: unknown): value is PreviewRuntimeReport['kind'] => reportKinds.some(kind => kind === value);
 export const isWebFault = (value: PreviewRuntimeReport['kind']) => faultKinds.some(kind => kind === value);
 // A rejected build-gated edit never receives a committed revision.
@@ -40,7 +41,7 @@ export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
 /** `needsExpoSdk`: the phone face needs the download. `needsExpoSdkToShow`: this view cannot be built without it. */
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; needsExpoSdkToShow?: true; sourceRevision?: string; leaseVersion?: number;
+export type PreviewView = { artifact: PreviewArtifact | null; skipped?: { path: string; reason: string }[]; error?: string; needsExpoSdk?: true; needsExpoSdkToShow?: true; sourceRevision?: string; leaseVersion?: number;
   assistantPhoneSession?: number; serverOrigin?: string };
 /** The one Expo SDK download, shared by Preview and the assistant's phone_qr. */
 export type ExpoDownloadStatus = { state: 'needed' | 'downloading' | 'installed' } | { state: 'failed'; message: string };
@@ -72,3 +73,6 @@ export type BuiltPreview = { preview: string | null; reservation?: {
   linked: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };
+
+// Vite's default resolve order (it does not export the list), so the export check picks the file the exported app will.
+export const viteImportExtensions: readonly string[] = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];

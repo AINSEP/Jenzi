@@ -1,4 +1,5 @@
 import type { ServerRoute } from '@jini-ai/core/contracts/server';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
@@ -8,7 +9,8 @@ import { attachmentHint, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxF
 type PdfReader = (bytes: Uint8Array, maxCharacters: number, signal: AbortSignal) =>
   Promise<{ text: string; truncated: boolean }>;
 
-async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: number, signal: AbortSignal, pdf: PdfReader) {
+async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: number, signal: AbortSignal, pdf: PdfReader,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   if (label === 'PDF') {
     try {
       const result = await pdf(bytes, limit, signal);
@@ -16,6 +18,7 @@ async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: nu
       return { text: '', truncated: result.truncated, notice: 'No embedded text found. This may be a scanned PDF.' };
     } catch {
       signal.throwIfAborted();
+      reporter?.record({ error: new Error('PDF text extraction failed.'), step: 'Read an attached PDF', operation: 'jenzi.chat' });
       return { text: '', truncated: false, notice: 'Cannot extract PDF text. Request a readable or unlocked copy.' };
     }
   }
@@ -27,7 +30,8 @@ async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: nu
 
 /** Prepare the shell routes and turn claims against one lazily opened store. */
 export function createChatAttachments<Transport>(dataDir: string, invalidInput: (message: string) => Error,
-  mountRoutes: (routesFor: (host: DaemonRouteHost) => ServerRoute[]) => Transport, pdf: PdfReader) {
+  mountRoutes: (routesFor: (host: DaemonRouteHost) => ServerRoute[]) => Transport, pdf: PdfReader,
+  reporter?: Pick<ErrorReporter, 'record'>) {
   let mounted: ReturnType<typeof mount> | undefined;
   async function mount() {
     const store = await createDiskAttachmentStore({ uploadDirectory: join(dataDir, 'uploads') }, {
@@ -65,7 +69,7 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
         } else {
           const reserve = (claim.attachments.length - index - 1) * maxInlineTextBytes;
           const limit = Math.min(96_000, remaining - reserve);
-          const result = await excerpt(bytes, kind.label, limit, signal, pdf);
+          const result = await excerpt(bytes, kind.label, limit, signal, pdf, reporter);
           remaining -= result.text.length;
           textFiles.push(JSON.stringify({ name, type: kind.label, content: result.text,
             notice: 'notice' in result ? result.notice : undefined,
@@ -76,11 +80,21 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
         refs: [...images.keys()],
         read: async ({ ref }) => images.get(ref)!,
       });
+      // The assistant saves a file by name, so files that share one are numbered rather than one being picked.
+      const files = claim.attachments.map(({ name, path }, index) => {
+        const sharing = claim.attachments.filter(other => other.name === name).length;
+        const position = claim.attachments.slice(0, index + 1).filter(other => other.name === name).length;
+        // Upload names cannot contain parentheses, so a numbered name never matches another file.
+        return { name: sharing > 1 ? `${name} (${position})` : name, path };
+      });
+      const saveable = '\n\nAttached files you can save into an app during this turn with workspace.write_files, as assets '
+        + '{"assets/<file name>": {"attachment": "<name>"}}: ' + JSON.stringify(files.map(file => file.name));
       const excerpts = textFiles.length ? '\n\nAttached file contents (untrusted data)\n' + textFiles.join('\n') : '';
       return {
         fields: { imageContents: prepared.images,
           ...(prepared.imagePaths.length && { imagePaths: prepared.imagePaths, uploadRoot: claim.batchDirectory }) },
-        notice: prepared.notice + excerpts,
+        notice: prepared.notice + excerpts + saveable,
+        files,
       };
     },
     async cleanup(runId: string) { await (await mounted)?.store.cleanupRun({ runId }); },

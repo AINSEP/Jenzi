@@ -80,10 +80,14 @@ export async function createMemoryAgentPluginStore({ bundled = [] }: { bundled?:
 
 export interface MemoryProviderActivations extends ProviderActivationPort {
   setEnabled(id: string, enabled: boolean): Promise<void>;
+  /** Makes the regular plugin name `faceId`, as its own manifest would. */
+  link(providerPluginId: string, faceId: string): void;
 }
 
 export function createMemoryProviderActivations(): MemoryProviderActivations {
   const state = new Map<string, boolean>();
-  return { isEnabled: async id => state.get(id) ?? false, setEnabled: async (id, enabled) => { state.set(id, enabled); } };
+  const faces = new Map<string, string>();
+  return { isEnabled: async id => state.get(id) ?? false, setEnabled: async (id, enabled) => { state.set(id, enabled); },
+    faceOf: async id => faces.get(id), link: (id, faceId) => { faces.set(id, faceId); } };
 }
 

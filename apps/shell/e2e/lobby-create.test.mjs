@@ -110,7 +110,7 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   assert.match(app.guidance, /Business logic\*\* owns decisions/);
   assert.match(app.guidance, /Keep dependencies explicit/);
   assert.equal(app.guidance.includes('The Orchestrator is the only layer'), platform !== 'expo');
-  assert.equal(app.guidance.includes('If the app already has a layout'), platform !== 'react');
+  assert.equal(app.guidance.includes('follow the layout already there'), platform !== 'react');
   const { id } = app;
   const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
   assert.equal(toolOutput(results[4], 'apps.open').route, route);
@@ -126,7 +126,7 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   }
   assert.equal(events.find(frame => frame.kind === 'workspace')?.data.revision.revisionId, saved.revision.revisionId);
   assert.match(app.guidance, /workspace\.read/);
-  assert.match(app.guidance, platform === 'expo' ? /core\/hooks.ts/ : /web\/src/);
+  assert.match(app.guidance, platform === 'expo' ? /core\/<feature>\/hooks\.ts/ : /web\/src/);
   if (platform === 'linked') assert.match(app.guidance, /mobile\/src/);
   await tab.close();
   await f.restartShell();

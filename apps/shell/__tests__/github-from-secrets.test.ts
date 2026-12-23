@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeGitHub } from '../e2e/fixtures/ship-fake-github.ts';
 import { createShippingOperations } from '@jenzi/shipping/server';
 
@@ -7,7 +9,7 @@ const windowId = '22222222-2222-4222-8222-222222222222';
 const token = 'github_pat_from_the_secrets_page';
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[\da-f-]{36}$/.test(value);
 
-function setup(options: { token?: string } = { token }) {
+function setup(options: { token?: string; asset?: { path: string; bytes: Uint8Array; sha256: string } } = { token }) {
   const github = new FakeGitHub();
   github.folder = 'jenzi-' + appId;
   const rows: { id: string; providerId: 'github' | 'github-pages'; repository: string; account: string; savedAt: string }[] = [];
@@ -26,7 +28,9 @@ function setup(options: { token?: string } = { token }) {
       return github.send(request);
     } } },
     resolveApp: async () => ({ id: appId, name: 'Notes' }),
-    readSource: async () => ({ files: { 'package.json': '{"name":"notes"}', 'web/src/main.jsx': 'export default 1;' }, revision: 'r1' }),
+    readSource: async () => ({ files: { 'package.json': '{"name":"notes"}', 'web/src/main.jsx': 'export default 1;' }, revision: 'r1',
+      ...(options.asset && { assetBytes: { [options.asset.path]: options.asset.bytes },
+        assetMetadata: { [options.asset.path]: { size: options.asset.bytes.length, sha256: options.asset.sha256 } } }) }),
     windowBinding: value => JSON.stringify(['owner', value]), isId,
     connectionPath: id => '/ship/' + id, downloadPath: (id, plan) => '/dl/' + id + '/' + plan,
     secrets: {
@@ -136,6 +140,42 @@ describe('Ship works with an empty GitHub repository', () => {
     expect(github.writeRoutes()[0]).toBe('PUT /contents/README.md');
     expect([...github.files.keys()]).toContain('jenzi-' + appId + '/jenzi-source.json');
     expect(github.unexpected).toEqual([]);
+  });
+
+  it.each([
+    ['assets/photo.jpg', () => readFile(new URL('../e2e/fixtures/asset-blue.jpg', import.meta.url))],
+    ['web/assets/café logo.svg', () => Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"/>')],
+  ] as const)('pushes exact reviewed bytes and the Jini digest for %s', async (path, load) => {
+    const bytes = await load();
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const { ops, github } = setup({ token, asset: { path, bytes, sha256 } });
+    await save(ops);
+    const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string };
+    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, scope))
+      .resolves.toMatchObject({ commitSha: github.commitSha });
+    const uploaded = github.files.get(github.folder + '/' + path);
+    expect(uploaded).toEqual(bytes);
+    const manifest = JSON.parse(github.files.get(github.folder + '/jenzi-source.json')!.toString());
+    expect(manifest.files).toContainEqual({ path, bytes: bytes.length, sha256 });
+  });
+
+  it.each([
+    ['assets/vault.svg', '<svg/>'],
+    ['assets/logo.svg', 'ghp_' + 'A'.repeat(36)],
+  ])('omits and reports protected asset %s in a source push', async (path, content) => {
+    const bytes = Buffer.from(content);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const { ops, github } = setup({ token, asset: { path, bytes, sha256 } });
+    await save(ops);
+    const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string; skipped: unknown[] };
+    expect(plan.skipped).toEqual([{ path, reason: expect.any(String) }]);
+    const onConfirm = vi.fn(async () => 'confirm' as const);
+    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, { windowId, onConfirm }))
+      .resolves.toMatchObject({ commitSha: github.commitSha, skipped: plan.skipped });
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      details: expect.arrayContaining([{ label: 'Skipped file', value: path + ' — ' + (plan.skipped[0] as { reason: string }).reason }]),
+    }));
+    expect(github.files.has(github.folder + '/' + path)).toBe(false);
   });
 
   it('refuses to seed anything but the first README, even from a repository that is not empty', async () => {

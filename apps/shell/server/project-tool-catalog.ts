@@ -57,7 +57,7 @@ const writeFilesInput = { description: filesInput.description, anyOf: [
   filesInput, { type: 'object', minProperties: 1, maxProperties: maxAgentBatchFiles, additionalProperties: { type: 'string' } },
 ] } as const;
 const writeFilesExample = { files: [{
-  path: 'core/title.ts',
+  path: 'core/app-title/title.ts',
   content: 'export const title = "My app";',
 }] };
 // Raising storage capacity must not enlarge a single deletion approval.
@@ -335,7 +335,7 @@ const capabilities = {
       'Add the missing web or mobile face to an existing faces-layout React or Expo app in a single revision.\n' +
       'Use when: expanding a saved React (Web) or Expo (Mobile) app that already keeps shared rules in core/ into a Both (web + mobile) app by supplying the new face\'s real screens.\n' +
       'Don\'t use when: creating a separate brand-new app from a feature — use apps.move_feature instead; editing files in an existing face — use workspace.write_files instead; starting a brand-new app — use apps.create instead.\n' +
-      'Arguments: id (optional string matching the active app ID); face (required: "web" or "mobile"); files (required array of 1–25 { path, content } entries under the new face\'s src/, including mobile/src/App.tsx or web/src/App.jsx importing shared logic from ../../core/; same size/batch limits as workspace.write_files; never send placeholder screens).\n' +
+      'Arguments: id (optional string matching the active app ID); face (required: "web" or "mobile"); files (required array of 1–25 { path, content } entries under the new face\'s src/ (a phone face may also send Expo Router routes under mobile/app/; mobile/src/App.tsx is still required), including mobile/src/App.tsx or web/src/App.tsx importing shared logic from ../../core/; same size/batch limits as workspace.write_files; never send placeholder screens). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
       'Returns: { platform, faces, changed: string[], guidance? }.\n' +
       'Side effects: Writes the new face\'s files and updates the app\'s faces manifest in one build-gated revision while keeping core/ and the existing face intact.\n' +
       'Fails when: id does not match the active app, face is invalid or already present, the app has no core/ (older src/ layout — move logic into core/ first), files exceed batch/byte limits (ToolInputNormalizationError), or build/validation fails (ToolInputError / FacesManifestError).\n' +
@@ -372,23 +372,23 @@ const capabilities = {
       'Use when: inspecting the active app\'s file tree, refreshing its snapshot revision (with includeRevision: true for apps.move_feature), or reading a specific file before editing or deleting it.\n' +
       'Don\'t use when: searching or reading files across other apps from main chat — use apps.inspect instead; listing npm packages — use workspace.list_packages instead; reading Design board screens — use design.screen.read instead.\n' +
       'Arguments: path (optional relative project path — omit to list files, pass to read that file\'s content); includeRevision (optional boolean — when listing files, includes app id and { generation, revisionId } needed by apps.move_feature).\n' +
-      'Returns: { platform, files: string[], id?, revision? } when path is omitted, or { path, content } when path is provided.\n' +
+      'Returns: { platform, files: string[], assets, id?, revision? } when path is omitted. A path returns text content or saved asset metadata.\n' +
       'Side effects: Refreshes the turn\'s workspace snapshot when listing and records read file contents for retry safety; does not modify files on disk.\n' +
       'Fails when: no app is open, or path does not exist in the current project (ToolInputError).\n' +
-      'Keywords: read file, list project files, read the project source code. Example requests: "Show me all files in this app"; "Read web/src/App.jsx so we can inspect it".',
+      'Keywords: read file, list project files, read the project source code. Example requests: "Show me all files in this app"; "Read web/src/App.tsx so we can inspect it".',
     risk: 'read', properties: { path: { type: 'string' }, includeRevision: { type: 'boolean' } },
   },
   'workspace.write_files': {
     description:
-      'Save one or more complete source files in the open app as a single build-gated revision.\n' +
+      'Save complete source files or binary assets in the open app as a single build-gated revision.\n' +
       'Use when: writing or replacing source files, tests (under __tests__/unit, __tests__/integration, or __tests__/e2e), or server modules (under server/, e.g. server/worker.ts) in the open app.\n' +
       'Don\'t use when: deleting files — use workspace.delete_files instead; installing npm packages — use workspace.add_package instead; adding a second face — use apps.add_face instead; editing Design board mockups — use design.screen.update instead.\n' +
-      'Arguments: files (required: array of 1–25 { path, content } entries, or legacy path-to-content object, up to ~48 KB total per call; replaces whole files — split large apps into batches starting with core/ and smallest screens, one component per file). Layout rules: new React/Both apps put shared platform-free logic in core/ (never importing react-dom/react-native/expo; pass services via core/ports.ts), web UI in web/src/App.jsx (import React for JSX; optional web/index.html & web/src/main.jsx), mobile UI in mobile/src/App.tsx + core/hooks.ts re-exporting the feature hooks; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
+      'Arguments: assets (optional object for image and font files under assets/, web/assets/, or mobile/assets/, mapping each path to one of: {"attachment": "name"} for a file the user attached to this turn (attachments last only for the current turn, and can only be PNG, JPEG, GIF, WebP, PDF or UTF-8 text up to 4 MB); {"url": "https://..."} for a direct link to a file on the web, up to 48 MB, which is how fonts, AVIF images and bigger files come; or a base64 string, only for tiny files); files (optional array of 1–25 { path, content } entries, or legacy path-to-content object, up to ~48 KB total per call; replaces whole files — split large apps into batches starting with core/ and smallest screens, one component per file). Layout rules: new React/Both apps put each feature\'s shared logic, api, state, orchestrator and hooks.ts in core/<feature>/ (never importing react-dom/react-native/expo; pass services via interfaces in that folder; core/ports.ts holds only interfaces several features share), web UI in web/src/App.tsx (App.jsx in an app already using JSX; import React for JSX; optional web/index.html & web/src/main.tsx), mobile UI in mobile/src/App.tsx; web and mobile hold only screens, routes, navigation, config and platform adapters; older apps keep their layout unless the owner asks, new features go in core/<feature>/ and an old one moves only when being reworked; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
       'Returns: { platform, files: string[], revision, built?, checked?, changed: string[], guidance? }.\n' +
       'Side effects: Compiles and validates the batch, saves files as one revision (sharing a revision with native edits — list with workspace.read first if you edited natively), and updates workspace snapshot.\n' +
       'Fails when: batch is empty/over 25 files/over ~48 KB (ToolInputNormalizationError), paths are invalid/duplicate/unsupported (such as core/ in a legacy src/ app), file wasn\'t re-read on retry, build fails, or during preview repair a second write is attempted or the wrong face is edited (ToolInputError).\n' +
       'Keywords: edit code, save files, update app source. Example requests: "Update the home screen to add a dark mode toggle"; "Write the new core calculation module and wire it into the app".',
-    risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'], inputExample: writeFilesExample,
+    risk: 'write', properties: { files: filesInput, platform: platformInput, assets: { type: 'object' } }, inputExample: writeFilesExample,
   },
   'workspace.local_server': localServerCapability,
   'workspace.terminal': {
@@ -429,7 +429,7 @@ const capabilities = {
   },
   'workspace.delete_files': {
     description:
-      'Delete one or more editable source files from the current app in a single build-gated revision after one owner confirmation.\n' +
+      'Delete one or more editable files or binary assets from the current app in a single build-gated revision after one owner confirmation.\n' +
       'Use when: removing unused files or cleaning up turn-created files after undo — gather every path to delete this turn into one call.\n' +
       'Don\'t use when: replacing file contents — use workspace.write_files instead; removing an npm dependency — use workspace.remove_package instead; trashing the whole app — use apps.trash instead.\n' +
       'Arguments: paths (required array of 1–48 distinct existing editable source paths inside the current app).\n' +
@@ -443,6 +443,7 @@ const capabilities = {
     description:
       'Install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
       'Use when: adding direct third-party npm dependencies (gather all needed packages into one packages array; Expo Go modules use the shared SDK directly without adding).\n' +
+      'Cloud builds and source exports declare the shared SDK packages that the code imports, or that main or the app.json plugins name; one used in none of these places (for example expo-dev-client, which a development build needs) must be written into the phone app\'s package.json dependencies (mobile/package.json in the faces layout) with workspace.write_files.\n' +
       'Don\'t use when: listing already-installed direct packages — use workspace.list_packages instead; upgrading an existing package — use workspace.update_package instead; removing a package — use workspace.remove_package instead.\n' +
       'Arguments: packages (array of { name, version? } where version is exact, range, or tag, default latest) OR single name and optional version.\n' +
       'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly). Inspect returned versions before editing source.\n' +

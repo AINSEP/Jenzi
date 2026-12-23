@@ -80,7 +80,8 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
   await failed.waitFor({ timeout: 15_000 });
   await retry.waitFor({ timeout: 15_000 });
   await selectThread(sibling);
-  await dock.getByText(siblingText, { exact: true }).waitFor();
+  // The header names the chat by the same text, so look in the transcript.
+  await dock.locator('.jini-message-content').getByText(siblingText, { exact: true }).waitFor();
   await retry.waitFor({ state: 'hidden' });
   await selectThread(thread);
   await failed.waitFor();

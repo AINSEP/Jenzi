@@ -23,10 +23,12 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
   const t = useT();
   const { locale } = useI18n();
   const view = useAgentPluginsPanel(options);
-  // The management API exposes paths only. Inspecting a package must never read its source.
-  const files = view.inspected?.files.map(relativePath => ({
-    relativePath, content: null, unavailableReason: t('This viewer lists file names only.'),
-  })) ?? [];
+  const files = view.inspected?.files.map(relativePath => {
+    const read = relativePath === view.selectedPath ? view.fileRead : undefined;
+    // Jini words the reason when a file is binary, too large or unreadable.
+    return read?.file ? rules.toPackageFileView({ file: read.file, translate: t })
+      : { relativePath, content: null, unavailableReason: read?.error ?? t('Loading…') };
+  }) ?? [];
 
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Agent plugin sections')} activeId={view.tab} onChange={view.selectTab}

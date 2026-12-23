@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createDesignTools, designCapabilities } from '../src/server/index.ts';
 
 const appId = 'app-one';
@@ -98,4 +98,20 @@ test('a failed screenshot reports the reason and adds nothing', async () => {
   await expect(result).rejects.toThrow(/desktop app/);
   const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets?: unknown[] };
   expect(board.assets ?? []).toEqual([]);
+});
+
+test.each(['restart', 'deadline'])('a saved screenshot stays successful when %s follows the save', async trigger => {
+  const { tools, signal, boardId } = await setup();
+  const target = { windowId: 'window-one', revision: 'first', current: async () => true };
+  const result = tools.previewShots.request(appId, boardId, 'Saved', signal, target);
+  void result.catch(() => {});
+  const work = tools.previewShots.poll(appId, 'viewer', false, target.windowId);
+  await tools.previewShots.complete(work!.requestId, 'viewer', Readable.from([png]), signal);
+  const clock = trigger === 'deadline' ? vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15_001) : undefined;
+  try {
+    if (trigger === 'restart') tools.previewShots.close();
+    await expect(result).resolves.toMatchObject({ name: 'Saved' });
+  } finally { clock?.mockRestore(); }
+  const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets: { name: string }[] };
+  expect(board.assets.map(asset => asset.name)).toEqual(['Saved']);
 });

@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
@@ -42,7 +42,7 @@ jobs:
         run: bash development/ci/setup.sh
       - name: Engine-free eval harness and discovery
         if: matrix.shard == 0
-        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
+        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/everyday-work.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
       - if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0"
         run: bash development/ci/check-source.sh
       - name: Jini-first placement check
@@ -52,7 +52,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
       # Keep the source check mandatory and still collect this shard's trace on a source failure.
       - if: "!cancelled() && steps.setup.outcome == 'success'"
-        run: node development/ci/run-suite.mjs ${{ matrix.shard }} 4
+        run: node development/ci/run-suite.mjs ${{ matrix.shard }} 5
         env:
           JENZI_TRACE_SQLITE: ${{ github.workspace }}/.ci/trace-${{ matrix.shard }}.sqlite
           JENZI_TRACE_SCENARIO: ci-shard-${{ matrix.shard }}
@@ -161,6 +161,8 @@ jobs:
         with: {fetch-depth: 0, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
+      - name: Install the locked root tools
+        run: corepack pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v4
         with: {pattern: 'fixture-tools-*', path: .ci}
-      - run: node development/ci/check-tool-coverage.mjs .ci 4
+      - run: node development/ci/check-tool-coverage.mjs .ci 5

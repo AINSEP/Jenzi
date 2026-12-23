@@ -65,6 +65,15 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const refreshGuidance = () => guidance.refreshInstalledSkills({}).catch(error => {
     reporter.record({ error, operation: 'jenzi.chat', step: 'Refresh installed agent plugins' });
   });
+  // One chat message needs the guidance for its tools and again for its prompt. Its own object joins the two, so it
+  // refreshes once; the next message has a new object and reads the plugin switches again.
+  const refreshedFor = new WeakMap<object, Promise<unknown>>();
+  function refreshGuidanceFor(message?: object) {
+    if (!message) return refreshGuidance();
+    let pending = refreshedFor.get(message);
+    if (!pending) refreshedFor.set(message, pending = refreshGuidance());
+    return pending;
+  }
   // Copy Tovu's forwarding view: Jini replaces discovery methods and installs its refresh hook
   // through the guarded view, while execution and run snapshots retain the underlying registry.
   const installedRegistry = {
@@ -115,15 +124,15 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     federation,
     structureFor: (platform: string) => platformPrompt(platform),
     /** Every turn carries the common guides. An existing app also gets its platform guides before launch. */
-    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void) {
-      await refreshGuidance();
+    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void, message?: object) {
+      await refreshGuidanceFor(message);
       const required = await requiredGuidance({ platform, onLoaded });
       if (platform === 'mobile-ui') return required;
       // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
       return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
     },
-    async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
-      await Promise.all([refreshSkills(), refreshGuidance()]);
+    async prepare({ onConfirm, message }: Pick<AgentToolScope, 'onConfirm'> & { message?: object } = {}) {
+      await Promise.all([refreshSkills(), refreshGuidanceFor(message)]);
       await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => undefined);
       const descriptors = registry.list({});
       const executor: typeof inner = { ...inner, async execute(args, options) {

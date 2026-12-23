@@ -113,14 +113,14 @@ export type SourceLayout = 'src' | 'faces';
 export const sourceLayouts = {
   src: {
     react: { roots: ['src/'], app: 'src/App.jsx', entry: 'src/main.jsx' },
-    expo: { roots: ['src/'], app: 'src/App.tsx', hooks: 'src/hooks.ts' },
+    expo: { roots: ['src/'], app: 'src/App.tsx' },
   },
   faces: {
-    react: { roots: ['web/src/', 'core/'], app: 'web/src/App.jsx', entry: 'web/src/main.jsx' },
-    expo: { roots: ['mobile/src/', 'core/'], app: 'mobile/src/App.tsx', hooks: 'core/hooks.ts' },
+    react: { roots: ['web/src/', 'core/'], app: 'web/src/App.tsx', entry: 'web/src/main.tsx' },
+    expo: { roots: ['mobile/src/', 'core/'], app: 'mobile/src/App.tsx' },
   },
 } as const;
-const facesScaffold = new Set(['web/index.html', 'web/src/main.jsx', 'mobile/app.json', 'mobile/index.js']);
+const facesScaffold = new Set(['web/index.html', 'web/src/main.jsx', 'web/src/main.tsx', 'mobile/app.json', 'mobile/index.js']);
 const srcScaffold = new Set(['index.html', 'app.json', 'index.js']);
 
 /**
@@ -132,6 +132,16 @@ export function sourceLayout(paths: Iterable<string>): SourceLayout {
   if (list.some(path => facesScaffold.has(path))) return 'faces';
   if (list.some(path => srcScaffold.has(path))) return 'src';
   return list.some(path => path.startsWith('src/')) && !list.some(path => /^(?:web|mobile|core)\//.test(path)) ? 'src' : 'faces';
+}
+
+/** The web app and entry files this source really has. Faces apps made before TypeScript starters keep their JSX files. */
+export function reactSources(paths: Iterable<string>): { app: string; entry: string } {
+  const list = [...paths];
+  const layout = sourceLayout(list);
+  const { app, entry } = sourceLayouts[layout].react;
+  if (layout === 'src') return { app, entry };
+  const own = (jsx: string, tsx: string) => list.includes(jsx) ? jsx : tsx;
+  return { app: own('web/src/App.jsx', app), entry: own('web/src/main.jsx', entry) };
 }
 
 /** Whether a path is in one of the app's own source folders for its platform and layout. */

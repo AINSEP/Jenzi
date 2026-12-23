@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { mcpHttpSession } from '../src/mcp-http-session.ts';
 
 // Owner 2026-12-16: an MCP server the owner added on this computer or the local network is reachable. The owner
-// confirms every saved server; Jini's save rule still requires https off loopback.
+// confirms every saved server; the save rule is covered in lan-http.test.ts.
 it('connects to an MCP server the owner runs on this computer, with no test origin', async () => {
   const seen: string[] = [];
   const server = createServer((req, res) => {

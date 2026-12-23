@@ -1,12 +1,12 @@
 import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
 export { opencodeEngineId, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
-import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewShownResult, ExpoDownloadStatus, ExpoDownloadAction } from '../../composition/preview-contract.ts';
+import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewReportResult, PreviewShownResult, ExpoDownloadStatus, ExpoDownloadAction } from '../../composition/preview-contract.ts';
 export { buildCheck } from '../../composition/preview-contract.ts';
 export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
-export { appByRoute, appFaces, facesManifestPath, FacesManifestError, hasReactWeb, summaryFaces, appIdPattern, appKind, appKindLabels, appPlatforms, inSourceRoots, platformFaces, sourceLayout, sourceLayouts, type AppFaces, type AppKind, type AppPlatform, type AppSummary, type SourceLayout } from '../../composition/app-catalog.ts';
+export { appByRoute, appFaces, facesManifestPath, FacesManifestError, hasReactWeb, summaryFaces, appIdPattern, appKind, appKindLabels, appPlatforms, inSourceRoots, platformFaces, reactSources, sourceLayout, sourceLayouts, type AppFaces, type AppKind, type AppPlatform, type AppSummary, type SourceLayout } from '../../composition/app-catalog.ts';
 import type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
-import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
@@ -23,6 +23,7 @@ import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.
 export type { AppTestReview, AppTestOutcome };
 
 export type Files = Record<string, string>;
+export type Assets = Record<string, { sha256: string; size: number }>;
 export const appTestWarning = 'Only run code you trust. Tests run on this computer, on a temporary copy of the app, and can use the network. They are not walled off from your other files.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|vue|css|json|svg)$/;
@@ -33,8 +34,8 @@ export function isProjectModule(path: string) {
   return projectModule.test(path) && !/\/(?:node_modules|dist|build|out|coverage)\//i.test(path);
 }
 // Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
-// their (group), [param], [...rest] and +special names, and text assets. Binary images and fonts need a byte store.
-const expoConfig = /^(?:app\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
+// their (group), [param], [...rest] and +special names, and legacy text assets.
+const expoConfig = /^(?:app\.json|eas\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
 const routeDirectory = /^(?:\([\w-]+\)|\[(?:\.\.\.)?[\w-]+\]|[\w-]+)$/;
 const routeFile = /^(?:\[(?:\.\.\.)?[\w-]+\]|\+?[\w-]+)(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 const assetFile = /^[\w@-]+(?:\.[\w-]+)*\.(?:svg|json|txt|md|csv|html|css)$/;
@@ -52,11 +53,28 @@ export function isExpoProjectPath(path: string, layout: 'src' | 'faces') {
 export const maxSourcePathLength = 200;
 export function isEditableSourcePath(path: string) {
   return path.length <= maxSourcePathLength && (sourcePath.test(path) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src')
-    || path === 'apps/mobile/app.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
+    || path === 'apps/mobile/app.json' || path === 'apps/mobile/eas.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
+export function isAssetLocation(path: string) {
+  return /^(?:(?:apps\/)?(?:web|mobile)\/)?assets\//.test(path);
+}
+
+export function isBinaryAssetPath(path: string) {
+  return isAssetLocation(path)
+    && path.split('/').every(segment => segment && !segment.startsWith('.') &&
+      !/[. ]$/.test(segment) &&
+      !/^(?:node_modules|app_modules|dist|build|out|coverage)$/i.test(segment) &&
+      !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment))
+    && !/[<>:"|?*\\\u0000-\u001f\u007f]/.test(path);
+}
+
+export type SkippedFile = { path: string; reason: string };
+
 export type WorkspaceSource = {
+  skipped?: SkippedFile[];
+  assets?: Assets;
   canRemoveAddedFace?: boolean;
   files: Files;
   platform: AppPlatform;
@@ -72,12 +90,13 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 
 export type WorkspaceTurn = {
   turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true; unverified?: true })[];
-  undone?: boolean; untrackedNativeEdit?: true; version?: 2; previewRepair?: true;
+  undone?: boolean; binaryEdit?: true; untrackedNativeEdit?: true; version?: 2; previewRepair?: true;
 };
 export type WorkspaceUndo = {
   conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
   confirmationRequired?: string[]; confirmationToken?: string;
 };
+export const binaryUndoMessage = "Can't undo: this turn changed a binary file.";
 export const unverifiedUndoTitle = 'Undo unverified changes?';
 export const unverifiedUndoDescription = 'These files will go back to how they were before the AI turn. Any save you made to them during the turn will be lost. Files created during the turn are kept.';
 
@@ -107,6 +126,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };
   'agent_plugins.list': { input: Record<string, never>; output: AgentPluginToolRow[] };
   'agent_plugins.read_skill': { input: AgentPluginSkillInput; output: AgentPluginSkillContent };
+  'agent_plugins.read_file': { input: AgentPluginFileInput; output: AgentPluginFile };
   'agent_plugins.install': { input: { path: string } | { zipBase64: string }; output: AgentPluginToolRow[] };
   'agent_plugins.enable': { input: { id: string }; output: AgentPluginToolRow };
   'agent_plugins.disable': { input: { id: string }; output: AgentPluginToolRow };
@@ -120,7 +140,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
-  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }; output: SecretMetadata };
+  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }
+    | { id: string; useForAllApps: true; replaceId?: string }; output: SecretMetadata };
   'secrets.delete': { input: { id: string }; output: object };
   'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
   'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };
@@ -136,7 +157,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'shipping.cloudflare_connection': { input: { id: string }; output: { targets: { id: string; label: string }[];
     connection?: CloudflareConnection; writable: boolean } };
   'shipping.cloudflare_save': { input: { id: string; accountId: string; project: string; revision: number }; output: CloudflareConnection };
-  'shipping.download': { input: { id: string; webOnly?: boolean }; output: { url: string; filename: string; revision: string; expiresAt: string } };
+  'shipping.download': { input: { id: string; webOnly?: boolean }; output: { url: string; filename: string; revision: string; expiresAt: string; skipped?: SkippedFile[] } };
   'shipping.publish_plan': { input: { id: string; windowId: string; target?: 'cloudflare-pages' }; output: CloudflarePlan | { planId: string; repository: string; revision: string; tip: string; digest: string; url: string } };
   'shipping.publish_status': { input: { id: string; target?: 'cloudflare-pages'; requestId?: string }; output: CloudflareStatus | { published: boolean; live: boolean; revision?: string; url?: string; commit?: string } };
   'shipping.push_plan': { input: { id: string; windowId: string; repo: string; branch?: string }; output: Awaited<ReturnType<ShippingBackupPort['plan']>> };
@@ -164,7 +185,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.phone_control': { input: PhoneControl | { id: string; sessionId: string; action: 'stop' }; output: PhoneControlResult };
   'workspace.android_phone': { input: AndroidPhoneInput; output: AndroidPhoneResult };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible?: boolean }; output: PreviewShownResult };
-  'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
+  'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; artifactKey: string; report: PreviewRuntimeReport }; output: PreviewReportResult };
   'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };
   'workspace.expo_download': { input: { id: string; action: ExpoDownloadAction }; output: ExpoDownloadStatus };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };

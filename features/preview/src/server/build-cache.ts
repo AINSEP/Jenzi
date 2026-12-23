@@ -9,11 +9,12 @@ type BuildEntry = {
 };
 
 type Files = Record<string, string>;
+type AssetBytes = Record<string, Uint8Array>;
 type PreviewBuildHost = {
   signal: AbortSignal;
   validateApp: (id: string) => void;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision }>;
+  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes; skipped?: PreviewView['skipped'] }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
@@ -21,7 +22,7 @@ type PreviewCompiler = {
   faces: (platform: PreviewPlatform, files: Files) => { web: boolean; mobile: boolean };
   invalidSource?: (error: unknown) => boolean;
   restoredMobile?: (id: string) => Promise<boolean>;
-  build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
+  build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal, assetBytes?: AssetBytes, assetRevision?: string) => Promise<BuiltPreview>;
   assertExpoInstalled: () => Promise<void>;
   /** Whether a Both app's phone face has its approved Expo download. Its Web face builds without it. */
   linkedPhoneInstalled: () => Promise<boolean>;
@@ -31,11 +32,11 @@ type PreviewCompiler = {
 export function createPreviewBuildCache(host: PreviewBuildHost, preview: PreviewCompiler) {
   // Web artifacts and checked phone source have different lifetimes. Never cache a Metro URL after its lease ends.
   const builds = new Map<string, BuildEntry>();
-  const phones = new Map<string, { revision: string; files: Files }>();
+  const phones = new Map<string, { revision: string; files: Files; assetBytes?: Record<string, Uint8Array> }>();
   const phoneBuilds = new Map<string, PreviewBuildStatus>();
-  function rememberPhone(id: string, revision: string, files: Files) {
+  function rememberPhone(id: string, revision: string, files: Files, assetBytes?: Record<string, Uint8Array>) {
     phones.delete(id);
-    phones.set(id, { revision, files });
+    phones.set(id, { revision, files, assetBytes });
     phoneBuilds.set(id, { ok: true, revision });
     for (const oldId of phones.keys()) {
       if (phones.size <= 8) break;
@@ -64,10 +65,10 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     lastBuilds.set(id, 'error' in seed ? { ok: false, revision: null, error: seed.error } : { ok: true, revision: seed.artifact.revision });
   }
 
-  function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) {
+  function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal, assetBytes?: AssetBytes, assetRevision?: string) {
     const entry = builds.get(id);
     if (entry?.restored === 'linked' && entry.result?.error) throw new Error(entry.result.error);
-    return preview.build(id, platform, files, signal);
+    return preview.build(id, platform, files, signal, assetBytes, assetRevision);
   }
 
   async function rememberBuild(id: string, revision: PreviewRevision, output: BuiltPreview) {
@@ -96,7 +97,14 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     (face === 'mobile' ? phoneBuilds : lastBuilds).set(id, { revision, ok: false, ...(error instanceof PhoneBundleError && { bundleFailure: true }), error: redactSecrets({ input: message }).slice(0, 2000) });
   }
 
-  /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */
+  function rememberPreviewFailure(id: string, entry: BuildEntry, revisionId: string, error: unknown) {
+    // Setup is transient. Advancing the cache key here would pair it with the previous result.
+    if (preview.isSetupRequired(error)) return;
+    entry.revisionId = revisionId;
+    rememberBuildFailure(id, revisionId, error);
+  }
+
+  /** A Both app's Web face can be ready while the Phone tab still needs to start the Expo download. */
   async function withPhoneSetup(platform: PreviewPlatform | undefined, view: PreviewView): Promise<PreviewView> {
     if (!platform || view.needsExpoSdk) return view;
     if (platform === 'linked') return await preview.linkedPhoneInstalled() ? view : { ...view, needsExpoSdk: true };
@@ -110,33 +118,34 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
     let output: BuiltPreview | undefined;
     let phone: PreviewPlatform | undefined;
+    let skipped: PreviewView['skipped'];
     try {
       const source = await host.readSource(id, signal);
+      skipped = source.skipped;
       const { files, revision } = source;
       const { platform } = source;
       const faces = preview.faces(platform, files);
       if (faces.mobile) phone = platform;
       if (!faces.web) {
         await preview.assertExpoInstalled();
-        return { artifact: null };
+        return { artifact: null, ...(skipped && { skipped }) };
       }
-      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, entry.result);
+      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, { ...entry.result, ...(skipped && { skipped }) });
       try {
-        output = await build(id, platform, files, signal);
+        output = await build(id, platform, files, signal, source.assetBytes, revision.revisionId);
         signal.throwIfAborted();
-        return await withPhoneSetup(phone, await rememberBuild(id, revision, output));
+        return await withPhoneSetup(phone, { ...await rememberBuild(id, revision, output), ...(skipped && { skipped }) });
       } catch (error) {
         signal.throwIfAborted();
-        entry.revisionId = revision.revisionId;
-        rememberBuildFailure(id, revision.revisionId, error);
+        rememberPreviewFailure(id, entry, revision.revisionId, error);
         throw error;
       }
     } catch (error) {
       await output?.reservation?.release();
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
-      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true };
-      return await withPhoneSetup(phone, entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true, ...(skipped && { skipped }) };
+      return await withPhoneSetup(phone, { ...(entry.result = { artifact: entry.lastGood, error: (error as Error).message }), ...(skipped && { skipped }) });
     }
   }
 

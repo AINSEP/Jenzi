@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
+import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
@@ -27,8 +28,36 @@ function retryContext(events: AgentEvent[]) {
   return JSON.stringify({ partial, recentResults: results.slice(-8) });
 }
 
+type CleanReply = (events: AgentEvent[]) => AgentEvent[];
+
+/** Rewrite saved reply events in place; sequence numbers, and so follower cursors, do not move. */
+function rewriteFrames(db: DatabaseSync, runId: string, change: CleanReply) {
+  const rows = db.prepare("SELECT seq, data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq").all(runId);
+  const changed = change(rows.map(row => JSON.parse(String(row.data)) as AgentEvent));
+  const update = db.prepare('UPDATE jenzi_chat_run_frames SET data = ? WHERE runId = ? AND seq = ?');
+  rows.forEach((row, index) => {
+    const data = JSON.stringify(changed[index]);
+    if (data !== row.data) update.run(data, runId, Number(row.seq));
+  });
+}
+
+/** Before recovery marks them failed, so a crash part-way through cleans them again at the next start. */
+function cleanInterrupted(db: DatabaseSync, cleanReply: CleanReply) {
+  for (const row of db.prepare("SELECT runId FROM jenzi_chat_runs WHERE status IN ('queued','running')").all()) {
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      rewriteFrames(db, String(row.runId), cleanReply);
+      db.exec('COMMIT');
+    } catch {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      // No error details: a parse error can quote reply text.
+      console.warn('Jenzi could not clean keys from an interrupted reply.');
+    }
+  }
+}
+
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
-async function openDatabase(dataDir: string) {
+async function openDatabase(dataDir: string, cleanReply: CleanReply) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const name = join(dataDir, 'chat-history.sqlite');
   const db = new DatabaseSync(name);
@@ -76,8 +105,9 @@ async function openDatabase(dataDir: string) {
     CREATE TABLE IF NOT EXISTS jenzi_chat_run_frames (
       runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE,
       seq INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (runId, seq)
-    );
-    BEGIN IMMEDIATE;
+    );`);
+    cleanInterrupted(db, cleanReply);
+    db.exec(`BEGIN IMMEDIATE;
     INSERT INTO jenzi_chat_run_frames
       SELECT runId, seq + 1, 'end', '{"status":"failed","error":"The shell restarted before this reply finished."}'
       FROM jenzi_chat_runs WHERE status IN ('queued','running');
@@ -94,12 +124,14 @@ async function openDatabase(dataDir: string) {
 
 
 export async function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
-  isAppId, invalidInput, object, string, workspace,
+  isAppId, invalidInput, object, string, workspace, cleanReply,
 }: {
   isAppId: (value: string) => boolean;
   invalidInput: (message: string) => Error;
   object: (value: unknown) => Record<string, unknown>;
   string: (value: unknown, max: number) => string;
+  /** The host's secret clean-up for replies that a restart interrupted. */
+  cleanReply: CleanReply;
   workspace?: { root: (id: string) => Promise<string>; readSource: (id: string) => Promise<{ files: object }> };
 }) {
   function chatId(value: unknown) {
@@ -118,7 +150,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     return row as unknown as ChatMessage;
   }
 
-  const connection = await openDatabase(dataDir);
+  const connection = await openDatabase(dataDir, cleanReply);
   const database = () => connection.db;
   function transaction<T>(work: (db: DatabaseSync) => T): T {
     const db = database();
@@ -206,6 +238,9 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         db.prepare('UPDATE ai_chats SET updated_at = ? WHERE id = ?').run(now, key.thread);
         return { row: byId(key.owner, runId, key.scope, key.thread)!, won: true };
       });
+    },
+    rewrite(runId: string, change: CleanReply) {
+      transaction(db => rewriteFrames(db, runId, change));
     },
     checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>) {
       transaction(db => {
@@ -333,5 +368,9 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
       default: throw invalidInput('Unknown chat action.');
     }
   }
-  return { dispatch, runs, close: () => connection.client.close() };
+  return { dispatch, runs,
+    compactHistory: (signal: AbortSignal) =>
+      createChatMaintenanceForKernel({ kernel: connection.kernel }).compactFinishedRuns?.({}, { signal }),
+    close: () => connection.client.close(),
+  };
 }

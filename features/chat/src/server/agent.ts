@@ -32,6 +32,7 @@ import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
+import { mergeRunFailure, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -76,7 +77,7 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   }, { includeSearchKeywords: false, includeDoc2query: false });
 }
 
-type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
+type AttemptTiming = { alwaysOn: boolean; mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
   completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
@@ -318,7 +319,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         catalog: ({ registry }) => toolCatalog(registry),
         async prepareRun({ runId, scope, principal }, { signal } = {}) {
           if (!scope || scope.readOnlyLobby || principal.id !== operator.id) return;
-          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm });
+          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
           signal?.throwIfAborted();
           if (!view?.descriptors.length) return;
           // A remote server's read-only hint is not a host-reviewed read grant. Jini's federation
@@ -378,7 +379,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const db = new sqlite.DatabaseSync(join(stateDir, 'peer-turns.sqlite'));
     try {
       // Jini owns the process hold, mailbox and idle timeout defaults.
-      const liveChats: LiveChatsOptions = { peerTurns: createSqlitePeerTurnStore({ db }) };
+      const liveChats: LiveChatsOptions = {
+        peerTurns: createSqlitePeerTurnStore({ db }),
+        // Keep the executor available while each turn sees its own saved preference.
+        get allow() { return attemptTiming.getStore()?.alwaysOn ?? true; },
+      };
       const daemon = await createAssistantHost({
         ...bindings,
         run: { ...bindings.run, executorOptions: { ...bindings.run.executorOptions, liveChats } },
@@ -428,6 +433,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     let failure = '';
     let stderr = '';
     let sessionRef: string | undefined;
+    let runFailure: ReturnType<typeof mergeRunFailure>;
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
       // Send the engine's words as they are. Jini's assistantContentFromEvents decides where a tool step breaks a paragraph.
@@ -446,6 +452,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
+      runFailure = mergeRunFailure(runFailure, event);
       if (kind === 'agent') {
         // The daemon already emits the delegated bridge’s tool_use and tool_result here.
         scope.trace?.observe(payload);
@@ -459,7 +466,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (kind === 'error' && payload.message) failure = payload.message;
       if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
     }
-    return { record, read: () => ({ text, sessionRef, failure, stderr }) };
+    return { record, read: () => ({ text, sessionRef, failure, stderr, runFailure }) };
   }
 
   function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
@@ -477,14 +484,15 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }) {
     const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
     signal.throwIfAborted();
-    const { text, sessionRef, failure, stderr } = output.read();
+    const { text, sessionRef, failure, stderr, runFailure } = output.read();
     if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
     // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
     }
-    const detail = nativeRunError({ failure, stderr });
-    throw new Error(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`);
+    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr });
+    throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`,
+      runFailure, detail || status.detail);
   }
 
   async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
@@ -614,8 +622,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   function nativeAttempts(turn: Turn, selection: EngineSelection, daemon: Host, timings: AttemptTiming[],
     observeNativeTool?: ObserveNativeTool) {
     const { scope, signal, conversationId } = turn;
-    return (resume: string | null) => {
-      const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
+    return async (resume: string | null) => {
+      const alwaysOn = await ports.readAlwaysOn?.() ?? true;
+      const timing: AttemptTiming = { alwaysOn, mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
       timings.push(timing);
       const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
       if (!tracing) return execute();
@@ -728,7 +737,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         },
       },
     });
-    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm });
+    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
       descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
@@ -746,7 +755,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot, ids => {
       // Report what reached this prompt, including cache hits. Never copy private prompt text into the chat.
       if (ids.length) onEvent?.({ kind: 'status', code: 'jenzi_guides', label: ids.join(' · ') });
-    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage }) ?? '';
+    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined }) ?? '';
   }
 
   async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent']) {

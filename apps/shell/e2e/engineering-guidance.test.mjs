@@ -9,12 +9,13 @@ import { createRequire } from 'node:module';
 import { startShell } from '../server/start.mjs';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { frontmatterField, platformGuidancePrompt } from '../server/agent-guidance.ts';
+import { frontmatterField, jiniPins, platformGuidancePrompt } from '../server/agent-guidance.ts';
 import { shellTools } from './shell-tools.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 
 const jiniPluginSource = dirname(dirname(createRequire(import.meta.url).resolve('@jini-ai/agent-plugins/react')));
+const guideVersions = Object.fromEntries(jiniPins.map(({ pluginId, version }) => [pluginId, version]));
 const defaultPlugins = ['software-engineering', 'react', 'expo-rn', 'database', 'operations', 'ai-engineering'];
 
 async function startFixture(t, { badPayload } = {}) {
@@ -70,7 +71,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
     assert.equal(envelope.status, 'completed');
     assert.equal(envelope.output.skillName, 'expo-router');
-    assert.equal(envelope.output.pluginVersion, '0.1.3');
+    assert.equal(envelope.output.pluginVersion, guideVersions['expo-rn']);
     proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
   for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
@@ -102,7 +103,7 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.4', react: '0.1.1', 'expo-rn': '0.1.3' }[id] ?? '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, guideVersions[id], id);
       if (id === 'react' && badPayload === 'edited') assert.match(envelope.output.guidance, /EDITED-REACT-GUIDE/);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
@@ -191,7 +192,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
         assert.ok(!skillResult.isError);
         const envelope = skillResult.structuredContent ?? JSON.parse(skillResult.content[0].text);
         assert.equal(envelope.status, 'completed');
-        assert.equal(envelope.output.pluginVersion, '0.1.3');
+        assert.equal(envelope.output.pluginVersion, guideVersions['expo-rn']);
         assert.ok(envelope.output.guidance.length > 0);
         return envelope.output;
       });
@@ -225,12 +226,12 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
     }
-    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.3'], ['software-engineering', '0.4.4']]) {
+    for (const pluginId of ['react', 'expo-rn', 'software-engineering']) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(status, 'completed', pluginId);
-      assert.equal(output.pluginVersion, version, pluginId);
+      assert.equal(output.pluginVersion, guideVersions[pluginId], pluginId);
       assert.ok(output.guidance.length > 500, `${pluginId}: guidance is empty`);
     }
     // The follow-up requests no guide tools. Verify what actually reached the resumed engine before any tool read.
@@ -277,7 +278,7 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.19');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.20');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
@@ -297,6 +298,8 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(frontmatterField({ markdown: skill, key: 'description' }), /how to offer result links/);
   assert.match(skill, /offers a link in the calling chat\. The owner decides when to follow it/);
   const phone = JSON.parse(await readFile(new URL('skills/how-jenzi-works/references/phone.json', guide), 'utf8'));
+  assert.match(phone.inAppNotifications.add, /Call workspace\.add_package.*Continue when it returns/i);
+  assert.doesNotMatch(phone.inAppNotifications.add, /wait for approval/i);
   assert.match(phone.tools['workspace.android_phone'], /workspace\.phone_qr.*sessionId.*Wireless debugging.*Open in Expo Go/);
   assert.match(phone.tools['workspace.android_phone'], /brew install android-platform-tools.*iPhones.*Expo bridge/);
   assert.match(skill, /`apps\.open` call as the last tool step/);
@@ -316,7 +319,7 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(catalog.get('apps.add_face'), /missing web or mobile face/);
   assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
   const write = catalog.get('workspace.write_files');
-  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /re-export/]) {
+  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /core\/<feature>\//]) {
     assert.match(write, rule, `workspace.write_files description lacks ${rule}`);
   }
 });

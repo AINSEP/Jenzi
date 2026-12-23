@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile, rename } from 'node:fs/promises';
-import { dirname, join, posix, relative } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
@@ -10,7 +10,7 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -26,6 +26,7 @@ function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedE
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
   return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
+// jini-first: glue — names the starter files a saved app keeps fixed and copies the starter's own lockfile for npm; it never checks or edits one.
 const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|css|json|svg)$`;
 export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
@@ -53,7 +54,7 @@ export function linkedLayout(files: Files): LinkedLayout {
 /** An editable source path, in the given layout or in either one. */
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
   return (layout ? [layout] : [faces, legacy]).some(({ source, mobile, web }) =>
-    source.test(path) || path === mobile + '/app.json' || path === web + '/index.html');
+    source.test(path) || path === mobile + '/app.json' || path === mobile + '/eas.json' || path === web + '/index.html');
 }
 export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
 
@@ -68,26 +69,41 @@ export async function templateModulesReady(template: string) {
 }
 
 export async function linkedStarterFiles(template: string): Promise<Files> {
-  async function walk(dir: string): Promise<string[]> {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return (await Promise.all(entries.map((entry) => {
-      const path = join(dir, entry.name);
-      return entry.isDirectory() ? walk(path) : [relative(template, path)];
-    }))).flat().filter((path) => isLinkedSourcePath(path, faces));
+  // The app's source keys always use slash separators, including when read on Windows.
+  async function walk(sourceDir: string): Promise<string[]> {
+    const entries = await readdir(join(template, sourceDir), { withFileTypes: true });
+    return (await Promise.all(entries.map(entry => {
+      const source = sourceDir + '/' + entry.name;
+      return entry.isDirectory() ? walk(source) : [source];
+    }))).flat().filter(path => isLinkedSourcePath(path, faces));
   }
-  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map((part) => walk(join(template, part))))).flat();
+  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map(walk))).flat();
   return Object.fromEntries(await Promise.all([...faces.pinned, 'jenzi.json', ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
-/**
- * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
- * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
- */
-/**
- * The first stylesheet target that would leave the app, or undefined. CSS may @import packages and its own files and
- * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
- * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
- */
+const linkedAssetRoot = /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/;
+
+function linkedPackageStylesheet(kind: string, path: string) {
+  // Bare package imports resolve through node_modules. Parent segments are local paths.
+  return kind.startsWith('@') && !/url\(/i.test(kind) && !path.startsWith('.') && !path.split('/').includes('..');
+}
+
+function linkedCssTarget(files: Readonly<Record<string, string>>, source: string, kind: string, target: string) {
+  let path: string;
+  try { path = decodeURIComponent(target.split(/[?#]/)[0]!); }
+  catch { return false; }
+  if (/[\\\u0000]/.test(path) || /^[a-z][\w+.-]*:/i.test(path)) return false;
+  if (path.startsWith('/')) {
+    // Vite stages saved assets under the export's public root.
+    const asset = path.slice(1);
+    return linkedAssetRoot.test(asset) && posix.normalize(asset) === asset && Object.hasOwn(files, asset);
+  }
+  const local = posix.normalize(posix.join(posix.dirname(source), path));
+  if (/^\.\.(?:\/|$)/.test(local)) return false;
+  return Object.hasOwn(files, local) || linkedPackageStylesheet(kind, path);
+}
+
+/** The first local stylesheet reference that cannot be resolved inside the app. */
 export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
@@ -98,15 +114,15 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
-      if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
-      // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
-      if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
-      const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
-      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+      if (!linkedCssTarget(files, path, kind!, target)) return target;
     }
   }
 }
 
+/**
+ * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
+ * name, and Node refuses NUL bytes in child-process arguments.
+ */
 export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
   stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
 }) {
@@ -175,7 +191,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   listeners?: LinkedPreviewListeners; expoVersion: string; host: ExpoHost<Board>;
   sharedSdk: { installed: () => Promise<boolean>; installApproved: (signal: AbortSignal) => Promise<void> };
 }) {
-  const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript } = host;
+  const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript, reporter } = host;
   const { initialBoard, maxTitleLength, reduceBoard } = linkedBoard;
   const staticHost = listeners?.staticHost ?? '127.0.0.1';
   const apiHost = listeners?.apiHost ?? '127.0.0.1';
@@ -212,8 +228,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
       await writeFile(join(next, '.installed'), '');
-      await rm(batch, { recursive: true, force: true });
-      await rename(next, batch);
+      await activateExpoSdk(next, batch);
     } });
     // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
     // after releasing the starter lock, so the two installs never write into the same tree.
@@ -366,7 +381,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const ready: [string, ActiveLinkedExport][] = [];
     const tokenCounts = new Map<string, number>();
     // An unreadable index cannot prove any identity. Do not prevent the shell itself from opening.
-    const rows = await cache.activeLinked().catch(() => []);
+    const rows = await cache.activeLinked().catch(() => {
+      reporter?.record({ error: new Error('The saved preview index could not be read.'), step: 'Read the saved previews', operation: 'jenzi.preview' });
+      return [];
+    });
     for (const [id, record] of rows) {
       if (!host.isAppId(id)) continue;
       // Never trust a persisted port, key, app ID or token as proof of ownership.
@@ -406,6 +424,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
           nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + apiOrigin + '/' + record.token + ' npm run ios' } });
       }
     } catch {
+      reporter?.record({ error: new Error('The saved preview addresses could not be opened.'), step: 'Restore the saved previews', operation: 'jenzi.preview' });
       pair = undefined;
       for (const [id] of eligible) outcomes.set(id, { error: conflict });
     }
@@ -435,9 +454,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
 
   // An app keeps the package.json and lockfile of the starter it was made with. Never compare them with today's starter:
   // builds use Jenzi's installed packages and the app's deps/, and Vite or Metro names a package that is missing.
-  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string> }) {
+  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string>; assetBytes?: Record<string, Uint8Array>; assetRevision?: string }) {
     const layout = linkedLayout(files);
-    const escape = linkedCssEscape(files);
+    const assetEntries = Object.entries(deps.assetBytes ?? {});
+    const escape = linkedCssEscape({ ...Object.fromEntries(assetEntries.map(([path]) => [path, ''])), ...files });
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
@@ -448,9 +468,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
+    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/') && !Object.hasOwn(deps.assetBytes ?? {}, path)).sort();
     // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins, ...(assetEntries.length ? [deps.assetRevision ?? randomUUID()] : [])])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -478,6 +498,18 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
+      for (const [path, bytes] of assetEntries) {
+        const dest = join(stage, 'public', path);
+        await mkdir(dirname(dest), { recursive: true });
+        await writeFile(dest, bytes, { signal });
+      }
+      const assetRoots = new Set(assetEntries.map(([path]) => linkedAssetRoot.exec(path)?.[0]));
+      for (const root of assetRoots) {
+        if (!root) continue;
+        const dest = join(stage, root);
+        await mkdir(dirname(dest), { recursive: true });
+        await symlink(join(stage, 'public', root), dest, 'dir');
+      }
       // Overlay only validated direct pins under web/ and core/. Never write into the
       // starter or the shared shell node_modules. Both roots must see the same packages.
       const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));

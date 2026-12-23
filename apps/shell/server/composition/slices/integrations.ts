@@ -70,7 +70,8 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
     if (removed) await federation.notify({ lowered: { serverIds: [input.serverId] } });
     return removed;
   }
-  mount(externalMcpDeleteRoute, { workspaceId, isBuiltInServer: () => false, deleteServer });
+  mount(externalMcpDeleteRoute, { workspaceId, isBuiltInServer: () => false,
+    deleteServer: store.delete, notifyRosterChanged: federation.notify });
   mount(externalMcpAdmissionsRoute, { readAdmissions: federation.admissions });
   mount({ ...externalMcpProbeRoute, async handle(input, options) {
     // As with Skills, Jini 0.7.8's Node adapter sends RouteReply as plain JSON.

@@ -9,7 +9,7 @@ import type { createProjects } from './projects.ts';
 type ProjectPhoneContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'location' | 'summary'>;
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'phone' | 'installed' | 'linked'>;
-  projects: Pick<ReturnType<typeof createProjects>, 'readSource' | 'rememberPhone' | 'rememberBuildFailure' | 'lastPhone'>;
+  projects: Pick<ReturnType<typeof createProjects>, 'readSource' | 'readOutputSource' | 'rememberPhone' | 'rememberBuildFailure' | 'lastPhone'>;
   onChanged: (id: string) => void;
 };
 
@@ -29,20 +29,46 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
     return scope.windowId;
   }
 
+  async function capturePhone(id: string, sessionId: string, target: unknown, signal: AbortSignal, currentWindow: () => boolean) {
+    const runtime = expo.phone.runtime(id, sessionId);
+    const devices = runtime?.snapshot().devices ?? phoneSnapshot(id)?.devices ?? [];
+    if (!devices.length) throw new BadRequest('No phone is connected. Open this app’s Preview tab, connect a phone, and try again.');
+    if (!runtime) throw new BadRequest('The phone session changed. Read workspace.phone_logs again.');
+    const connected = () => runtime.snapshot().devices.some(device => device.id === target);
+    if (!connected()) throw new BadRequest('Select a connected phone from workspace.phone_logs and try again.');
+
+    const requireConnection = () => {
+      signal.throwIfAborted();
+      if (!currentWindow()) throw new BadRequest('Use the chat in this app’s Jenzi window to capture its phone preview.');
+      if (expo.phone.runtime(id, sessionId) !== runtime || !connected()) {
+        throw new BadRequest('The phone disconnected during capture. Reconnect it from Preview and try again.');
+      }
+    };
+    const result = await runtime.control('capture', target, signal).catch(() => {
+      requireConnection();
+      throw new BadRequest('Could not capture the phone. Check the connection in Preview and try again.');
+    });
+    requireConnection();
+    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect from Preview or attach a screenshot manually.');
+    // Jini forwards typed MCP content to the model without turning the screenshot into chat text.
+    return { content: [{ type: 'image', mimeType: 'image/png', data: result.screenshot }] };
+  }
+
   async function controlPhone(scope: AgentToolScope, workspace: WorkspaceScope, args: Record<string, unknown>, signal: AbortSignal) {
     const { id } = workspace;
     if (!appFaces(workspace.snapshot.platform, workspace.snapshot.files).mobile) throw new BadRequest('This app does not use Expo.');
     const windowId = phoneWindow(scope, id);
     const { action, target } = args;
     const sessionId = string(args.sessionId, 36);
+    if (action === 'capture') return capturePhone(id, sessionId, target, signal, () => phoneWindow(scope, id) === windowId);
     const runtime = expo.phone.runtime(id, sessionId);
     if (!runtime) throw new BadRequest('The phone session changed. Read workspace.phone_logs again.');
-    const individual = action === 'capture' || action === 'openDebugger';
+    const individual = action === 'openDebugger';
     const connected = () => runtime.snapshot().devices.some(device => device.id === target);
     if (individual ? !connected() : target !== undefined) {
       throw new BadRequest('Select a connected device for capture or debugging. Omit target for Expo broadcasts.');
     }
-    const result = await runtime.control(action, target, signal).catch(() => {
+    await runtime.control(action, target, signal).catch(() => {
       signal.throwIfAborted();
       throw new BadRequest('Could not reach the phone. Check the connection in Expo Go.');
     });
@@ -50,10 +76,7 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
     if (phoneWindow(scope, id) !== windowId || expo.phone.runtime(id, sessionId) !== runtime || (individual && !connected())) {
       throw new BadRequest('The connected phone changed. Read workspace.phone_logs again.');
     }
-    if (action !== 'capture') return { sent: true, action };
-    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect in Expo Go or attach a screenshot manually.');
-    // Jini forwards typed MCP content to the model. Never serialize the screenshot as chat text.
-    return { content: [{ type: 'image', mimeType: 'image/png', data: result.screenshot }] };
+    return { sent: true, action };
   }
 
   async function phoneConflict(id: string) {
@@ -82,13 +105,13 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
   async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void,
     lastGood?: string, { assistant, session, clearSession, update }: { assistant?: { action: 'start' | 'restart'; source: WorkspaceSource };
       session?: number; clearSession?: string; update?: Parameters<typeof expo.phone.open>[0]['update'] } = {}) {
-    let source: WorkspaceSource | undefined;
+    let source: Awaited<ReturnType<typeof projects.readOutputSource>> | undefined;
     const joinShare = !assistant && !lastGood && !clearSession ? { session, send } : undefined;
     const onEnd = assistant ? () => onChanged(id) : undefined;
     await expo.phone.open({ id, signal, assistant: assistant?.action, clearSession, joinShare, onEnd, update,
       // An owner who opened a previous working version deliberately pinned that revision.
-      onChecked: lastGood ? undefined : (revision, files) => {
-        projects.rememberPhone(id, revision, files);
+      onChecked: lastGood ? undefined : (revision, files, assetBytes) => {
+        projects.rememberPhone(id, revision, files, assetBytes);
         onChanged(id);
       },
       onFailure(revision, error) {
@@ -98,20 +121,23 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
       send(url, notice) {
         // Metro publishes only after both native bundles have compiled.
         if (!source) throw new BadRequest('No phone source was staged.');
-        if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
+        if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files, source.assetBytes);
         send(url, lastGood ?? source.revision.revisionId, notice);
         onChanged(id);
       },
       async prepare(signal, refresh) {
         const app = await apps.summary(id);
         if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
-        source = !refresh && assistant ? assistant.source : await projects.readSource(id, signal);
+        source = await projects.readOutputSource(id, signal);
+        if (!refresh && assistant && source.revision.revisionId !== assistant.source.revision.revisionId) {
+          throw new BadRequest('The app changed. Check the current revision and try again.');
+        }
         const previous = lastGood && projects.lastPhone(id);
         if (lastGood && (!previous || lastGood !== previous.revision)) throw new BadRequest('That checked phone version is no longer available.');
         const files = previous ? previous.files : source.files;
         if (!refresh && app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
         const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
-        return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
+        return { app, files, linked, assetBytes: previous ? previous.assetBytes : source.assetBytes, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
           appModules: join(apps.location(id), 'deps', 'node_modules') };
       },
     }).catch(error => {

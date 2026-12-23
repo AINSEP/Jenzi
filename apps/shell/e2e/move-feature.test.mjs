@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -103,4 +103,22 @@ test('a failed extraction never publishes a partial app or edits the source', { 
   assert.deepEqual((await readdir(fx.profile)).filter(name => /^[a-f0-9-]{36}$/.test(name)), [id],
     'failed staging left a private app directory behind');
   assert.deepEqual(await fx.call('workspace.read_source', { id }), original);
+});
+
+
+test('feature extraction copies the used JPEG and leaves the unused one in the source', { timeout: 90_000 }, async t => {
+  const { fx, id, input } = await stillwave(t);
+  const path = 'assets/photo.jpg';
+  const photo = await readFile(new URL('./fixtures/asset-blue.jpg', import.meta.url));
+  const root = join(fx.profile, id, 'files');
+  await mkdir(join(root, 'assets'));
+  await writeFile(join(root, path), photo);
+  await writeFile(join(root, 'assets/unused.jpg'), photo);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  const content = "import photo from '../../assets/photo.jpg';\n" + web.replace('<h1>{title}</h1>', '<img src={photo} alt={title} />');
+  const { results } = await fx.turn([{ toolId, input: { ...input, revision, files: [files[0], { ...files[1], content }] } }], id);
+  const created = toolOutput(results[0], toolId);
+  const saved = await fx.call('workspace.read_source', { id: created.id });
+  assert.deepEqual(Object.keys(saved.assets), [path]);
+  assert.deepEqual(await readFile(join(fx.profile, created.id, 'files', path)), photo);
 });

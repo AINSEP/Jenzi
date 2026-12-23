@@ -3,7 +3,7 @@ import { bindDefaultObservabilityProviders, defaultObservabilityProviderContract
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { OperationTracker, TraceIds } from '@jini-ai/core/contracts/observability';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
@@ -14,6 +14,8 @@ import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnostics/observability/node';
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
+import { parseTraceparent } from '@jini-ai/ui/browser';
+import { loggedFailureFields } from '../chat-failure.ts';
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
@@ -21,7 +23,7 @@ export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type Mem
 
 export const versions = {
   app: manifest.version,
-  jini: JSON.parse(readFileSync(new URL('../package.json', import.meta.resolve('@jini-ai/core')), 'utf8')).version as string,
+  jini: (createRequire(import.meta.url)('@jini-ai/core/package.json') as { version: string }).version,
 };
 
 type AppIncidentScope = { appId: string; revision?: string };
@@ -37,6 +39,7 @@ export async function createObservability(dataDir: string) {
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
+  const activeFailure = new AsyncLocalStorage<ReturnType<typeof loggedFailureFields>>();
   const log = (level: 'warn' | 'error'): Logger['error'] => ({ message }, { meta } = {}) => {
     // Only the reporter's own incident header is safe to keep. Its diagnostic can quote
     // arbitrary provider payloads as well as messages, local paths and stack frames.
@@ -47,7 +50,7 @@ export async function createObservability(dataDir: string) {
     const app = activeApp.getStore();
     const identity = app ? '\nApp: ' + app.appId : '';
     buffer.append({ level, source: 'server', message: headline + identity + '\ncorrelationId: ' + meta.errorId, metadata: {
-      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app,
+      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app, ...activeFailure.getStore(),
     } });
   };
   const reporting = {
@@ -104,17 +107,22 @@ export async function createObservability(dataDir: string) {
     record(input, options) {
       const occurrence = occurrences.getStore();
       const tracker = input.tracker ?? occurrence?.tracker;
-      return trace(tracker, () => coreReporter.record({ ...input, tracker }, { occurrence, ...options }));
+      return activeFailure.run(loggedFailureFields(input.error), () =>
+        trace(tracker, () => coreReporter.record({ ...input, tracker }, { occurrence, ...options })));
     },
-    describe: (input, options) => trace(input.tracker, () => coreReporter.describe(input, {
-      occurrence: occurrences.getStore(), ...options,
-    })),
+    describe: (input, options) => activeFailure.run(loggedFailureFields(input.error), () =>
+      trace(input.tracker, () => coreReporter.describe(input, { occurrence: occurrences.getStore(), ...options }))),
   };
   function ingress<T>(work: () => T, tracker?: OperationTracker): T {
     const scope = { reported: false, tracker };
     // MCP crosses a loopback HTTP boundary. Restore the authenticated run for nested spans.
     const enter = () => occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
     return tracker ? tracker.run(enter) : enter();
+  }
+  // A missing or malformed header runs the work unchanged.
+  function withTraceparent<T>(header: unknown, work: () => T): T {
+    const ids = typeof header === 'string' ? parseTraceparent({ value: header }) : undefined;
+    return ids ? activeTrace.run(ids, work) : work();
   }
   // jini-first: glue — Correlate the renderer receipt with the private Jenzi incident log.
   function recordRendererFault({ route, requireStored = true }: { route?: string; requireStored?: boolean } = {}) {
@@ -149,7 +157,7 @@ export async function createObservability(dataDir: string) {
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

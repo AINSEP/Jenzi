@@ -1,0 +1,60 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
+import { expect, test } from 'vitest';
+import { mergeRunFailure, replyError } from '@jenzi/chat/server/run-failure';
+import { describeChatFailure } from '../server/chat-failure';
+import { createObservability } from '../server/composition/observability';
+
+async function observed(work: (observability: Awaited<ReturnType<typeof createObservability>>) => void) {
+  const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-chat-failure-'));
+  const observability = await createObservability(dataDir);
+  try { work(observability); } finally {
+    await observability.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+const event = { kind: 'error', payload: { message: 'Not logged in', failure: {
+  code: 'authentication_failed', status: 401, exitCode: 1, vendorMessage: 'Not logged in' } } };
+
+test('a failed reply tells the person why the engine stopped', async () => {
+  await observed(({ reporter }) => {
+    const error = replyError('Claude Code: Not logged in', mergeRunFailure(undefined, event), 'Not logged in');
+    expect(describeChatFailure(reporter, error, NOOP_OPERATION_TRACKER).error).toContain('Cause: Not logged in');
+  });
+});
+
+test('the incident log keeps the failure facts and none of its free text', async () => {
+  await observed(({ reporter, source }) => {
+    const error = replyError('Claude Code: private words', mergeRunFailure(undefined, event), 'private words');
+    reporter.record({ error, step: 'Run engine', operation: 'jenzi.chat' });
+    const rows = source().read().entries;
+    expect(rows.at(-1)).toMatchObject({ errorCode: 'authentication_failed', httpStatus: 401, exitCode: 1 });
+    expect(JSON.stringify(rows)).not.toContain('private words');
+  });
+});
+
+test('a CLI consent refusal shows the required capabilities in chat', async () => {
+  await observed(({ reporter }) => {
+    const message = 'The CLI needs your approval before it can use these tools: userMcp, userSettings.';
+    const failure = mergeRunFailure(undefined, { kind: 'error', payload: {
+      error: { code: 'NATIVE_TOOL_APPROVAL_REQUIRED', message, details: { keys: ['userMcp', 'userSettings'] } },
+    } });
+    expect(failure?.code).toBe('NATIVE_TOOL_APPROVAL_REQUIRED');
+    const error = replyError(message, failure, message);
+    expect(describeChatFailure(reporter, error, NOOP_OPERATION_TRACKER).error).toContain('Cause: ' + message);
+  });
+});
+
+test.each(["You've hit your limit", "You've hit your weekly limit"])('chat shows the CLI usage limit: %s', async message => {
+  const { classifyAgentServiceFailure } = await import('@jini-ai/agent-runtime');
+  expect(classifyAgentServiceFailure({ text: message })).toBe('RATE_LIMITED');
+  await observed(({ reporter }) => {
+    const error = replyError(message, mergeRunFailure(undefined, {
+      kind: 'end', payload: { failure: { code: 'AGENT_EXIT_1', stderrTail: message } },
+    }), message);
+    expect(describeChatFailure(reporter, error, NOOP_OPERATION_TRACKER).error).toContain('Cause: ' + message);
+  });
+});
