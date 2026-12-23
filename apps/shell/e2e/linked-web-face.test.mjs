@@ -243,7 +243,7 @@ function earlierPins(commit) {
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100', '2966482']) {
+  for (const commit of ['7fc3d8f', '2966482', '5db0922', 'f0b42d9']) {
     const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);

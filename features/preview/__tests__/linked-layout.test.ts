@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { corePlatformImport } from '../src/server/core-boundary.ts';
 import { dependenciesInstalled } from '../src/server/expo-cache.ts';
-import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedLockedFiles, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
+import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const starter = () => linkedStarterFiles(template);
@@ -120,33 +119,17 @@ describe('Expo UI on the phone face', () => {
 
 // Spec: moving existing apps to the new layout is out of scope, so a Both app made before slice 2 keeps building.
 describe('existing Both apps', () => {
-  it('still recognises the previous starter’s pinned files', () => {
-    const { pinnedDigests } = linkedLayouts.legacy;
-    expect(Object.keys(pinnedDigests).sort()).toEqual(['apps/mobile/app.json', 'apps/mobile/index.js', 'apps/mobile/metro.config.cjs',
-      'apps/mobile/package.json', 'apps/web/index.html', 'package-lock.json', 'package.json', 'tsconfig.json']);
-    const index = "import { registerRootComponent } from 'expo';\nimport App from './src/App';\nregisterRootComponent(App);\n";
-    expect(pinnedDigests['apps/mobile/index.js']).toBe(createHash('sha256').update(index).digest('hex'));
-    expect(linkedLayout({ 'packages/core/logic.ts': '', 'apps/web/src/App.tsx': '' })).toBe(linkedLayouts.legacy);
-  });
-
-  it('accepts a real app from the previous starter: legacy layout, every pinned file by digest, every source editable', async () => {
+  it('accepts a real app from the previous starter: legacy layout, every scaffold file present, every source editable', async () => {
     // Shared with the real-SDK e2e apps/shell/e2e/linked-legacy-layout.test.mjs: the starter at commit 70284bd.
     const fixture = new URL('../../../apps/shell/e2e/fixtures/linked-legacy-layout.json.gz', import.meta.url);
     const files: Record<string, string> = JSON.parse(gunzipSync(await readFile(fixture)).toString('utf8'));
     const layout = linkedLayout(files);
     expect(layout).toBe(linkedLayouts.legacy);
-    for (const path of layout.pinned) expect(createHash('sha256').update(files[path]!).digest('hex'), path).toBe(layout.pinnedDigests![path]);
+    expect(Object.keys(files)).toEqual(expect.arrayContaining([...layout.pinned]));
     const sources = Object.keys(files).filter((path) => !layout.pinned.includes(path));
     expect(sources).toContain('packages/core/logic.ts');
     expect(sources).toContain('apps/mobile/src/App.tsx');
     for (const path of sources) expect(isLinkedSourcePath(path, layout), path).toBe(true);
     expect(linkedMetroConfig(layout)).toContain("'packages/core'");
-  });
-
-  // Owner 2026-12-16: only the manifests stay locked, because they describe the node_modules Jenzi supplies. The
-  // entry points, app.json, index.html and tsconfig files are the app's own to change.
-  it('locks only the package manifests and lockfile, in both layouts', () => {
-    expect([...linkedLockedFiles(linkedLayouts.faces)].sort()).toEqual(['mobile/package.json', 'package-lock.json', 'package.json']);
-    expect([...linkedLockedFiles(linkedLayouts.legacy)].sort()).toEqual(['apps/mobile/package.json', 'package-lock.json', 'package.json']);
   });
 });

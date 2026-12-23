@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -125,6 +126,15 @@ test('a linked app uses one added helper on both faces without editing its start
   for (const path of ['package.json', 'package-lock.json', 'mobile/package.json']) {
     assert.equal(after.files[path], before.files[path], path);
   }
+});
+
+// CI checks out full history. 5db0922 is the starter many Web and mobile apps were made from.
+test('linked Phone opens an app made with an earlier starter', timeout, async t => {
+  const f = await fixture(t, 'linked');
+  const earlier = Object.fromEntries(['package.json', 'package-lock.json'].map(path => [path, execFileSync('git',
+    ['show', '5db0922:examples/linked-task-list/' + path], { cwd: import.meta.dirname, encoding: 'utf8' })]));
+  for (const [path, content] of Object.entries(earlier)) await writeFile(join(f.profile, f.id, 'files', path), content);
+  await f.phone(async cwd => assert.equal(await readFile(join(cwd, '../package.json'), 'utf8'), earlier['package.json']));
 });
 
 test('linked Phone stages standalone screens without a Board title rule', timeout, async t => {
