@@ -92,6 +92,13 @@
 .appearance-title-row { display: flex; align-items: center; gap: var(--space-1); }
 .appearance-note { margin: 0; font-size: var(--text-sm); color: var(--muted); }
 
+/* Jini's Notice has no look of its own here. The icon and box carry it in Mono, where --danger is the text colour. */
+.appearance-page .jini-notice-error {
+  display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3);
+  border: 1px solid var(--danger); border-radius: var(--r-md); background: var(--danger-bg); color: var(--danger);
+  font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere;
+}
+
 /* What a theme needs: the package guide. */
 /* A themed modal: the header and footer stay put, only the body scrolls. */
 .appearance-guide {
@@ -142,7 +149,7 @@
 /* Theme files. */
 .appearance-file-actions, .appearance-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .appearance-import { display: grid; gap: var(--space-3); max-width: 52rem; }
-.appearance-import .jini-textarea, .appearance-css textarea {
+.appearance-import .jini-textarea {
   min-height: 10rem; font: 400 var(--text-sm)/1.55 var(--font-mono); resize: vertical;
 }
 .appearance-import-actions { justify-content: space-between; }

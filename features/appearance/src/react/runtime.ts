@@ -55,10 +55,16 @@ export function baseTheme(look: AppearanceState): BuiltInThemeId {
   return look.imported.find(theme => theme.id === look.theme)?.base ?? defaultTheme;
 }
 
-/** The active package's shell layout. Like the picture, an imported theme never borrows its base's. */
+/** The built-in package whose picture and shell layout the active theme wears. A theme.css layer keeps
+ *  its base's; a theme folder, and an import saved before layers were marked, brings only its own look. */
+function framePackage(look: AppearanceState) {
+  if (isBuiltInTheme(look.theme)) return themePackages[look.theme];
+  const custom = look.imported.find(theme => theme.id === look.theme);
+  return custom?.layer ? themePackages[custom.base] : undefined;
+}
+
 const noLayout: ThemeLayout = {};
-export const themeLayout = (look: AppearanceState): ThemeLayout =>
-  isBuiltInTheme(look.theme) ? themePackages[look.theme].manifest.layout ?? noLayout : noLayout;
+export const themeLayout = (look: AppearanceState): ThemeLayout => framePackage(look)?.manifest.layout ?? noLayout;
 
 const applyAfterLoad = () => apply(state);
 
@@ -80,8 +86,8 @@ function apply(look: AppearanceState) {
   const imported = sheet('jenzi-theme-custom');
   const customCss = custom && validateThemeCss(custom.css).ok ? startupCss(custom.css) : '';
   if (imported.textContent !== customCss) imported.textContent = customCss;
-  // A theme's CSS may not hold url(), so its picture arrives here. An imported theme never borrows its base's.
-  const picture = custom ? undefined : themePackages[baseTheme(look)].backdrop;
+  // A theme's CSS may not hold url(), so its picture arrives here.
+  const picture = framePackage(look)?.backdrop;
   const backdrop = sheet('jenzi-theme-backdrop');
   const backdropCss = picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
 :root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';

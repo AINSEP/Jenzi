@@ -71,7 +71,7 @@ function cleanStoredTheme(theme: ImportedTheme): ImportedTheme {
   const fonts = cleanStoredFonts(theme.fonts);
   return { id: theme.id, name: theme.name, base: theme.base, css: theme.css,
     ...(typeof theme.description === 'string' && theme.description ? { description: theme.description.slice(0, 200) } : {}),
-    ...(preview ? { preview } : {}), ...(fonts.length ? { fonts } : {}) };
+    ...(preview ? { preview } : {}), ...(fonts.length ? { fonts } : {}), ...(theme.layer === true ? { layer: theme.layer } : {}) };
 }
 
 async function readExpectedFont({ handle, expected, remaining, file, fontLimit }: {
@@ -225,7 +225,7 @@ export function createAppearance(dataDir: string) {
       const current = stored.imported.find(item => item.id === stored.theme);
       // A pasted theme.css is a layer on the design system that was active when it was imported.
       const base = current?.base ?? (isBuiltInTheme(stored.theme) ? stored.theme : defaultTheme);
-      addTheme({ stored, theme: { id: await nextThemeId(stored), name, css, base } });
+      addTheme({ stored, theme: { id: await nextThemeId(stored), name, css, base, layer: true } });
     } });
   }
   /** A whole design system: manifest.json, theme.css and its own WOFF2 fonts, checked with the same rules as the browser. */
@@ -323,7 +323,7 @@ export function createAppearance(dataDir: string) {
       if (removed.fonts?.length) await deleteFontDir(fontDir(removed.id));
       // Once deletion succeeds, finish the settings write even if the request is cancelled.
       stored.imported.splice(index, 1);
-      if (stored.theme === removed.id) stored.theme = defaultAppearance.theme;
+      if (stored.theme === removed.id) stored.theme = removed.base;
       return save(stored);
     } });
   }

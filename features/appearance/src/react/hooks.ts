@@ -76,7 +76,7 @@ export function useThemeCards(look: AppearanceState) {
 }
 
 type PackageFile = { path: string; text?: string; data: Uint8Array | string };
-const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design-system';
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme';
 function download(name: string, data: Uint8Array | string, type: string, delay: number) {
   setTimeout(() => {
     const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
@@ -170,14 +170,20 @@ function useAppearanceChanges(port: Pick<AppearancePort, 'get' | 'set'>) {
 export function useAppearance(port: AppearancePort) {
   const look = useAppearanceState();
   const { error, change, changeAccent } = useAppearanceChanges(port);
-  const [name, setName] = useState('');
+  // An upload names the theme after its file, unless the person has typed a name of their own.
+  const [themeName, setThemeName] = useState({ value: '', typed: false });
+  const setName = (value: string) => setThemeName({ value, typed: value.trim() !== '' });
+  const fillName = (value: string) => setThemeName({ value, typed: false });
   const [css, setCss] = useState('');
-  const [importError, setImportError] = useState('');
+  // `badFile` marks a refusal of the theme.css itself, as opposed to a name clash or a failed save.
+  const [importError, setImportError] = useState({ detail: '', badFile: false });
+  const refuseFile = (detail: string) => setImportError({ detail, badFile: true });
+  const reportImport = (detail: string) => setImportError({ detail, badFile: false });
   const [busy, setBusy] = useState(false);
   const [packageError, setPackageError] = useState('');
   const [packageNote, setPackageNote] = useState('');
 
-  async function run(action: () => Promise<AppearanceState>, onDone?: () => void, report = setImportError) {
+  async function run(action: () => Promise<AppearanceState>, onDone?: () => void, report = reportImport) {
     if (busy) return;
     setBusy(true);
     try {
@@ -193,35 +199,36 @@ export function useAppearance(port: AppearancePort) {
   function importTheme() {
     const checked = validateThemeCss(css);
     if (!checked.ok) {
-      setImportError(checked.error);
+      refuseFile(checked.error);
       return;
     }
-    void run(() => port.importTheme({ name: name.trim() || undefined, css }), () => { setCss(''); setName(''); });
+    void run(() => port.importTheme({ name: themeName.value.trim() || undefined, css }), () => { setCss(''); fillName(''); });
   }
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
     if (file.size > maxThemeCssBytes) {
-      setImportError('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
+      refuseFile('Theme CSS can be up to ' + maxThemeCssBytes + ' bytes.');
       return;
     }
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     } catch {
-      setImportError('Theme CSS must be a valid UTF-8 file.');
+      refuseFile('Theme CSS must be a valid UTF-8 file.');
       return;
     }
     setCss(text);
-    if (!name.trim()) setName(file.name.replace(/\.css$/i, '').replace(/^theme$/i, ''));
-    setImportError('');
+    const fileName = file.name.replace(/\.css$/i, '').replace(/^theme$/i, '');
+    setThemeName(current => current.typed ? current : { value: fileName, typed: false });
+    reportImport('');
   }
   function duplicate() {
     const active = look.themes.find(theme => theme.id === look.theme);
     setCss(exportThemeCss(look));
-    setName((active?.name ?? 'Theme') + ' copy');
-    setImportError('');
+    fillName((active?.name ?? 'Theme') + ' copy');
+    reportImport('');
   }
   function exportTheme() {
     const url = URL.createObjectURL(new Blob([exportThemeCss(look)], { type: 'text/css' }));
@@ -281,7 +288,7 @@ export function useAppearance(port: AppearancePort) {
 
   return {
     look, error, busy, change, changeAccent,
-    importer: { name, setName, css, setCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
+    importer: { name: themeName.value, setName, css, setCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
     packages: { error: packageError, note: packageNote, upload: uploadPackage, exportDesignSystem, downloadTemplate },
   };
 }

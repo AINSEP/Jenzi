@@ -255,6 +255,24 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   assert.notEqual(holes.padding, '0px', 'Shell layout keeps its spacing when the theme leaves it out');
 });
 
+test('A theme.css layer keeps its base theme’s picture and layout, and removing it returns to that base', { timeout: 60_000 }, async t => {
+  const { page, call } = await actionFixture(t, { scratchRoot });
+  await call('appearance.set', { theme: 'glass' });
+  await call('appearance.import', { name: 'Glass layer', css: ':root { --primary: #123456; }' });
+  const tab = await page('/appearance');
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Glass layer').waitFor();
+  assert.equal(await checked(tab, 'Themes'), 'Glass layer');
+  const frame = () => tab.evaluate(() => {
+    const { dataset } = document.documentElement;
+    return { picture: 'backdrop' in dataset, nav: dataset.nav, topbar: dataset.topbar };
+  });
+  assert.deepEqual(await frame(), { picture: true, nav: 'pill', topbar: 'separate' });
+  await tab.getByRole('button', { name: 'Remove Glass layer' }).click();
+  await choice(tab, 'Themes', 'Glass layer').waitFor({ state: 'detached' });
+  assert.equal(await checked(tab, 'Themes'), 'Glass');
+});
+
 test('The default theme is the one line in the theme config', { timeout: 60_000 }, async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const look = await call('appearance.get', {});

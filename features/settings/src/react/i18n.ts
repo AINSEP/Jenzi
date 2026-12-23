@@ -21,7 +21,7 @@ const spanish: Record<string, string> = {
   Themes: 'Temas', UI: 'Interfaz', 'Appearance sections': 'Secciones de apariencia',
   'Color mode': 'Modo de color', Font: 'Fuente', 'Accent color': 'Color de acento',
   'Theme default': 'Predeterminada del tema', 'Theme files': 'Archivos de tema', 'Theme name': 'Nombre del tema',
-  'Theme file contents': 'Contenido del archivo de tema', 'Upload theme.css': 'Subir theme.css', 'Import theme.css': 'Importar theme.css',
+  'Theme file contents': 'Contenido del archivo de tema', 'This file can’t be used as a theme.': 'Este archivo no se puede usar como tema.', 'Upload theme.css': 'Subir theme.css', 'Import theme.css': 'Importar theme.css',
   'Export theme.css': 'Exportar theme.css', Duplicate: 'Duplicar', Remove: 'Quitar', 'Reset accent': 'Restablecer acento',
   'Your accent': 'Tu acento', 'The theme’s own accent': 'El acento del tema', 'Open Appearance': 'Abrir Apariencia',
   'How Jenzi looks on this computer. Every change applies at once.': 'Cómo se ve Jenzi en este equipo. Cada cambio se aplica al instante.',

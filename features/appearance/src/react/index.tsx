@@ -75,6 +75,11 @@ export type { AppearancePort } from './ports';
 
 type Model = ReturnType<typeof useAppearance>;
 
+/** Jini's Notice carries no icon, and colour alone does not mark an error in every theme. */
+function ErrorNotice({ children }: { children: ReactNode }) {
+  return <Notice tone="danger"><RemixIcon name="error-warning-line" size={16} /><span>{children}</span></Notice>;
+}
+
 /** Color mode, accent and font. */
 function UiTab({ look, change, changeAccent }: Pick<Model, 'look' | 'change' | 'changeAccent'>) {
   const t = useT();
@@ -167,7 +172,7 @@ function ThemesTab({ look, busy, change, importer, packages, onGuide }:
         </span>
         <p>{t('A theme is a folder that holds your own colors and fonts for light and dark. Upload the folder, or pick its files together.')}</p>
       </header>
-      {packages.error && <Notice tone="danger">{packages.error}</Notice>}
+      {packages.error && <ErrorNotice>{packages.error}</ErrorNotice>}
       {packages.note && <p className="appearance-note" role="status">{packages.note}</p>}
       <div className="appearance-file-actions">
         <label className="appearance-upload">
@@ -202,9 +207,11 @@ function FilesTab({ busy, importer }: Pick<Model, 'busy' | 'importer'>) {
     <div className="appearance-import">
       <TextField label={t('Theme name')} value={importer.name} onValueChange={({ value }) => importer.setName(value)}
         placeholder={t('My theme')} disabled={busy} />
-      <TextArea label={t('Theme file contents')} className="appearance-css" rows={8} value={importer.css}
+      <TextArea label={t('Theme file contents')} className="jini-input appearance-css" rows={8} value={importer.css}
         onValueChange={({ value }) => importer.setCss(value)} placeholder={':root {\n  --surface: #ffffff;\n}'} disabled={busy} />
-      {importer.error && <Notice tone="danger">{importer.error}</Notice>}
+      {importer.error.detail && <ErrorNotice>
+        {importer.error.badFile && <strong>{t('This file can’t be used as a theme.')} </strong>}{importer.error.detail}
+      </ErrorNotice>}
       <div className="appearance-import-actions">
         <label className="appearance-upload">
           <RemixIcon name="upload-2-line" size={15} /><span>{t('Upload theme.css')}</span>
@@ -233,7 +240,7 @@ export function Appearance({ Header, port, tab, onTabChange }: {
   };
   return <section className="jini-page appearance-page">
     <Header title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
-    {model.error && <Notice tone="danger">{model.error}</Notice>}
+    {model.error && <ErrorNotice>{model.error}</ErrorNotice>}
     <TabBar ariaLabel={t('Appearance sections')} activeId={tabs.tab} onChange={tabs.selectTab}
       tabs={appearanceTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))}
       renderPanel={id => <div className="appearance-tab">{panels[id]}</div>} />

@@ -166,11 +166,11 @@ const capabilities = {
   },
   'appearance.get': {
     description:
-      'Read Jenzi\'s active visual theme, color mode, font, accent color, and list of available design systems.\n' +
+      'Read Jenzi\'s active visual theme, color mode, font, accent color, and list of available themes.\n' +
       'Use when: checking the current appearance settings or discovering valid theme IDs before calling appearance.set.\n' +
       'Don\'t use when: changing Jenzi\'s look — use appearance.set instead; exporting a shareable theme package — use appearance.export instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Appearance state object (design system ID, mode, font, accent, and available design systems; excludes raw imported CSS).\n' +
+      'Returns: Appearance state object (theme ID, mode, font, accent, and available themes; excludes raw imported CSS).\n' +
       'Side effects: None; read-only.\n' +
       'Fails when: unexpected arguments are passed or appearance config cannot be read (ToolInputError).\n' +
       'Keywords: current theme, dark mode status, jenzi appearance. Example requests: "What theme and font is Jenzi using right now?"; "Show me the available Jenzi themes".',
@@ -178,39 +178,39 @@ const capabilities = {
   },
   'appearance.set': {
     description:
-      'Update Jenzi\'s design system, light/dark mode, font, or accent color for this installation.\n' +
+      'Update Jenzi\'s theme, light/dark mode, font, or accent color for this installation.\n' +
       'Use when: the user asks to switch themes, toggle light/dark/system mode, change font, or pick/reset the accent color.\n' +
       'Don\'t use when: reading the current theme options — use appearance.get instead; importing a custom CSS or exported theme package — use appearance.import instead.\n' +
-      'Arguments: Any subset of theme (design system ID from appearance.get, e.g. glide, mono, classic), mode ("light", "dark", or "system"), font ("theme", "inter-tight", "geist", "manrope", or "dm-sans"), accent ("#rrggbb" hex color or "" to restore the theme\'s default accent).\n' +
+      'Arguments: Any subset of theme (theme ID from appearance.get, e.g. glide, mono, classic), mode ("light", "dark", or "system"), font ("theme", "inter-tight", "geist", "manrope", or "dm-sans"), accent ("#rrggbb" hex color or "" to restore the theme\'s default accent).\n' +
       'Returns: Updated appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Persists appearance settings for this Jenzi install; open shell windows on the same browser profile refresh when the chat turn ends. Does not modify app styles.\n' +
       'Fails when: an unknown theme ID, invalid mode/font, or malformed hex accent is supplied (ToolInputError).\n' +
       'Keywords: change theme, switch dark mode, accent color. Example requests: "Switch Jenzi to dark mode"; "Change the font to Geist and use a blue accent color".',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
-      font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the design system’s own accent.' } },
+      font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the theme’s own accent.' } },
   },
   'appearance.export': {
     description:
-      'Export the active Jenzi design system as a portable { manifest, css, fonts } package.\n' +
+      'Export the active Jenzi theme as a portable { manifest, css, fonts } package.\n' +
       'Use when: backing up or transferring the current Jenzi theme (with font and accent picks baked into CSS and WOFF2 fonts base64-encoded) to another install.\n' +
       'Don\'t use when: only reading theme settings — use appearance.get instead; installing an exported theme — use appearance.import instead.\n' +
       'Arguments: None.\n' +
       'Returns: { manifest, css, fonts } where fonts maps manifest paths to base64 WOFF2 data. If paged by the bridge, read every page before passing the complete object unchanged to appearance.import.\n' +
       'Side effects: None; read-only.\n' +
       'Fails when: unexpected arguments are passed or the active theme assets cannot be read (ToolInputError).\n' +
-      'Keywords: export theme, backup design system, download look. Example requests: "Export my current Jenzi theme so I can move it to another computer"; "Package up my active appearance settings".',
+      'Keywords: export theme, backup theme, download look. Example requests: "Export my current Jenzi theme so I can move it to another computer"; "Package up my active appearance settings".',
     risk: 'read', properties: {},
   },
   'appearance.import': {
     description:
-      'Import and activate a portable design system package or token-only CSS layer for this Jenzi install.\n' +
+      'Import and activate a portable theme package or token-only CSS layer for this Jenzi install.\n' +
       'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
       'Arguments: package (optional { manifest, css, fonts? } from appearance.export, with WOFF2 font files) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
-      'Side effects: Saves the imported design system in this Jenzi install and activates it; does not edit any app project.\n' +
+      'Side effects: Saves the imported theme in this Jenzi install and activates it; does not edit any app project.\n' +
       'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
-      'Keywords: import theme, custom css theme, install design system. Example requests: "Import this exported Jenzi theme package"; "Apply my custom CSS tokens as a new Jenzi theme".',
+      'Keywords: import theme, custom css theme, install theme. Example requests: "Import this exported Jenzi theme package"; "Apply my custom CSS tokens as a new Jenzi theme".',
     risk: 'write',
     properties: { package: { type: 'object', properties: {
       manifest: { type: 'object' }, css: { type: 'string' }, fonts: { type: 'object', description: 'Base64 WOFF2 data keyed by paths listed in the manifest.' },
