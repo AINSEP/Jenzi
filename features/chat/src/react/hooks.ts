@@ -92,6 +92,21 @@ function pauseReply(attempt: number, signal: AbortSignal) {
   });
 }
 
+/** Stop waits for the owner's receipt, so a message sent meanwhile is queued. Jini holds every queued
+ * message once a reply was stopped. Send the ones written after Stop; those queued before it stay held. */
+function useSendAfterStop(pane: ReturnType<typeof useChatPane>) {
+  const queuedAtStop = useRef<ReadonlySet<string> | undefined>(undefined);
+  const { continueQueue, queuedMessages, conversation: { isStreaming } } = pane;
+  useEffect(() => {
+    const before = queuedAtStop.current;
+    // Jini offers continueQueue only once the stopped reply has settled and any upload is done.
+    if (!before || isStreaming || (queuedMessages.length && !continueQueue)) return;
+    queuedAtStop.current = undefined;
+    if (queuedMessages.length && !queuedMessages.some(({ id }) => before.has(id))) continueQueue?.();
+  }, [continueQueue, queuedMessages, isStreaming]);
+  return queuedAtStop;
+}
+
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
@@ -125,6 +140,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  const queuedAtStop = useSendAfterStop(pane);
   // Opening a stored chat remounts the pane, which refuses every send until its own agent is listed.
   useChatGate(repairSender, appId, !!opening || (!!options.agentsLoading && pane.activity === 'unavailable'));
   useChatGate(draftTarget, appId, !!opening);
@@ -186,10 +202,11 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [scope, options.conversationId, draft]);
   // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
   const cancel = useCallback(() => {
-    const current = latest.current.conversation;
+    const { conversation: current, queuedMessages } = latest.current;
+    queuedAtStop.current = new Set(queuedMessages.map(({ id }) => id));
     if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
-  }, []);
+  }, [queuedAtStop]);
   const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
   async function retryPrompt(text: string, replyId: string) {
     if (retry.current || repair.current) return;
