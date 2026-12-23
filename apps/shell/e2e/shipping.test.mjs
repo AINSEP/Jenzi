@@ -140,6 +140,8 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   } finally {
     await rm(path, { force: true });
   }
+  await tab.keyboard.press('Escape');
+  await tab.getByRole('dialog', { name: 'Download source', exact: true }).waitFor({ state: 'hidden' });
   const toolId = 'shipping.download';
   const { results: [result] } = await fx.send(tab, [{ toolId, input: {}, read: true }], 'Download the saved source of this app.');
   const output = toolOutput(result, toolId);
