@@ -5,7 +5,7 @@ import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfa
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindSkills } from './composition/slices/skills.ts';
-import { ExpoSetupRequired, expoRegistry, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
+import { ExpoSetupRequired, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
@@ -39,12 +39,9 @@ import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTranspo
 import { engineToolCatalog, BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
 import type { RecentRuns } from './chat-inspection.ts';
 import { ApprovalExpired } from './tool-approval.ts';
-import { createPackageChoices } from './package-confirmation.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
-import { expoApprovalDocument, hasExpoCopy } from './expo-approval.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
-import { expoDependencies } from './starter.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, providerRequestKind, fixedProviderPreset, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -269,7 +266,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   // or app id. Keep this proof separate from the phone debugger session.
   const memoryStops = new WeakMap<object, string>();
   const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: approvalTtl });
-  const packageChoice = createPackageChoices(approvalTtl);
   const workspaceApprovals = createWorkspaceApprovals(operator.id);
   type ChatReview = { scope: ChatScope; replyId?: string };
   function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
@@ -302,7 +298,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           void workspaceApprovals.set(token, { windowId, appId, signal: waiting, render, direct: !chat,
             card: { title, runId: chat?.replyId, expiresAt: Date.now() + approvalTtl }, answer(input) {
             if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
-            if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
             resolve(input.decision === 'approve' ? { confirmed: true } :
               { confirmed: false, reason: input.decision === 'deny' ? 'declined' : 'abandoned' });
@@ -314,71 +309,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       }
     };
   }
-  function packageConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
-    { scope, replyId }: ChatReview): NonNullable<AgentToolScope['onConfirmPackages']> {
-    return async (offer, toolSignal) => {
-      // A single tool may be cancelled while its chat continues. Its ticket must expire with it.
-      const deadline = AbortSignal.timeout(approvalTtl);
-      const waiting = AbortSignal.any([signal, toolSignal, deadline]);
-      const choice = packageChoice(offer, operator.id, windowId, replyId);
-      const { token } = choice;
-      const appId = scope.workspace?.id;
-      const render = (recipient: string) => ({ type: 'confirmation' as const, token, replyId,
-        packageChoice: true as const, html: choice.html(recipient) });
-      const result: { value?: ReturnType<typeof choice.answer> } = {};
-      try {
-        const decision = await ownerDecision(waiting, deadline, () => new Promise((resolve, reject) => {
-          void workspaceApprovals.set(token, { windowId, appId, signal: waiting, render,
-            card: { title: offer.title, runId: replyId, checkboxIds: offer.packages.map(({ name }) => name), expiresAt: Date.now() + approvalTtl }, answer(input) {
-            if (waiting.aborted) throw new BadRequest('This package request is no longer active.');
-            result.value = choice.answer(input);
-            // The form can confirm sending a note. Only an approve selection can install.
-            resolve(result.value.decision === 'deny' ? { confirmed: false, reason: 'declined' } :
-              { confirmed: true, choice: result.value.decision });
-          } }).then(() => emit(render(windowId))).catch(reject);
-        }));
-        if (!result.value || (decision === 'deny') !== (result.value.decision === 'deny')) {
-          throw new BadRequest('Package approval channel unavailable.');
-        }
-        return result.value;
-      } finally {
-        choice.close();
-        if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
-      }
-    };
-  }
-  let sdkApprovals = createConfirmationStore();
-  async function expoApprovalTarget(rawId: unknown) {
+  async function expoTarget(rawId: unknown) {
     const id = string(rawId, 36);
     if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
     const app = await projects.readApp(id);
     if (!summaryFaces(app).mobile) throw new BadRequest('This is not an Expo workspace.');
     return { id, platform: app.platform === 'linked' ? 'linked' as const : 'expo' as const };
-  }
-
-  async function expoSetup({ tool, input, signal }: { tool: string; input: Record<string, unknown>; signal: AbortSignal }) {
-    const { id, platform } = await expoApprovalTarget(input.id);
-    const binding = { appId: id, action: 'install-expo-preview-sdk:' + platform, version: expoDependencies.expo, registry: expoRegistry };
-    if (tool === 'workspace.expo_offer') {
-      if (await projects.expoInstalled(platform)) return {};
-      const build = projects.lastBuild(id);
-      const webReady = !!build?.ok && build.revision === (await projects.readSource(id, signal)).revision.revisionId;
-      const update = await hasExpoCopy(dataDir, platform);
-      const summary = (update ? 'Update' : 'Download') + (webReady ? ' Expo for Phone?' : ' Expo preview dependencies?');
-      const { token } = sdkApprovals.mint({ binding, summary });
-      return { ...(update && { update }), html: expoApprovalDocument({ id, platform, summary, token, webReady, update }) };
-    }
-    if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Approve Expo setup or choose Cancel.');
-    signal.throwIfAborted();
-    if (!sdkApprovals.redeem({ token: string(input.token, 64), binding }).ok) {
-      throw new BadRequest('This Expo setup request expired or was already answered. Open a new approval card.');
-    }
-    if (input.decision === 'download') {
-      try { await projects.installApprovedExpo(platform, signal); }
-      catch (error) { throw new ToolInputError({ message: (error as Error).message }); }
-      notifyWorkspace(id);
-    }
-    return {};
   }
 
   function previewConnection(id: string, viewId: string, windowId?: string) {
@@ -720,7 +656,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
       scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
-      scope.onConfirmPackages = packageConfirmation(windowId, signal, emit, { scope, replyId });
     }
     const page = scope.pageContext;
     const adminQuery = page?.page === 'app-admin' ? new URL(page.route, origin).searchParams : undefined;
@@ -1434,10 +1369,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           await workspaceApprovals.answer(token, input);
           return json(response, 200, {});
         }
-        if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
-          // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
-          if (!browserAction) return json(response, 403, { error: 'Use the local preview approval card.' });
-          const result = await expoSetup({ tool, input, signal });
+        if (tool === 'workspace.expo_download') {
+          if (!browserAction) return json(response, 403, { error: 'Use the local preview.' });
+          const { action } = input;
+          if (action !== 'status' && action !== 'start' && action !== 'retry') throw new BadRequest('Invalid Expo download action.');
+          const { id, platform } = await expoTarget(input.id);
+          const result = await projects.expoDownload(id, platform, action);
           if (!response.destroyed) json(response, 200, result);
           return;
         }
@@ -1551,7 +1488,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   async function resetEvalSession() {
     workspaceApprovals.cancelAll();
     await chatRuns.stopAll();
-    sdkApprovals = createConfirmationStore();
     await closeEvalPreviewViews();
     const state = await evalSessionState();
     for (const id of state.apps) {

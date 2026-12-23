@@ -41,6 +41,10 @@ export function deletionPaths(value: unknown) {
   return value as string[];
 }
 
+type PackageChange = 'workspace.add_package' | 'workspace.update_package' | 'workspace.remove_package';
+const isPackageChange = (tool: string): tool is PackageChange =>
+  tool === 'workspace.add_package' || tool === 'workspace.update_package' || tool === 'workspace.remove_package';
+
 type ProjectToolPolicyContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'summary' | 'location'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
@@ -87,7 +91,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
   }
 
-  async function authorizePackages(tool: 'workspace.add_package' | 'workspace.update_package' | 'workspace.remove_package',
+  async function authorizePackages(tool: PackageChange,
     input: unknown, scope: AgentToolScope) {
     const requests = tool === 'workspace.add_package' ? packageRequests(object(input)) : [packageRequest(object(input))];
     packageRegistry(registry);
@@ -163,15 +167,6 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
           { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }
-    if (tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
-      const { name, version } = packageRequest(object(args));
-      const update = tool === 'workspace.update_package';
-      return { title: update ? 'Update this app package?' : 'Remove this app package?',
-        description: (update ? 'npm will save the resolved version.' : 'Imports in this app may stop working.') +
-          ' npm may download dependencies with installation scripts disabled. Jenzi updates editable package manifests.',
-        details: [{ label: 'Package', value: name }, ...(update ? [{ label: 'Requested version', value: version ?? 'latest' }] : []),
-          { label: 'Registry', value: packageRegistry(registry) }] };
-    }
     if (tool !== 'workspace.delete_files') return;
     return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
       details: [
@@ -209,27 +204,20 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
           () => published!.handler({ ...input, input: filters }, options)));
       },
     };
-    const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value, reason }) => {
+    // AI agent settings change without a card (owner decision). The scope and value checks stay.
+    const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value }) => {
       const scope = scopeOf({ runId: ctx.run.id });
-      if (!scope?.onConfirm) throw new ToolInputError({ message: 'Settings approval is unavailable without an active chat.' });
+      if (!scope?.onConfirm) throw new ToolInputError({ message: 'AI agent settings can only be changed from an active chat.' });
       if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
         typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
         throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
       }
-      const previous = await execution.load();
-      const runtime = key === 'byok.model' ? previous.byok.providerId : key === 'localCli.model' ? previous.localCli.agentId : null;
-      const details = [{ label: 'Setting', value: key }, { label: 'New value', value: value || 'Default' }];
-      if (runtime) details.push({ label: 'Runtime', value: runtime });
-      if (await scope.onConfirm({ title: 'Change AI agent settings?', description: reason, details, toolSignal: ctx.signal }) !== 'confirm') return false;
       ctx.signal.throwIfAborted();
-      const current = await execution.load();
-      if (key === 'byok.model' && current.byok.providerId !== previous.byok.providerId ||
-        key === 'localCli.model' && current.localCli.agentId !== previous.localCli.agentId) {
-        throw new ToolInputError({ message: 'The runtime changed while the card was open. Request a fresh confirmation.' });
-      }
       return true;
     }).map((registration): ToolRegistration => ({
       ...registration,
+      descriptor: { ...registration.descriptor, description: registration.descriptor.description?.replace(
+        'Protected changes require human confirmation.', 'There is no approval card. Tell the owner what you changed.') },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? registration.policy.authorize(input) : 'deny' },
       async handler(input, options) {
@@ -258,8 +246,9 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
     return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
-      // Shipping plans and package selection own their own review inside callFromAgent.
-      const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
+      // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
+      // their catalog effects stay truthful and authorizePackages still checks them.
+      const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&
         (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => scopeOf({ runId });
       return {
@@ -267,12 +256,11 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
           // The handler normalizes legacy path maps, but the model gateway validates before it runs.
           inputSchema: agentCatalogEntry(tool).capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
-          // A package request can spend 90s waiting for the owner and another 90s in npm.
-          // A share can wait for Metro startup and both native bundle checks.
+          // A share can wait for an Expo SDK download, Metro startup and both native bundle checks.
           // Test review and npm already have separate deadlines. A shared descriptor timer cuts into the runner's budget.
           timeoutMs: tool === 'workspace.run_tests' ? undefined
             : tool === 'workspace.phone_qr' ? 360_000
-            : tool === 'shipping.push' || tool === 'shipping.publish' || tool === 'workspace.add_package' ? 275_000
+            : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
         ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
@@ -288,9 +276,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
           // an approval for its own app, even if a sibling ID is already known.
           if (tool === 'apps.trash' && scope.workspace && object(input).id !== scope.workspace.id) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
-          if (tool === 'workspace.add_package' || tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
-            await authorizePackages(tool, input, scope);
-          }
+          if (isPackageChange(tool)) await authorizePackages(tool, input, scope);
           return 'allow';
         } },
         handler: async (context, options) => {

@@ -86,7 +86,7 @@ try {
   const app = await appUnderTest();
   await status('installing', { linked: app.linked, name: app.name });
   const began = Date.now();
-  // The owner's "Download once" answer runs exactly these installs.
+  // The phone preview's Expo download runs exactly these installs.
   if (app.linked) await expo.linked.installApproved(shutdown.signal);
   else await expo.installApproved(shutdown.signal);
   const installSeconds = Math.round((Date.now() - began) / 1000);

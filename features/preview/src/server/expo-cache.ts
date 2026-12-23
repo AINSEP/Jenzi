@@ -16,7 +16,7 @@ export function expoInstallEnv(cwd: string) {
     ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '' };
 }
 export class ExpoSetupRequired extends Error {
-  constructor() { super('Use the preview approval card to download the Expo dependencies.'); }
+  constructor() { super('Download the Expo SDK first: open the Phone preview, or start the phone preview from chat.'); }
 }
 const hashPattern = /^[a-f0-9]{24}$/;
 export const linkedBindingFile = '.jenzi-linked-binding';

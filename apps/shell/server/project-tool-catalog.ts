@@ -441,13 +441,13 @@ const capabilities = {
   },
   'workspace.add_package': {
     description:
-      'Request owner approval to install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
+      'Install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
       'Use when: adding direct third-party npm dependencies (gather all needed packages into one packages array; Expo Go modules use the shared SDK directly without adding).\n' +
       'Don\'t use when: listing already-installed direct packages — use workspace.list_packages instead; upgrading an existing package — use workspace.update_package instead; removing a package — use workspace.remove_package instead.\n' +
       'Arguments: packages (array of { name, version? } where version is exact, range, or tag, default latest) OR single name and optional version.\n' +
-      'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly), or { packages: [], freeText } if the owner replied with a note. Inspect returned versions/freeText before editing source.\n' +
-      'Side effects: Shows a multi-select owner confirmation card; installs only the owner-selected packages with npm install scripts disabled and updates editable manifests (updating workspace snapshot).\n' +
-      'Fails when: no active app chat for approval, package name/spec is disallowed or refused for the app\'s platform (ToolInputNormalizationError), owner denies approval, selection is invalid, or npm install fails (ToolInputError).\n' +
+      'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly). Inspect returned versions before editing source.\n' +
+      'Side effects: Installs the packages at once, with no approval card, with npm install scripts disabled, and updates editable manifests (updating workspace snapshot). Tell the owner what you added.\n' +
+      'Fails when: package name/spec is disallowed or refused for the app\'s platform (ToolInputNormalizationError), the app changed since it was read, or npm install fails (ToolInputError).\n' +
       'Keywords: install npm package, add library, add a Preview dependency to this Linked app. Example requests: "Install date-fns and zod for this app"; "Add a charting library to my project".',
     risk: 'write', properties: { ...packageFields, packages: packagesInput },
     inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] },
@@ -466,25 +466,25 @@ const capabilities = {
   },
   'workspace.update_package': {
     description:
-      'Ask the owner to approve updating one direct npm package in the open app.\n' +
+      'Update one direct npm package in the open app.\n' +
       'Use when: upgrading or changing the pinned version of an already-installed direct package listed by workspace.list_packages.\n' +
       'Don\'t use when: installing a new package — use workspace.add_package instead; removing a package — use workspace.remove_package instead (shared Expo SDK packages cannot be updated here).\n' +
       'Arguments: name (required package name from workspace.list_packages); version (optional exact version, range, or tag; omit for latest).\n' +
       'Returns: { name, version } with the resolved installed version.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, runs npm (with scripts disabled) to update the package and updates editable manifests and workspace snapshot.\n' +
-      'Fails when: package is not a direct app dependency or is a shared SDK package (ToolInputNormalizationError), owner declines confirmation, or npm update fails (ToolInputError).\n' +
+      'Side effects: With no approval card, runs npm (with scripts disabled) to update the package and updates editable manifests and workspace snapshot. Tell the owner what you changed.\n' +
+      'Fails when: package is not a direct app dependency or is a shared SDK package (ToolInputNormalizationError), or npm update fails (ToolInputError).\n' +
       'Keywords: update package, upgrade dependency, bump library version. Example requests: "Update date-fns to the latest version"; "Upgrade zod in this project".',
     risk: 'write', properties: packageFields, required: ['name'], inputExample: { name: 'date-fns', version: '^4.0.0' },
   },
   'workspace.remove_package': {
     description:
-      'Ask the owner to approve removing one direct npm package from the open app.\n' +
+      'Remove one direct npm package from the open app.\n' +
       'Use when: uninstalling an unused direct package listed by workspace.list_packages (verify source imports first).\n' +
       'Don\'t use when: deleting source files — use workspace.delete_files instead; updating a package version — use workspace.update_package instead (shared Expo SDK packages cannot be removed here).\n' +
       'Arguments: name (required direct package name from workspace.list_packages).\n' +
       'Returns: { name, removed: true }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, removes the direct dependency (scripts disabled) and updates editable manifests and workspace snapshot; other packages may still retain a transitive copy.\n' +
-      'Fails when: package is not a direct dependency or is a shared SDK package (ToolInputNormalizationError), owner declines confirmation, or npm fails (ToolInputError).\n' +
+      'Side effects: With no approval card, removes the direct dependency (scripts disabled) and updates editable manifests and workspace snapshot; other packages may still retain a transitive copy. Tell the owner what you removed.\n' +
+      'Fails when: package is not a direct dependency or is a shared SDK package (ToolInputNormalizationError), or npm fails (ToolInputError).\n' +
       'Keywords: remove package, uninstall dependency, drop npm library. Example requests: "Uninstall moment from this app"; "Remove the unused package from my dependencies".',
     risk: 'write', properties: { name: packageFields.name }, required: ['name'], inputExample: { name: 'date-fns' },
   },
@@ -519,9 +519,9 @@ const capabilities = {
       'Use when: starting or restarting (clearing Metro cache) the phone QR preview, checking its readiness/staleness, stopping it, or getting its Phone panel route (use apps.open with tab Phone to show the QR).\n' +
       'Don\'t use when: reading Metro/phone logs or getting sessionId — use workspace.phone_logs instead; sending reload/capture/devMenu commands to a connected phone — use workspace.phone_control instead; controlling an Android device over adb — use workspace.android_phone instead.\n' +
       'Arguments: action (required: "show", "status", "stop", "start", or "restart").\n' +
-      'Returns: Object with status ("stopped", "pending", "ready", "sdk-required", "busy", etc.), plus optional holder/message (when another app is sharing), revision/stale (for "status"), or route (for "show"). If sdk-required, ask the owner to approve the Expo SDK download in Phone preview.\n' +
-      'Side effects: "start"/"restart" launches or restarts the Metro phone share for this app; "stop" stops sharing; "status" and "show" make no changes.\n' +
-      'Fails when: the app has no mobile face, the chat has no active app window, the app/session changed mid-start, or Metro/bundle fails (ToolInputError).\n' +
+      'Returns: Object with status ("stopped", "pending", "ready", "sdk-required", "busy", etc.), plus optional holder/message (when another app is sharing), revision/stale (for "status"), route (for "show"), or downloaded (what was fetched, to tell the owner). "start"/"restart" download a missing Expo SDK themselves, with no approval card; "downloading" means check again with "status", then start.\n' +
+      'Side effects: "start"/"restart" launches or restarts the Metro phone share for this app; "stop" stops sharing; "status" and "show" make no changes. A missing Expo SDK is downloaded once (scripts disabled, pinned registry).\n' +
+      'Fails when: the app has no mobile face, the chat has no active app window, the app/session changed mid-start, or the SDK download or Metro/bundle fails (ToolInputError).\n' +
       'Keywords: phone preview, expo qr code, start metro. Example requests: "Start the phone QR preview so I can scan it in Expo Go"; "Restart Metro to clear the cache for my mobile app".',
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop', 'start', 'restart'] } }, required: ['action'], inputExample: { action: 'start' },
   },

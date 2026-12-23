@@ -89,11 +89,10 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     t.diagnostic(result.evidence.join(', '));
 
     const approvals = [];
-    const failure = watchApprovals(page, approvals, { allowDownloads: true });
-    await page.setContent(`<iframe title="Confirm action" srcdoc="<p>Download this React Preview package?</p><button onclick='this.parentNode.textContent=123'>Download once</button>"></iframe>`);
-    await Promise.race([failure, page.frameLocator('iframe').getByText('123').waitFor()]);
-    // The page shows the click before the watcher records it.
-    await t.waitFor(() => assert.deepEqual(approvals, ['Download once']), { timeout: 5_000 });
+    const rejected = assert.rejects(watchApprovals(page, approvals), /Unexpected approval: Confirm action/);
+    await page.setContent('<iframe title="Confirm action" srcdoc="<button>Confirm</button>"></iframe>');
+    await rejected;
+    assert.deepEqual(approvals, []);
   } finally {
     trace?.close();
     await check.close();
@@ -289,7 +288,7 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
       }
       res.end('packager-status:running');
     }).listen(port, '127.0.0.1', () => console.log('Waiting on http'));`;
-  // Exercise the actual cold SDK card and response without ever contacting npm.
+  // Exercise the actual cold SDK download without ever contacting npm.
   await writeFile(join(fixture.scratch, 'bin', 'npm'), `#!${process.execPath}
     import { fakeExpoInstall } from '${installer.href}';
     await fakeExpoInstall(process.cwd(), { cli: ${JSON.stringify(cli)} });
@@ -297,8 +296,8 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   const page = await fixture.page();
   const context = { ...fixture, page, item: { checks: ['ios-bundle'] }, result: { checked: [], evidence: [], approvals: [] } };
   const before = await prepare(context, 'broken-expo-mobile');
-  assert.deepEqual(context.result.approvals, ['Download once']);
-  assert.ok(context.result.evidence.includes('Expo SDK · workspace.expo_answer HTTP 200'));
+  assert.deepEqual(context.result.approvals, []);
+  assert.ok(context.result.evidence.includes('Expo SDK · downloaded without a click'));
   await scriptReactRepair(fixture, before.id, 'mobile/src/App.tsx', mobileSource + '\n// repaired');
   const input = await clickRepair(page);
   const runs = [{ tools: [{ name: 'workspace.write_files', is_error: 0 }] }];
@@ -808,10 +807,9 @@ test('history verification leaves a cold SDK download and first phone session un
   }
 });
 
-test('cold phone cases require a scoped SDK answer before the exact revision', { timeout: 60_000 }, async t => {
+test('cold phone cases wait for this app’s SDK download before the exact revision', { timeout: 60_000 }, async t => {
   const { readyPhone } = await import('./checks.mjs');
   const { observePhoneSetup } = await import('./phone-setup.mjs');
-  const { expoDependencies } = await import('../../apps/shell/server/starter.ts');
   const check = await startCheck({ headless: true, onWatchdog: () => {} });
   t.after(() => check.close());
   // Browser-only fixture. The real, scripted repair test above also exercises the shell and CLI boundary.
@@ -826,25 +824,23 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
     const result = { evidence: [], approvals: [] };
     const context = { page, result, url, item: { checks: ['ios-bundle'] } };
     observePhoneSetup(context);
-    let answers = 0;
+    let reads = 0;
     await page.route('**/*', async route => {
       const request = route.request();
       if (request.url() === url + '/api/tools/call') {
         const { tool, input } = request.postDataJSON();
         assert.equal(input.id, id);
-        if (tool === 'workspace.expo_answer') answers++;
-        return route.fulfill({ json: {} });
+        if (tool !== 'workspace.expo_download') return route.fulfill({ json: {} });
+        assert.equal(input.action, 'status');
+        return route.fulfill({ json: { state: ++reads === 1 ? 'downloading' : 'installed' } });
       }
       if (request.url() !== url + '/workspace?app=' + id) return route.abort();
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<button role="tab">Phone</button>
         <section aria-label="Real phone preview"></section>
-        <details class="expo-download-approval" ${platform === 'expo' ? 'open' : ''}><summary>Download</summary>
-        <iframe title="Expo download approval" sandbox="allow-scripts" srcdoc="<p>Expo SDK ${expoDependencies.expo}</p>
-        <p>https://registry.npmjs.org/</p><button onclick='parent.postMessage(1, &quot;*&quot;)'>Download once</button>"></iframe></details>
         <script>
           const panel = document.querySelector('section');
           const call = tool => fetch('/api/tools/call', {method:'POST',headers:{'content-type':'application/json'},
-            body:JSON.stringify({tool,input:{id:${JSON.stringify(id)},decision:'download',token:'private-value'}})});
+            body:JSON.stringify({tool,input:{id:${JSON.stringify(id)},token:'private-value'}})});
           async function start(revision) { await call('workspace.phone_preview'); panel.dataset.checkedRevision=revision; panel.textContent="Bundle checked"; }
           function offer(action, revision) {
             const button = document.createElement('button');
@@ -852,11 +848,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
             button.onclick = () => start(revision);
             panel.replaceChildren(button);
           }
-          window.addEventListener('message', async () => {
-            await call('workspace.expo_answer');
-            document.querySelector('details').remove();
-            if (${prompted}) offer('Start', 'first'); else start('first');
-          });
+          if (${prompted}) offer('Start', 'first'); else start('first');
         </script>` });
     });
     await page.goto(url + '/workspace?app=' + id);
@@ -866,9 +858,9 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
       await page.evaluate(linked => linked ? window.start('second') : window.offer('Restart', 'second'), platform === 'linked');
       await readyPhone(context, { ...source, revision: { revisionId: 'second' } }, { restart: prompted, timeoutMs: 3000 });
     }
-    assert.equal(answers, 1);
-    assert.deepEqual(result.approvals, ['Download once']);
-    assert.equal(result.sdkApprovedFor, id);
+    assert.equal(reads, 2, 'One wait per app: it polls until installed and is not repeated after the edit');
+    assert.deepEqual(result.approvals, []);
+    assert.equal(result.sdkReadyFor, id);
     assert.ok(result.evidence.includes('workspace.phone_preview HTTP 200'));
     assert.doesNotMatch(JSON.stringify(result), /private-value/);
     await page.close();

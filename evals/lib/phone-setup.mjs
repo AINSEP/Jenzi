@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { expoDependencies } from '../../apps/shell/server/starter.ts';
 
 // A detached frame, a service worker or another app must never supply a receipt.
 function ownerOperation(reply, page, url) {
@@ -11,37 +10,28 @@ function ownerOperation(reply, page, url) {
   } catch { /* The request lost its frame or did not carry a JSON operation. */ }
 }
 
-/** Handle only the current app's owner-shell SDK card, once the Phone face is open. */
-export async function approvePhoneSdk({ page, result, id, url }) {
+/** The Phone face downloads the SDK by itself. Wait for that in the current app, without starting anything. */
+export async function waitForPhoneSdk({ page, result, id, url, timeoutMs = 105_000 }) {
   const here = new URL(page.url());
   assert.equal(here.origin, url);
   assert.equal(here.searchParams.get('app'), id);
-  const setup = page.locator('.expo-download-approval');
-  const iframe = setup.locator('iframe[title="Expo download approval"]');
-  // Linked Web may have rendered this in closed details, or replaced the frame on a tab change.
-  await iframe.or(setup.getByRole('alert')).first().waitFor({ timeout: 30_000 });
-  assert.ok(await iframe.isVisible(), 'Expo SDK offer failed before the owner could confirm it');
-  const card = iframe.contentFrame();
-  await card.getByText('Expo SDK ' + expoDependencies.expo, { exact: true }).waitFor();
-  await card.getByText('https://registry.npmjs.org/', { exact: true }).waitFor();
-  result.evidence.push('Expo SDK · owner card visible');
-  const [response] = await Promise.all([
-    page.waitForResponse(reply => {
-      const payload = ownerOperation(reply, page, url);
-      return payload?.tool === 'workspace.expo_answer' && payload.input?.id === id && payload.input.decision === 'download';
-    }, { timeout: 105_000 }),
-    card.getByRole('button', { name: 'Download once', exact: true }).click({ timeout: 10_000 }),
-  ]);
-  result.evidence.push('Expo SDK · workspace.expo_answer HTTP ' + response.status());
-  assert.equal(response.status(), 200, 'The owner-confirmed Expo SDK install failed');
-  result.approvals.push('Download once');
-  result.sdkApprovedFor = id;
-  await setup.waitFor({ state: 'hidden', timeout: 20_000 });
+  // Read the server's state: the panel can leave the page before its own last check.
+  const read = () => page.evaluate(async id => (await fetch('/api/tools/call', { method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: 'workspace.expo_download', input: { id, action: 'status' } }) })).json(), id);
+  const end = Date.now() + timeoutMs;
+  for (let status = await read(); status.state !== 'installed'; status = await read()) {
+    assert.notEqual(status.state, 'failed', 'The Expo SDK download failed');
+    assert.ok(Date.now() < end, 'The Expo SDK download did not finish: ' + status.state);
+    await page.waitForTimeout(500);
+  }
+  result.evidence.push('Expo SDK · downloaded without a click');
+  result.sdkReadyFor = id;
 }
 
-/** The SDK card may never mount. Keep bounded HTTP stage evidence even on that path. */
+/** The download may never finish. Keep bounded HTTP stage evidence even on that path. */
 export function observePhoneSetup({ page, result, url }) {
-  const stages = new Set(['workspace.preview', 'workspace.expo_offer', 'workspace.phone_preview']);
+  const stages = new Set(['workspace.preview', 'workspace.expo_download', 'workspace.phone_preview']);
   const recorded = new Set();
   page.on('response', reply => {
     const payload = ownerOperation(reply, page, url);

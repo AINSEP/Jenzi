@@ -97,7 +97,7 @@ export type WorkspacePreviewPort = {
   rememberPhone: (id: string, revision: string, files: Files) => void;
   lastPhone: (id: string) => { revision: string; files: Files } | undefined;
   forgetPhone: (id: string) => void;
-  /** The build is waiting for the owner to approve the Expo download, not broken. */
+  /** The build is waiting for the Expo download, not broken. */
   isSetupRequired: (error: unknown) => error is Error;
   readPreview: (id: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<PreviewView>;
   lastBuild: (id: string, face?: 'web' | 'mobile') => PreviewBuildStatus | null;
@@ -543,7 +543,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           ...deletePaths.map((path): FileChange => ({ op: 'delete', id: path })),
         ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
-        // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
+        // A build that waits for the Expo download is not broken: save, and Preview says Expo is missing until then.
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
@@ -612,7 +612,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
       const { files, platform, revision } = await readSource(id, signal);
-      const stale = () => new ToolInputError({ message: 'The app changed. Read the current revision and request package approval again.' });
+      const stale = () => new ToolInputError({ message: 'The app changed. Read the current revision and try the package change again.' });
       if (revision.generation !== expectedRevision.generation || revision.revisionId !== expectedRevision.revisionId) throw stale();
       const faces = appFaces(platform, files);
       for (const { name } of change.requests) {

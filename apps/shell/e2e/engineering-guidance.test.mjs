@@ -211,9 +211,12 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     // Owner rule 12-19: every delete asks first, batched on one card; no delete counts as free local work.
     assert.doesNotMatch(approval, /Proceed without asking[^.]*(?:remov|delet)/i, `${platform}: deletes must not be listed as free local work`);
     assert.match(approval, /Follow any approval card required by the tool\./, `${platform}: existing tool gates still apply`);
-    assert.match(approval, /workspace\.add_package/, `${platform}: missing package approval guidance`);
+    assert.match(approval, /workspace\.add_package/, `${platform}: missing package tool guidance`);
+    // Owner rule: package changes, agent settings and the Expo SDK download have no card.
+    assert.match(approval, /packages, changing AI agent settings and downloading the Expo SDK have no card/,
+      `${platform}: the prompt must say which actions have no card`);
     assert.match(approval, /(?:call|invoke|use)\b.{0,180}\b(?:directly|immediately|right away|straight away)/i,
-      `${platform}: the tool must present the question before a download`);
+      `${platform}: a tool with its own card must be called directly`);
     assert.match(approval, /card.{0,80}(?:question|asks? for approval|approval request)/i);
     assert.match(approval, /(?:do not|don't|don’t|never|without) (?:first )?ask(?:ing)?.{0,100}(?:text|chat|beforehand|first)/i,
       `${platform}: a second plain-text consent step still precedes the card`);

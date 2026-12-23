@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { name, registry, registryFixture, scratchRoot, version, withForeignDependency, withSiblingDependency } from './package-registry-fixture.mjs';
+import { name, registryFixture, scratchRoot, version, withForeignDependency, withSiblingDependency } from './package-registry-fixture.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { expoDependencies } from '../server/starter.ts';
@@ -11,7 +11,7 @@ import { expoDependencies } from '../server/starter.ts';
 const add = (version = '1.2.3') => ({ toolId: 'workspace.add_package', input: { name, version } });
 const main = path => `import {createRoot} from 'react-dom/client'; import label from '${path}'; createRoot(document.getElementById('root')).render(<h1>{label}</h1>);`;
 
-test('approved exact package renders in React Preview', { timeout: 200_000 }, async t => {
+test('an exact package installs with no card and renders in React Preview', { timeout: 200_000 }, async t => {
   const { requests } = await registryFixture(t);
   const { call, page, profile, send, turn } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Package fixture', platform: 'react' });
@@ -23,25 +23,9 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   const tab = await page('/workspace?app=' + id + '&tab=preview');
   const preview = tab.frameLocator('iframe[title="React app preview"]');
   await preview.getByRole('heading', { name: 'Before package' }).waitFor();
-  const card = tab.frameLocator('iframe[title="Confirm action"]');
-  async function decide(button) {
-    const result = send(tab, [add()], 'Add the exact package to React Preview');
-    await Promise.race([card.getByText(name + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
-      result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
-    await card.getByText(registry, { exact: true }).waitFor();
-    assert.deepEqual(requests, [], 'Nothing should be downloaded before approval');
-    await card.getByRole('button', { name: button, exact: true }).click();
-    return result;
-  }
-
-  await decide('Deny');
-  await assert.rejects(stat(deps), { code: 'ENOENT' });
-  await assert.rejects(stat(deps + '.tmp'), { code: 'ENOENT' });
-  assert.deepEqual(await read(), before);
-  assert.deepEqual(requests, []);
-
-  const approved = await decide('Approve');
-  toolOutput(approved.results[0], 'workspace.add_package');
+  const added = await send(tab, [add()], 'Add the exact package to React Preview');
+  assert.equal(await tab.locator('iframe[title="Confirm action"]').count(), 0);
+  toolOutput(added.results[0], 'workspace.add_package');
   assert.ok(requests.includes('/' + name) && requests.includes('/label.tgz'), JSON.stringify(requests));
   assert.equal(JSON.parse(await readFile(join(deps, 'package.json'), 'utf8')).dependencies[name], version);
   await assert.rejects(stat(join(deps, 'node_modules', name, 'ignored-script-ran')), { code: 'ENOENT' });
@@ -71,27 +55,20 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   const linked = await call('workspace.read_source', { id: app.id });
   const refused = (await turn([{ toolId: 'workspace.add_package', input: { name: 'react', version } }], app.id)).results[0];
   assert.match(JSON.stringify(refused), /comes with the Expo SDK/);
-  assert.match(JSON.stringify((await turn([add()], app.id)).results[0]), /approval|denied/i);
+  toolOutput((await turn([add()], app.id)).results[0], 'workspace.add_package');
   assert.deepEqual(await call('workspace.read_source', { id: app.id }), linked);
-  await assert.rejects(stat(join(profile, app.id, 'deps')), { code: 'ENOENT' });
-  t.diagnostic('Denial changed nothing. The exact package installed from loopback, scripts stayed off, and the browser rendered it. Unlisted imports and SDK overrides were refused.');
+  assert.ok((await stat(join(profile, app.id, 'deps'))).isDirectory());
+  t.diagnostic('The exact package installed from loopback, scripts stayed off, and the browser rendered it. Unlisted imports and SDK overrides were refused.');
 });
 
-test('approved package cannot publish a dependency from another registry host', { timeout: 150_000 }, async t => {
+test('a package cannot publish a dependency from another registry host', { timeout: 150_000 }, async t => {
   const { unexpectedRequests } = await registryFixture(t, { foreign: true });
   const { call, page, profile, send } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Foreign dependency fixture', platform: 'react' });
   const read = () => call('workspace.read_source', { id });
   const tab = await page('/workspace?app=' + id + '&tab=code');
-  const card = tab.frameLocator('iframe[title="Confirm action"]');
-  async function approve(packageName) {
-    const result = send(tab, [{ toolId: 'workspace.add_package', input: { name: packageName, version } }], 'Add ' + packageName);
-    await Promise.race([card.getByText(packageName + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
-      result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
-    await card.getByText(registry, { exact: true }).waitFor();
-    await card.getByRole('button', { name: 'Approve', exact: true }).click();
-    return (await result).results[0];
-  }
+  const approve = async packageName =>
+    (await send(tab, [{ toolId: 'workspace.add_package', input: { name: packageName, version } }], 'Add ' + packageName)).results[0];
   toolOutput(await approve(name), 'workspace.add_package');
   const deps = join(profile, id, 'deps');
   const live = () => Promise.all(['package.json', 'package-lock.json', 'node_modules/' + name + '/index.js']
@@ -108,20 +85,13 @@ test('approved package cannot publish a dependency from another registry host', 
   assert.deepEqual(await read(), source);
 });
 
-test('approval for /approved/ cannot publish a same-origin /other/ tarball', { timeout: 150_000 }, async t => {
+test('the /approved/ registry pin cannot publish a same-origin /other/ tarball', { timeout: 150_000 }, async t => {
   const { requests, approved } = await registryFixture(t, { prefix: true });
   const { call, page, profile, send } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Registry prefix fixture', platform: 'react' });
   const tab = await page('/workspace?app=' + id + '&tab=code');
-  const card = tab.frameLocator('iframe[title="Confirm action"]');
-  async function install(packageName) {
-    const result = send(tab, [{ toolId: 'workspace.add_package', input: { name: packageName, version } }], 'Add ' + packageName);
-    await Promise.race([card.getByText(packageName + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
-      result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
-    await card.getByText(approved, { exact: true }).waitFor();
-    await card.getByRole('button', { name: 'Approve', exact: true }).click();
-    return (await result).results[0];
-  }
+  const install = async packageName =>
+    (await send(tab, [{ toolId: 'workspace.add_package', input: { name: packageName, version } }], 'Add ' + packageName)).results[0];
   const deps = join(profile, id, 'deps');
   const lock = () => readFile(join(deps, 'package-lock.json'), 'utf8');
   toolOutput(await install(name), 'workspace.add_package');
@@ -130,7 +100,7 @@ test('approval for /approved/ cannot publish a same-origin /other/ tarball', { t
   const result = await install(withSiblingDependency);
   assert.ok(requests.includes('/other/sibling-leaf.tgz'), 'npm must reach the loopback fixture tarball');
   assert.match(JSON.stringify(result), /sibling-alias.*approved registry/i,
-    'Approval for /approved/ published a dependency from /other/ on the same host');
+    'The /approved/ pin published a dependency from /other/ on the same host');
   assert.equal(await lock(), before);
   await assert.rejects(stat(join(deps, 'node_modules/sibling-alias')), { code: 'ENOENT' });
   await assert.rejects(stat(deps + '.tmp'), { code: 'ENOENT' });
@@ -162,7 +132,7 @@ async function phonePackages(t, { cold = false } = {}) {
   const { id } = await call('apps.create', { name: 'Motion', platform: 'expo' });
   async function request(input, app = id) {
     const step = { toolId: 'workspace.add_package', input };
-    const result = await turn([step], app, { onApproval: () => ({ decision: 'approve', selections: [input.name] }) });
+    const result = await turn([step], app, { onApproval: () => 'deny' });
     return { approvals: result.approvals, output: toolOutput(result.results[0], step.toolId) };
   }
   return { request, requests, deps: join(profile, id, 'deps'), call, profile };
@@ -199,7 +169,7 @@ for (const stale of [false, true]) {
     }
     const added = stale ? name : library;
     const { approvals, output } = await request({ name: added, version });
-    assert.equal(approvals, 1);
+    assert.equal(approvals, 0);
     assert.equal(output.version, version);
     const pins = { [library]: version, ...(stale && { [name]: version }) };
     const packages = await lock();

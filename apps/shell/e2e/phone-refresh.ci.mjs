@@ -71,27 +71,22 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
     const first = await f.call('workspace.save_file', { id, path, content: screen(before), revision: (await read()).revision });
     // The scripted model fixture waits for shell provider settings. The detached preview skips that boot.
     const page = await f.page('/workspace?app=' + id + '&tab=preview');
-    const setup = page.locator('.expo-download-approval');
-    await setup.locator('summary').click();
-    const download = setup.frameLocator('iframe').getByRole('button', { name: 'Download once' });
-    await download.waitFor();
-    const setupStart = performance.now();
-    const answer = page.waitForResponse(response => response.url().endsWith('/api/tools/call')
-      && response.request().postDataJSON()?.tool === 'workspace.expo_answer', { timeout: 380_000 });
-    await download.click();
-    const result = await answer;
-    assert.equal(result.status(), 200, await result.text());
-    await setup.waitFor({ state: 'detached' });
-    assert.deepEqual(await f.call('workspace.expo_offer', { id }), {});
-    t.diagnostic(JSON.stringify({ stage: 'shared SDK setup', setupMs: elapsed(setupStart) }));
     const panel = page.getByRole('region', { name: 'Real phone preview' });
     const phone = page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true });
     await phone.waitFor();
+    // Listen first: the phone preview starts by itself once the download ends.
     let starts = 0;
     page.on('request', request => {
       if (request.url().endsWith('/api/tools/call') && request.method() === 'POST'
         && request.postDataJSON()?.tool === 'workspace.phone_preview') starts++;
     });
+    const setupStart = performance.now();
+    // Choosing the Phone face starts the download by itself.
+    await phone.click();
+    const downloading = page.locator('.expo-download');
+    await downloading.waitFor();
+    await downloading.waitFor({ state: 'detached', timeout: 380_000 });
+    t.diagnostic(JSON.stringify({ stage: 'shared SDK setup', setupMs: elapsed(setupStart) }));
     async function timedQr(button, stage) {
       const start = performance.now();
       await button.click();

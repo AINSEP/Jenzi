@@ -52,7 +52,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
       </Button>}
       {preview.state === 'error' && preview.lastGood && !needsExpoSdk &&
         <Button variant="secondary" onPress={() => void open(preview.lastGood)}>Open last checked version</Button>}
-      {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
+      {needsExpoSdk && !showing && <span>Waiting for the Expo download.</span>}
     </div>
     {stale && !preview.previous && <p role="status">This QR opens an earlier version. Restart to check your latest edits.</p>}
     {refreshing && <p role="status">Checking your latest edits on Android and iPhone…</p>}

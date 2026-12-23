@@ -2,7 +2,7 @@ import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, Select, Switch } from '@jini-ai/ui-kit/react';
 import { buildName, buildProfiles, platformNames, profileNames, type ExpoPlatform, type ExpoProfile } from '../expo-readiness.ts';
 import { useExpoChecks, useProfileReview } from './expo-readiness.hooks';
-import { ExpoDownloadApproval } from './expo-approval';
+import { ExpoDownload } from './expo-download';
 import type { PreviewApp, PreviewHost } from './host.ts';
 import { useCloudBuild, useExpoPhonePage, useExpoSection, useWhatIsExpo } from './hooks.ts';
 import { PhonePreview } from './phone-preview';
@@ -189,7 +189,7 @@ function ExpoPhoneBody({ app, host }: { app: PreviewApp; host: PreviewHost }) {
       <a className="text-link" href="https://expo.dev/signup" target="_blank" rel="noopener noreferrer">Create an Expo account</a>
     </div>
     <PreviewError error={preview.error} />
-    {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {preview.needsExpoSdk && <ExpoDownload host={host} key={app.id} id={app.id} />}
     <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} surface="expo" showStatus needsExpoSdk={preview.needsExpoSdk}
       assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />

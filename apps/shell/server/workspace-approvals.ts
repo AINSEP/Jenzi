@@ -99,9 +99,9 @@ export function createWorkspaceApprovals(ownerId: string): WorkspaceApprovals {
         exchangeId: token, initiator: { ...current, appId: ticket.appId }, direct: ticket.direct ?? false,
         signal: ticket.signal, render: id => ticket.render(browserIds.get(id) ?? ticket.windowId),
       });
-      const unregister = approvals.register({ ...ticket.card, choices: ['approve', 'deny'], humanOnly: true }, ({ decision, picks }) => {
+      const unregister = approvals.register({ ...ticket.card, choices: ['approve', 'deny'], humanOnly: true }, ({ decision }) => {
         if (ticket.signal.aborted || answers.get(token) !== pending) return false;
-        ticket.answer({ token, windowId: ticket.windowId, decision, ...(picks?.length && { selections: [...picks] }) });
+        ticket.answer({ token, windowId: ticket.windowId, decision });
         record(pending.auditId, 'agent', decision);
         return true;
       });

@@ -5,8 +5,8 @@ import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, IconButton, Notice } from '@jini-ai/ui-kit/react';
 import type { PreviewApp, PreviewHost } from './host.ts';
 import type { useLivePreview } from './preview.hooks';
-import { useLivePreviewWindow, usePreviewEntry, usePreviewFace, usePreviewFrame, useRunOnDevice, useWorkspacePreviewState, type WorkspacePreviewInput } from './hooks.ts';
-import { ExpoDownloadApproval } from './expo-approval';
+import { useLivePreviewWindow, usePreviewEntry, usePreviewFace, usePreviewFrame, useRunOnDevice, useWorkspacePreviewState, type PreviewFace, type WorkspacePreviewInput } from './hooks.ts';
+import { ExpoDownload } from './expo-download';
 
 const popoutLabel = 'Open preview in its own window';
 const refreshLabel = 'Refresh preview';
@@ -117,10 +117,16 @@ function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInpu
     <p>Preview is open in its own window.</p>
     <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
   </PaneEmpty>;
-  if (model.face.face !== 'web') return null;
+  if (model.face.face !== 'web' || preview.needsExpoSdkToShow) return null;
   return <PreviewFrame host={host} {...preview} platform={platform}
     onReport={webVisible ? repair.refresh : undefined} onLoad={webVisible ? repair.loaded : undefined}
     empty="Build an app to see a preview." />;
+}
+
+/** What is on screen starts the download when the server says it needs it: the Phone face, or a view that cannot be built without it. */
+function PreviewExpoDownload({ id, face, preview, host }: { id: string; face: PreviewFace; preview: Pick<Model, 'needsExpoSdk' | 'needsExpoSdkToShow'>; host: PreviewHost }) {
+  if (!preview.needsExpoSdk || !(face === 'phone' || preview.needsExpoSdkToShow)) return null;
+  return <ExpoDownload auto host={host} key={id} id={id} />;
 }
 
 export function useWorkspacePreview(input: WorkspacePreviewInput) {
@@ -131,8 +137,7 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
-    {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
-      compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
+    {active && !model.poppedOut && <PreviewExpoDownload id={app.id} face={model.face.face} preview={model.preview} host={host} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
@@ -211,13 +216,12 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     </header>
     {preview.retry ? <PreviewRequestFailure other={closeError} preview={preview} />
       : <PreviewError error={closeError || preview.error} />}
-    {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
-      compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
+    <PreviewExpoDownload id={app.id} face={face.face} preview={preview} host={host} />
     <PreviewFaceSwitch face={face} />
     {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />}
-    {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
+    {face.face === 'web' && !preview.needsExpoSdkToShow && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }
 

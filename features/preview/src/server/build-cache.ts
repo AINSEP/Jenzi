@@ -135,7 +135,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await output?.reservation?.release();
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
-      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true };
+      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true };
       return await withPhoneSetup(phone, entry.result = { artifact: entry.lastGood, error: (error as Error).message });
     }
   }

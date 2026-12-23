@@ -7,7 +7,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr, sanitizePhoneDiagnostic } from '../../apps/shell/e2e/phone-preview.mjs';
 import { checkGuidance } from './guidance.mjs';
-import { approvePhoneSdk } from './phone-setup.mjs';
+import { waitForPhoneSdk } from './phone-setup.mjs';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 
 const entry = 'web/src/main.jsx';
@@ -85,7 +85,7 @@ async function phonePanelState(panel) {
     status: sanitizePhoneDiagnostic((await texts(panel.getByRole('status'))).join(' ')),
     buttons: (await texts(panel.getByRole('button'))).map(text => sanitizePhoneDiagnostic(text, 80)),
     qr: await panel.getByRole('img').count().catch(() => 0),
-    sdkApprovalHint: await panel.getByText('Approve the Expo download first.').count().catch(() => 0) > 0,
+    sdkWaiting: await panel.getByText('Waiting for the Expo download.').count().catch(() => 0) > 0,
   };
 }
 
@@ -99,7 +99,7 @@ export function phonePanelEvidence({ expected, before, after, label }) {
   if (after.alert && after.alert !== before.alert) lines.push(`alert now: ${after.alert}`);
   else if (after.alert) lines.push(`alert (pre-existing): ${after.alert}`);
   if (after.status) lines.push(`status: ${after.status}`);
-  if (after.sdkApprovalHint) lines.push('SDK approval: required (the panel still asks for the Expo download)');
+  if (after.sdkWaiting) lines.push('Expo SDK: the panel is still waiting for the download');
   if (after.qr) lines.push('QR: shown');
   if (after.buttons.length) lines.push(`buttons: ${sanitizePhoneDiagnostic(after.buttons.join(' | '))}`);
   return lines.join('; ');
@@ -177,8 +177,8 @@ export async function readyPhone({ page, result, item, url }, source, options) {
   if (source.platform === 'linked' || source.faces?.web && source.faces.mobile) {
     await page.getByRole('tab', { name: 'Phone', exact: true }).click();
   }
-  if (item?.checks.includes('ios-bundle') && result.sdkApprovedFor !== source.id) {
-    await approvePhoneSdk({ page, result, id: source.id, url });
+  if (item?.checks.includes('ios-bundle') && result.sdkReadyFor !== source.id) {
+    await waitForPhoneSdk({ page, result, id: source.id, url });
   }
   await checkedPanel(page, revision, options);
 }
@@ -392,8 +392,7 @@ export async function checkCase(context) {
       case 'ios-bundle':
       case 'android-bundle':
         if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id, faces: app.faces }, { prompted: app.platform === 'expo' });
-        assert.equal(result.sdkApprovedFor, id, 'Missing accepted Expo SDK answer for this app');
-        assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
+        assert.equal(result.sdkReadyFor, id, 'The Expo SDK download did not finish for this app');
         if (snapshots.length) {
           assert.equal(snapshots.at(-1).checkedPhone, after.revision.revisionId);
           break;

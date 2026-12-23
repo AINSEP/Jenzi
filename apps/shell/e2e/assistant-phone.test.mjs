@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { expoDependencies } from '../server/starter.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { fakeExpoInstall } from './fake-expo-install.mjs';
+import { fakeExpoInstall, fixtureGoModules } from './fake-expo-install.mjs';
 import { connectBridge } from './fixtures/phone-bridge.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
 import { phonePng, phoneSource } from './fixtures/phone-runtime.mjs';
@@ -17,14 +17,12 @@ import { useFixturePorts } from './sandbox-shell.mjs';
 const toolId = 'workspace.phone_qr';
 const step = action => ({ toolId, input: { action } });
 
-test('the assistant gets a next step when a new app cannot share a phone QR', { timeout: 95_000 }, async t => {
+test('the assistant reports a missing SDK and refuses a phone QR for a web-only app', { timeout: 95_000 }, async t => {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const expo = await fx.call('apps.create', { name: 'New phone app', platform: 'expo' });
   const web = await fx.call('apps.create', { name: 'New web app', platform: 'react' });
-  const phoneTurn = await fx.turn([step('start')], expo.id);
-  const phone = toolOutput(phoneTurn.results[0], toolId);
-  assert.equal(phone.status, 'sdk-required');
-  assert.match(phone.message, /owner.*Phone preview.*approve.*SDK/i);
+  const phoneTurn = await fx.turn([step('status')], expo.id);
+  assert.equal(toolOutput(phoneTurn.results[0], toolId).status, 'sdk-required');
   const webTurn = await fx.turn([step('start')], web.id);
   const result = webTurn.results[0];
   assert.equal(result.isError, true);
@@ -80,8 +78,8 @@ test('the assistant starts and restarts its phone preview without prompts, clear
       return output;
     }
 
-    assert.equal((await action('start')).status, 'sdk-required');
-    assert.equal((await action('restart')).status, 'sdk-required');
+    // Start would download the SDK here, so only the status is read before the fake install.
+    assert.equal((await action('status')).status, 'sdk-required');
     await assert.rejects(readFile(join(sdk, '.installed')), { code: 'ENOENT' });
     assert.deepEqual(await events(), []);
     await fakeExpoInstall(sdk, { cli: metro(log) });
@@ -132,6 +130,67 @@ test('the assistant starts and restarts its phone preview without prompts, clear
     await page.getByRole('img', { name: 'Phone preview QR code' }).waitFor({ state: 'hidden' });
     assert.equal((await action('status')).status, 'stopped');
     proveTool(t, toolId, 'workspace');
+  });
+
+// Stands in for npm in the fixture's private bin, so the SDK download runs without the network.
+const sdkNpm = ({ offline, cli }) => `#!${process.execPath}
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] !== 'install' || !args.includes('--ignore-scripts')) {
+  console.error('unexpected npm ' + args.join(' '));
+  process.exit(1);
+}
+if (existsSync(${JSON.stringify(offline)})) {
+  console.error('fixture registry is offline');
+  process.exit(1);
+}
+for (const name of Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies)) {
+  mkdirSync('node_modules/' + name, { recursive: true });
+  writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ name, version: '0.0.0-fixture' }));
+}
+mkdirSync('node_modules/expo/bin', { recursive: true });
+writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify(cli)});
+writeFileSync('node_modules/expo/bundledNativeModules.json', ${JSON.stringify(
+  JSON.stringify(Object.fromEntries(fixtureGoModules.map(name => [name, '~1.0.0']))))});
+`;
+
+test('the assistant downloads a missing Expo SDK on start, and a second start retries a failed download',
+  { timeout: 105_000 }, async t => {
+    useFixturePorts(t, '5770-5779');
+    const f = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
+      selectFixtureModel: true, previewListeners: true });
+    const { id } = await f.call('apps.create', { name: 'First Phone App', platform: 'expo' });
+    const sdk = join(f.profile, 'expo', 'sdk-' + expoDependencies.expo);
+    const log = join(f.scratch, 'metro.jsonl');
+    const offline = join(f.scratch, 'registry-offline');
+    await writeFile(log, '');
+    await writeFile(offline, '');
+    await writeFile(join(f.scratch, 'bin', 'npm'), sdkNpm({ offline, cli: metro(log) }), { mode: 0o700 });
+    async function action(name) {
+      const result = await f.turn([step(name)], id, { onApproval: () => {
+        assert.fail('Phone preview ' + name + ' unexpectedly asked for approval');
+      } });
+      assert.equal(result.approvals, 0);
+      return result.results[0];
+    }
+
+    const failed = await action('start');
+    assert.equal(failed.isError, true);
+    assert.match(JSON.stringify(failed.content), /Could not install Expo preview dependencies.*registry is offline/);
+    const after = toolOutput(await action('status'), toolId);
+    assert.equal(after.status, 'sdk-required');
+    assert.match(after.message, /download failed\. Start again to retry/);
+    await assert.rejects(readFile(join(sdk, '.installed')), { code: 'ENOENT' });
+
+    await rm(offline);
+    try {
+      const started = toolOutput(await action('start'), toolId);
+      assert.equal(started.status, 'ready');
+      assert.match(started.downloaded, /Downloaded Expo SDK/);
+      await readFile(join(sdk, '.installed'));
+    } finally {
+      assert.equal(toolOutput(await action('stop'), toolId).status, 'stopped');
+    }
   });
 
 for (const transport of ['inspector', 'bridge']) {

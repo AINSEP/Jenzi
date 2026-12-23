@@ -20,7 +20,7 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'app-link'; route: string; label: string; threadId: string; replyId: string }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
-  | { type: 'confirmation'; token: string; replyId?: string; html?: string; packageChoice?: true;
+  | { type: 'confirmation'; token: string; replyId?: string; html?: string;
     card?: Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> };
 export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 'supportsSubagents' | 'fullCliAccessOnly'
   | 'reasoningInModelId' | 'reasoningOptions' | 'defaultReasoning' | 'supportsConcreteModelSelection'> & {
@@ -46,8 +46,7 @@ export type ChatOperations = {
   'folders.probe': { input: Record<string, never>; output: { available: boolean } };
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
-  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' | 'cancel';
-    selections?: string[]; customAnswer?: string }; output: object };
+  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' | 'cancel' }; output: object };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
 };
 export type ChatInvoke = <K extends keyof ChatOperations>(

@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
-import { recordNpm, registryFixture, scratchRoot } from './package-registry-fixture.mjs';
+import { scratchRoot } from './package-registry-fixture.mjs';
 import { parseEvents } from './shell-tools.mjs';
 
-const packages = [{ name: 'date-fns', version: '4.1.0' }, { name: 'zustand', version: '5.0.5' }];
 const answer = 'workspace.confirmation_answer';
 const wait = { timeout: 12_000 };
 const posted = tool => request => request.method() === 'POST' && request.url().endsWith('/api/tools/call')
   && request.postDataJSON()?.tool === tool;
 
 // Drop only an already admitted receipt or the first live read. The real server,
-// iframe, tool bridge, answer POST and temporary package registry stay in use.
+// radio card, tool bridge and answer POST stay in use.
 async function interrupt(tab, lost) {
   await tab.evaluate(lost => {
     const send = window.fetch;
@@ -37,19 +34,21 @@ async function interrupt(tab, lost) {
   }, lost);
 }
 
-async function ready(tab, replyId) {
-  const frame = tab.locator('[data-agent-element="chat-transcript"] iframe[title="Confirm action"]');
-  const button = name => frame.contentFrame().getByRole('button', { name, exact: true });
-  for (const label of ['Approve', 'Deny']) await button(label).click({ trial: true, ...wait });
-  assert.equal(await frame.count(), 1);
-  assert.equal(await frame.evaluate(node => node.closest('[data-message-id]')?.dataset.messageId), replyId);
-  return { frame, approve: button('Approve') };
+async function ready(tab) {
+  const card = tab.locator('[data-agent-element="chat-transcript"] [data-card-id]');
+  const radio = name => card.getByRole('radio', { name, exact: true });
+  for (const label of ['Allow once', 'Deny']) await radio(label).click({ trial: true, ...wait });
+  assert.equal(await card.count(), 1);
+  return { card, async approve() {
+    await radio('Allow once').click(wait);
+    await card.getByRole('button', { name: 'Continue', exact: true }).click(wait);
+  } };
 }
 
 // Simulate a request stuck in the browser connection pool, before the server
 // admits it. An immediate HTTP rejection exercises a different recovery path.
-async function stalledAnswer(tab, replyId) {
-  const { approve } = await ready(tab, replyId);
+async function stalledAnswer(tab) {
+  const { card, approve } = await ready(tab);
   const release = Promise.withResolvers();
   let held = false;
   await tab.route('**/api/tools/call', async route => {
@@ -59,25 +58,22 @@ async function stalledAnswer(tab, replyId) {
     await route.abort();
   });
   try {
-    const [first] = await Promise.all([tab.waitForRequest(posted(answer), wait), approve.click(wait)]);
-    const card = tab.getByRole('group', { name: 'Confirm action', exact: true });
-    await card.getByRole('alert').waitFor(wait);
-    await ready(tab, replyId);
+    const [first] = await Promise.all([tab.waitForRequest(posted(answer), wait), approve()]);
+    await card.getByText(/Answer not confirmed/).first().waitFor(wait);
+    await ready(tab);
     return first.postDataJSON().input;
   } finally { release.resolve(); }
 }
 
 for (const lost of ['start', 'follow', 'answer']) {
-  test('browser package approval survives loss of the ' + lost + ' response in the initiating tab', { timeout: 95_000 }, async t => {
-    const { requests } = await registryFixture(t, { packages });
+  test('browser terminal approval survives loss of the ' + lost + ' response in the initiating tab', { timeout: 95_000 }, async t => {
     const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
-    const calls = await recordNpm(fx.scratch);
     const { id } = await fx.call('apps.create', { name: 'Approval reconnect', platform: 'react' });
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-    const step = { toolId: 'workspace.add_package', input: { packages }, target: randomUUID() };
-    const prompt = 'Add date-fns and zustand, ask me first.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
+    const step = { toolId: 'workspace.terminal', input: { action: 'open' }, target: randomUUID() };
+    const prompt = 'Open the terminal.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
     await dock.locator('textarea.jini-composer-input').fill(prompt);
     if (lost !== 'answer') await interrupt(tab, lost);
     const starts = [];
@@ -94,7 +90,7 @@ for (const lost of ['start', 'follow', 'answer']) {
     try {
       let sibling;
       if (lost === 'follow') {
-        await ready(tab, replyId);
+        await ready(tab);
         sibling = await fx.sibling(tab, '/apps');
         // The /apps list has no bound app. Reading a run cannot subscribe that page to an app's approvals.
         await sibling.evaluate(async input => {
@@ -109,16 +105,15 @@ for (const lost of ['start', 'follow', 'answer']) {
         assert.equal(retry.postDataJSON().input.runId, runId);
         assert.ok(retry.postDataJSON().input.after > 0);
       }
-      const retryInput = lost === 'answer' ? await stalledAnswer(tab, replyId) : undefined;
-      const { frame, approve } = await ready(tab, replyId);
-      assert.deepEqual(requests, []);
-      const [response] = await Promise.all([tab.waitForResponse(res => posted(answer)(res.request()), wait), approve.click(wait)]);
+      const retryInput = lost === 'answer' ? await stalledAnswer(tab) : undefined;
+      const { card, approve } = await ready(tab);
+      const [response] = await Promise.all([tab.waitForResponse(res => posted(answer)(res.request()), wait), approve()]);
       await assertBrowserRequest(response.request());
       const { input } = response.request().postDataJSON();
       if (retryInput) assert.deepEqual(input, retryInput, 'The retry must answer the same still-live ticket');
       assert.equal(input.windowId, windowId);
       assert.equal(response.status(), 200);
-      await frame.waitFor({ state: 'detached', ...wait });
+      await card.waitFor({ state: 'detached', ...wait });
       await dock.locator('[data-run-status="succeeded"]').last().waitFor({ timeout: 35_000 });
       await dock.getByText('Fixture engine replied.', { exact: false }).first().waitFor({ timeout: 35_000 });
       assert.equal((await fx.call('agent.reply.status', run)).status, 'succeeded');
@@ -136,11 +131,6 @@ for (const lost of ['start', 'follow', 'answer']) {
       const records = (await fx.log()).filter(row => row.target === step.target);
       assert.equal(records.length, 1);
       toolOutput(records[0].result, step.toolId);
-      assert.equal((await calls()).length, 1);
-      for (const { name, version } of packages) {
-        const manifest = join(fx.profile, id, 'deps', 'node_modules', name, 'package.json');
-        assert.equal(JSON.parse(await readFile(manifest, 'utf8')).version, version);
-      }
     } finally {
       if (!finished) await fx.call('agent.reply.stop', run);
     }

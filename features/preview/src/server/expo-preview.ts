@@ -1,6 +1,7 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
+import type { ExpoDownloadStatus } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
 import { expoGoDependencies, readBundledModules, sdkPackages } from './expo-go-modules.ts';
@@ -50,12 +51,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
     return packages;
   }
-  async function sdkReady() {
-    if (!await exists(join(nodeModules, 'expo', 'bin', 'cli'))) return false;
-    const bundled = await readBundledModules(nodeModules);
+  async function sdkReady(modules = nodeModules) {
+    if (!await exists(join(modules, 'expo', 'bin', 'cli'))) return false;
+    const bundled = await readBundledModules(modules);
     // A missing catalog must not make an interrupted install look like a complete SDK with zero modules.
     if (!bundled || typeof bundled !== 'object' || Array.isArray(bundled) || !Object.keys(bundled).length) return false;
-    return dependenciesInstalled(nodeModules, [...core, ...Object.keys(expoGoDependencies(bundled, core))]);
+    return dependenciesInstalled(modules, [...core, ...Object.keys(expoGoDependencies(bundled, core))]);
   }
   const installed = async () => await exists(marker) && sdkReady();
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview,
@@ -64,16 +65,18 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   async function install(signal: AbortSignal) {
     if (await installed()) return;
     signal.throwIfAborted();
-    await mkdir(sdk, { recursive: true });
-    // An older SDK (before @expo/ui) stays unusable until this install finishes.
-    await rm(marker, { force: true });
+    // Built beside the real folder and swapped in when complete, so a failure leaves an earlier copy as it was.
+    const next = sdk + '.next';
+    const nextModules = join(next, 'node_modules');
+    await rm(next, { recursive: true, force: true });
+    await mkdir(next, { recursive: true });
     const npm = async (dependencies: Record<string, string>, peers: 'strict' | 'skip') => {
-      await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
+      await writeFile(join(next, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
       // Expo's list includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
       // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
       const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
         ...peers === 'skip' ? ['--legacy-peer-deps'] : [], '--cache', join(work, 'npm-cache')], {
-        cwd: sdk, env: expoInstallEnv(sdk), signal, timeout: 180_000,
+        cwd: next, env: expoInstallEnv(next), signal, timeout: 180_000,
       });
       if (!result.ok) {
         const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
@@ -83,18 +86,59 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     };
     await npm(expoDependencies, 'strict');
     // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
-    const bundled = await readBundledModules(nodeModules);
+    const bundled = await readBundledModules(nextModules);
     await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
-    if (!await sdkReady()) throw new Error('Expo preview setup did not install all required Expo Go packages.');
+    if (!await sdkReady(nextModules)) throw new Error('Expo preview setup did not install all required Expo Go packages.');
     signal.throwIfAborted();
-    await writeFile(marker, '');
+    await writeFile(join(next, '.installed'), '');
+    await rm(sdk, { recursive: true, force: true });
+    await rename(next, sdk);
   }
 
-  /** Only the browser's single-use confirmation handler calls this. No build can install. */
+  /** Only the Expo download below calls this, for Preview or phone_qr. No build can install. */
   function installApproved(requestSignal: AbortSignal) {
     const signal = AbortSignal.any([shutdown.signal, requestSignal]);
     return waitForExpoLock({ lockPath: join(work, 'sdk-install.lock'), signal, timeoutMs: Infinity, run: () => install(signal) });
   }
+
+  type ExpoKind = 'expo' | 'linked';
+  // A download outlives the request that started it; only shutdown stops it. A failure stays until retried.
+  const downloads = new Map<ExpoKind, { done: Promise<void>; error?: string; waiting: Map<string, () => void> }>();
+  /** A once-complete copy of this kind: another Expo version, or one now missing a package. */
+  async function earlierCopy(kind: ExpoKind) {
+    const folder = kind === 'linked' ? /^linked-sdk-\d+\.\d+\.\d+$/ : /^sdk-\d+\.\d+\.\d+$/;
+    const names = await readdir(work).catch(() => [] as string[]);
+    for (const name of names) if (folder.test(name) && await exists(join(work, name, '.installed'))) return true;
+    return false;
+  }
+  /** Starts the download, or joins the one running. Each app that asked hears once when it finishes. */
+  function startDownload(kind: ExpoKind, id: string, onInstalled: () => void) {
+    let download = downloads.get(kind);
+    if (!download || download.error !== undefined) {
+      const started: NonNullable<typeof download> = { done: Promise.resolve(), waiting: new Map() };
+      const signal = new AbortController().signal;
+      started.done = (async () => {
+        const earlier = await earlierCopy(kind);
+        try { await (kind === 'linked' ? linked.installApproved(signal) : installApproved(signal)); }
+        catch (error) {
+          started.error = (earlier ? 'Expo could not be updated. The earlier copy was left as it was. ' : '') + (error as Error).message;
+          return;
+        }
+        downloads.delete(kind);
+        for (const tell of started.waiting.values()) tell();
+      })();
+      downloads.set(kind, download = started);
+    }
+    download.waiting.set(id, onInstalled);
+    return download;
+  }
+  async function downloadStatus(kind: ExpoKind): Promise<ExpoDownloadStatus> {
+    const download = downloads.get(kind);
+    if (download && download.error === undefined) return { state: 'downloading' };
+    if (await (kind === 'linked' ? linked.installed() : installed())) return { state: 'installed' };
+    return download?.error === undefined ? { state: 'needed' } : { state: 'failed', message: download.error };
+  }
+  const expoDownload = { start: startDownload, status: downloadStatus, current: (kind: ExpoKind) => downloads.get(kind) };
 
   async function removeApp(id: string, permanent: boolean) {
     try { await phone.stop(id); }
@@ -105,7 +149,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { linked, phone, installed, installApproved, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
     await phone.close();
     await linked.close();
     shutdown.abort();

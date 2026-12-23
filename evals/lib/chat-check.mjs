@@ -65,13 +65,12 @@ export async function startCheck({ headless, onWatchdog, onWarning = console.war
 }
 
 // Listen only to the shell's approval surfaces. Never click a button inside generated app content.
-export function watchApprovals(page, approvals, { allowDownloads = false, humanRelease = false } = {}) {
+export function watchApprovals(page, approvals, { humanRelease = false } = {}) {
   const failure = Promise.withResolvers();
   const seen = new WeakSet();
   async function inspect(frame) {
     if (frame.parentFrame() !== page.mainFrame() || seen.has(frame)) return;
     const title = await (await frame.frameElement()).getAttribute('title');
-    // Phone owns its own cold SDK handshake after the correct face is visible.
     if (title !== 'Confirm action' || seen.has(frame)) return;
     seen.add(frame);
     if (humanRelease) {
@@ -85,15 +84,8 @@ export function watchApprovals(page, approvals, { allowDownloads = false, humanR
       approvals.push('Owner approved Cloudflare Pages');
       return;
     }
-    if (!allowDownloads) throw new Error(`Unexpected approval: ${title}`);
-    const button = frame.getByRole('button', { name: /^(Allow once|Download once|Approve|Confirm)$/ });
-    const label = await button.innerText({ timeout: 10_000 });
-    // The only consequential action the app-building cases need is a package download.
-    if (!await frame.getByText('Download this React Preview package?', { exact: true }).isVisible()) {
-      throw new Error('Unexpected non-download action');
-    }
-    await button.click({ timeout: 10_000 });
-    approvals.push(label);
+    // No app-building case needs a card: any other one fails the case.
+    throw new Error(`Unexpected approval: ${title}`);
   }
   page.on('framenavigated', frame => {
     inspect(frame).catch(error => { if (!frame.isDetached()) failure.reject(error); });

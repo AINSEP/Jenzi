@@ -13,5 +13,5 @@
     "workspace.rename_app": "Save the app name using its typed command.",
     "apps.open": "Use appId, tab Code, and file set to the exact project-relative path."
   },
-  "approval": "Local code edits and builds using installed tools can proceed. Ask before deleting files or fetching tools, dependencies or SDKs."
+  "approval": "Local code edits and builds using installed tools can proceed. App package changes and the Expo SDK download need no approval: say what you did. Ask before deleting files or fetching other tools or SDKs."
 }

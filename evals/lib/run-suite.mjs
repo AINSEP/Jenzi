@@ -237,7 +237,7 @@ async function executeCase({ state, run, item, options, scenario, result, trace 
   await bindShellSession(page.context(), shell);
   const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };
   await Promise.race([
-    watchApprovals(page, result.approvals, { allowDownloads: item.checks.includes('add-item'), humanRelease: item.seed === 'release' }),
+    watchApprovals(page, result.approvals, { humanRelease: item.seed === 'release' }),
     testApp ? testApp.exercise(context) : exercise(context),
   ]);
 }

@@ -59,6 +59,8 @@ test('adding a phone face preserves the owner’s start command and compatible R
 
 test('Greeting grows in either direction, keeping its original face and shared code', { timeout: 90_000 }, async t => {
   const f = await actionFixture(t, { sandbox: true });
+  // Choosing Phone starts the Expo download: fail it here, so no case reaches the network.
+  await writeFile(join(f.scratch, 'bin', 'npm'), `#!${process.execPath}\nprocess.exit(1);\n`, { mode: 0o700 });
   for (const platform of ['react', 'expo']) {
     const web = platform === 'react';
     const face = web ? 'mobile' : 'web';
@@ -91,7 +93,7 @@ test('Greeting grows in either direction, keeping its original face and shared c
     assert.equal((await f.request('apps.add_face', { id, face })).status, 400);
     if (!web) await heading.filter({ hasText: /web face/i }).waitFor();
     await tabs.getByRole('tab', { name: 'Phone' }).click();
-    await page.frameLocator('iframe[title="Expo download approval"]').getByRole('button', { name: 'Download once' }).waitFor();
+    await page.locator('.expo-download').getByRole('button', { name: 'Try again' }).waitFor();
     await tabs.getByRole('tab', { name: 'Web' }).click();
     await heading.filter({ hasText: web ? 'Hello from core' : /web face/i }).waitFor();
     await page.getByRole('button', { name: 'Remove the added face' }).click();
@@ -111,7 +113,7 @@ test('legacy src apps need owner approval and invalid manifests return 400', asy
   assert.equal(response.status, 400);
   assert.match(await response.text(), /older src/);
   await writeFile(join(root, 'jenzi.json'), '{');
-  for (const tool of ['workspace.read_source', 'workspace.preview', 'workspace.phone_preview', 'workspace.expo_offer']) {
+  for (const tool of ['workspace.read_source', 'workspace.preview', 'workspace.phone_preview']) {
     const refused = await f.request(tool, { id });
     assert.equal(refused.status, 400, tool);
     assert.match((await refused.json()).error, /jenzi\.json/);

@@ -19,17 +19,14 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFil
 } } });
 const { actionFixture } = await import('./action-fixture.mjs');
 
-test('one approved package install passes no host keys to npm', { timeout: 90_000 }, async t => {
+test('one package install passes no host keys to npm', { timeout: 90_000 }, async t => {
   seedPrivateEnv(t);
   const { requests } = await registryFixture(t);
   const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Install boundary', platform: 'react' });
   const add = { toolId: 'workspace.add_package', input: { name, version } };
-  const outcome = await fx.turn([add], id, { onApproval: () => {
-    assert.deepEqual(installerReceipts, []);
-    return { decision: 'approve', selections: [name] };
-  } });
-  assert.equal(outcome.approvals, 1);
+  const outcome = await fx.turn([add], id, { onApproval: () => 'deny' });
+  assert.equal(outcome.approvals, 0);
   assert.equal(outcome.results[0].isError, true);
   assert.deepEqual(requests, []);
   assert.deepEqual(installerReceipts, [{ operation: 'install', scriptsOff: true, leaked: [] }]);

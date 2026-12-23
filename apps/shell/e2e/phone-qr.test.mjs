@@ -127,19 +127,15 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
     "import { Text } from 'react-native'; import { useName } from './hooks'; export default function App() { return <Text>{useName()}</Text>; }");
   const workspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
   await bindShellSession(workspace.context(), shell);
-  await workspace.goto(shell.url + '/workspace?app=' + single.id);
-  await workspace.getByRole('tab', { name: 'Preview' }).click();
-  const approval = workspace.frameLocator('iframe[title="Expo download approval"]');
-  await approval.getByRole('button', { name: 'Download once' }).waitFor();
-  assert.equal(await workspace.getByRole('button', { name: showLabel }).isDisabled(), true);
+  // The Code tab: opening Preview would start the download, and this half starts without one.
+  await workspace.goto(shell.url + '/workspace?app=' + single.id + '&tab=code');
   const blocked = await workspace.evaluate(async (id) => {
     const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
     return { status: response.status, body: await response.json() };
   }, single.id);
   assert.equal(blocked.status, 400);
-  assert.match(blocked.body.error, /approval card/);
-  await approval.getByRole('button', { name: 'Cancel' }).click();
+  assert.match(blocked.body.error, /Download the Expo SDK/);
   await workspace.close();
   await rename(parked, sdk);
   const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });

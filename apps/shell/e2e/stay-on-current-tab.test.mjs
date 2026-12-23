@@ -20,8 +20,8 @@ test('Phone and Design inspection leave Code selected unless apps.open lands aft
     const tab = await page(code);
     tab.on('request', req => {
       if (req.method() !== 'POST' || !req.url().endsWith('/api/tools/call')) return;
-      const tool = req.postDataJSON()?.tool;
-      if (tool === 'workspace.phone_preview' || tool === 'workspace.expo_answer') ownerCalls.push(tool);
+      const { tool, input } = req.postDataJSON() ?? {};
+      if (tool === 'workspace.phone_preview' || tool === 'workspace.expo_download' && input.action !== 'status') ownerCalls.push(tool);
     });
     await codePanel(tab).waitFor();
     return tab;

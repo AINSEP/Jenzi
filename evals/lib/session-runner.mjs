@@ -58,7 +58,7 @@ async function runCase({ profile, browser, item, result, run, seconds, engine })
     await bindShellSession(page.context(), profile.shell);
     const agents = await profile.call('agent.inventory', {});
     await bounded(() => Promise.race([
-      watchApprovals(page, result.approvals, { allowDownloads: item.checks.includes('add-item') }),
+      watchApprovals(page, result.approvals),
       exercise({ ...profile, page, item, result, engine, agents, seconds, trace }),
     ]), (item.turns.length * seconds + 480) * 1000, 'Eval case');
     verifyTools(item, trace.since(mark).runs);

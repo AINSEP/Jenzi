@@ -23,5 +23,5 @@
     "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
     "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
-  "approval": "When main chat edits are off, use apps.inspect and chat.run_history. Ask the owner to edit in app chat. Offer links without switching pages. Ask before downloads, publication or deletion."
+  "approval": "When main chat edits are off, use apps.inspect and chat.run_history. Ask the owner to edit in app chat. Offer links without switching pages. Ask before publication, deletion or downloads other than app packages and the Expo SDK."
 }

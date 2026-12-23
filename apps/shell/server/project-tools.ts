@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { agentWriteBatchError } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
@@ -8,7 +9,7 @@ import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts'
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
-import type { PreviewViewLease } from '../composition/preview-contract.ts';
+import type { ExpoDownloadAction, PreviewViewLease } from '../composition/preview-contract.ts';
 import type { ExecutionSettings } from './composition/slices/execution.ts';
 import type { SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts';
@@ -37,7 +38,7 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
-import { offlineTodoFiles, phoneSwitch } from './starter.ts';
+import { expoDependencies, offlineTodoFiles, phoneSwitch } from './starter.ts';
 import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
@@ -46,11 +47,12 @@ import { bindProjectPhone } from './project-tool-phone.ts';
 
 export { BadRequest, engineToolCatalog, isLocalModelSelection, object, serverLogsToolId, string } from './project-tool-catalog.ts';
 
+type ExpoKind = 'expo' | 'linked';
+/** Leaves most of the phone_qr time limit for Metro and both bundle checks. */
+const expoWaitMs = 150_000;
+
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
-type PackageConfirmation = (offer: {
-  title: string; description: string; registry: string; packages: { name: string; version?: string }[];
-}, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -152,6 +154,27 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   });
   const { phoneSnapshot, phoneWindow, controlPhone, phoneConflict, requestPhoneShare, openPhonePreview } =
     bindProjectPhone({ apps, expo, projects, onChanged });
+  const expoInstalled = (kind: ExpoKind) => kind === 'linked' ? expo.linked.installed() : expo.installed();
+  /** Preview's view of the download phone_qr also uses. Only a retry repeats a failed one. */
+  async function expoDownload(id: string, kind: ExpoKind, action: ExpoDownloadAction) {
+    const { state } = await expo.expoDownload.status(kind);
+    const tell = () => onChanged(id);
+    // Watching a running download is enough to be told when it finishes.
+    if (state === 'downloading') expo.expoDownload.current(kind)?.waiting.set(id, tell);
+    else if (action !== 'status' && (state === 'needed' || action === 'retry' && state === 'failed')) {
+      expo.expoDownload.start(kind, id, tell);
+    }
+    const result = await expo.expoDownload.status(kind);
+    // Whoever asks here has a view that says Expo is missing. Have it read again when it is not.
+    if (result.state === 'installed') tell();
+    return result;
+  }
+  /** Returns when the work settles or the wait runs out, whichever is first. */
+  async function waitFor(work: Promise<void>, signal: AbortSignal) {
+    const timer = new AbortController();
+    try { await Promise.race([work, delay(expoWaitMs, undefined, { signal: AbortSignal.any([signal, timer.signal]) })]); }
+    finally { timer.abort(); }
+  }
   const registry = process.env.JENZI_NPM_REGISTRY;
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
     apps, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
@@ -525,29 +548,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return { revision, ...buildCheck(kind, files) };
   }
 
-  async function requestPackages(args: Record<string, unknown>, scope: AgentToolScope, workspace: WorkspaceScope, signal: AbortSignal) {
+  /** Runs without a card (owner decision). The registry is pinned, npm scripts stay off and the revision is checked. */
+  async function addPackages(args: Record<string, unknown>, workspace: WorkspaceScope, signal: AbortSignal) {
     const { id, snapshot } = workspace;
-    const { windowId, onConfirmPackages } = scope;
-    if (!windowId || !onConfirmPackages) throw new BadRequest('Package approval is unavailable without an active app chat. Open the app chat and try again.');
-    const requested = packageRequests(args);
-    const reviewedRegistry = packageRegistry(registry);
-    const answer = await onConfirmPackages({
-      title: 'Add packages to this app?',
-      description: 'Select packages to add. npm may download dependencies with installation scripts disabled. Jenzi updates editable package manifests. Expo Go modules use the shared SDK version.',
-      registry: reviewedRegistry, packages: requested.map(request => ({ ...request })),
-    }, signal);
+    const requests = packageRequests(args);
     signal.throwIfAborted();
-    if (scope.windowId !== windowId || scope.workspace !== workspace) throw new BadRequest('Package approval belongs to another workspace.');
-    if (answer.decision === 'message' && answer.freeText && !answer.selections.length) return { packages: [], freeText: answer.freeText };
-    if (answer.decision === 'deny') throw new BadRequest('Package approval denied.');
-    if (answer.decision !== 'approve' || answer.freeText !== undefined || !Array.isArray(answer.selections) || !answer.selections.length) {
-      throw new BadRequest('Invalid package approval selection.');
-    }
-    // Only the original specs can reach npm. The card supplies names, never versions or a registry.
-    const selected = new Set(answer.selections);
-    const approved = requested.filter(({ name }) => selected.has(name));
-    if (approved.length !== answer.selections.length) throw new BadRequest('Invalid package approval selection.');
-    const { pins, saved } = await projects.editPackages(id, { action: 'add', requests: approved }, reviewedRegistry, signal, snapshot.revision);
+    const { pins, saved } = await projects.editPackages(id, { action: 'add', requests }, packageRegistry(registry), signal, snapshot.revision);
     if (saved) workspace.snapshot = workspace.updated = saved;
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
@@ -663,24 +669,38 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (!appFaces(platform, workspace.snapshot.files).mobile) {
         throw new BadRequest('Open Web Preview for this app. A phone QR requires a mobile face.');
       }
+      const kind: ExpoKind = platform === 'linked' ? 'linked' : 'expo';
       const busy = await phoneConflict(id);
       if (busy && args.action !== 'show') {
-        const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
+        const installed = await expoInstalled(kind);
         return { status: 'busy', holder: busy.name, message: busy.message, ...(!installed && { prerequisite: 'sdk-required' }) };
       }
       if (args.action === 'stop') {
         await expo.phone.stop(id);
         return { status: 'stopped' };
       }
-      const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
+      let installed = await expoInstalled(kind);
       signal.throwIfAborted();
-      const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
-      if (args.action === 'start' || args.action === 'restart') {
-        if (!installed) {
-          return { status, message: 'Ask the owner to open Phone preview and approve the Expo SDK download, then try again.' };
+      let downloaded = false;
+      if (!installed && (args.action === 'start' || args.action === 'restart')) {
+        // Only the chat that could share this app's preview may start the download.
+        phoneWindow(scope, id);
+        const download = expo.expoDownload.start(kind, id, () => onChanged(id));
+        await waitFor(download.done, signal);
+        signal.throwIfAborted();
+        if (download.error !== undefined) throw new BadRequest(download.error);
+        if (expo.expoDownload.current(kind) === download) {
+          return { status: 'downloading', message: 'The Expo SDK is downloading. Tell the owner. Check again with action "status", then start the preview.' };
         }
-        if (args.action === 'start' && status !== 'stopped') return { status };
-        try { return await requestPhoneShare(scope, workspace, args.action, signal); }
+        installed = downloaded = true;
+      }
+      const download = installed ? undefined : expo.expoDownload.current(kind);
+      const status: PhonePreviewStatus | 'downloading' = installed ? expo.phone.status(id)
+        : download && !download.error ? 'downloading' : 'sdk-required';
+      if (args.action === 'start' || args.action === 'restart') {
+        const did = downloaded && { downloaded: 'Downloaded Expo SDK ' + expoDependencies.expo + ' for the phone preview. Tell the owner.' };
+        if (args.action === 'start' && status !== 'stopped') return { status, ...did };
+        try { return { ...await requestPhoneShare(scope, workspace, args.action, signal), ...did }; }
         catch (error) {
           const conflict = await phoneConflict(id);
           if (!conflict || signal.aborted) throw error;
@@ -690,7 +710,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (args.action === 'status') {
         await expo.phone.settled(id);
         const revision = expo.phone.checkedRevision(id);
-        if (!revision) return { status };
+        if (!revision) {
+          return { status, ...(download?.error && { message: 'The Expo SDK download failed. Start again to retry. ' + download.error }) };
+        }
         const current = (await projects.readSource(id, signal)).revision.revisionId;
         return { status, revision, stale: revision !== current || expo.phone.restartRequired(id) };
       }
@@ -778,7 +800,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
-    if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace, signal);
+    if (tool === 'workspace.add_package') return addPackages(args, workspace, signal);
     if (tool === 'workspace.list_packages') {
       const pins = await dependencyPins(join(apps.location(workspace.id), 'deps'));
       const faces = summaryFaces(await apps.summary(workspace.id));
@@ -868,9 +890,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
         ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])],
     appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
-    expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
-    installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
-      platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
+    expoDownload,
     watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
     async close() { await managedServer.close(); await projects.close(); },
     reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };

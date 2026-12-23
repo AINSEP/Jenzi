@@ -2,7 +2,7 @@ import { useInlineConfirmationTarget, useToolConfirmation } from './approval-hoo
 import type { ChatDockPorts, ConfirmationTransport } from './ports';
 import './agy-approval.css';
 
-type ReviewProps = { token: string; html: string; onClose: () => void; transport: ConfirmationTransport; packageChoice?: boolean };
+type ReviewProps = { token: string; html: string; onClose: () => void; transport: ConfirmationTransport };
 
 /** Display the same server-rendered Jini card as Expo. Only this iframe can
  * answer its exact one-shot request. The preview iframe never sees the token. */

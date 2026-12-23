@@ -25,8 +25,8 @@ async function installedApp(t) {
   const deps = join(profile, id, 'deps');
   async function add(pkg) {
     const step = { toolId: 'workspace.add_package', input: { name: pkg, version } };
-    const result = await turn([step], id, { onApproval: () => ({ decision: 'approve', selections: [pkg] }) });
-    assert.equal(result.approvals, 1);
+    const result = await turn([step], id, { onApproval: () => 'deny' });
+    assert.equal(result.approvals, 0);
     assert.equal(toolOutput(result.results[0], step.toolId).version, version);
   }
   await add(name);
@@ -57,24 +57,13 @@ for (const { toolId, input, target } of [
   { toolId: update, input: { name }, target: '3.0.0' },
   { toolId: remove, input: { name } },
 ]) {
-  test(toolId + ' needs one approval and commits only the reviewed change ' + (target ?? 'removal'), { timeout: 150_000 }, async t => {
+  test(toolId + ' needs no card and commits only the requested change ' + (target ?? 'removal'), { timeout: 150_000 }, async t => {
     const app = await installedApp(t);
     await app.add(sibling);
-    const before = await app.snapshot();
     const source = await app.source();
-    async function decide(decision) {
-      const result = await app.turn([{ toolId, input }], app.id, { onApproval: async card => {
-        assert.ok(card.html.includes(name), 'The approval must identify the affected package');
-        assert.deepEqual(await app.snapshot(), before, 'No npm or disk changes before the decision');
-        return decision;
-      } });
-      assert.equal(result.approvals, 1, JSON.stringify(result.results));
-      return result.results[0];
-    }
-    const denied = await decide('deny');
-    assert.ok(denied.isError || JSON.stringify(denied).includes('denied'));
-    assert.deepEqual(await app.snapshot(), before);
-    const output = toolOutput(await decide('approve'), toolId);
+    const result = await app.turn([{ toolId, input }], app.id, { onApproval: () => 'deny' });
+    assert.equal(result.approvals, 0, JSON.stringify(result.results));
+    const output = toolOutput(result.results[0], toolId);
     assert.equal(output.name, name);
     const pins = { [sibling]: version, ...(target && { [name]: target }) };
     const lock = (await readJson(join(app.deps, 'package-lock.json'))).packages;
@@ -121,7 +110,7 @@ test('Expo Go packages cannot be updated or removed from app chat', { timeout: 9
 });
 
 for (const platform of ['expo', 'react']) {
-  test('chat installs reviewed packages into a new ' + platform + ' app from the desktop user toolchain', { timeout: 90_000 }, async t => {
+  test('chat installs requested packages without a card into a new ' + platform + ' app from the desktop user toolchain', { timeout: 90_000 }, async t => {
     const pins = [{ name: 'date-fns', version: '4.1.0' }, { name: 'zod', version: '4.1.13' }];
     const { requests } = await registryFixture(t, { packages: pins });
     const f = await actionFixture(t, { scratchRoot });
@@ -132,16 +121,14 @@ for (const platform of ['expo', 'react']) {
       { toolId, input: inputExample },
     ];
     await npmOutsidePath(f.scratch, async (useDesktopPath, npmCalls) => {
-      const outcome = await f.turn(steps, undefined, { onApproval: ({ html }) => {
-        for (const { name } of pins) assert.ok(html.includes(name));
-        assert.deepEqual(requests, []);
-        useDesktopPath();
-        return { decision: 'approve', selections: pins.map(({ name }) => name) };
-      } });
+      assert.deepEqual(requests, []);
+      useDesktopPath();
+      const outcome = await f.turn(steps, undefined, { onApproval: () => 'deny' });
       const { id } = toolOutput(outcome.results[0], steps[0].toolId);
-      assert.equal(outcome.approvals, 1);
+      assert.equal(outcome.approvals, 0);
       assert.deepEqual(toolOutput(outcome.results[1], toolId).packages, pins);
       assert.deepEqual((await npmCalls()).map(argv => argv[0]), ['install']);
+      assert.ok((await npmCalls())[0].includes('--ignore-scripts'));
       for (const { name, version } of pins) {
         assert.equal((await readJson(join(f.profile, id, 'deps', 'node_modules', name, 'package.json'))).version, version);
       }

@@ -45,11 +45,11 @@ export function useInlineConfirmationTarget(replyId: string) {
   return { marker, target };
 }
 
-function inlineChoice({ token, card, packageChoice }: Offer, transport: ConfirmationTransport,
+function inlineChoice({ token, card }: Offer, transport: ConfirmationTransport,
   close: (token: string) => void, attempt: number, retry: () => void): ApprovalCardProps | undefined {
   // The radio renderer has plain facts only. Use Jini's full document in the
-  // same reply for checklists, structured changes and collapsed disclosures.
-  if (packageChoice || !card || card.detailDisclosure) return;
+  // same reply for structured changes and collapsed disclosures.
+  if (!card || card.detailDisclosure) return;
   const facts: { label: string; value: string }[] = [];
   for (const detail of card.details ?? []) {
     if (typeof detail.value !== 'string' || detail.format || detail.description || detail.labels || 'previous' in detail) return;
@@ -149,20 +149,16 @@ export function useConfirmationOffer(transport: ChatDockPorts, appId: string | u
 }
 
 function formAnswer(params: { name?: string; arguments?: Record<string, unknown> } | undefined,
-  token: string, windowId: string, packageChoice: boolean): Answer | undefined {
+  token: string, windowId: string): Answer | undefined {
   const args = params?.arguments;
   if (params?.name !== 'workspace.confirmation_answer' || args?.token !== token || args.windowId !== windowId) return;
-  const decision = packageChoice ? args.__choiceAction : args.decision;
+  const { decision } = args;
   if (decision !== 'approve' && decision !== 'deny') return;
-  if (!packageChoice || decision === 'deny') return { token, windowId, decision };
-  const { selections, customAnswer } = args;
-  if (!Array.isArray(selections) || !selections.every(value => typeof value === 'string') ||
-    (customAnswer !== undefined && typeof customAnswer !== 'string')) return;
-  return { token, windowId, decision, selections, customAnswer };
+  return { token, windowId, decision };
 }
 
-export function useToolConfirmation({ token, onClose, transport, packageChoice = false }: {
-  token: string; onClose: () => void; transport: ConfirmationTransport; packageChoice?: boolean;
+export function useToolConfirmation({ token, onClose, transport }: {
+  token: string; onClose: () => void; transport: ConfirmationTransport;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -186,7 +182,7 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
           if (controller.signal.aborted) return;
           setError(failure.message);
           busy = false;
-          // A rejected selection leaves the ticket live. Unlock the Jini form for correction.
+          // A rejected answer leaves the ticket live. Unlock the Jini form to try again.
           if (id !== undefined) frame.current?.contentWindow?.postMessage({
             jsonrpc: '2.0', id, error: { code: -32602, message: failure.message },
           }, '*');
@@ -205,16 +201,16 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
       else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
         setHeight(params.height);
       } else if (method === 'tools/call' && id !== undefined) {
-        const input = ready && formAnswer(params, token, windowId, packageChoice);
+        const input = ready && formAnswer(params, token, windowId);
         if (input && !busy) answer(input, id);
         else sender.postMessage({ jsonrpc: '2.0', id, error: {
-          code: -32602, message: 'This review could not take that answer. Check the options and try again.',
+          code: -32602, message: 'This review could not take that answer. Try again.',
         } }, '*');
       }
     }
     window.addEventListener('message', receive);
     element?.showModal();
     return () => { controller.abort(); window.removeEventListener('message', receive); element?.close(); };
-  }, [token, transport, packageChoice]);
+  }, [token, transport]);
   return { dialog, frame, cancel, height, error };
 }

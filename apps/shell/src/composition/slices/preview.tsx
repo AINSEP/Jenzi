@@ -54,11 +54,10 @@ export const previewHost: PreviewHost = {
     }
     return reply.body!;
   },
-  requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
+  expoDownload: (id, action, signal) => invoke('workspace.expo_download', { id, action }, signal),
   startCloudBuild: (id, signal, target, acknowledged) => invoke('expo.dev_build', { id, acknowledged, ...target }, signal),
   cloudBuildUsage: (id, signal) => invoke('expo.dev_build_usage', { id }, signal),
   cloudBuildStatus: (id, signal) => invoke('expo.dev_build_status', { id }, signal),
-  answerExpoApproval: (id, token, decision, signal) => invoke('workspace.expo_answer', { id, token, decision }, signal),
 };
 
 /** The left-menu Expo page (owner 12-10): the selected app's phone QR, Expo Go steps and link status. */
