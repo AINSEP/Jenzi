@@ -42,14 +42,17 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (ap
   const [name, setName] = useState('');
   const [platform, setPlatform] = useState<AppPlatform>('react');
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    void port.list(controller.signal).then(setApps).catch((failure: Error) => {
-      if (!controller.signal.aborted) setError(failure.message);
+    void port.list(controller.signal).then((list) => { setApps(list); setLoadError(''); }).catch((failure: Error) => {
+      if (!controller.signal.aborted) setLoadError(failure.message);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [port, route, refreshCount]);
+
+  const retry = () => { setLoadError(''); setLoading(true); refresh(); };
 
   async function create() {
     if (!name.trim() || creating) return;
@@ -105,7 +108,7 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (ap
     finally { setDeleting(undefined); }
   }
 
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, deleting, moveToTrash, refresh,
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, loadError, retry, create, rename, deleting, moveToTrash, refresh,
     renaming, savingName, saveName, editName, changeName: (value: string) => {
       if (renaming) setRenaming({ id: renaming.id, name: value.slice(0, 80) });
     },

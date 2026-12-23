@@ -53,9 +53,15 @@ export function usePreviewChanges(id: string, host: PreviewHost) {
 export function useLivePreview(id: string, { viewId, revision }: ReturnType<typeof usePreviewChanges>, host: PreviewHost, visible = true, phone = false) {
   // Jini's hook reports every failed request with one fixed sentence, so keep the host's reason here.
   const [failure, setFailure] = useState<string>();
+  const retired = useRef(0);
   const render = useCallback(async ({ source }: { source: string }, { signal }: { signal: AbortSignal }) => {
     if (!source) return '';
-    try { return JSON.stringify(await host.render(source, viewId, signal)); }
+    try {
+      const view = await host.render(source, viewId, signal);
+      // A new reply only counts this low after a server restart, so no earlier number retires it.
+      if (!signal.aborted && view.leaseVersion && view.leaseVersion <= retired.current) retired.current = 0;
+      return JSON.stringify(view);
+    }
     catch (cause) {
       if (!signal.aborted) setFailure(host.renderFailure(cause));
       throw cause;
@@ -77,7 +83,6 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   const react = view.artifact !== null && 'html' in view.artifact;
   const [loadedKey, loaded] = useState<string>();
   const reactShown = useRef<number | undefined>(undefined);
-  const retired = useRef(0);
   const wasVisible = useRef(visible);
   const [shown, setShown] = useState<{ version: number; phone: boolean }>();
   const [saveError, setSaveError] = useState<{ version: number; message?: string }>();

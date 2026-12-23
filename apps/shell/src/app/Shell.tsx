@@ -2,7 +2,7 @@ import { Suspense, type ReactNode } from 'react';
 import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
-import { IconButton } from '@jini-ai/ui-kit/react';
+import { Button, IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock, DockKit } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
@@ -95,7 +95,10 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
         <a className="text-link" href="/apps">View all apps <RemixIcon name="arrow-right-s-line" size={15} /></a>
       </header>
       {apps.loading ? <p role="status" className="dash-panel-body">Loading apps…</p>
-        : apps.error ? <p role="alert" className="dash-panel-body page-error">{apps.error}</p>
+        : apps.loadError ? <div role="alert" className="dash-panel-body page-error">
+          <p>{apps.loadError}</p>
+          <Button variant="secondary" onPress={apps.retry}>Try again</Button>
+        </div>
         : apps.apps.length ? <AppRows apps={apps.apps.slice(0, 3)} />
         : <p className="dash-panel-body">Your projects will appear here once you create an app.</p>}
     </section>

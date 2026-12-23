@@ -1,4 +1,4 @@
-import { Notice } from '@jini-ai/ui-kit/react';
+import { Button, Notice } from '@jini-ai/ui-kit/react';
 import type { CloudflareStatus } from '../receipt';
 import { useCloudflarePages, type CloudflarePort, type DescribeShippingFailure } from './hooks.ts';
 const phases: Record<CloudflareStatus['phase'], string> = {
@@ -8,7 +8,7 @@ const phases: Record<CloudflareStatus['phase'], string> = {
 };
 
 export function CloudflarePages({ port, receipt, describeFailure }: { port: CloudflarePort; receipt?: CloudflareStatus; describeFailure: DescribeShippingFailure }) {
-  const { metadata, error, busy, save } = useCloudflarePages(port, describeFailure);
+  const { metadata, error, busy, save, retry } = useCloudflarePages(port, describeFailure);
   const result = receipt;
   const saved = metadata?.connection;
   return <section aria-labelledby="ship-cloudflare" className="site-transfer">
@@ -27,6 +27,7 @@ export function CloudflarePages({ port, receipt, describeFailure }: { port: Clou
       {saved && <p role="status" className="jenzi-pages-review">Encrypted connection saved for {saved.project}.pages.dev · revision {saved.revision}</p>}
     </>}
     {error && <div role="alert"><Notice tone="danger">{error}</Notice></div>}
+    {error && !metadata && <Button variant="secondary" onPress={retry}>Try again</Button>}
     {result && <p role="status">{phases[result.phase]} {result.live && result.url?.startsWith('https://') &&
       <a href={result.url} rel="noreferrer" target="_blank">{result.url}</a>}</p>}
   </section>;

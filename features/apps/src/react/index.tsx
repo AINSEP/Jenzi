@@ -97,6 +97,10 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         </footer>
       </form>}
       {model.error && !model.showForm && <p role="alert" className="page-error">{model.error}</p>}
+      {model.loadError && <div role="alert" className="page-error">
+        <p>{model.loadError}</p>
+        <Button variant="secondary" onPress={model.retry}>Try again</Button>
+      </div>}
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => model.renaming?.id === app.id ? <li key={app.id}>
@@ -129,7 +133,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
             </div>
           </li>)}
         </ul>
-      ) : <section className="dash-panel empty-state">
+      ) : !model.loadError && <section className="dash-panel empty-state">
         <span className="app-icon primary-icon"><RemixIcon name="apps-2-line" size={20} /></span>
         <h2>No apps yet</h2><p>Create an app to open its workspace.</p>
       </section>}

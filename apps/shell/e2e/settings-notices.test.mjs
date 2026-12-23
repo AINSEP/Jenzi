@@ -9,15 +9,21 @@ const bundle = await build({
   stdin: {
     resolveDir: shellRoot,
     contents: `
-      import { act, createElement } from 'react';
+      import { act, createElement, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
       import { useChatEditSettings, useLocalAccessSettings } from './src/composition/slices/settings.hooks';
       import * as api from './src/shared/api';
       import { useCloudflarePages, useShippingConnections } from '../../features/shipping/src/react/hooks';
+      import { useLivePreview } from '../../features/preview/src/react/preview.hooks';
+      function useToggledPreview(host) {
+        const [visible, setVisible] = useState(true);
+        return { ...useLivePreview('app', { viewId: 'view', revision: 1 }, host, visible), setVisible };
+      }
+      import { useApps } from '../../features/apps/src/react/hooks';
       window.IS_REACT_ACT_ENVIRONMENT = true;
       window.probe = { act, publishSettingsRefresh, invoke: api.invoke, mount(name, ...args) {
-        const useHook = { chat: useChatEditSettings, access: useLocalAccessSettings, pages: useCloudflarePages, github: useShippingConnections }[name];
+        const useHook = { chat: useChatEditSettings, access: useLocalAccessSettings, pages: useCloudflarePages, preview: useToggledPreview, github: useShippingConnections, apps: useApps }[name];
         const root = createRoot(document.body.appendChild(document.createElement('main')));
         function Probe() { window.probe.state = useHook(...args, api.toolActionNotice); return null; }
         return act(() => root.render(createElement(Probe)));
@@ -148,3 +154,46 @@ for (const feature of ['chat', 'pages', 'github']) {
     assert.equal(actual[2].match(/ERR-1234-abcd-5678-ef90/g)?.length, 1);
   });
 }
+
+for (const feature of ['apps', 'pages']) {
+  test(`${feature} can be loaded again after a failed load`, async t => {
+    const actual = await probe(t, async feature => {
+      const { act, mount, until } = window.probe;
+      let reads = 0;
+      const load = async () => {
+        if (++reads === 1) throw new Error('Could not load.');
+        return feature === 'apps' ? [] : { writable: true, targets: [] };
+      };
+      await mount(feature, feature === 'apps' ? { port: { list: load }, openApp() {}, route: '/apps' } : { connection: load });
+      const failure = () => feature === 'apps' ? window.probe.state.loadError : window.probe.state.error;
+      await until(failure);
+      const shown = !!failure();
+      await act(() => window.probe.state.retry());
+      await until(() => reads === 2 && !failure());
+      return { shown, reads, cleared: !failure() };
+    }, feature);
+    assert.deepEqual(actual, { shown: true, reads: 2, cleared: true });
+  });
+}
+
+test('a preview hidden before a server restart is confirmed again when shown', async t => {
+  const confirmed = await probe(t, async () => {
+    const { act, mount, until } = window.probe;
+    let version = 4;
+    const shown = [];
+    await mount('preview', {
+      render: async () => ({ artifact: { key: 'build', html: '' }, leaseVersion: ++version }),
+      renderFailure: String,
+      shown: async input => { if (input.visible) shown.push(input.leaseVersion); return {}; },
+    });
+    await until(() => window.probe.state.artifact);
+    await act(() => window.probe.state.loaded('build'));
+    await until(() => shown.length === 1);
+    await act(() => window.probe.state.setVisible(false));
+    version = 0; // A restarted server counts from the start.
+    await act(() => window.probe.state.setVisible(true));
+    await until(() => shown.length === 2);
+    return shown;
+  });
+  assert.deepEqual(confirmed, [5, 1]);
+});
