@@ -267,6 +267,6 @@ test('the assistant gets actionable text when no phone is connected or it discon
     await fx.panel.getByRole('alert').filter({ hasText: 'Missing trolley price' }).waitFor();
     const disconnected = await attempt('$step0.devices.0.id');
     assert.equal(bridge.captures, 1);
-    assert.match(absent, /no phone is connected.*open.*expo go.*try again/i);
-    assert.match(disconnected, /phone disconnected.*reconnect.*expo go.*try again/i);
+    assert.match(absent, /no phone is connected.*preview.*connect a phone.*try again/i);
+    assert.match(disconnected, /phone disconnected.*reconnect.*preview.*try again/i);
   });

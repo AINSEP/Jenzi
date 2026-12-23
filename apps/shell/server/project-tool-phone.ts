@@ -32,7 +32,7 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
   async function capturePhone(id: string, sessionId: string, target: unknown, signal: AbortSignal, currentWindow: () => boolean) {
     const runtime = expo.phone.runtime(id, sessionId);
     const devices = runtime?.snapshot().devices ?? phoneSnapshot(id)?.devices ?? [];
-    if (!devices.length) throw new BadRequest('No phone is connected. Open this app’s Preview in Expo Go and try again.');
+    if (!devices.length) throw new BadRequest('No phone is connected. Open this app’s Preview tab, connect a phone, and try again.');
     if (!runtime) throw new BadRequest('The phone session changed. Read workspace.phone_logs again.');
     const connected = () => runtime.snapshot().devices.some(device => device.id === target);
     if (!connected()) throw new BadRequest('Select a connected phone from workspace.phone_logs and try again.');
@@ -41,15 +41,15 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
       signal.throwIfAborted();
       if (!currentWindow()) throw new BadRequest('Use the chat in this app’s Jenzi window to capture its phone preview.');
       if (expo.phone.runtime(id, sessionId) !== runtime || !connected()) {
-        throw new BadRequest('The phone disconnected during capture. Reconnect in Expo Go and try again.');
+        throw new BadRequest('The phone disconnected during capture. Reconnect it from Preview and try again.');
       }
     };
     const result = await runtime.control('capture', target, signal).catch(() => {
       requireConnection();
-      throw new BadRequest('Could not capture the phone. Check the connection in Expo Go and try again.');
+      throw new BadRequest('Could not capture the phone. Check the connection in Preview and try again.');
     });
     requireConnection();
-    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect in Expo Go or attach a screenshot manually.');
+    if (!result.screenshot) throw new BadRequest('Capture unavailable. Reconnect from Preview or attach a screenshot manually.');
     // Jini forwards typed MCP content to the model without turning the screenshot into chat text.
     return { content: [{ type: 'image', mimeType: 'image/png', data: result.screenshot }] };
   }
