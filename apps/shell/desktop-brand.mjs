@@ -11,6 +11,13 @@ const bundleIcon = fileURLToPath(new URL('./brand/Jenzi-black.icns', import.meta
 const bundleName = desktopName + '.app';
 const bundleCache = fileURLToPath(new URL('../../.jenzi-desktop-data/electron/', import.meta.url));
 
+/** What to show in a window when Jenzi cannot start; other failures stay in the console. @param {unknown} error */
+export function startFailureNotice(error) {
+  if (!(error instanceof Error) || !('code' in error) || error.code !== 'JENZI_SHELL_PORT_IN_USE') return undefined;
+  return 'Another program is using the port Jenzi needs, often a second copy of Jenzi. '
+    + `Quit it, then open Jenzi again.\n\n${error.message}`;
+}
+
 /** @param {{dock: import('electron').App['dock']}} options */
 export function applyDesktopDockIcon({ dock }) {
   applyDockIcon({ dock, iconPath: desktopIconPath, reportFailure: ({ error }) => {

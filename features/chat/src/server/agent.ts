@@ -11,7 +11,7 @@ import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/provider
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
-import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
+import { terminalReasonNotice, translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
 import { createToolExecutor, selectAgentExecutorHostEnv, type LiveChatsOptions } from '@jini-ai/daemon';
 import { createSqlitePeerTurnStore } from '@jini-ai/daemon/live-chat/node';
@@ -32,7 +32,8 @@ import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
-import { mergeRunFailure, replyError } from './run-failure.ts';
+import { createReplyText } from './reply-text.ts';
+import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -45,6 +46,7 @@ import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './por
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.inspect', 'chat.run_history', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get', 'settings.local_access.set']);
+const stepLimitNotice = { kind: 'status' as const, label: 'This reply reached its step limit.', detail: 'Ask Jenzi to continue.' };
 const readOnlyInstructions = 'Jenzi-wide app edits are off. Use apps.inspect for files and chat.run_history for runs. apps.open only offers a link. Edit in app chat. Never run commands or write files here.';
 const scopedInstructions = [
   'Use only Jenzi tools. Once an app is selected, stay inside that app. Never use a personal login, global CLI or shell.',
@@ -345,7 +347,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           scope?.trace?.start(runId, input.agentId, input.prompt);
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
-          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, false,
+          const { multipleAgentsGuidance, ...runOptions } = launchOptions(scope?.preferSubagents, input.agentId, false,
             !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
@@ -356,7 +358,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
               ...runOptions,
               systemPromptOverlay: scope?.readOnlyLobby ? [pageContext, guidancePrompt, readOnlyInstructions].join(' ') : scope?.previewRepair
                 ? repairInstructions(guidancePrompt)
-                : `${instructions} ${pageContext} ${browser.guidance} ${guidancePrompt} ${scope?.workspace
+                : `${instructions} ${pageContext} ${browser.guidance} ${guidancePrompt} ${multipleAgentsGuidance ? multipleAgentsGuidance + ' ' : ''}${scope?.workspace
                 ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
                 : lobbyInstructions} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
             },
@@ -429,7 +431,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   function collectNativeOutput({ timing, turn: { onEvent, scope }, onToolActivity }: {
     timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
-    let text = '';
+    const reply = createReplyText(onEvent);
     let failure = '';
     let stderr = '';
     let sessionRef: string | undefined;
@@ -437,9 +439,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
       // Send the engine's words as they are. Jini's assistantContentFromEvents decides where a tool step breaks a paragraph.
-      const delta = chunk.slice(0, 64_000 - text.length);
-      text += delta;
-      if (delta) onEvent({ kind: 'text', text: delta });
+      reply.add(chunk);
     }
     function recordAgent({ payload, ts }: Extract<NativeRunEvent, { kind: 'agent' }>) {
       if (payload.type === 'tool_use' || payload.type === 'tool_result') observeNativeTool?.(payload);
@@ -466,11 +466,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (kind === 'error' && payload.message) failure = payload.message;
       if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
     }
-    return { record, read: () => ({ text, sessionRef, failure, stderr, runFailure }) };
+    return { record, read: () => ({ text: reply.text(), sessionRef, failure, stderr, runFailure }) };
   }
 
   function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
-    const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
+    const cliError = cliErrorText(stderr);
     const input = cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim();
     // The SubQ key is scoped to this launch, so make it an exact redaction
     // secret too: a CLI error must never echo it into a report or trace.
@@ -491,8 +491,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       return { retry: true } as const;
     }
     const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr });
-    throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`,
-      runFailure, detail || status.detail);
+    const cause = detail || status.detail || noReplyCause(runFailure);
+    throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${cause || `No reply (${status.state}).`}`,
+      runFailure, cause);
   }
 
   async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
@@ -783,20 +784,24 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   function collectHostedReply({ onEvent, onProgress }: Pick<Turn, 'onEvent' | 'onProgress'>) {
-    let text = '';
+    const reply = createReplyText(onEvent);
     function record(event: Parameters<HostedTurn['onEvent']>[0]) {
       onProgress();
-      if (event.type === 'end' || event.type === 'error') return;
+      if (event.type === 'error') return;
+      if (event.type === 'end') {
+        // Without this, a reply cut short by the model's length limit or the step limit looks finished.
+        const cutShort = terminalReasonNotice({ reason: event.reason, notice: stepLimitNotice });
+        if (cutShort) onEvent(cutShort);
+        return;
+      }
       if (event.type !== 'text_delta') {
         const translated = translateRunAgentPayload({ payload: event });
         if (translated) onEvent(translated);
         return;
       }
-      const delta = event.delta.slice(0, 64_000 - text.length);
-      text += delta;
-      if (delta) onEvent({ kind: 'text', text: delta });
+      reply.add(event.delta);
     }
-    return { record, text: () => text };
+    return { record, text: reply.text };
   }
 
   async function runProvider({ turn, credential }: { turn: Omit<Turn, 'selection'>; credential: ResolvedProviderCredential }) {

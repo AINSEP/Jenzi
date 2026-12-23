@@ -17,6 +17,8 @@ type PreviewBuildHost = {
   readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes; skipped?: PreviewView['skipped'] }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
+  /** The same error, or a clearer one when the app imports a file that was left out. */
+  explainFailure?: (failure: { error: unknown; files: Files; assets?: AssetBytes; skipped?: PreviewView['skipped'] }) => Promise<unknown>;
 };
 type PreviewCompiler = {
   faces: (platform: PreviewPlatform, files: Files) => { web: boolean; mobile: boolean };
@@ -135,8 +137,9 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         output = await build(id, platform, files, signal, source.assetBytes, revision.revisionId);
         signal.throwIfAborted();
         return await withPhoneSetup(phone, { ...await rememberBuild(id, revision, output), ...(skipped && { skipped }) });
-      } catch (error) {
+      } catch (cause) {
         signal.throwIfAborted();
+        const error = host.explainFailure ? await host.explainFailure({ error: cause, files, assets: source.assetBytes, skipped }) : cause;
         rememberPreviewFailure(id, entry, revision.revisionId, error);
         throw error;
       }

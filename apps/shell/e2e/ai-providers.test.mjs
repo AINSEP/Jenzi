@@ -505,7 +505,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
       ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
       ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'called Updated provider project.' } }],
       ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-      ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } }],
+      ['message_delta', { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 3 } }],
       ['message_stop', { type: 'message_stop' }],
     ]);
   };
@@ -576,6 +576,8 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   const messages = await call('chat.messages', { appId: app.id, id: thread.id });
   assert.equal(messages.at(-1).content, 'This project is now called Updated provider project.',
     'A tool call in the middle of a sentence must not split it');
+  assert.ok(messages.at(-1).events.some(event => event.kind === 'status' && event.code === 'output_limit'),
+    'A reply cut off by the model’s length limit looked finished');
   const previousCalls = received.length;
   assert.equal((await select(config, next)).status, 200);
   // Boot with a checkout containing the workspace to exercise the real CLI guard.

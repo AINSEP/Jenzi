@@ -152,6 +152,78 @@ async function preserveExecutionSettings(t) {
   });
 }
 
+/** Jini ignores a mouse press on Stop for half a second after Send, so a double-click can't cancel the reply.
+ * The keyboard has no such wait. */
+const stopByKeyboard = page => dock(page).getByRole('button', { name: 'Stop run', exact: true }).press('Enter');
+
+async function enqueue(page, message) {
+  await visible(dock(page).getByRole('button', { name: 'Stop run', exact: true }));
+  await dock(page).locator('textarea.jini-composer-input').fill(message);
+  await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await visible(dock(page).getByTestId('chat-pane-queued').getByText(message, { exact: true }));
+}
+
+async function waitForQueueRecovery(page) {
+  await dock(page).getByRole('button', { name: 'Retry turn', exact: true }).waitFor({ timeout: 15_000 });
+  await visible(dock(page).getByRole('button', { name: 'Continue queue', exact: true }));
+}
+
+test('a stopped dock queue survives reload and waits for an explicit send', { timeout: 60_000 }, async t => {
+  const { page, id } = await workspace(t);
+  const waiting = 'Queued after Stop';
+  const first = await send(page, 'Fixture watchdog idle');
+  await enqueue(page, waiting);
+  await until(logRows, rows => rows.some(row => row.watchdog === 'idle'), 'The queued turn did not reach the scripted engine');
+  const [stopped] = await Promise.all([
+    page.waitForResponse(response => response.request().postDataJSON()?.tool === 'agent.reply.stop', { timeout: 15_000 }),
+    stopByKeyboard(page),
+  ]);
+  assert.equal(stopped.status(), 200);
+  await waitForQueueRecovery(page);
+
+  await page.reload();
+  const restored = dock(page).getByTestId('chat-pane-queued');
+  await visible(restored.getByText(waiting, { exact: true }));
+  await visible(restored.getByText('Restored — send manually', { exact: true }));
+  const saved = await call('chat.messages', { appId: id, id: first.threadId }).then(r => r.json());
+  assert.ok(!saved.some(message => message.content === waiting));
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  await restored.getByRole('button', { name: 'Send now', exact: true }).click();
+  assert.equal((await next).postDataJSON().input.message, waiting);
+});
+
+test('a message sent while Stop is being confirmed goes out with the stopped request', { timeout: 60_000 }, async t => {
+  const { page } = await workspace(t);
+  const release = Promise.withResolvers();
+  await page.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool === 'agent.reply.stop') await release.promise;
+    await route.fallback();
+  });
+  await send(page, 'Fixture watchdog idle');
+  await stopByKeyboard(page);
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  const waiting = 'Make it blue instead';
+  try {
+    await enqueue(page, waiting);
+  } finally { release.resolve(); }
+  const { message, prompt } = (await next).postDataJSON().input;
+  assert.equal(message, waiting);
+  assert.ok(prompt.includes('Fixture watchdog idle'));
+});
+
+test('a failed dock reply offers queue recovery and continues with the queued prompt', { timeout: 60_000 }, async t => {
+  const { page } = await workspace(t);
+  await send(page, 'Fixture queue failure.');
+  const waiting = 'Queued after failure';
+  await enqueue(page, waiting);
+  await waitForQueueRecovery(page);
+  const next = page.waitForRequest(request => request.postDataJSON()?.tool === 'agent.reply.start');
+  await dock(page).getByRole('button', { name: 'Continue queue', exact: true }).click();
+  const { message, prompt } = (await next).postDataJSON().input;
+  assert.equal(message, waiting);
+  assert.ok(!prompt.includes('Fixture queue failure.'));
+});
+
 test('the dock keeps tool-only builds active past three minutes, but ends idle, disconnected and stopped builds', { timeout: 285_000 }, async t => {
   const active = await workspace(t, { name: 'Active checkpoints', setupPage: stubInventory });
   const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });
@@ -440,11 +512,16 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   await visible(dock(page).getByText('Migrated answer'));
   assert.equal(await active(page), legacyId);
   await openChats(page);
+  const unsent = `jenzi:queue:v1:${id}:${freshId}`;
+  await page.evaluate(key => localStorage.setItem(key, '[]'), unsent);
+  await page.getByTestId('conversation-actions-' + freshId).click();
   await page.getByTestId('conversation-delete-' + freshId).click();
   const dialog = page.getByRole('dialog');
   await visible(dialog);
   await dialog.getByRole('button', { name: 'Delete conversation', exact: true }).click();
   await hidden(page.getByTestId('conversation-item-' + freshId));
+  // The row can leave the screen before the server's answer arrives, and only then are the unsent messages dropped.
+  await until(() => page.evaluate(key => localStorage.getItem(key), unsent), value => value === null, 'Deleting the chat kept its unsent messages');
   assert.equal(await active(page), legacyId);
   const other = await call('apps.create', { name: 'Unrelated project' }).then(r => r.json());
   await page.goto(shell.url + '/workspace?app=' + other.id);
@@ -612,13 +689,32 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
+async function showMultipleAgentsForFixture(page) {
+  // Exercise the settings port while the server's production launch list stays empty.
+  await page.route('**/src/shared/engine-policy-display.ts*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()) + "\nenginesWithNativeSubagents.add('claude');" });
+  });
+}
+
+const multiAgentSwitch = page => page.getByRole('switch', { name: 'Use multiple agents', exact: true });
+async function openAgentBehavior(page) {
+  await dock(page).getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
+  await page.getByRole('tab', { name: 'Agent behavior', exact: true }).click();
+}
+const closeChatSettings = page => page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
+
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
-  const { page, id } = await workspace(t, { setupPage: page => page.addInitScript(() => {
-    if (!sessionStorage.getItem('multi-agent-fixture')) {
-      localStorage.setItem('jenzi:preferSubagents', 'false');
-      sessionStorage.setItem('multi-agent-fixture', 'true');
-    }
-  }) });
+  const { page, id } = await workspace(t, { setupPage: async page => {
+    await showMultipleAgentsForFixture(page);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('multi-agent-fixture')) {
+        localStorage.setItem('jenzi:preferSubagents', 'false');
+        sessionStorage.setItem('multi-agent-fixture', 'true');
+      }
+    });
+  } });
   const readPreference = async () => {
     const response = await call('chat.multi_agent_preference', {});
     assert.ok(response.ok);
@@ -627,10 +723,9 @@ test('the multi-agent preference persists without granting native tools or subpr
   const waitForPreference = expected => until(readPreference, value => value === expected, 'The server did not save the multi-agent preference');
   const waitForReply = reply => until(() => call('chat.messages', { appId: id, id: reply.threadId }).then(r => r.json()),
     rows => rows.some(row => row.id === reply.replyId && row.runStatus === 'succeeded'), 'The scripted reply did not settle');
-  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  await settings.click();
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  const checked = expected => until(() => toggle.getAttribute('aria-checked'), value => value === String(expected),
+  await openAgentBehavior(page);
+  const toggle = multiAgentSwitch(page);
+  const checked = expected => until(() => toggle.isChecked(), value => value === expected,
     'The toggle did not show the saved multi-agent preference');
   await checked(false);
   assert.equal(await readPreference(), false);
@@ -646,23 +741,23 @@ test('the multi-agent preference persists without granting native tools or subpr
   await page.route('**/api/tools/call', failSave);
   await toggle.click();
   await visible(page.getByText(/couldn't save/i));
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await toggle.isChecked(), false);
   assert.equal(await readPreference(), false);
   await page.unroute('**/api/tools/call', failSave);
 
   await toggle.click();
   await checked(true);
   await waitForPreference(true);
-  await settings.click();
+  await closeChatSettings(page);
   const first = await send(page, 'Fixture multiagent on');
   assert.equal(Object.hasOwn(first, 'preferSubagents'), false);
   await waitForReply(first);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
-  await settings.click();
+  await openAgentBehavior(page);
   await toggle.click();
   await checked(false);
   await waitForPreference(false);
-  await settings.click();
+  await closeChatSettings(page);
   let originalReplyInput;
   const legacyReply = async route => {
     const request = route.request().postDataJSON();
@@ -678,21 +773,22 @@ test('the multi-agent preference persists without granting native tools or subpr
   assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
   await page.reload();
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
-  await settings.click();
+  await openAgentBehavior(page);
   await checked(false);
-  const other = await workspace(t, { setupPage: page => page.addInitScript(() => {
-    localStorage.setItem('jenzi:preferSubagents', 'true');
-  }) });
-  await dock(other.page).getByRole('button', { name: 'Settings', exact: true }).click();
-  const otherToggle = other.page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'false',
+  const other = await workspace(t, { setupPage: async page => {
+    await showMultipleAgentsForFixture(page);
+    await page.addInitScript(() => localStorage.setItem('jenzi:preferSubagents', 'true'));
+  } });
+  await openAgentBehavior(other.page);
+  const otherToggle = multiAgentSwitch(other.page);
+  await until(() => otherToggle.isChecked(), value => value === false,
     'The second browser did not use the server preference');
   await toggle.click();
   await checked(true);
-  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'true',
+  await until(() => otherToggle.isChecked(), value => value === true,
     'The open window did not refresh after the server preference changed');
   assert.equal(await readPreference(), true);
-  await settings.click();
+  await closeChatSettings(page);
   const third = await send(page, 'Fixture multiagent restored');
   assert.equal(Object.hasOwn(third, 'preferSubagents'), false);
   await waitForReply(third);
@@ -716,7 +812,7 @@ test('the multi-agent preference persists without granting native tools or subpr
 });
 
 test('two quick multi-agent flips show and save the last choice', async t => {
-  const { page } = await workspace(t);
+  const { page } = await workspace(t, { setupPage: showMultipleAgentsForFixture });
   const release = Promise.withResolvers();
   const writes = [];
   const delaySave = async route => {
@@ -727,16 +823,15 @@ test('two quick multi-agent flips show and save the last choice', async t => {
     await route.continue();
   };
   await page.route('**/api/tools/call', delaySave);
-  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  await settings.click();
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  await openAgentBehavior(page);
+  const toggle = multiAgentSwitch(page);
   try {
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    assert.equal(await toggle.isChecked(), true);
     await toggle.click();
     await until(() => writes, values => values.length === 1, 'The first save did not start');
-    assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'Show the first choice while its save is pending');
+    assert.equal(await toggle.isChecked(), false, 'Show the first choice while its save is pending');
     await toggle.click();
-    assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Show the last choice while the first save is pending');
+    assert.equal(await toggle.isChecked(), true, 'Show the last choice while the first save is pending');
   } finally {
     release.resolve();
   }
@@ -983,6 +1078,25 @@ test('the dock cannot lose a draft to New chat after reloading a workspace', { t
   assert.notEqual(fresh.threadId, first.threadId);
 });
 
+test('text typed while an app page is still finding its app stays in that app’s chat', { timeout: 30_000 }, async t => {
+  const { page, id } = await workspace(t, { setupPage: stubInventory });
+  const pending = await holdChatResponse(t, page, 'apps.list');
+  await page.reload();
+  await pending.arrived;
+  const composer = dock(page).locator('textarea.jini-composer-input');
+  const draft = 'Fixture typed as the app opens';
+  // Playwright types as soon as the message box accepts text, as a quick owner would.
+  const typed = composer.fill(draft);
+  await Promise.race([typed, visible(dock(page).getByRole('status').getByText('Restoring chat…', { exact: true }))]);
+  await pending.release();
+  await typed;
+  await visible(dock(page).getByText('What do you want to build?', { exact: true }));
+  assert.equal(await composer.inputValue(), draft, 'Opening the app discarded the typed text');
+  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start');
+  await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
+  assert.equal((await request).postDataJSON().input.id, id);
+});
+
 test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
   const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
   const first = await send(page, 'Fixture saved thread');
@@ -991,7 +1105,7 @@ test('the dock does not expose a gear menu that history restoration will replace
   await page.reload();
   await pending.arrived;
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
-  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Thinking', exact: true });
   let openedBeforeRestore = false;
   try {
     if (await settings.isVisible() && await settings.isEnabled()) {
@@ -1004,9 +1118,13 @@ test('the dock does not expose a gear menu that history restoration will replace
   }
   await visible(dock(page).getByRole('heading', { name: 'Fixture saved thread', exact: true }));
   if (openedBeforeRestore) {
-    assert.ok(await toggle.isVisible(), 'History restoration detached the open Multi-agent menu');
+    assert.ok(await toggle.isVisible(), 'History restoration detached the open Settings menu');
   }
-  await settings.click();
+  if (!openedBeforeRestore) await settings.click();
+  const before = await toggle.getAttribute('aria-checked');
   await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await toggle.getAttribute('aria-checked'), String(before !== 'true'));
+  await settings.click();
+  await openAgentBehavior(page);
+  assert.equal(await multiAgentSwitch(page).count(), 0);
 });

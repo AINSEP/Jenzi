@@ -63,3 +63,13 @@ it('drops the unused phone starter hook only when its screen is replaced and the
   expect(unusedPhoneStarterHooks(phoneStarter, { [screen]: "import '../../core/quiet-mode/hooks';" })).toEqual([]);
   expect(unusedPhoneStarterHooks(old, { ...next, 'core/sound/logic.ts': "export * from '../hooks';" })).toEqual([]);
 });
+
+it('says so when a long build error is cut', async () => {
+  const host = { root: process.cwd(), resolveRuntime: (name: string) => name, errorScript: '', storageScript: '',
+    dependencyNames: async () => new Set<string>(), packageNameForImport: () => undefined };
+  const imports = Array.from({ length: 80 }, (_, index) => `import './missing-${index}';`).join('\n');
+  await expect(renderReactPreview(host, {
+    'web/index.html': '<script type="module" src="/src/main.tsx"></script>',
+    'web/src/main.tsx': imports,
+  }, undefined, 'faces')).rejects.toThrow('The rest is not shown.');
+});

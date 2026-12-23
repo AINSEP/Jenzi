@@ -221,6 +221,10 @@ if (prompt.includes('Fixture call rename tool')) {
     } finally { mcp.kill(); }
   } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
 }
+if (JSON.stringify(current).includes('Fixture queue failure.')) {
+  await wait(3500);
+  process.exit(9);
+}
 if (prompt.includes('Fixture fail after tools.')) process.exit(9);
 const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
   : prompt.includes('Fixture cite workspace lines.') ? '[main.jsx](' + pathToFileURL(join(process.cwd(), 'web/src/main.jsx')).href + '#L2-L3) [outside](file:///etc/passwd)'

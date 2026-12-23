@@ -11,7 +11,7 @@ export default function Storage() {
     await SecureStore.setItemAsync('probe', 'secure ok');
     const secure = await SecureStore.getItemAsync('probe');
     const file = new File(Paths.document, 'probe.txt');
-    file.write('file ok');
+    await file.write('file ok');
     const text = await file.text();
     return [row?.v, secure, text].join('; ');
   }} />;

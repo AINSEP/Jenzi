@@ -447,6 +447,22 @@ test('React restart does not keep a closed checkpoint if saving the surviving vi
   if (saved) await assert.rejects(readFile(blobPath(f, saved)), { code: 'ENOENT' });
 });
 
+test('React restart builds the app again when the newest shown frame could not be saved', { timeout: 45_000 }, async t => {
+  const f = await fixture(t);
+  const id = await reactApp(f, 'Older saved frame');
+  const older = await f.open(id, undefined, 'react');
+  await older.shown();
+  assert.equal((await readReactRows(f))[id]?.key, older.artifact.key);
+  await reactEdit(f, id, 'Newest shown frame');
+  const newest = await f.open(id, undefined, 'react');
+  failReactCheckpoint = newest.artifact.key;
+  t.after(() => { failReactCheckpoint = undefined; });
+  assert.match((await newest.shown()).error, /not saved for restart/);
+  await f.restart();
+  const { artifact } = await f.call('workspace.preview', { id });
+  assert.match(artifact.html, /Newest shown frame/, 'A restart must not show the frame from before the edit');
+});
+
 test('React reopens the last shown frame after a newer unseen edit', { timeout: 90_000 }, async t => {
   const f = await fixture(t);
   const id = await reactApp(f, 'Shown A');

@@ -29,7 +29,17 @@ export async function clickRepair(tab, onReply) {
       };
     });
   });
-  const [response] = await Promise.all([tab.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === 'agent.reply', { timeout: 15_000 }), repairAction(tab).click()]);
+  const isReply = request => request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply';
+  let sent = false;
+  const note = request => { sent ||= isReply(request); };
+  tab.on('request', note);
+  const [response] = await Promise.all([tab.waitForResponse(res => isReply(res.request()), { timeout: 15_000 }), repairAction(tab).click()])
+    .catch(async error => {
+      // A press the app refused and a request the server never answered both end in the same timeout.
+      const shown = await tab.getByRole('tabpanel', { name: 'Preview' }).innerText({ timeout: 2_000 }).catch(() => '(not readable)');
+      throw new Error((sent ? 'Fix it sent its request but got no reply' : 'Fix it sent no request') + '. Preview shows: ' + shown, { cause: error });
+    })
+    .finally(() => tab.off('request', note));
   if (!response.ok()) assert.fail('Repair admission refused: ' + response.status() + ' ' + await response.text());
   await onReply?.(response.request().postDataJSON().input);
   const body = await tab.evaluate(() => window.__repairStream);

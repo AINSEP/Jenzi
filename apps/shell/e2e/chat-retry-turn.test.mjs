@@ -86,6 +86,7 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
   await selectThread(thread);
   await failed.waitFor();
   await enabledRetry.waitFor();
+  assert.equal(await dock.getByRole('button', { name: 'Retry turn' }).count(), 0, 'Only one Retry is offered');
   const draft = 'Keep this unsent draft';
   await composer.fill(draft);
   await dock.getByTestId('composer-attachment-input').setInputFiles({

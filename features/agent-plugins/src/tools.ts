@@ -172,7 +172,7 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
     async uninstallConfirmation(id: unknown) {
       const row = (await service.list()).find(item => item.pluginId === id);
       if (!row) return undefined;
-      return { title: 'Remove this Agent plugin?', description: 'Its skills stop being available. You can install it again from its folder or ZIP.',
+      return { title: 'Remove this Agent plugin?', description: 'Its skills stop being available. You can install it again from its folder or ZIP.', danger: true,
         details: [{ label: 'Plugin', value: `${row.displayName}${row.version ? ` ${row.version}` : ''}` }, { label: 'Skills', value: row.skills.map(skill => skill.name).join(', ') || 'none' }] };
     },
   };

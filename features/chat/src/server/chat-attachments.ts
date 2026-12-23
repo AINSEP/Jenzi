@@ -2,14 +2,16 @@ import type { ServerRoute } from '@jini-ai/core/contracts/server';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { detectUnicodeEncoding } from '@jini-ai/core/text';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
 import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore, type DaemonRouteHost } from '@jini-ai/daemon/http';
-import { attachmentHint, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles, maxInlineTextBytes } from '../attachment-policy.ts';
+import { attachmentHint, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles, maxInlineTextBytes,
+  type AttachmentKind } from '../attachment-policy.ts';
 
 type PdfReader = (bytes: Uint8Array, maxCharacters: number, signal: AbortSignal) =>
   Promise<{ text: string; truncated: boolean }>;
 
-async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: number, signal: AbortSignal, pdf: PdfReader,
+async function excerpt(bytes: Uint8Array, label: Extract<AttachmentKind, { kind: 'file' }>['label'], limit: number, signal: AbortSignal, pdf: PdfReader,
   reporter?: Pick<ErrorReporter, 'record'>) {
   if (label === 'PDF') {
     try {
@@ -22,7 +24,7 @@ async function excerpt(bytes: Uint8Array, label: 'PDF' | 'UTF-8 text', limit: nu
       return { text: '', truncated: false, notice: 'Cannot extract PDF text. Request a readable or unlocked copy.' };
     }
   }
-  const content = new TextDecoder().decode(bytes);
+  const content = new TextDecoder(detectUnicodeEncoding({ bytes })).decode(bytes);
   // Never split a UTF-16 surrogate pair at the excerpt boundary.
   const end = /[\uD800-\uDBFF]/.test(content.charAt(limit - 1)) ? limit - 1 : limit;
   return { text: content.slice(0, end), truncated: content.length > end };

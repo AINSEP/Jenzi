@@ -157,7 +157,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     const ledger = createExecutionSettingsLedger({
       defaults: defaultExecution,
       isUnregisteredNamespace: () => false,
-      reportRestoreFailure: () => {},
+      reportRestoreFailure: ({ error }) => { reporter?.record({ error: error as Error, step: 'Restore execution settings', operation: 'jenzi.settings' }); },
       port: {
         getSettingsEffective: ({ namespace }) => Promise.all(definitions.map(async ({ key }) => ({
           key, value: (await getEffective({ deps, namespace, key, scopeContext: owner }))?.value,

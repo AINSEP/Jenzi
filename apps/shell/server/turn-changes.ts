@@ -249,8 +249,14 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       const patch = Object.fromEntries(plan.writes.map(({ path, after }) => [path, after]));
       const workspace = plan.writes.length ? await apply(source, patch) : undefined;
       record.undone = true;
-      await persist(id, turns);
-      return { conflicts: [], needsDelete: [...plan.needsDelete], workspace };
+      const done = { conflicts: [], needsDelete: [...plan.needsDelete], workspace };
+      try { await persist(id, turns); }
+      catch (error) {
+        if (!workspace) throw error;
+        reporter?.record({ error: error as Error, step: 'Save an undone turn', operation: 'jenzi.workspace' });
+        return { ...done, warning: 'The files were restored, but Jenzi could not save this in the turn history.' };
+      }
+      return done;
     });
   }
   function deletionFacts(id: string, turnId: string | undefined, paths: string[]) {

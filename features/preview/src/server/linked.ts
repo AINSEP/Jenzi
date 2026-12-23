@@ -536,7 +536,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         if (result.code === starterRequiredExit) throw new ExpoSetupRequired();
         const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
         const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError|cannot import/.test(item));
-        throw new Error('Web build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));
+        const whole = log.trim();
+        const shown = whole.length > 700 ? whole.slice(0, 700) + '\n[Cut here. The rest is not shown.]' : whole;
+        throw new Error('Web build failed. ' + (line?.trim() || shown || result.error?.message || 'No diagnostic.'));
       }
       const page = join(web, 'index.html');
       if (!await exists(page)) throw new Error('The web build produced no page.');

@@ -2,7 +2,7 @@ import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type Re
 import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, CHAT_DISPLAY_NAMESPACE, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -14,7 +14,7 @@ import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
-import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { appendComposerDiscovery, createAssistantChatsClient, createBrowserChatQueueStorage, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { newestIdleChat } from './thread-picker';
@@ -92,11 +92,54 @@ function pauseReply(attempt: number, signal: AbortSignal) {
   });
 }
 
+/** Stop waits for the owner's receipt, so a message sent meanwhile is queued. Jini holds every queued
+ * message once a reply was stopped. Send the ones written after Stop; those queued before it stay held. */
+function useSendAfterStop(pane: ReturnType<typeof useChatPane>, sentAfterStop: { current: string | undefined }) {
+  const queuedAtStop = useRef<ReadonlySet<string> | undefined>(undefined);
+  const { continueQueue, queuedMessages, conversation: { isStreaming, messages } } = pane;
+  useEffect(() => {
+    const before = queuedAtStop.current;
+    // Jini offers continueQueue only once the stopped reply has settled and any upload is done.
+    if (!before || isStreaming || (queuedMessages.length && !continueQueue)) return;
+    queuedAtStop.current = undefined;
+    if (!queuedMessages.length || queuedMessages.some(({ id }) => before.has(id))) return;
+    sentAfterStop.current = messages.filter(message => message.role === 'assistant' && message.runStatus).at(-1)?.id;
+    continueQueue?.();
+  }, [continueQueue, queuedMessages, isStreaming, messages, sentAfterStop]);
+  return queuedAtStop;
+}
+
+type QueueRecovery = Pick<ReturnType<typeof useChatPane>, 'continueQueue' | 'retryTurn'>;
+export const QueueRecoverySlot = createContext<((actions: QueueRecovery) => void) | null>(null);
+
+export function useDockQueueRecovery() {
+  const actions = useRef<QueueRecovery>({});
+  const [visible, setVisible] = useState({ continueQueue: false, retryTurn: false });
+  const publish = useCallback((next: QueueRecovery) => {
+    actions.current = next;
+    const continueQueue = !!next.continueQueue;
+    const retryTurn = !!next.retryTurn;
+    setVisible(current => current.continueQueue === continueQueue && current.retryTurn === retryTurn
+      ? current : { continueQueue, retryTurn });
+  }, []);
+  return { publish, continueQueue: visible.continueQueue ? () => actions.current.continueQueue?.() : undefined,
+    retryTurn: visible.retryTurn ? () => actions.current.retryTurn?.() : undefined };
+}
+
+const queueStorageFor = (scope: string) => createBrowserChatQueueStorage({ prefix: `jenzi:queue:v1:${encodeURIComponent(scope)}:` });
+/** Deletes a chat and the unsent messages this browser kept for it. */
+async function deleteChat(invoke: ChatInvoke, appId: string | undefined, id: string) {
+  await invoke('chat.delete', { appId, id });
+  queueStorageFor(appId ?? 'agent').write({ conversationId: id, value: null });
+}
+
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
   waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string, draftTarget?: DraftTarget) {
   const scope = appId ?? 'agent';
+  const queueStorage = queueStorageFor(scope);
+  const publishRecovery = useContext(QueueRecoverySlot);
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
   const choose = useCallback((incoming: ChatPaneAgentSelection) => {
@@ -109,22 +152,39 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   const retry = useRef<string | undefined>(undefined);
   const saved = options.initialMessages?.at(-1);
   const threadId = options.conversationId;
+  const sentAfterStop = useRef<string | undefined>(undefined);
   const transport = useMemo((): ChatTransport => {
     const base = options.transport as ScopedTransport;
-    return { ...base, reattachRun(runId, handlers, opts) {
+    return { ...base, startRun(input, handlers) {
+      // "Continue queue" leaves the stopped request out. A message written after Stop may be about that request.
+      const { continueAfterAssistantId: stopped, ...kept } = input;
+      return base.startRun(stopped && stopped === sentAfterStop.current ? kept : input, handlers);
+    }, reattachRun(runId, handlers, opts) {
       return threadId && saved?.runId === runId && !runId.startsWith(legacyRunPrefix)
         ? base.follow({ runId, threadId, handlers, after: Number(saved.lastRunEventId ?? 0) }, { signal: opts?.signal })
         : base.reattachRun(runId, handlers, opts);
     } };
   }, [options.transport, saved, threadId]);
-  const pane = useChatPane({ ...options, transport, runContext: (input) => {
+  const latest = useRef<ReturnType<typeof useChatPane> | null>(null);
+  const pane = useChatPane({ ...options, transport, queueStorage, resolveRetryContext({ userMessageId }) {
+    const current = latest.current;
+    const messages = current?.conversation.messages;
+    const reply = messages?.at(-1);
+    const interrupted = reply?.runStatus === 'failed' && messages?.at(-2)?.id === userMessageId;
+    return { model: current?.selection.model, reasoning: current?.selection.reasoning,
+      ...(interrupted && { retryReplyId: reply.id }) };
+  }, runContext: (input) => {
     const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
     if (retry.current) return { ...context, retryReplyId: retry.current };
     return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
   }, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
-  const latest = useRef(pane);
   latest.current = pane;
+  const queuedAtStop = useSendAfterStop(pane, sentAfterStop);
+  const recoveryInFooter = !!publishRecovery && pane.queuedMessages.length > 0;
+  useLayoutEffect(() => {
+    publishRecovery?.(recoveryInFooter ? { retryTurn: pane.retryTurn, continueQueue: pane.continueQueue } : {});
+  });
   // Opening a stored chat remounts the pane, which refuses every send until its own agent is listed.
   useChatGate(repairSender, appId, !!opening || (!!options.agentsLoading && pane.activity === 'unavailable'));
   useChatGate(draftTarget, appId, !!opening);
@@ -135,7 +195,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     if (!appId || !draftTarget || opening) return;
     // Keep the callback stable while the owner types. Switching threads invalidates pending captures.
     const stage = async (text: string, image?: File) => {
-      const { composer, addAttachments } = latest.current;
+      const { composer, addAttachments } = latest.current!;
       composer.setDraft(appendComposerDiscovery({ draft: composer.draft, insertText: text }));
       if (image) await addAttachments([image]);
     };
@@ -155,7 +215,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
         throw new Error('Open the current app chat before repairing Preview.');
       }
       if (registered !== sendRepair) return registered(viewId, offer);
-      const current = latest.current;
+      const current = latest.current!;
       if (repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
         throw new Error('Wait for the current chat activity to finish before repairing Preview.');
       }
@@ -169,7 +229,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
         repair.current = undefined;
         // 0.7.8 clears an unchanged composer after a successful programmatic send.
         // Reapply only the original draft. A newer edit already belongs to the composer.
-        if (draft && latest.current.composer.draft === draft) latest.current.composer.setDraft(draft);
+        if (draft && latest.current?.composer.draft === draft) latest.current.composer.setDraft(draft);
       }
     };
     repairSender.current = sendRepair;
@@ -186,10 +246,11 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [scope, options.conversationId, draft]);
   // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
   const cancel = useCallback(() => {
-    const current = latest.current.conversation;
+    const { conversation: current, queuedMessages } = latest.current!;
+    queuedAtStop.current = new Set(queuedMessages.map(({ id }) => id));
     if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
-  }, []);
+  }, [queuedAtStop]);
   const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
   async function retryPrompt(text: string, replyId: string) {
     if (retry.current || repair.current) return;
@@ -197,7 +258,10 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     try { await pane.sendPrompt(text); }
     finally { retry.current = undefined; }
   }
-  return { ...pane, conversation: { ...pane.conversation, messages, cancel }, retryPrompt };
+  // Jenzi offers its own guarded Retry (retry-turn.ts), so Jini's second "Retry turn" button is left off.
+  const { retryTurn: _unguardedRetry, ...kept } = pane;
+  return { ...kept, conversation: { ...pane.conversation, messages, cancel }, retryPrompt,
+    ...(recoveryInFooter && { continueQueue: undefined }) };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {
@@ -300,11 +364,16 @@ export function useDockPreferences(invoke: ChatInvoke) {
       setSaveFailed(Object.entries(patch).map(([key, value]) =>
         writeLocal({ key: `jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value })).includes(false));
     } },
+    multipleAgents: {
+      on: multiAgent.value,
+      error: multiAgent.saveFailed ? "Jenzi couldn't save or load your multiple agents preference." : null,
+      onChange: ({ on }: { on: boolean }) => multiAgent.update(on),
+    },
     runtime: {
       preferences: { ...runtime, preferSubagents: multiAgent.value },
-      saveFailed: saveFailed || multiAgent.saveFailed,
-      update({ preferSubagents, ...patch }: Partial<typeof runtime>) {
-        if (preferSubagents !== undefined) multiAgent.update(preferSubagents);
+      saveFailed,
+      update({ replyLength }: Partial<typeof runtime>) {
+        const patch = replyLength ? { replyLength } : {};
         setRuntime(previous => ({ ...previous, ...patch }));
         setSaveFailed(!!patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
       },
@@ -458,7 +527,7 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         message.role === 'user' ? AbortSignal.timeout(8000) : undefined);
     },
     async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
-    async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
+    async deleteConversation({ id }: { id: string }) { await deleteChat(invoke, appId, id); },
   } };
 }
 
@@ -630,7 +699,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
     const remove: UseAssistantChats['remove'] = async input => {
       const owner = merged.foreign.get(input.id);
       if (!owner) return chats.remove(input);
-      await invoke('chat.delete', { appId: owner, id: input.id });
+      await deleteChat(invoke, owner, input.id);
       reload();
     };
     const rename: UseAssistantChats['rename'] = async input => {
@@ -722,12 +791,15 @@ type WindowFrame = { event: string | null; data: string };
 type DecodeWindow = <Frame extends WindowFrame>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
 type ReplyInputFactory = (input: { input: StartRunInput; message: string }) => ReturnType<typeof buildReplyInput>;
 
-function replyHistory({ history, message }: { history: StartRunInput['history']; message: string }) {
+function replyHistory({ history, continueAfterAssistantId }: StartRunInput, message: string) {
   const lastUserIndex = history.map(({ role }) => role).lastIndexOf('user');
   const previous = history[lastUserIndex - 1];
   const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
-  const recent = history.slice(0, lastUserIndex).filter(item => item.role === 'user'
-    || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
+  // An explicit queue continuation starts a fresh Jenzi turn after the interrupted reply.
+  const interrupted = continueAfterAssistantId ? history.findIndex(item => item.id === continueAfterAssistantId) : -1;
+  const recent = history.slice(0, lastUserIndex).filter((item, index) =>
+    (item.role === 'user' && index + 1 !== interrupted)
+    || (item.role !== 'user' && item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
   const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
   const prompt = context && context.length + message.length + 20 <= maxChatMessageChars ? `${context}\n\nCurrent request:\n${message}` : message;
   return { prompt, previousReplyId };
@@ -745,7 +817,7 @@ function buildReplyInput({ ports, config, input, message }: {
     }
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-  const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
+  const { prompt, previousReplyId } = replyHistory(input, message);
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,

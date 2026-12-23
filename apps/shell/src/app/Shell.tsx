@@ -3,6 +3,8 @@ import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, ty
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
+import '@jini-ai/ui/load-failure.css';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock, DockKit } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
@@ -95,7 +97,8 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
         <a className="text-link" href="/apps">View all apps <RemixIcon name="arrow-right-s-line" size={15} /></a>
       </header>
       {apps.loading ? <p role="status" className="dash-panel-body">Loading apps…</p>
-        : apps.error ? <p role="alert" className="dash-panel-body page-error">{apps.error}</p>
+        : apps.loadError ? <LoadFailureNotice className="dash-panel-body" message="Could not load your apps." detail={apps.loadError}
+          onRetry={apps.refresh} retryLabel="Try again" retryingLabel="Trying again…" />
         : apps.apps.length ? <AppRows apps={apps.apps.slice(0, 3)} />
         : <p className="dash-panel-body">Your projects will appear here once you create an app.</p>}
     </section>
@@ -125,6 +128,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
     (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
+  // Until the app list arrives the dock can only show the main chat. A message typed there would not follow.
+  const findingApp = apps.loading && !activeApp && (['/workspace', '/design'].includes(pathname) || !!appRef);
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -231,7 +236,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       assistantAside: chatPage.page ? undefined : <DockKit>
         <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
-          <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
+          <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
             onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
             draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}

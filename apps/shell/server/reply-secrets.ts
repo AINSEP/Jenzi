@@ -1,8 +1,10 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
 import type { AgentEvent } from '@jini-ai/chat/core';
+import { createStreamingRedactor } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 
-const keyHeader = /-----BEGIN ([A-Z ]*)PRIVATE KEY-----/g;
+// A header, and everything up to the next block or the end of the text.
+const keyBlock = /(-----BEGIN ([A-Z ]*)PRIVATE KEY-----)([\s\S]*?)(?=-----BEGIN |$)/g;
 // Where a line ends: a real break, an escaped one inside JSON, or the dashes of the next marker.
 const lineEnd = /\r|\n|\\[rn]|-----/g;
 // Indentation, code quoting and the line numbers that file-reading tools print.
@@ -25,20 +27,39 @@ function keyFollows(text: string): boolean {
 
 // Vendor key shapes only: label and personal-data rules would blank ordinary code and preview addresses.
 function clean(text: string): string {
-  // Jini's key block rule runs to the end of the text when there is no END line. A header that is only
-  // mentioned (no END of its own, no key lines) is hidden from that rule and then put back.
-  const marked = text.replace(keyHeader, (header: string, type: string, at: number) => {
-    const after = text.slice(at + header.length);
-    // Look for this block's END no further than the next BEGIN, so many headers stay quick.
-    const next = after.indexOf('-----BEGIN ');
-    const complete = after.slice(0, next === -1 ? after.length : next).includes(`-----END ${type}PRIVATE KEY-----`);
-    return complete || keyFollows(after) ? header : header.replace('PRIVATE KEY', 'PRIVATE\0KEY');
+  // Jini masks a complete block. With no END line it misses a key whose lines are numbered, so that is
+  // masked here; a header that is only mentioned is hidden from Jini's rule and then put back.
+  const marked = text.replace(keyBlock, (block: string, header: string, type: string, after: string) => {
+    if (after.includes(`-----END ${type}PRIVATE KEY-----`)) return block;
+    return keyFollows(after) ? '[REDACTED:private_key]' : header.replace('PRIVATE KEY', 'PRIVATE\0KEY') + after;
   });
   return redactSecretShapes({ text: marked, policy: { vendorOnly: true } }).text.replaceAll('PRIVATE\0KEY', 'PRIVATE KEY');
 }
 
-export const withoutResultSecrets = (event: AgentEvent): AgentEvent =>
-  event.kind === 'tool_result' ? { ...event, content: clean(event.content) } : event;
+export function streamReplyText() {
+  const redactor = createStreamingRedactor({ vendorKeys: true });
+  let highSurrogate = '';
+  return {
+    push(delta: string) {
+      const text = highSurrogate + delta;
+      // Each event is persisted and displayed separately, so hold a split Unicode pair together.
+      highSurrogate = /[\uD800-\uDBFF]$/.exec(text)?.[0] ?? '';
+      return redactor.push(text.slice(0, text.length - highSurrogate.length));
+    },
+    flush() {
+      return redactor.push(highSurrogate) + redactor.flush();
+    },
+  };
+}
+
+/** The tool has already received its real input; this event is only shown and saved. */
+export function withoutToolSecrets(event: AgentEvent): AgentEvent {
+  if (event.kind === 'tool_result') return { ...event, content: clean(event.content) };
+  if (event.kind !== 'tool_use') return event;
+  const shown = JSON.stringify({ input: event.input, bridgeCall: event.bridgeCall },
+    (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
+  return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
+}
 
 /**
  * Redacts keys that arrived split over several saved text or thinking pieces. One event is returned per

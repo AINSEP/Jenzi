@@ -15,7 +15,6 @@ export { createAgentPluginsController, useAgentPlugins, type AgentPluginsControl
 const rules = createPluginRules({ productName: 'Jenzi', translate: ({ key }) => key,
   describeApiError: ({ e, fallback }) => e instanceof Error ? e.message : fallback,
   isApiError: (e): e is Error & { code?: string } => e instanceof Error, isProviderSettingRequired: () => false });
-const uninstallNoteId = 'jenzi-agent-plugins-uninstall-note';
 const toListRow = (row: AgentPluginRow): AgentPluginListRow =>
   ({ ...row, skills: row.skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })), hostOk: true });
 
@@ -45,13 +44,13 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
             onChange={event => void view.addZip(event.target.files?.[0])} />
         </div>
       </form> : <>
-        <p id={uninstallNoteId} className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
+        <p className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
         {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.rows.length === 0 ? <p className="plugin-panel-status">{t(view.tab === 'downloaded' ? 'Nothing downloaded yet.' : 'No plugins installed yet.')}</p>
           : <ul className="agent-plugin-rows">{view.rows.map(row => <JiniAgentPluginRow key={`${row.pluginId}:${row.archiveDigest}`}
               plugin={toListRow(row)} t={t} locale={locale} expanded={view.expanded === row.pluginId} busy={view.busyId !== null}
               onToggleExpanded={() => view.toggleExpanded(row.pluginId)} onInspect={() => view.inspect(row)}
               stateControl={{ kind: 'toggle', onToggleEnabled: () => void view.setEnabled(row.pluginId, !row.enabled) }}
-              uninstallNoteId={uninstallNoteId} agentHandleBase={`agent-plugin-${row.pluginId}`}
+              agentHandleBase={`agent-plugin-${row.pluginId}`}
               update={row.skills.some(skill => skill.summary) && <ul className="jenzi-plugin-summaries">
                 {row.skills.filter(skill => skill.summary).map(skill => <li key={skill.name}><strong>{skill.name}</strong> {skill.summary}</li>)}
               </ul>} />)}</ul>}

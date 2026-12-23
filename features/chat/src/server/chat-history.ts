@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
-import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
+import { assistantContentFromEvents, deriveConversationTitle, redactUserMessage, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
 import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
@@ -338,7 +338,9 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         if (!Array.isArray(input.messages) || input.messages.length > 60) throw invalidInput('Invalid legacy chat transcript.');
         const snapshot = JSON.stringify(input.messages);
         if (Buffer.byteLength(snapshot) > 350_000) throw invalidInput('Invalid legacy chat transcript.');
-        const messages = input.messages.map((row) => chatMessage(row, 350_000));
+        // The store removes pasted keys from user text. Do it here too, so the title and the
+        // unchanged-transcript check below see what is really stored.
+        const messages = input.messages.map((row) => redactUserMessage({ message: chatMessage(row, 350_000) }).message);
         const fingerprint = createHash('sha256').update(snapshot).digest('hex');
         // Build the conversation and its exact-snapshot receipt in the same borrowed Jini transaction.
         // A changed legacy snapshot gets a separate chat instead of overwriting a live or deleted one.

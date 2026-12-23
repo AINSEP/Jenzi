@@ -1,4 +1,4 @@
-import type { WindowEvent } from '../contract.ts';
+import { replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
@@ -28,7 +28,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -39,6 +39,8 @@ import { draftLimitAdvice, DraftLimitSlot, useDraftLimit } from './draft-limit.h
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
+  /** The page names an app that is still loading, so this dock is about to be replaced by that app's. */
+  findingApp?: boolean;
   /** The full-screen Chat page: `close` then means "back to the side panel" and there is no X. */
   page?: boolean;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
@@ -142,6 +144,12 @@ function SwitchedOnNotices({ message }: { message: ChatMessage }) {
     <SwitchedOnNotice key={`${plugin.family}:${plugin.id}`} plugin={plugin} />)}</>;
 }
 
+/** Read from the saved reply events, so it is still there after a reload. */
+function ReplyCutNotice({ message }: { message: ChatMessage }) {
+  const cut = message.events?.find(event => event.kind === 'status' && event.code === replyCutCode);
+  return cut?.kind === 'status' ? <div className="jenzi-chat-retry"><span role="status">{cut.label}</span></div> : null;
+}
+
 function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -187,6 +195,8 @@ const appExamples = ['Change the main color to dark green', 'Add a search box to
 function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'composerHandle'> &
   Pick<KitChatPaneProps, 'composerHandle'>) {
   const { appId, chats, engine, ports, approvals } = useDockHost();
+  const queue = useDockQueueRecovery();
+  const t = useT();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const [overLimit, show] = useState(false);
   const notice = useRef<HTMLDivElement>(null);
@@ -196,6 +206,10 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const { guides } = progress;
   const timed = activeReply && startedAt !== undefined && Number.isFinite(startedAt);
   const footer = <>{props.footer}
+    {!disabled && (queue.retryTurn || queue.continueQueue) && <div className="jenzi-chat-retry">
+      {queue.retryTurn && <Button variant="secondary" agentHandle={false} onPress={queue.retryTurn}>{t('Retry turn')}</Button>}
+      {queue.continueQueue && <Button variant="secondary" agentHandle={false} onPress={queue.continueQueue}>{t('Continue queue')}</Button>}
+    </div>}
     <div ref={notice} hidden={!overLimit} role="alert" className="jini-chat-pane__error">{draftLimitAdvice}</div>
     {!chats.opening && (timed || guides) && <div className="jenzi-turn-line">
       {timed && <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
@@ -204,7 +218,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
-    <SwitchedOnNotices message={message} />
+    <SwitchedOnNotices message={message} /><ReplyCutNotice message={message} />
   </>, [props.renderMessageActions]);
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
@@ -214,7 +228,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
   </>;
-  return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
+  return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
@@ -222,7 +236,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
     </DraftLimitSlot.Provider>
-  </RetryTurnSlot.Provider>;
+  </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
@@ -241,7 +255,7 @@ function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTit
 }
 
 export function bindChatDock(ports: ChatDockPorts) {
-  const { launchOptions, nativeLaunchOptions, supportsMultiAgent } = ports.execution;
+  const { launchOptions, nativeLaunchOptions, hasNativeSubagents } = ports.execution;
   const runtimeAccess = createRuntimeAccess(ports.invoke);
   const nativeFolderPickerDeps = createNativeFolderPickerDeps(ports);
   const useScopedThread = bindScopedThread(ports);
@@ -282,7 +296,6 @@ export function bindChatDock(ports: ChatDockPorts) {
           const { title, appId } = useDockHost();
           return { locale: 'en', chatI18n: { locale: 'en', t: (key, vars) => interpolate({ template: key, vars: vars ?? {} }) },
             t: ({ key }) => key === 'Assistant' ? title
-              : key === 'Prefer subagents' ? 'Multi-agent'
               : key === 'Ask the assistant to do something…' ? 'Message Jenzi…'
               : key === 'Hello! Ask me to help with your site.' ? (appId ? `What should we change in ${title}?` : 'How can I help?') : key };
         },
@@ -375,7 +388,11 @@ export function bindChatDock(ports: ChatDockPorts) {
     pane: {
       kit: {
         JiniChatProvider, ConversationTitle: DockTitle,
-        ChatSettingsDialog: props => <ChatSettingsDialog {...props} {...useDockHost().behavior} />,
+        ChatSettingsDialog: props => {
+          const { behavior, preferences } = useDockHost();
+          return <ChatSettingsDialog {...props} {...behavior}
+            multipleAgents={hasNativeSubagents ? preferences.multipleAgents : undefined} />;
+        },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
           const host = useDockHost();
           const { openCreation, restart } = useCreationChat(host.appId, host.ports);
@@ -384,7 +401,7 @@ export function bindChatDock(ports: ChatDockPorts) {
             {host.chats.opening
               ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
               : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
-                visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId, host.engine.selected) } }}
+                visible: { ...header.runtime.visible, preferSubagents: false } }}
                 additionalSettingsMenuSections={[...header.additionalSettingsMenuSections ?? [], ...openCreation
                   ? [{ key: 'jenzi-creation-chat', items: [{ key: 'open', label: 'Open creation chat', onSelect: openCreation }] }] : []]}
                 conversationTools={null} />}
@@ -409,11 +426,7 @@ export function bindChatDock(ports: ChatDockPorts) {
           listHooks: undefined, open: false, selectedIds: [], select: noop, togglePin: noop,
           visibleConversations: ({ conversations }) => conversations,
         }),
-        useWiredAssistantSubagentsSettings: ({ mode, agentId }) => {
-          const { preferences, engine } = useDockHost();
-          return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId, engine.selected)
-            && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is preferred. Native subagents stay off in Jenzi.' : null };
-        },
+        useWiredAssistantSubagentsSettings: () => ({ tooltipKey: null }),
       },
       deps: {
         createAdminTypedAnswerPoster: () => Object.assign(async () => 'not-pending' as const, { toolName: '' }),
@@ -432,8 +445,9 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
-    const chats = useScopedThread(app?.id, appChats, open);
+  return function AssistantDock({ app, findingApp = false, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
+    const thread = useScopedThread(app?.id, appChats, open);
+    const chats = findingApp ? { ...thread, opening: 'Restoring chat…' } : thread;
     const preferences = useDockPreferences(ports.invoke);
     const behavior = useChatBehavior(ports.invoke);
     const engine = useEngineSelection(ports.execution, runtimeAccess);

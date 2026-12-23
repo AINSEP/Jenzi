@@ -61,11 +61,14 @@ export function isAssetLocation(path: string) {
   return /^(?:(?:apps\/)?(?:web|mobile)\/)?assets\//.test(path);
 }
 
+export function isProtectedWorkspaceAssetSegment(segment: string) {
+  return segment.startsWith('.') || /^(?:node_modules|app_modules|dist|build|out|coverage)$/i.test(segment);
+}
+
 export function isBinaryAssetPath(path: string) {
   return isAssetLocation(path)
-    && path.split('/').every(segment => segment && !segment.startsWith('.') &&
+    && path.split('/').every(segment => segment && !isProtectedWorkspaceAssetSegment(segment) &&
       !/[. ]$/.test(segment) &&
-      !/^(?:node_modules|app_modules|dist|build|out|coverage)$/i.test(segment) &&
       !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(segment))
     && !/[<>:"|?*\\\u0000-\u001f\u007f]/.test(path);
 }
@@ -94,7 +97,7 @@ export type WorkspaceTurn = {
 };
 export type WorkspaceUndo = {
   conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
-  confirmationRequired?: string[]; confirmationToken?: string;
+  confirmationRequired?: string[]; confirmationToken?: string; warning?: string;
 };
 export const binaryUndoMessage = "Can't undo: this turn changed a binary file.";
 export const unverifiedUndoTitle = 'Undo unverified changes?';

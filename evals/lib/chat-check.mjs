@@ -186,7 +186,7 @@ async function chat(page, { say, stopAfter }, afterSend) {
   await observeReply(page);
   const startedAt = Date.now();
   const [response] = await Promise.all([
-    page.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === 'agent.reply.start'),
+    page.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === 'agent.reply.start', { timeout: 0 }),
     assistant.getByRole('button', { name: 'Send', exact: true }).click(),
   ]);
   if (response.status() !== 202) throw new Error('Chat admission failed: ' + await response.text());
@@ -194,7 +194,8 @@ async function chat(page, { say, stopAfter }, afterSend) {
   if (stopAfter) {
     const reply = assistant.locator('[data-message-id="' + input.replyId + '"] .jini-message-content');
     await reply.filter({ hasText: stopAfter }).waitFor({ timeout: 0 });
-    await assistant.getByRole('button', { name: 'Stop run', exact: true }).click();
+    // Jini ignores a mouse press on Stop for half a second after Send; the keyboard has no such wait.
+    await assistant.getByRole('button', { name: 'Stop run', exact: true }).press('Enter');
   }
   await afterSend?.();
   const events = parseEvents(await page.evaluate(() => window.__fixtureReply));

@@ -283,6 +283,7 @@ test('Dashboard renames and deletes only the selected app chat, even with identi
     body: JSON.stringify({ tool: 'chat.delete', input: target }) });
   assert.equal(outside.status, 403, 'Only the Jenzi window may delete a chat for good');
   assert.equal((await call('chat.messages', target)).length, 1);
+  await tab.getByTestId('conversation-actions-' + target.id).click();
   await tab.getByTestId('conversation-delete-' + target.id).click();
   const confirm = tab.getByRole('dialog').getByRole('button', { name: 'Delete conversation', exact: true });
   const [deleted] = await Promise.all([mutation('chat.delete'), confirm.click()]);

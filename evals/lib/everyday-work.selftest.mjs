@@ -147,7 +147,8 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   await send([{ toolId: 'workspace.backend_stop', input: {} }], { expect: { backend: 'stopped' } });
 
   await seed();
-  await send([], { stopAfter: 'Community garden guide' }, 'Community garden guide');
+  // The live reply holds back a last letter that could start a key ("e" of "eyJ") until more text arrives.
+  await send([], { stopAfter: 'Community garden guide' }, 'Community garden guide.');
   await send([], { expect: { history: 'resumed' } });
   await assert.rejects(check({ expect: { history: 'separate' } }), /strictly equal/);
   // Do not carry the canceled thread into the independently persisted chat histories.

@@ -2,12 +2,13 @@
 import { sharePathAlias } from '@jini-ai/devops/backup/site/share-file-policy';
 type AssetAdmission = {
   isAsset: (path: string) => boolean;
+  isPortableAsset: (path: string) => boolean;
   isSource: (path: string) => boolean;
   reason: (path: string) => string | undefined;
   skipped: Map<string, { path: string; reason: string }>;
 };
 
-export function admitWorkspaceAssets(paths: string[], { isAsset, isSource, reason: pathReason, skipped }: AssetAdmission) {
+export function admitWorkspaceAssets(paths: string[], { isAsset, isPortableAsset, isSource, reason: pathReason, skipped }: AssetAdmission) {
   skipped.clear();
   const prefixes = new Map<string, string>();
   const spellings = (path: string) => {
@@ -20,7 +21,8 @@ export function admitWorkspaceAssets(paths: string[], { isAsset, isSource, reaso
   return paths.filter(path => {
     if (!isAsset(path)) return true;
     let reason = pathReason(path);
-    if (!reason) {
+    // Leave malformed names in the listing for Jini to report without claiming their aliases.
+    if (!reason && isPortableAsset(path)) {
       const parts = spellings(path);
       const collision = parts.find(spelling => {
         const existing = prefixes.get(sharePathAlias({ path: spelling }));
