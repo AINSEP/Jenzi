@@ -72,7 +72,7 @@ test('Settings keeps partial CLI discovery visible and saves the late scoped ada
   }, agents);
   await page.goto(fixture.url + '/settings?tab=agents');
   await page.getByTestId('jini-agent-select-hermes').waitFor();
-  const pending = page.getByText('Still scanning for local CLIs…', { exact: true });
+  const pending = page.locator('.jini-local-cli-scope', { hasText: 'Still scanning for local CLIs…' });
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory());
   await pending.waitFor({ state: 'hidden' });
@@ -118,6 +118,6 @@ test('Settings keeps partial CLI discovery visible and saves the late scoped ada
   await page.goto(fixture.url + '/settings?tab=agents');
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory(false));
-  await page.getByText('Unavailable on this machine · Codex', { exact: true }).waitFor();
+  await page.locator('.jini-local-cli-scope', { hasText: /^Unavailable on this machine · Codex$/ }).waitFor();
   assert.equal(await page.getByTestId('jini-agent-select-codex').isDisabled(), true);
 });

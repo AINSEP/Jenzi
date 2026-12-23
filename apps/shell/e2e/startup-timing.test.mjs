@@ -282,7 +282,7 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
     await page.getByRole('button', { name: /Rescan/ }).first().click();
     assert.ok((await rescan).ok());
     await version.wait('Settings Rescan');
-    await page.getByText('Still scanning for local CLIs…', { exact: true }).waitFor({ timeout: 1400 });
+    await page.locator('.jini-local-cli-scope', { hasText: 'Still scanning for local CLIs…' }).waitFor({ timeout: 1400 });
     await page.getByText(claudeName, { exact: true }).first().waitFor({ state: 'hidden', timeout: 3000 });
     assert.equal(await page.getByTestId('jini-agent-select-claude').count(), 0,
       'A stale Claude card cannot be selected while the new probe is blocked');

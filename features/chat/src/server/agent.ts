@@ -11,7 +11,7 @@ import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/provider
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
-import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
+import { terminalReasonNotice, translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
 import { createToolExecutor, selectAgentExecutorHostEnv, type LiveChatsOptions } from '@jini-ai/daemon';
 import { createSqlitePeerTurnStore } from '@jini-ai/daemon/live-chat/node';
@@ -46,6 +46,7 @@ import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './por
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.inspect', 'chat.run_history', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get', 'settings.local_access.set']);
+const stepLimitNotice = { kind: 'status' as const, label: 'This reply reached its step limit.', detail: 'Ask Jenzi to continue.' };
 const readOnlyInstructions = 'Jenzi-wide app edits are off. Use apps.inspect for files and chat.run_history for runs. apps.open only offers a link. Edit in app chat. Never run commands or write files here.';
 const scopedInstructions = [
   'Use only Jenzi tools. Once an app is selected, stay inside that app. Never use a personal login, global CLI or shell.',
@@ -786,7 +787,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const reply = createReplyText(onEvent);
     function record(event: Parameters<HostedTurn['onEvent']>[0]) {
       onProgress();
-      if (event.type === 'end' || event.type === 'error') return;
+      if (event.type === 'error') return;
+      if (event.type === 'end') {
+        // Without this, a reply cut short by the model's length limit or the step limit looks finished.
+        const cutShort = terminalReasonNotice({ reason: event.reason, notice: stepLimitNotice });
+        if (cutShort) onEvent(cutShort);
+        return;
+      }
       if (event.type !== 'text_delta') {
         const translated = translateRunAgentPayload({ payload: event });
         if (translated) onEvent(translated);
