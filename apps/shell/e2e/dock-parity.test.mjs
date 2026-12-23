@@ -520,7 +520,8 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   await visible(dialog);
   await dialog.getByRole('button', { name: 'Delete conversation', exact: true }).click();
   await hidden(page.getByTestId('conversation-item-' + freshId));
-  assert.equal(await page.evaluate(key => localStorage.getItem(key), unsent), null);
+  // The row can leave the screen before the server's answer arrives, and only then are the unsent messages dropped.
+  await until(() => page.evaluate(key => localStorage.getItem(key), unsent), value => value === null, 'Deleting the chat kept its unsent messages');
   assert.equal(await active(page), legacyId);
   const other = await call('apps.create', { name: 'Unrelated project' }).then(r => r.json());
   await page.goto(shell.url + '/workspace?app=' + other.id);

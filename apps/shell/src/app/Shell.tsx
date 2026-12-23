@@ -128,6 +128,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
     (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
+  // Until the app list arrives the dock can only show the main chat. A message typed there would not follow.
+  const findingApp = apps.loading && !activeApp && (['/workspace', '/design'].includes(pathname) || !!appRef);
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -232,7 +234,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       assistantAside: chatPage.page ? undefined : <DockKit>
         <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
-          <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
+          <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
             onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
             draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}

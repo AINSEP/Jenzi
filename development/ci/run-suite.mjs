@@ -29,7 +29,7 @@ const skip = {
 const failed = [], completedFixtures = [], proven = new Map();
 let tracedFiles = 0;
 console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
-for (const file of shard.files.filter(name => name.includes('dock-parity'))) {
+for (const file of shard.files) {
   const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
   const port = ports.get(name);
   const scratch = name === 'cross-page-evals' ? resolve('ADS-memory/.local-artifacts/cross-page-evals')

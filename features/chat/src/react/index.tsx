@@ -39,6 +39,8 @@ import { draftLimitAdvice, DraftLimitSlot, useDraftLimit } from './draft-limit.h
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
+  /** The page names an app that is still loading, so this dock is about to be replaced by that app's. */
+  findingApp?: boolean;
   /** The full-screen Chat page: `close` then means "back to the side panel" and there is no X. */
   page?: boolean;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
@@ -432,8 +434,9 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
-    const chats = useScopedThread(app?.id, appChats, open);
+  return function AssistantDock({ app, findingApp = false, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
+    const thread = useScopedThread(app?.id, appChats, open);
+    const chats = findingApp ? { ...thread, opening: 'Restoring chat…' } : thread;
     const preferences = useDockPreferences(ports.invoke);
     const behavior = useChatBehavior(ports.invoke);
     const engine = useEngineSelection(ports.execution, runtimeAccess);
