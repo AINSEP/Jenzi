@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
@@ -6,6 +7,7 @@ import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
 import { createChatAttachments, createAgentRuntime, createChatHistory, isOpenCodeEvalProfile, type TurnTrace } from '@jenzi/chat/server';
 import { runHostedTurn } from '@jenzi/ai-providers/server';
+import type { ExecutionSettings } from './execution.ts';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
@@ -30,14 +32,40 @@ const connector = (script: URL) => ({ command: process.execPath, args: [fileURLT
   env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
 
 type ChatRuntime = ReturnType<typeof createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>>;
-type ChatHistory = Awaited<ReturnType<typeof createChatHistory>>;
+type HistoryStore = Awaited<ReturnType<typeof createChatHistory>>;
+type ChatHistory = Omit<HistoryStore, 'dispatch' | 'close'> & {
+  startCompaction(signal: AbortSignal): void;
+  close(): Promise<void>;
+  dispatch(tool: string, input: Record<string, unknown>): Promise<
+    Awaited<ReturnType<HistoryStore['dispatch']>> | Awaited<ReturnType<ExecutionSettings['chatBehavior']['get']>>>;
+};
 type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport'> & {
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
 
-export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes }: {
+// jini-first: glue — start Jini's one-shot compaction when the Jenzi listener is ready and drain it before closing SQLite.
+function bindHistoryCompaction(history: HistoryStore, chatBehavior: ExecutionSettings['chatBehavior'],
+  reporter: ShellObservability['reporter']) {
+  let compaction: Promise<void> | undefined;
+  return {
+    startCompaction(signal: AbortSignal) {
+      compaction ??= nextTurn().then(async () => {
+        if (signal.aborted) return;
+        const { historyCompaction } = await chatBehavior.get();
+        if (historyCompaction && !signal.aborted) await history.compactHistory(signal);
+      }).catch(error => { reporter.record({ error, step: 'Compact chat history', operation: 'jenzi.chat' }); });
+    },
+    async close() {
+      try { await compaction; }
+      finally { history.close(); }
+    },
+  };
+}
+
+export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes, chatBehavior }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   toolCallJsonMaxBytes: number;
+  chatBehavior: ExecutionSettings['chatBehavior'];
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }): Promise<{ agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments }> {
@@ -45,6 +73,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
+    readAlwaysOn: async () => (await chatBehavior.get()).alwaysOn,
     launchOptions,
     installedSkills: installedSkills ? {
       prepare: installedSkills.prepare,
@@ -113,5 +142,15 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
     workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
-  return { agents: runtime, history, attachments };
+  return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter), async dispatch(tool, input) {
+    if (tool === 'chat.behavior.get') return chatBehavior.get();
+    if (tool === 'chat.behavior.set') {
+      const { key, value } = input;
+      if (!(key === 'alwaysOn' || key === 'historyCompaction' || key === 'stopOnExit') || typeof value !== 'boolean') {
+        throw invalidInput('Choose a chat behavior setting and a boolean value.');
+      }
+      return chatBehavior.set(key, value);
+    }
+    return history.dispatch(tool, input);
+  } } };
 }

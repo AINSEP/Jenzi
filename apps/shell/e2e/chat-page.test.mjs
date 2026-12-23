@@ -300,3 +300,30 @@ test('Dashboard renames and deletes only the selected app chat, even with identi
     assert.deepEqual(await call('chat.messages', row), before[i]);
   }
 });
+
+test('entering full-page chat leaves the running side-panel reply active with Stop on exit enabled', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  await fx.call('chat.behavior.set', { key: 'stopOnExit', value: true });
+  const tab = await fx.page();
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  const gate = 'finish-after-navigation';
+  const step = { toolId: 'apps.list', input: {}, read: true, waitForFixture: gate, target: randomUUID() };
+  const prompt = 'List my apps. Fixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
+  await dock.locator('textarea.jini-composer-input').fill(prompt);
+  const start = tab.waitForResponse(response => posted('agent.reply.start')(response.request()));
+  await dock.getByRole('button', { name: 'Send', exact: true }).click();
+  const admission = await start;
+  assert.equal(admission.status(), 202);
+  const { runId } = await admission.json();
+  const { threadId } = admission.request().postDataJSON().input;
+  const followed = fx.request('agent.reply.follow', { threadId, runId }, 'text/event-stream', AbortSignal.timeout(20_000));
+  await dock.getByRole('button', { name: 'Stop run', exact: true }).waitFor();
+  await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Chat', exact: true }).click();
+  await dock.waitFor({ state: 'detached' });
+  await tab.getByRole('region', { name: 'Chat', exact: true }).waitFor();
+  await writeFile(join(fx.scratch, gate), '');
+  const settled = await followed;
+  assert.equal(settled.status, 200);
+  await settled.text();
+  assert.equal((await fx.call('agent.reply.status', { threadId, runId })).status, 'succeeded');
+});

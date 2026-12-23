@@ -613,35 +613,89 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
 });
 
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
-  const { page, id } = await workspace(t);
+  const { page, id } = await workspace(t, { setupPage: page => page.addInitScript(() => {
+    if (!sessionStorage.getItem('multi-agent-fixture')) {
+      localStorage.setItem('jenzi:preferSubagents', 'false');
+      sessionStorage.setItem('multi-agent-fixture', 'true');
+    }
+  }) });
+  const readPreference = async () => {
+    const response = await call('chat.multi_agent_preference', {});
+    assert.ok(response.ok);
+    return (await response.json()).value;
+  };
+  const waitForPreference = expected => until(readPreference, value => value === expected, 'The server did not save the multi-agent preference');
+  const waitForReply = reply => until(() => call('chat.messages', { appId: id, id: reply.threadId }).then(r => r.json()),
+    rows => rows.some(row => row.id === reply.replyId && row.runStatus === 'succeeded'), 'The scripted reply did not settle');
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
   await settings.click();
   const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
-  await visible(toggle);
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  const checked = expected => until(() => toggle.getAttribute('aria-checked'), value => value === String(expected),
+    'The toggle did not show the saved multi-agent preference');
+  await checked(false);
+  assert.equal(await readPreference(), false);
   await screenshot(page, '04-multi-agent-settings');
+
+  const failSave = async route => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool === 'chat.multi_agent_preference' && input.value === true) {
+      return route.fulfill({ status: 500, json: { error: 'Fixture save failure' } });
+    }
+    await route.fallback();
+  };
+  await page.route('**/api/tools/call', failSave);
+  await toggle.click();
+  await visible(page.getByText(/couldn't save/i));
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  assert.equal(await readPreference(), false);
+  await page.unroute('**/api/tools/call', failSave);
+
+  await toggle.click();
+  await checked(true);
+  await waitForPreference(true);
   await settings.click();
   const first = await send(page, 'Fixture multiagent on');
-  assert.notEqual(first.preferSubagents, false);
+  assert.equal(Object.hasOwn(first, 'preferSubagents'), false);
+  await waitForReply(first);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
   await settings.click();
   await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await checked(false);
+  await waitForPreference(false);
   await settings.click();
+  let originalReplyInput;
+  const legacyReply = async route => {
+    const request = route.request().postDataJSON();
+    if (request.tool !== 'agent.reply.start') return route.fallback();
+    originalReplyInput = request.input;
+    await route.continue({ postData: JSON.stringify({ ...request, input: { ...request.input, preferSubagents: true } }) });
+  };
+  await page.route('**/api/tools/call', legacyReply);
   const second = await send(page, 'Fixture multiagent off');
-  assert.equal(second.preferSubagents, false);
+  await waitForReply(second);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
-  await until(() => call('chat.messages', { appId: id, id: second.threadId }).then(r => r.json()),
-    rows => rows.some(({ id, runStatus }) => id === second.replyId && runStatus === 'succeeded'), 'The disabled run did not settle');
+  await page.unroute('**/api/tools/call', legacyReply);
+  assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
   await page.reload();
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await settings.click();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'The disabled preference should survive reload');
+  await checked(false);
+  const other = await workspace(t, { setupPage: page => page.addInitScript(() => {
+    localStorage.setItem('jenzi:preferSubagents', 'true');
+  }) });
+  await dock(other.page).getByRole('button', { name: 'Settings', exact: true }).click();
+  const otherToggle = other.page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'false',
+    'The second browser did not use the server preference');
   await toggle.click();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+  await checked(true);
+  await until(() => otherToggle.getAttribute('aria-checked'), value => value === 'true',
+    'The open window did not refresh after the server preference changed');
+  assert.equal(await readPreference(), true);
   await settings.click();
   const third = await send(page, 'Fixture multiagent restored');
-  assert.equal(third.preferSubagents, true);
+  assert.equal(Object.hasOwn(third, 'preferSubagents'), false);
+  await waitForReply(third);
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(2));
   const rows = await logRows();
   const runs = ['on', 'off', 'restored'].map(state => rows.find(r => r.prompt?.includes('Fixture multiagent ' + state)));
@@ -659,9 +713,46 @@ test('the multi-agent preference persists without granting native tools or subpr
     assert.ok(!run.args.includes('bypassPermissions'));
     assert.ok(run.args.includes('--strict-mcp-config') && run.args.includes('mcp__jini__*'));
   }
+});
 
+test('two quick multi-agent flips show and save the last choice', async t => {
+  const { page } = await workspace(t);
+  const release = Promise.withResolvers();
+  const writes = [];
+  const delaySave = async route => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool !== 'chat.multi_agent_preference' || typeof input.value !== 'boolean' || input.migrate) return route.fallback();
+    writes.push(input.value);
+    await release.promise;
+    await route.continue();
+  };
+  await page.route('**/api/tools/call', delaySave);
+  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
+  await settings.click();
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  try {
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    await toggle.click();
+    await until(() => writes, values => values.length === 1, 'The first save did not start');
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'Show the first choice while its save is pending');
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'Show the last choice while the first save is pending');
+  } finally {
+    release.resolve();
+  }
+  const saved = await page.waitForResponse(response => response.request().postDataJSON()?.tool === 'chat.multi_agent_preference'
+    && response.request().postDataJSON().input.value === true, { timeout: 10_000 });
+  assert.ok(saved.ok());
+  assert.deepEqual(writes, [false, true]);
+  assert.deepEqual(await (await call('chat.multi_agent_preference', {})).json(), { value: true });
+});
+
+test('subagent-capable Codex stays bounded on fresh launches and resumes', () => {
+  const codex = { id: 'codex', supportsNativeToolAccess: true, supportsSubagents: true };
   for (const runtimeContext of [{ cwd: chosen }, { cwd: chosen, resumeSessionId: randomUUID() }]) {
-    const codexArgs = (enabled) => buildCodexArgs({ imagePaths: [] }, { options: launchOptions(enabled, 'codex'), runtimeContext, extraAllowedDirs: [chosen] });
+    const codexArgs = enabled => buildCodexArgs({ imagePaths: [] }, {
+      options: launchOptions(enabled, codex.id, false, false, codex), runtimeContext, extraAllowedDirs: [chosen],
+    });
     const on = codexArgs(true), off = codexArgs(false);
     // The bounded Codex launch must never regain native writes or subagents
     // from the general dock preference, including on resume.

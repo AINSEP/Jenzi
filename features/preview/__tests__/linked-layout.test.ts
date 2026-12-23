@@ -3,10 +3,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { corePlatformImport } from '../src/server/core-boundary.ts';
 import { dependenciesInstalled } from '../src/server/expo-cache.ts';
 import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
+
+const pathFixture = vi.hoisted(() => ({ windowsRelative: false }));
+vi.mock('node:path', async importOriginal => {
+  const path = await importOriginal<typeof import('node:path')>();
+  return { ...path, relative(from: string, to: string) {
+    const relative = path.relative(from, to);
+    return pathFixture.windowsRelative && from.endsWith('linked-task-list/') ? relative.replaceAll('/', '\\') : relative;
+  } };
+});
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const starter = () => linkedStarterFiles(template);
@@ -22,6 +31,16 @@ describe('the Both starter layout', () => {
     }
     expect(Object.keys(files).filter(path => /^(?:apps|packages)\//.test(path))).toEqual([]);
     expect(linkedLayout(files)).toBe(linkedLayouts.faces);
+  });
+
+  it('discovers source files when native relative paths have Windows separators', async () => {
+    pathFixture.windowsRelative = true;
+    try {
+      const files = await starter();
+      expect(files).toHaveProperty(['web/src/App.tsx']);
+      expect(files).toHaveProperty(['mobile/src/App.tsx']);
+      expect(files).toHaveProperty(['core/logic.ts']);
+    } finally { pathFixture.windowsRelative = false; }
   });
 
   it('checks core/ with a tsconfig that has no DOM or platform globals, and each face with its own', async () => {

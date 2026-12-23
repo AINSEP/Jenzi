@@ -101,6 +101,13 @@ function RepairOutcome({ state }: { state: WorkspacePreviewModel['repair']['stat
   return null;
 }
 
+function SkippedPreviewFiles({ files }: { files: Model['skipped'] }) {
+  if (!files?.length) return null;
+  return <Notice tone="warning" className="preview-error">
+    Preview skipped files with unsupported names. {files.map(file => file.path).join(', ')}
+  </Notice>;
+}
+
 function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
@@ -134,6 +141,7 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const model = useWorkspacePreviewState(input);
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
     <PreviewToolbar input={input} model={model} />
+    <SkippedPreviewFiles files={model.preview.skipped} />
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
@@ -214,6 +222,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
         <RemixIcon name="arrow-left-line" size={16} /> Return to Jenzi
       </Button>
     </header>
+    <SkippedPreviewFiles files={preview.skipped} />
     {preview.retry ? <PreviewRequestFailure other={closeError} preview={preview} />
       : <PreviewError error={closeError || preview.error} />}
     <PreviewExpoDownload id={app.id} face={face.face} preview={preview} host={host} />

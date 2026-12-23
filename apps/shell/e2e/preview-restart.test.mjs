@@ -4,11 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { Server as TcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
+import * as vite from 'vite';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { launchChromium } from './browser.mjs';
@@ -49,14 +52,22 @@ mock.module(embeddedVite, { namedExports: { async startEmbeddedVite(start) {
   return server;
 } } });
 
+let skipOptimization = false;
+mock.module('vite', { namedExports: { ...vite, createServer(options) {
+  // Keep the actual Vite HTTP close path with an idle optimizer.
+  return vite.createServer(skipOptimization ? { ...options, optimizeDeps: { noDiscovery: true, include: [] } } : options);
+} } });
+
 const { startShell } = await import('../server/start.mjs');
+const { createApi } = await import('../server/api.ts');
+const { createPortPlan } = await import('../server/port-plan.ts');
 const { unseal, toolOutput } = await import('./action-fixture.mjs');
 const scratch = fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/preview-restart/', import.meta.url));
 const ports = '5690-5699';
 const buildChannel = channel('jenzi.preview.build');
 const boundedFetch = (url, options) => fetch(url, { signal: AbortSignal.timeout(5000), ...options });
 
-async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports } = {}) {
+async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports, launch = startShell } = {}) {
   useFixturePorts(t, portRange);
   assert.ok(!process.env.JENZI_SHELL_DATA_DIR, 'Do not run against a configured shell profile');
   await mkdir(profileParent, { recursive: true });
@@ -78,7 +89,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
   let shell, browser;
-  const start = async () => { shell = await startShell({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
+  const start = async () => { shell = await launch({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   // A page belongs to one launch. Its routes must never read the next shell's credentials.
   async function browserPage() {
     browser ??= await launchChromium();
@@ -107,12 +118,15 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   });
   await start();
   const url = shell.url;
-  async function call(tool, input) {
-    const response = await boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
+  function request(tool, input) {
+    return boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
       ...shell.sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
     }, body: JSON.stringify({ tool, input }) });
+  }
+  async function call(tool, input) {
+    const response = await request(tool, input);
     const body = await response.json();
-    assert.equal(response.status, 200, tool + ': ' + (body.error ?? response.status));
+    assert.equal(response.status, 200, tool + ': ' + (body?.error ?? response.status));
     return body;
   }
   async function open(id, windowId, platform = 'linked') {
@@ -122,7 +136,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
     if (platform === 'linked') assert.ok(preview.artifact?.webUrl && !('expoUrl' in preview.artifact), preview.error);
-    return { ...preview, offer: () => call('workspace.preview', { id, viewId }),
+    return { ...preview, viewId, offer: () => call('workspace.preview', { id, viewId }),
       shown: (visible = true, leaseVersion = preview.leaseVersion) => call('workspace.preview_shown', { id, viewId, leaseVersion, visible }),
       disconnect: () => stream.body.cancel() };
   }
@@ -147,7 +161,13 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), [{ toolId: step.toolId, input: {} }]);
     return toolOutput(rows[0].result, step.toolId);
   }
-  return { data, url, browserPage, start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
+  function postShot(requestId, viewId, bytes) {
+    const query = new URLSearchParams({ request: requestId, view: viewId });
+    return boundedFetch(url + '/api/design/preview-shot?' + query, { method: 'POST', headers: {
+      ...shell.sessionHeaders(), origin: url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream',
+    }, body: bytes });
+  }
+  return { data, url, browserPage, start, close, request, postShot, sessionHeaders: () => shell.sessionHeaders(), closePreviewWindow: id => shell.closePreviewWindow(id),
     async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
@@ -583,4 +603,152 @@ test('Linked static and Board API listeners both restore on budget', { timeout: 
   assert.ok(JSON.parse(records.body));
   const elapsed = Math.round(performance.now() - start);
   t.diagnostic('Linked static and Board restore: ' + elapsed + ' ms ' + (elapsed > 1000 ? '>' : '≤') + ' 1000 ms provisional');
+});
+
+// This case has a fake renderer calling the production API, so it can restart without Vite.
+async function startScreenshotApi({ defaultDataDir, port }) {
+  const origin = 'http://127.0.0.1:' + port;
+  const api = await createApi({ origin, portPlan: createPortPlan(port), dataDir: defaultDataDir,
+    repoRoot: fileURLToPath(new URL('../../../', import.meta.url)), folderPicker: async () => undefined });
+  const server = createServer((request, response) => api.handle(request, response, () => response.writeHead(404).end()));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  return { url: origin, sessionHeaders: api.sessionHeaders, async close() {
+    await api.close();
+    await new Promise(resolve => server.close(resolve));
+  } };
+}
+
+test('an in-flight preview screenshot ends on restart and a retry claims a fresh job', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Screenshot restart', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: {
+    'web/src/main.jsx': "document.getElementById('root').textContent = 'Capture me';",
+  } });
+  const { id: boardId } = await f.call('design.board.create', { id, title: 'Restart' });
+  const initialBuilds = f.builds.length;
+  const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
+  async function claim() {
+    const deadline = AbortSignal.timeout(5000);
+    for (;;) {
+      const job = await f.call('design.preview.poll', viewer);
+      if (job) return job;
+      await delay(25, undefined, { signal: deadline });
+    }
+  }
+  const capture = () => f.request('design.preview.capture', { id, boardId, name: 'Fresh' });
+  const pending = capture();
+  void pending.catch(() => {});
+  const abandoned = await claim();
+  const closing = f.close();
+  void closing.catch(() => {});
+  const interrupted = await pending;
+  assert.equal(interrupted.status, 503);
+  assert.match((await interrupted.json()).error, /restart.*(retry|try again)/i);
+
+  await closing;
+  await f.start();
+  const retried = capture();
+  void retried.catch(() => {});
+  const fresh = await claim();
+  assert.notEqual(fresh.requestId, abandoned.requestId);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSwQAAAAASUVORK5CYII=', 'base64');
+  const expired = await f.postShot(abandoned.requestId, viewer.viewId, png);
+  assert.equal(expired.status, 409);
+  assert.equal((await f.postShot(fresh.requestId, viewer.viewId, png)).status, 200);
+  assert.equal((await retried).status, 200);
+  assert.deepEqual((await f.call('design.board.open', { id, boardId })).assets.map(asset => asset.name), ['Fresh']);
+  assert.equal(f.builds.length, initialBuilds, 'Retry uses the existing preview revision');
+});
+
+test('production shell shutdown sends the pending capture reply before Vite closes its sockets', { timeout: 45_000 }, async t => {
+  skipOptimization = true;
+  t.after(() => { skipOptimization = false; });
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const { id } = await f.call('apps.create', { name: 'Shutdown capture', platform: 'react' });
+  const { id: boardId } = await f.call('design.board.create', { id, title: 'Shutdown' });
+  const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
+  const pending = f.request('design.preview.capture', { id, boardId });
+  void pending.catch(() => {});
+  const deadline = AbortSignal.timeout(5000);
+  while (!await f.call('design.preview.poll', viewer)) await delay(25, undefined, { signal: deadline });
+  const closing = f.close();
+  void closing.catch(() => {});
+  const response = await pending;
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /restart.*try again/i);
+  await closing;
+});
+
+test('an interrupted Design upload receives a retry response during shutdown', { timeout: 45_000 }, async t => {
+  skipOptimization = true;
+  t.after(() => { skipOptimization = false; });
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir() });
+  const { id } = await f.call('apps.create', { name: 'Interrupted upload', platform: 'react' });
+  const { id: board } = await f.call('design.board.create', { id, title: 'Shutdown' });
+  const upload = httpRequest(f.url + '/api/design/asset?' + new URLSearchParams({ app: id, board }), {
+    method: 'POST', signal: AbortSignal.timeout(5000), headers: {
+      ...f.sessionHeaders(), origin: f.url, 'sec-fetch-site': 'same-origin',
+      'content-type': 'application/octet-stream', 'content-length': '100', expect: '100-continue',
+    },
+  });
+  t.after(() => upload.destroy());
+  const continued = once(upload, 'continue');
+  const response = once(upload, 'response');
+  void response.catch(() => {});
+  upload.flushHeaders();
+  await continued;
+  upload.write(Buffer.from([1]));
+  const closing = f.close();
+  void closing.catch(() => {});
+  const [reply] = await response;
+  assert.equal(reply.statusCode, 503);
+  const chunks = [];
+  for await (const chunk of reply) chunks.push(chunk);
+  assert.match(JSON.parse(Buffer.concat(chunks)).error, /restart.*try again/i);
+  await closing;
+});
+
+test('a retired lease cannot send an error from a different build of the same revision', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Preview report build', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': 'document.body.textContent = "Preview";' } });
+  const view = await f.open(id, randomUUID(), 'react');
+  t.after(() => view.disconnect().catch(() => {}));
+  await f.call('workspace.refresh_preview', { id });
+  const next = await view.offer();
+  assert.equal(next.artifact.revision, view.artifact.revision);
+  assert.notEqual(next.artifact.key, view.artifact.key);
+  const input = { id, viewId: view.viewId, leaseVersion: view.leaseVersion, revision: view.artifact.revision,
+    artifactKey: view.artifact.key, report: { kind: 'error', message: 'Old build error' } };
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'dropped' });
+  assert.deepEqual(await f.call('workspace.preview_errors', { ...input, leaseVersion: next.leaseVersion }), { status: 'dropped' });
+
+  const renewal = await view.offer();
+  assert.equal(renewal.artifact.key, next.artifact.key);
+  const current = { ...input, leaseVersion: next.leaseVersion, artifactKey: next.artifact.key };
+  assert.deepEqual(await f.call('workspace.preview_errors', current), { status: 'retry', leaseVersion: renewal.leaseVersion });
+  assert.deepEqual(await f.call('workspace.preview_errors', { ...current, leaseVersion: renewal.leaseVersion }), { status: 'accepted' });
+});
+
+test('runtime reports are dropped after the preview event stream disconnects', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Disconnected report', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': 'document.body.textContent = "Preview";' } });
+  const windowId = randomUUID();
+  const view = await f.open(id, windowId, 'react');
+  await view.shown();
+  const scope = { id, viewId: view.viewId, leaseVersion: view.leaseVersion };
+  const input = { ...scope, revision: view.artifact.revision, artifactKey: view.artifact.key,
+    report: { kind: 'error', message: 'Runtime fixture' } };
+  const state = () => f.call('workspace.preview_repair_state', { ...scope, windowId });
+
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'accepted' });
+  assert.ok((await state()).offer);
+  await view.disconnect();
+  const deadline = AbortSignal.timeout(5000);
+  while ((await state()).offer) await delay(25, undefined, { signal: deadline });
+  assert.deepEqual(await f.call('workspace.preview_errors', input), { status: 'dropped' });
 });

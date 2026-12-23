@@ -60,4 +60,18 @@ describe('the Both web build', () => {
       expect(linkedCssEscape({ ...app, 'web/src/index.css': css }), css).toBe(target);
     }
   });
+
+  const savedPictures = { 'web/assets/café logo.svg': '', 'web/assets/photo.jpg': '' };
+  it.each(['../assets/caf%C3%A9%20logo.svg', '/web/assets/photo.jpg?v=2', '/web/assets/caf%C3%A9%20logo.svg#logo'])(
+    'accepts the saved asset %s', target => {
+      expect(linkedCssEscape({ ...savedPictures, 'web/src/main.css': `a { background: url("${target}") }` })).toBeUndefined();
+    },
+  );
+
+  it('refuses encoded and root-relative references outside the app', () => {
+    for (const target of ['../../../outside.jpg', '..%2F..%2F..%2Foutside.jpg', '/web/assets/../../../outside.jpg',
+      '/web/assets/missing.jpg', '%2Foutside.jpg', '../assets/%5Coutside.jpg', 'file:///outside.jpg']) {
+      expect(linkedCssEscape({ ...savedPictures, 'web/src/main.css': `a { background: url("${target}") }` }), target).toBe(target);
+    }
+  });
 });

@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createExecutionSettingsLedger, EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
+import { CHAT_DISPLAY_NAMESPACE } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import type { Principal } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
@@ -24,6 +26,13 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
   .map(tool => tool.name === 'settings_set_value' ? { ...tool,
     inputExample: { namespace: EXECUTION_NAMESPACE, key: 'mode', scope: 'workspace', value: 'local-cli' },
   } : tool);
+const chatBehaviorNamespace = 'core.chat';
+const chatBehaviorDefaults = { alwaysOn: true, historyCompaction: true, stopOnExit: false };
+type ChatBehaviorKey = keyof typeof chatBehaviorDefaults;
+const chatBehaviorKeys = Object.keys(chatBehaviorDefaults) as ChatBehaviorKey[];
+const chatBehaviorDefinitions = chatBehaviorKeys.map((key): SettingDefinitionSpec => ({
+  key, schema: { type: 'boolean' }, defaultValue: chatBehaviorDefaults[key], scopes: SCOPE_BIT.user,
+}));
 const agentEditableKeys = new Set(['mode', 'localCli.model', 'byok.model']);
 type ConfirmExecutionSetting = NonNullable<SettingsToolDeps['confirmWrite']>;
 
@@ -122,7 +131,29 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
       namespace: EXECUTION_NAMESPACE, definitions, systemPrincipalId: operator.id,
     });
+    await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
+      namespace: CHAT_DISPLAY_NAMESPACE, systemPrincipalId: operator.id,
+      definitions: [{ key: PREFER_SUBAGENTS_KEY, schema: { type: 'boolean' },
+        defaultValue: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents, scopes: SCOPE_BIT.user }],
+    });
     await expandProviderChoices(deps, operator.id);
+    await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
+      namespace: chatBehaviorNamespace, definitions: chatBehaviorDefinitions, systemPrincipalId: operator.id,
+    });
+    const chatBehavior = {
+      async get() {
+        const values = await Promise.all(chatBehaviorKeys.map(async key => {
+          const row = await getEffective({ deps, namespace: chatBehaviorNamespace, key, scopeContext: owner });
+          return [key, row?.value === true] as const;
+        }));
+        return Object.fromEntries(values) as typeof chatBehaviorDefaults;
+      },
+      async set(key: ChatBehaviorKey, value: boolean) {
+        await set({ deps, input: { namespace: chatBehaviorNamespace, key, scope: 'user',
+          value, ...owner, callerPrincipalId: operator.id } });
+        return chatBehavior.get();
+      },
+    };
     const ledger = createExecutionSettingsLedger({
       defaults: defaultExecution,
       isUnregisteredNamespace: () => false,
@@ -138,8 +169,25 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
         } }),
       },
     });
+    const coordinate = { namespace: CHAT_DISPLAY_NAMESPACE, key: PREFER_SUBAGENTS_KEY };
+    const readMultiAgent = () => getEffective({ deps, ...coordinate, scopeContext: owner });
+    const multiAgentValue = (row: Awaited<ReturnType<typeof readMultiAgent>>) =>
+      row?.value === true;
+    async function multiAgentPreference(write?: { value: boolean; migrate?: boolean }) {
+      if (!write) return multiAgentValue(await readMultiAgent());
+      return repo.transaction(async () => {
+        // A simultaneous import or assistant write must win over a stale browser copy.
+        if (write.migrate) {
+          const current = await readMultiAgent();
+          if (current && current.sourceLayer !== 'default') return multiAgentValue(current);
+        }
+        await set({ deps, input: { ...coordinate, ...owner, scope: 'user', value: write.value,
+          callerPrincipalId: operator.id, skipTransaction: true } });
+        return write.value;
+      });
+    }
     return {
-      credentials,
+      credentials, chatBehavior, multiAgentPreference,
       load: () => ledger.loadExecutionConfig({}),
       toolRegistrations(confirmWrite: ConfirmExecutionSetting) {
         const ready = Promise.resolve();

@@ -77,7 +77,7 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   }, { includeSearchKeywords: false, includeDoc2query: false });
 }
 
-type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
+type AttemptTiming = { alwaysOn: boolean; mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
   completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
@@ -379,7 +379,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const db = new sqlite.DatabaseSync(join(stateDir, 'peer-turns.sqlite'));
     try {
       // Jini owns the process hold, mailbox and idle timeout defaults.
-      const liveChats: LiveChatsOptions = { peerTurns: createSqlitePeerTurnStore({ db }) };
+      const liveChats: LiveChatsOptions = {
+        peerTurns: createSqlitePeerTurnStore({ db }),
+        // Keep the executor available while each turn sees its own saved preference.
+        get allow() { return attemptTiming.getStore()?.alwaysOn ?? true; },
+      };
       const daemon = await createAssistantHost({
         ...bindings,
         run: { ...bindings.run, executorOptions: { ...bindings.run.executorOptions, liveChats } },
@@ -618,8 +622,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   function nativeAttempts(turn: Turn, selection: EngineSelection, daemon: Host, timings: AttemptTiming[],
     observeNativeTool?: ObserveNativeTool) {
     const { scope, signal, conversationId } = turn;
-    return (resume: string | null) => {
-      const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
+    return async (resume: string | null) => {
+      const alwaysOn = await ports.readAlwaysOn?.() ?? true;
+      const timing: AttemptTiming = { alwaysOn, mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
       timings.push(timing);
       const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
       if (!tracing) return execute();

@@ -32,7 +32,8 @@ function Vault() {
           {/* The card's title already names the field on screen. */}
           <label className="jini-visually-hidden" htmlFor={'jenzi-token-value-' + token.key}>{t(token.saved ? 'Replace ' + token.title : token.title)}</label>
           <SecretInput className="jini-input" id={'jenzi-token-value-' + token.key} label={t(token.title)} name="value" required
-            autoComplete="new-password" maxLength={16_384} disabled={s.busy || !s.available} />
+            autoComplete="new-password" maxLength={16_384} disabled={s.busy || !s.available}
+            onChange={() => s.beginTokenDraft(token.key, token.target)} />
         </div>
         {s.scope && <label className="jini-field"><span className="jini-field-label">{t('Used by')}</span>
           <select className="jini-input" value={token.target} disabled={s.busy || !s.available}

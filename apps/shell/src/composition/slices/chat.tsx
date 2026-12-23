@@ -6,6 +6,7 @@ import { presets, providerIconId } from '@jenzi/ai-providers';
 import { JenziMicButton, useComposerVoiceInput } from '@jenzi/voice-input/react';
 import type { ChatPaneComposerHandle } from '@jini-ai/chat/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
+import { CHAT_DISPLAY_NAMESPACE } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { navigation } from '../../app/hooks';
@@ -34,7 +35,7 @@ const ports: ChatDockPorts = {
   isAppId: id => appIdPattern.test(id),
   readPageContext,
   refreshLocalAccess: () => publishSettingsRefresh(['local-access']),
-  refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE]),
+  refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE, CHAT_DISPLAY_NAMESPACE]),
   completeWindowTurn(appId, landing) {
     publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
     if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
