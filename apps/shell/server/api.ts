@@ -531,7 +531,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     // Startup errors can arrive before acknowledgement. Only the shown key is observable.
     const row = { revision: artifact.revision, key: artifact.key, ...report };
     view.logs.push(row);
-    if (view.logs.length > 50) view.logs.shift();
+    view.logs.splice(0, view.logs.length - 50);
     if (isWebFault(report.kind)) {
       view.errors.push(row);
       if (view.errors.length > 20) view.errors.shift();
