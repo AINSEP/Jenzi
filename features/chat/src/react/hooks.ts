@@ -13,11 +13,10 @@ import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
-import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, pickNewestIdleConversation, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
-import { newestIdleChat } from './newest-chat.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
@@ -427,6 +426,14 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
 type ThreadPort = ReturnType<typeof bindThreadScope>['port'];
+
+/** A fresh tab stays blank if the newest chat is busy, leaving its run to the tab that owns it. */
+export async function newestIdleChat(port: Pick<ThreadPort, 'listConversations' | 'loadMessages'>) {
+  const id = pickNewestIdleConversation({ conversations: await port.listConversations() });
+  if (id === null) return null;
+  const messages = await port.loadMessages({ conversationId: id });
+  return messages.some(({ runStatus }) => runStatus === 'queued' || runStatus === 'running') ? null : id;
+}
 
 /** An app opened in a fresh tab lands on its newest stored chat. A remembered chat always wins.
  * A closed dock waits: looking reads a transcript. Returns true while the lookup is still pending. */
