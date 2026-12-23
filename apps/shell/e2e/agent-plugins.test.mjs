@@ -442,6 +442,7 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   const body = files.locator('.jini-agent-plugin-source-content');
   await body.getByRole('heading').filter({ hasText: path }).waitFor();
   await body.getByText(/A local test skill|Test skill/).first().waitFor();
+  await body.locator('.code-viewer .line span[style*="color"]').first().waitFor({ timeout: 5_000 });
   assert.equal(await body.getByRole('heading').textContent(), path);
   assert.equal(await skill.getAttribute('aria-selected'), 'true');
   assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);

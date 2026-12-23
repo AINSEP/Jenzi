@@ -5,12 +5,12 @@ import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { lstat, realpath } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, posix, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, maxSourcePathLength, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isAssetLocation, isBinaryAssetPath, isProtectedWorkspaceAssetSegment, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, linkedOutputPackages, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -23,12 +23,22 @@ export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 400;
 const maxDepth = 32;
 
-function assetPathReason(path: string) {
-  if (!isBinaryAssetPath(path)) return 'The filename is protected or is not portable.';
-  if (path.length > maxSourcePathLength || path.split('/').length > maxDepth) {
-    return 'The path exceeds Jini’s filename or depth limit.';
-  }
+async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyMap<string, SkippedFile>) {
+  const skipped = [...protectedAssets.values(), ...(await project.listSkippedFiles()).map(({ relativePath, message }) =>
+    ({ path: relativePath, reason: message }))];
+  return skipped.length ? { skipped } : {};
 }
+
+/** A build only calls a left-out file's import unsupported. Say what to rename, and leave any other failure as it is. */
+async function explainSkippedImport(importedOmission: WorkspaceScaffoldPort['importedOmission'], { error, files, assets = {}, skipped = [] }:
+  { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) {
+  const message = error instanceof Error ? error.message : '';
+  const named = skipped.filter(({ path }) => message.includes(posix.basename(path)));
+  const path = await importedOmission(files, new Set(named.map(file => file.path)),
+    new Set([...Object.keys(files), ...Object.keys(assets)]));
+  return path ? new ToolInputError({ message: `Rename ${path} and update its imports before building.` }) : error;
+}
+
 // The generated linked starter lock is 402,179 bytes with the development checks.
 // Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
 const maxLockBytes = 416_000;
@@ -79,6 +89,8 @@ function checkProposedTree(files: Files, platform: AppPlatform) {
 export type WorkspaceScaffoldPort = {
   checkEntry: string;
   isAppTestPath: (path: string) => boolean;
+  /** The first left-out file that the included files import. */
+  importedOmission: (files: Files, omitted: ReadonlySet<string>, included: ReadonlySet<string>) => Promise<string | undefined>;
   /** Shared SDK packages a phone app uses but its package.json files leave out, at the SDK's versions. */
   usedSharedPackages: (source: { platform: string; files: Files }, requirements: WorkspacePreviewPort['sharedRequirements'],
     isTest: (path: string) => boolean) => Promise<Record<string, string>>;
@@ -95,6 +107,7 @@ export type WorkspacePreviewHost = {
   readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
+  explainFailure: (failure: { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) => Promise<unknown>;
 };
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
@@ -157,7 +170,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
-  const { checkEntry, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
+  const { checkEntry, importedOmission, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
@@ -175,6 +188,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
+    explainFailure: failure => explainSkippedImport(importedOmission, failure),
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
@@ -223,14 +237,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         return { ...reader, list(required) {
           const listing = reader.list(required);
           return { ...listing, files: admitWorkspaceAssets(listing.files, {
-            isAsset: isAssetLocation, isSource: relativePath => sourcePolicy({ relativePath, platform }),
-            reason: assetPathReason, skipped,
+            isAsset: isAssetLocation, isPortableAsset: isBinaryAssetPath, isSource: relativePath => sourcePolicy({ relativePath, platform }),
+            // Jini refuses the whole project for a path that is too deep, so leave that one file out here.
+            reason: path => path.split('/').some(isProtectedWorkspaceAssetSegment) ? 'The filename is protected.'
+              : path.split('/').length > maxDepth ? 'The file is inside too many folders.' : undefined, skipped,
           }) };
         } };
       } };
       const project = await openFileTreeProject({ filesystem: projectFilesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
         policy: { allows: ({ relativePath }) => isAssetLocation(relativePath)
-          ? !assetPathReason(relativePath) && !skipped.has(relativePath)
+          ? !skipped.has(relativePath)
           : sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
         maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
@@ -345,7 +361,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
-          return { files, assets, assetBytes, platform, revision, changes: [], ...(skipped.size && { skipped: [...skipped.values()] }), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
+          return { files, assets, assetBytes, platform, revision, changes: [], ...await skippedFiles(project, skipped), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
       } catch (error) {
@@ -644,14 +660,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             Object.keys(previousAssets).filter(path => !deletePaths.includes(path) && !Object.hasOwn(candidateAssets, path)), signal),
           ...candidateAssets,
         });
+        const omissions = await skippedFiles(project, skipped);
         let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await buildAssets().then(bytes => preview.build(id, platform, files, signal, bytes,
-          assetsChanged ? undefined : currentRevision.revisionId)).catch(error => {
+          assetsChanged ? undefined : currentRevision.revisionId)).catch(async cause => {
           signal.throwIfAborted();
-          if (preview.isSetupRequired(error)) {
+          if (preview.isSetupRequired(cause)) {
             awaitingSetup = true;
             return { preview: null };
           }
+          const error = await explainSkippedImport(importedOmission, { error: cause, files, assets: { ...previousAssets, ...candidateAssets }, ...omissions });
           preview.rememberBuildFailure(id, null, error);
           if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;
@@ -687,7 +705,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             if (!sourcePolicy({ relativePath: path, platform })) continue;
             try { files[path] = sourceDecoder.decode(bytes); } catch { /* Binary assets have no text entry. */ }
           }
-          const source = { files, assets, platform, ...(skipped.size && { skipped: [...skipped.values()] }), ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
+          const source = { files, assets, platform, ...omissions, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           else preview.syncPhone?.(id);

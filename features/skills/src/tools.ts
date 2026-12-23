@@ -128,7 +128,7 @@ export function bindSkillsTools(service: Awaited<ReturnType<typeof createSkillsS
       if (tool !== 'skills.remove') return;
       const skill = (await service.list()).find(({ toolId }) => toolId === input.toolId);
       if (skill) return { title: 'Remove this skill?', description: 'The skill and its bundled files will be removed from this profile.', danger: true,
-        details: [{ label: 'Skill', value: skill.name }, { label: 'Tool ID', value: skill.toolId }] };
+        details: [{ label: 'Skill', value: skill.name }] };
     },
   };
 }

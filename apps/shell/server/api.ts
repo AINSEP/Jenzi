@@ -485,8 +485,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       }
       if (kind === 'linked') return { update: { linked: latest?.artifact.linked ?? null }, commit };
       const react = latest?.artifact.react ?? null;
-      const closingKey = visible ? undefined : marked?.react?.key;
-      return { update: { react, closingKey }, commit: () => { commit(); if (!react) projects.clearReactRestore(view.id); } };
+      return { update: { react }, commit: () => { commit(); if (!react) projects.clearReactRestore(view.id); } };
     });
   }
 

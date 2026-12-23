@@ -32,7 +32,7 @@ export interface ChatDockPorts extends ConfirmationTransport {
     providerIconId: (id: string | null) => string | undefined;
     nativeLaunchOptions: LaunchPolicy;
     launchOptions: (preferSubagents: boolean, agentId: string | null | undefined, row?: AgentInventory) => LaunchPolicy;
-    supportsMultiAgent: (agentId: string | null | undefined, row?: AgentInventory) => boolean;
+    hasNativeSubagents: boolean;
   };
   voice: {
     MicButton: ComponentType<{ active: boolean; onTranscript: (text: string) => void }>;

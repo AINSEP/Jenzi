@@ -50,7 +50,7 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
     event({ kind: 'text', text: `Your key is ${key.slice(0, 11)}` });
     event({ kind: 'text', text: key.slice(11) });
     event({ kind: 'text', text: after });
-    event({ kind: 'tool_use', id: 'read', name: 'read', input: {} });
+    event({ kind: 'tool_use', id: 'read', name: 'read', input: { path: 'a.txt', edits: [`KEY ${key}`], limit: 5 } });
     event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key}`, isError: false });
     return { text: '' };
   }, () => {});
@@ -58,6 +58,81 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
   assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
   assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
+  assert.deepEqual(reply.events.find(item => item.kind === 'tool_use').input,
+    { path: 'a.txt', edits: ['KEY [REDACTED:credential]'], limit: 5 });
+});
+
+for (const outcome of ['succeeded', 'failed', 'canceled']) {
+  test(`live text is cleaned and its tail is saved when a reply ends as ${outcome}`, async t => {
+    const { history, row, messages } = await chat(t);
+    t.after(() => history.close());
+    const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+    const runs = createChatRuns(history.runs, new AbortController().signal, () => {});
+    let publish;
+    const published = new Promise(resolve => { publish = resolve; });
+    const liveText = () => history.runs.frames(row.runId, 0)
+      .filter(frame => frame.kind === 'agent' && frame.data.kind === 'text')
+      .map(frame => frame.data.text).join('');
+
+    const done = runs.launch(row, undefined, async (signal, event) => {
+      event({ kind: 'text', text: 'Here 🐈'.slice(0, -1) });
+      event({ kind: 'text', text: '🐈'.slice(1) + ` is ${key.slice(0, 11)}` });
+      event({ kind: 'status', status: 'working' });
+      event({ kind: 'text', text: key.slice(11) + ' followed by gh' });
+      publish(liveText());
+      if (outcome === 'canceled') {
+        await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      }
+      return { text: '', error: outcome === 'succeeded' ? undefined : 'Interrupted' };
+    }, () => {});
+    const streamed = await published;
+    if (outcome === 'canceled') await runs.stop(row);
+    await done;
+
+    assert.ok(streamed.startsWith('Here 🐈 is [REDACTED:credential]'));
+    assert.equal(streamed.includes(key.slice(11)), false);
+    const [reply] = await messages(history);
+    assert.equal(reply.runStatus, outcome);
+    assert.equal(reply.content, 'Here 🐈 is [REDACTED:credential] followed by gh');
+  });
+}
+
+test('text held back for cleaning is saved before the tool step that followed it', async t => {
+  const { history, row } = await chat(t);
+  t.after(() => history.close());
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'text', text: 'Checking gh' });
+    event({ kind: 'tool_use', id: 'read', name: 'read', input: {} });
+    event({ kind: 'text', text: 'Done.' });
+    return { text: '' };
+  }, () => {});
+  const saved = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+  const tool = saved.findIndex(event => event.kind === 'tool_use');
+  const text = events => events.map(event => event.text ?? '').join('');
+  assert.equal(text(saved.slice(0, tool)), 'Checking gh');
+  assert.equal(text(saved.slice(tool + 1)), 'Done.');
+});
+
+test('a key split across thinking pieces is never sent, and thinking stays apart from the reply', async t => {
+  const { history, row } = await chat(t);
+  t.after(() => history.close());
+  const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  let live;
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'thinking', text: `Use ${key.slice(0, 11)}` });
+    event({ kind: 'thinking', text: `${key.slice(11)} here` });
+    event({ kind: 'text', text: 'Done.' });
+    await new Promise(resolve => setImmediate(resolve));
+    live = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+    return { text: '' };
+  }, () => {});
+  const text = kind => live.filter(event => event.kind === kind).map(event => event.text).join('');
+  assert.equal(text('thinking'), 'Use [REDACTED:credential] here');
+  assert.equal(JSON.stringify(live).includes(key.slice(11)), false);
+  const saved = history.runs.frames(row.runId, 0).filter(frame => frame.kind === 'agent').map(({ data }) => data);
+  assert.equal(saved.filter(event => event.kind === 'text').map(event => event.text).join(''), 'Done.');
 });
 
 test('a mentioned key header keeps the text after it; key blocks are still removed', () => {

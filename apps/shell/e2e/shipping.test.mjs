@@ -709,6 +709,25 @@ test('odd asset names stay on disk and do not block opening, saving, preview or 
   assert.deepEqual(zip.skipped.map(row => row.path).sort(), names.map(name => 'assets/' + name).sort());
   assert.ok(zip.skipped.every(row => row.reason));
   for (const name of names) assert.equal(await readFile(join(root, name), 'utf8'), 'fixture');
+  const omitted = 'assets/shot 12:30.png';
+  assert.match(source.skipped.find(row => row.path === omitted).reason, /nonportable path segment/i);
+  const picture = `import picture from '../../${omitted}'; document.body.textContent = picture;`;
+  const refused = await fx.request('workspace.write_files', { id, revision: saved.revision, files: { 'web/src/main.jsx': picture } });
+  assert.match((await refused.json()).error, /Rename assets\/shot 12:30\.png/);
+  // A draft nothing uses may import the file: it does not stop a build, or hide what stopped one.
+  const draft = join(root, '../web/src/Draft.jsx');
+  await writeFile(draft, picture);
+  assert.match((await fx.call('workspace.build', { id })).artifact.html, /Working with stray assets/);
+  const edited = await fx.call('workspace.read_source', { id });
+  const broken = await fx.request('workspace.write_files', { id, revision: edited.revision, files: { 'web/src/main.jsx': 'const = ;' } });
+  assert.doesNotMatch((await broken.json()).error, /Rename/);
+  await rm(draft);
+  await writeFile(join(root, '../web/src/main.jsx'), picture);
+  for (const tool of ['workspace.build', 'shipping.download']) {
+    const response = await fx.request(tool, { id });
+    const result = await response.json();
+    assert.match(result.error, /Rename assets\/shot 12:30\.png/);
+  }
 });
 
 test('ZIP and GitHub planning refuse omitted dependencies and respect included winners', { timeout: 120_000 }, async t => {

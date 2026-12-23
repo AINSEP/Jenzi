@@ -320,9 +320,10 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
             // Do not sweep against an unpublished pointer, even if staging succeeded.
             const published = await read().catch(() => undefined);
             if (published) {
-              // A failed replacement may retain a prior checkpoint, but not the frame just deliberately closed.
+              // A restart shows a saved frame without comparing it with the source, so an older one must not stay.
+              // With none saved, the restart builds the app again.
               const saved = published.activeReact;
-              if (saved && update.closingKey && saved[id]?.key === update.closingKey) {
+              if (saved && Object.hasOwn(saved, id)) {
                 delete saved[id];
                 await write(published);
               }

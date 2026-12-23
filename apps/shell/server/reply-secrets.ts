@@ -1,5 +1,6 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
 import type { AgentEvent } from '@jini-ai/chat/core';
+import { createStreamingRedactor } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 
 // A header, and everything up to the next block or the end of the text.
@@ -35,8 +36,30 @@ function clean(text: string): string {
   return redactSecretShapes({ text: marked, policy: { vendorOnly: true } }).text.replaceAll('PRIVATE\0KEY', 'PRIVATE KEY');
 }
 
-export const withoutResultSecrets = (event: AgentEvent): AgentEvent =>
-  event.kind === 'tool_result' ? { ...event, content: clean(event.content) } : event;
+export function streamReplyText() {
+  const redactor = createStreamingRedactor({ vendorKeys: true });
+  let highSurrogate = '';
+  return {
+    push(delta: string) {
+      const text = highSurrogate + delta;
+      // Each event is persisted and displayed separately, so hold a split Unicode pair together.
+      highSurrogate = /[\uD800-\uDBFF]$/.exec(text)?.[0] ?? '';
+      return redactor.push(text.slice(0, text.length - highSurrogate.length));
+    },
+    flush() {
+      return redactor.push(highSurrogate) + redactor.flush();
+    },
+  };
+}
+
+/** The tool has already received its real input; this event is only shown and saved. */
+export function withoutToolSecrets(event: AgentEvent): AgentEvent {
+  if (event.kind === 'tool_result') return { ...event, content: clean(event.content) };
+  if (event.kind !== 'tool_use') return event;
+  const shown = JSON.stringify({ input: event.input, bridgeCall: event.bridgeCall },
+    (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
+  return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
+}
 
 /**
  * Redacts keys that arrived split over several saved text or thinking pieces. One event is returned per
