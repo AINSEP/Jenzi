@@ -23,9 +23,9 @@
   --text-xl: 1.4rem;
   --text-display: 1.9rem;
 
-  /* Accent: one bright orange in both schemes, with dark type on it. Appearance > Accent colour replaces it. */
+  /* Accent: one bright orange in both schemes, with white type on it (the owner's choice). Appearance > Accent colour replaces it. */
   --highlight: #e8741a;
-  --highlight-ink: #1e0f02;
+  --highlight-ink: #ffffff;
 
   /* Light: milky glass over a pale, sunlit room. */
   --bg: #ece5dc;
@@ -105,7 +105,7 @@
 :root[data-color-scheme="dark"] {
   /* Dark: smoky grey-brown glass, white type. */
   --highlight: #e8741a;
-  --highlight-ink: #1e0f02;
+  --highlight-ink: #ffffff;
   --bg: #2b2523;
   --surface: rgb(255 255 255 / 0.06);
   --surface-2: rgb(255 255 255 / 0.05);
