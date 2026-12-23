@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test, vi } from 'vitest';
 import type { Principal } from '@jini-ai/core';
 import { openExecutionSettings } from '../src/settings.ts';
@@ -57,6 +58,28 @@ test('only the first browser with a saved value can seed the preference', async 
       reopened.close();
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a settings restore that fails too is reported', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'multi-agent-settings-'));
+  const record = vi.fn();
+  const settings = await openExecutionSettings(dir, { id: 'owner' } as Principal, { record });
+  const db = new DatabaseSync(join(dir, 'execution-settings.sqlite'));
+  try {
+    const previous = await settings.load();
+    const next = { ...previous, mode: previous.mode === 'byok' ? 'local-cli' as const : 'byok' as const,
+      localCli: { ...previous.localCli, agentId: previous.localCli.agentId === 'codex' ? 'claude' : 'codex' } };
+    const { n } = db.prepare('SELECT count(*) AS n FROM setting_revisions').get() as { n: number };
+    // The first write succeeds; the second write and the restore of the first both fail.
+    db.exec(`CREATE TRIGGER stop_writes BEFORE INSERT ON setting_revisions
+      WHEN (SELECT count(*) FROM setting_revisions) > ${n} BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    await expect(settings.save(next, previous)).rejects.toThrow();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ step: 'Restore execution settings' }));
+  } finally {
+    db.close();
+    settings.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

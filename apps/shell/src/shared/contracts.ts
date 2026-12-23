@@ -94,7 +94,7 @@ export type WorkspaceTurn = {
 };
 export type WorkspaceUndo = {
   conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
-  confirmationRequired?: string[]; confirmationToken?: string;
+  confirmationRequired?: string[]; confirmationToken?: string; warning?: string;
 };
 export const binaryUndoMessage = "Can't undo: this turn changed a binary file.";
 export const unverifiedUndoTitle = 'Undo unverified changes?';

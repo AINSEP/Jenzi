@@ -183,7 +183,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     setTurnStatus('');
     setUndoOffer(undefined);
     try {
-      const { workspace, conflicts, needsDelete, confirmationRequired, confirmationToken: token } =
+      const { workspace, conflicts, needsDelete, confirmationRequired, confirmationToken: token, warning } =
         await invoke('workspace.undo_turn', { id, turnId, confirmationToken });
       if (confirmationRequired && token) {
         setUndoOffer({ turnId, paths: confirmationRequired, token });
@@ -195,7 +195,8 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
       }
       if (workspace) applySnapshot(workspace);
       setTurns(previous => previous.map(turn => turn.turnId === turnId ? { ...turn, undone: true } : turn));
-      setTurnStatus(needsDelete.length ? 'Files created by this turn were kept: ' + needsDelete.join(', ') : 'Turn undone.');
+      const done = needsDelete.length ? 'Files created by this turn were kept: ' + needsDelete.join(', ') : 'Turn undone.';
+      setTurnStatus(warning ? done + ' ' + warning : done);
     } catch (failure) {
       setError((failure as Error).message);
     } finally { setUndoing(false); }
