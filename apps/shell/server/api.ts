@@ -521,7 +521,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (retry !== undefined) return { status: 'retry' as const, leaseVersion: retry };
     if (!artifact?.revision) return { status: 'dropped' as const };
     const report = webReport(input.report);
-    if (report.kind === 'render' && view.shown?.visible && view.shown.version === version && view.shown.artifact === artifact) {
+    const shown = view.shown;
+    if (report.kind === 'render' && shown && shown.visible && shown.artifact === artifact) {
       // Keep durable incidents generic. The redacted exception belongs to this live window only.
       observability.withApp({ appId: view.id, revision: artifact.revision }, () => reporter.record({
         error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
@@ -538,42 +539,53 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { status: 'accepted' as const };
   }
 
+  function storePreviewOffer(view: PreviewConnection, leaseVersion: number, artifact: PreviewArtifact | null, platform?: string) {
+    // Vue also renders HTML. Its shown acknowledgement does not use the React restart cache.
+    const react = artifact && 'html' in artifact && platform !== 'vue' ? artifact : undefined;
+    if (react) {
+      const previous = view.lastReactOffer;
+      if (previous !== undefined && view.shown?.version !== previous) view.offers.delete(previous);
+      view.lastReactOffer = leaseVersion;
+    }
+    view.latestOffer = Math.max(leaseVersion, view.latestOffer ?? 0);
+    view.offers.set(leaseVersion, artifact ? { revision: artifact.revision, key: artifact.key, react,
+      linked: projects.linkedMarker(artifact), reportsErrors: true } : { reportsErrors: false });
+  }
+
+  async function offerPreview(view: PreviewConnection, signal: AbortSignal) {
+    const { id } = view;
+    const preview = await projects.dispatch('workspace.preview', { id }, signal);
+    const artifact: PreviewArtifact | null = preview.artifact;
+    const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
+    // Removal can race this read. Keep the answer so the open frame can still retire.
+    const source = await projects.readSource(id, signal).catch(() => undefined);
+    const leaseVersion = await view.lease.offer(url, signal);
+    storePreviewOffer(view, leaseVersion, artifact, source?.platform);
+    return { ...preview, leaseVersion, sourceRevision: source?.revision.revisionId, assistantPhoneSession: projects.assistantPhoneSession(id) };
+  }
+
   async function previewAction(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
     const viewId = string(input.viewId, 36);
     const view = previewViews.get(viewId);
-    if (!view || view.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
-    if (tool === 'workspace.preview') {
-      const preview = await projects.dispatch('workspace.preview', { id }, signal);
-      const artifact: PreviewArtifact | null = preview.artifact;
-      const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
-      // Removal can race this read. Keep the answer so the open frame can still retire.
-      const source = await projects.readSource(id, signal).catch(() => undefined);
-      const leaseVersion = await view.lease.offer(url, signal);
-      // Vue also renders HTML. Sending it through the React restart cache rejects the
-      // acknowledgement before the shown frame can own a runtime repair offer.
-      const react = artifact && 'html' in artifact && source?.platform !== 'vue' ? artifact : undefined;
-      if (react) {
-        if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
-        view.lastReactOffer = leaseVersion;
-      }
-      view.latestOffer = Math.max(leaseVersion, view.latestOffer ?? 0);
-      view.offers.set(leaseVersion, { revision: artifact?.revision,
-        key: artifact?.key, react,
-        linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
-      const sourceRevision = source?.revision.revisionId;
-      return { ...preview, leaseVersion, sourceRevision, assistantPhoneSession: projects.assistantPhoneSession(id) };
-    }
+    if (view?.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
+    if (tool === 'workspace.preview') return offerPreview(view, signal);
     const version = input.leaseVersion;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
     if (tool === 'workspace.preview_errors') return recordPreviewError(view, version, input);
     const artifact = view.offers.get(version);
     if (!artifact) return {};
+    return acknowledgePreviewInput(viewId, view, version, artifact, input, signal);
+  }
+
+  function acknowledgePreviewInput(viewId: string, view: PreviewConnection, version: number, artifact: Offer,
+    input: Record<string, unknown>, signal: AbortSignal) {
     if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
     signal.throwIfAborted();
     // As with native Return, drain a deliberate hide already admitted when quit starts.
-    return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
-      input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
+    const hiding = input.visible === false;
+    return acknowledgePreview(viewId, view, version, artifact, !hiding,
+      hiding ? new AbortController().signal : signal, hiding && input.phone === true);
   }
 
   function webReport(input: unknown): PreviewRuntimeReport {
