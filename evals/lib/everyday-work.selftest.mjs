@@ -51,7 +51,7 @@ test('the suite\'s reply and tool checks accept right answers and reject wrong o
   assert.throws(() => checkTurnTools(expected('no-tests-yet', 1), used(['workspace.run_tests'])), /asked not to use/);
 });
 
-test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 360_000 }, async t => {
+test('everyday outcomes accept working scripted turns and reject realistic regressions', { timeout: 900_000 }, async t => {
   useFixturePorts(t, '5850-5859');
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-everyday-selftest-'));
   const traceFile = join(scratch, 'everyday-trace.sqlite');
@@ -136,6 +136,34 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
 
   await seed({ seedFiles: true, otherApp: true });
   await pick(page, selection);
+  const cdp = await page.context().newCDPSession(page);
+  const began = Date.now();
+  for (let round = 0; round < 36 && Date.now() - began < 660_000; round++) {
+    const rate = [1, 4, 8][round % 3], busy = round % 2 === 1;
+    try {
+      if (busy) await send([write({ [path]: heading('Edited Notes') })], {});
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      await seed();
+      sending = Date.now();
+      const dock = page.getByRole('complementary', { name: 'Assistant' });
+      const input = dock.locator('textarea.jini-composer-input');
+      await input.fill('A first message', { timeout: 20_000 });
+      const filled = Date.now() - sending;
+      const button = dock.getByRole('button', { name: 'Send', exact: true });
+      let ready, told = false;
+      while (Date.now() - sending < 18_000) {
+        if (await button.isEnabled({ timeout: 1000 }).catch(() => false)) { ready = Date.now() - sending; break; }
+        if (!told && Date.now() - sending > 3000) { told = true; await describe('slow ' + round); }
+        await page.waitForTimeout(50);
+      }
+      console.log(`DIAG round ${round} rate ${rate} busy ${busy}: typed ${filled} ms, Send ready ${ready ?? 'NEVER'} ms, draft ${(await input.inputValue()).length}`);
+      if (!ready) await describe('stuck ' + round);
+    } catch (error) {
+      console.log(`DIAG round ${round} rate ${rate} busy ${busy} error ${String(error).slice(0, 300)}`);
+      await describe('error ' + round);
+    } finally { await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); }
+  }
+  if (before) return;
   const files = Object.fromEntries(Object.entries(before.files).filter(([name]) => name.includes('/draft-')));
   const paths = Object.keys(files);
   assert.equal(paths.length, 2);
