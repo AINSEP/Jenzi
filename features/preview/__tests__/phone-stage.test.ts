@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPhonePreview } from '../src/server/expo-phone.ts';
 import type { PreviewPhoneRunner } from '../src/server/expo-host.ts';
@@ -206,12 +206,22 @@ it('stages the inbox and its universal core with app modules alongside the share
       './notifications': { 'react-native': './dist/notifications/index.js' },
       './notifications/core': { import: './dist/notifications/core/index.js' },
     }, dependencies: { [core]: '^0.7.31' }, peerDependencies: { react: '^19.0.0', 'react-native': '*' } },
-    [core]: { version: '0.7.46' },
+    [core]: { version: '0.7.46', exports: { './optimistic-concurrency': './optimistic-concurrency.js' } },
   };
   for (const [name, manifest] of Object.entries(manifests)) {
     await mkdir(join(modules, name), { recursive: true });
     await writeFile(join(modules, name, 'package.json'), JSON.stringify(manifest));
   }
+  const entries = {
+    './dist/notifications/index.js': "export { createNotificationsClient } from './core/index.js'; export function NotificationsInboxView() {}",
+    './dist/notifications/core/index.js': "export { RecordVersionConflictError } from '@jini-ai/core/optimistic-concurrency'; export function createNotificationsClient() {}",
+  };
+  for (const [path, content] of Object.entries(entries)) {
+    const target = join(modules, native, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content);
+  }
+  await writeFile(join(modules, core, 'optimistic-concurrency.js'), 'export class RecordVersionConflictError extends Error {}');
   const screen = "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';";
   const logic = "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';";
   for (const layout of ['src', 'faces'] as const) {
@@ -223,6 +233,11 @@ it('stages the inbox and its universal core with app modules alongside the share
       async inspect(root, cwd) {
         expect(await readFile(join(cwd, 'src/App.tsx'), 'utf8')).toBe(screen);
         expect(await readFile(join(root, shared), 'utf8')).toBe(logic);
+        const stagedPackage = join(root, 'app_modules', native);
+        expect(await readFile(join(stagedPackage, manifests[native].exports['./notifications']['react-native']), 'utf8'))
+          .toContain('NotificationsInboxView');
+        expect(await readFile(join(stagedPackage, manifests[native].exports['./notifications/core'].import), 'utf8'))
+          .toContain('createNotificationsClient');
         for (const [name, manifest] of Object.entries(manifests)) {
           expect(JSON.parse(await readFile(join(root, 'app_modules', name, 'package.json'), 'utf8'))).toEqual(manifest);
         }

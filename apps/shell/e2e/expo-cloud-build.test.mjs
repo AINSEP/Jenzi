@@ -245,6 +245,36 @@ test('a cloud build declares the shared phone packages the app imports', { timeo
   assert.equal(staged[0].packages['node_modules/expo-camera'].version, expoCatalog['expo-camera'].replace(/^~/, ''));
 });
 
+test('a linked cloud build stages the approved pin and the phone SDK packages together', { timeout: 90_000 }, async t => {
+  await expoBuildRegistry(t, { 'lucide-react': '0.500.0', 'expo-camera': expoCatalog['expo-camera'],
+    'expo-dev-client': expoCatalog['expo-dev-client'] });
+  const fake = createFakeEas();
+  const staged = [];
+  const easRunner = async (args, options) => {
+    if (args[0] === 'build') staged.push(await stagedInstall(options));
+    return fake.run(args, options);
+  };
+  const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner } });
+  const { id } = await f.call('apps.create', { name: 'Linked phone dependencies', platform: 'linked' });
+  const app = join(f.profile, id);
+  const starter = await f.call('workspace.read_source', { id });
+  await prepareFakeEasApp({ profile: f.profile, id });
+  await writeFile(join(app, 'files/mobile/package.json'), starter.files['mobile/package.json']);
+  await writeFile(join(app, 'files/package.json'), '{"name":"linked-cloud-fixture","dependencies":{"lucide-react":"0.468.0"}}');
+  await rm(join(app, 'files/package-lock.json'));
+  await writeFile(join(app, 'files/mobile/src/App.tsx'), "import 'expo-camera'; export default function App() { return null; }");
+  await mkdir(join(app, 'deps'), { recursive: true });
+  await writeFile(join(app, 'deps/package.json'), '{"dependencies":{"lucide-react":"0.500.0"}}');
+  await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+  const step = { toolId: 'expo.dev_build', input: {} };
+  const turn = await f.turn([step], id, { onApproval: () => 'approve' });
+  assert.equal(toolOutput(turn.results[0], step.toolId).buildId, 'fixture-build-1');
+  const [install] = staged;
+  assert.equal(install.root['lucide-react'], '0.500.0');
+  assert.equal(install.packages['node_modules/lucide-react'].version, '0.500.0');
+  assert.deepEqual(install.phone, { 'expo-camera': expoCatalog['expo-camera'], 'expo-dev-client': expoCatalog['expo-dev-client'] });
+});
+
 test('checks only the cloud dependencies added by Jenzi before running EAS', async t => {
   await registryFixture(t, { foreign: true, packages: [{ name: 'expo-dev-client', version: '1.0.0' }] });
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-cloud-lock-'));

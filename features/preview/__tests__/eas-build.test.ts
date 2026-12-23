@@ -1,3 +1,4 @@
+import { execFileBuffered } from '@jini-ai/platform/shell';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -115,7 +116,7 @@ describe('Expo cloud development build', () => {
     const files = {
       ...mobile,
       'package.json': JSON.stringify({ dependencies }),
-      'mobile/package.json': JSON.stringify({ main: 'index.js', dependencies: { 'expo-dev-client': '1' } }),
+      'mobile/package.json': JSON.stringify({ name: 'inbox-phone', main: 'index.js', dependencies: { 'expo-dev-client': '1' } }),
       'mobile/src/App.tsx': "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
       'core/rules.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
     };
@@ -123,7 +124,26 @@ describe('Expo cloud development build', () => {
     const refreshLock = vi.fn(async (root: string) => {
       const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
       expect(manifest.workspaces).toEqual(['mobile']);
-      await writeFile(join(root, 'package-lock.json'), JSON.stringify({ packages: { '': manifest } }));
+      const installed = (name: string, version: string) => ({
+        version, resolved: 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').at(-1) + '-' + version + '.tgz',
+      });
+      // Seed a cached resolution graph, then let npm reconcile it against the staged manifests.
+      const packages = {
+        '': manifest,
+        mobile: { name: 'inbox-phone', dependencies: { 'expo-dev-client': '1' } },
+        'node_modules/inbox-phone': { resolved: 'mobile', link: true },
+        'node_modules/expo': installed('expo', '1.0.0'),
+        'node_modules/expo-dev-client': installed('expo-dev-client', '1.0.0'),
+        'node_modules/react': installed('react', '19.3.0'),
+        'node_modules/react-native': { ...installed('react-native', '0.88.1'), peerDependencies: { react: '^19.3.0' } },
+        'node_modules/@jini-ai/rn-app-modules': { ...installed('@jini-ai/rn-app-modules', '0.1.1'), dependencies: { '@jini-ai/core': '^0.7.31' } },
+        'node_modules/@jini-ai/core': installed('@jini-ai/core', '0.7.46'),
+      };
+      await writeFile(join(root, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages }));
+      const result = await execFileBuffered('npm', [
+        'install', '--package-lock-only', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(root, '.npm-cache'),
+      ], { cwd: root, signal });
+      expect(result.ok, result.stderr).toBe(true);
     });
     await createEasBuilds({ dataDir: dir, openToken: async () => token, refreshLock, run: async (args, options) => {
       const root = options.env.EAS_PROJECT_ROOT!;
@@ -133,6 +153,10 @@ describe('Expo cloud development build', () => {
       expect(await readFile(join(options.cwd, 'src/App.tsx'), 'utf8')).toBe(files['mobile/src/App.tsx']);
       const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
       expect(lock.packages[''].dependencies).toEqual({ ...dependencies, ...pin });
+      expect(lock.packages.mobile.dependencies).toEqual({ 'expo-dev-client': '1' });
+      expect(lock.packages['node_modules/@jini-ai/rn-app-modules'].dependencies).toEqual({ '@jini-ai/core': '^0.7.31' });
+      expect(lock.packages['node_modules/@jini-ai/core'].version).toBe('0.7.46');
+      expect(Object.keys(lock.packages).filter(path => /(?:^|\/)node_modules\/react$/.test(path))).toEqual(['node_modules/react']);
       return run(args, options);
     } }).start({ id: 'a1', files, signal, packages: pin });
     expect(refreshLock).toHaveBeenCalledTimes(1);
