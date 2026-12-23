@@ -294,6 +294,8 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(frontmatterField({ markdown: skill, key: 'description' }), /how to offer result links/);
   assert.match(skill, /offers a link in the calling chat\. The owner decides when to follow it/);
   const phone = JSON.parse(await readFile(new URL('skills/how-jenzi-works/references/phone.json', guide), 'utf8'));
+  assert.match(phone.inAppNotifications.add, /Call workspace\.add_package.*Continue when it returns/i);
+  assert.doesNotMatch(phone.inAppNotifications.add, /wait for approval/i);
   assert.match(phone.tools['workspace.android_phone'], /workspace\.phone_qr.*sessionId.*Wireless debugging.*Open in Expo Go/);
   assert.match(phone.tools['workspace.android_phone'], /brew install android-platform-tools.*iPhones.*Expo bridge/);
   assert.match(skill, /`apps\.open` call as the last tool step/);

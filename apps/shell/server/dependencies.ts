@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
 import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
+import { linkedLayout } from '@jenzi/preview/server';
+import linkedStarter from '../../../examples/linked-task-list/package.json' with { type: 'json' };
 import { expoDependencies } from './starter.ts';
-import { appNpmEnv } from './app-task-stage.ts';
+import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
 // npm permits mixed-case names for existing registry packages.
@@ -151,8 +154,10 @@ export function manifestPatch(files: Record<string, string>, edits: Record<strin
   return patch;
 }
 
-function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = []) {
-  const result = verifyPackageLock({ lockfileText, allowedRegistries: [registry] },
+function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = [], includeStarterRegistry = false) {
+  // Shipping retains the starter's public npm resolutions alongside app additions from the approved registry.
+  const allowedRegistries = includeStarterRegistry ? [packageRegistry(), registry] : [registry];
+  const result = verifyPackageLock({ lockfileText, allowedRegistries },
     { requiredPackages: requests.map(({ name }) => name) });
   if (result.ok) return;
   if (result.reason === 'unapproved-resolution') {
@@ -161,6 +166,154 @@ function verifyRegistryLock(lockfileText: string, registry: string, requests: re
       '. Git, local paths, links and URLs outside this registry are not allowed.' });
   }
   throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+}
+
+type OutputAdditions = Readonly<Record<string, readonly string[]>>;
+type NpmQueryNode = { name: string; location: string; from: string[]; to: string[] };
+
+function addedLocations(nodes: NpmQueryNode[], additions: OutputAdditions) {
+  const found = new Set<string>();
+  for (const [scope, names] of Object.entries(additions)) {
+    for (const name of names) {
+      const node = nodes.find(item => item.name === name && item.from.includes(scope));
+      if (!node) throw new ToolInputError({ message: 'The phone lockfile is missing the added package ' + name + '.' });
+      found.add(node.location);
+    }
+  }
+  return found;
+}
+
+/** npm supplies the actual edges, including hoisted dependencies and peers. Only check
+ * packages reachable from the dependencies Jenzi put into the staged manifests. */
+async function verifyPhoneAdditions(directory: string, lock: string, additions: OutputAdditions, registry: string, signal: AbortSignal) {
+  if (!Object.values(additions).some(names => names.length)) return;
+  const result = await execFileBuffered('npm', ['query', '--package-lock-only', '--cache', join(directory, '.npm-cache'), '*'],
+    { cwd: directory, env: appNpmEnv(directory), signal, timeout: 20_000, maxBuffer: 24 * 1024 * 1024 });
+  signal.throwIfAborted();
+  if (!result.ok) throw new ToolInputError({ message: 'Could not inspect the staged phone dependencies.' });
+  const nodes: NpmQueryNode[] = JSON.parse(result.stdout);
+  const edges = new Map(nodes.map(node => [node.location, node.to]));
+  const included = addedLocations(nodes, additions);
+  for (const location of included) for (const next of edges.get(location) ?? []) included.add(next);
+  const { packages } = JSON.parse(lock);
+  const selected = Object.fromEntries([...included].map(location => [location, packages[location] ?? null]));
+  verifyRegistryLock(JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...selected } }), registry, [], true);
+}
+
+class PhoneLockInstallError extends ToolInputError {
+  readonly unavailable: boolean;
+  constructor(unavailable: boolean, detail: string) {
+    super({ message: 'Could not update the phone output lockfile. ' + detail });
+    this.unavailable = unavailable;
+  }
+}
+
+/** Update a shipping copy using npm's own resolver and the reviewed lock as its starting point. */
+export async function refreshPhoneOutputLock(directory: string, signal: AbortSignal, additions: OutputAdditions = {}, offline = false) {
+  const path = join(directory, 'package-lock.json');
+  const registry = packageRegistry(process.env.JENZI_NPM_REGISTRY);
+  const cache = join(directory, '.npm-cache');
+  try {
+    const result = await execFileBuffered('npm', [
+      'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
+      '--fetch-retries=0', ...(offline ? ['--offline'] : []),
+      '--registry', registry, '--cache', cache,
+      '--userconfig', join(directory, '.npmrc-user'), '--globalconfig', join(directory, '.npmrc-global'),
+    ], { cwd: directory, env: appNpmEnv(directory), signal, timeout: 90_000 });
+    signal.throwIfAborted();
+    if (!result.ok) {
+      const unavailable = /\b(?:EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTCACHED|E50[234])\b/.test(result.stderr);
+      throw new PhoneLockInstallError(unavailable, redactSecrets({ input: result.stderr }).slice(-700));
+    }
+    const lock = await readFile(path, 'utf8');
+    await verifyPhoneAdditions(directory, lock, additions, registry, signal);
+    return lock;
+  } finally {
+    await rm(cache, { recursive: true, force: true });
+  }
+}
+
+/** Apply app-approved pins over the linked starter, preserving owner-written values. */
+export function linkedPackageEdits(files: Record<string, string>, pins: Record<string, string>) {
+  const manifest = files['package.json'] ?? '{}';
+  const { dependencies = {}, devDependencies = {} } = JSON.parse(manifest);
+  const { pinnedDigests, earlierDigests } = linkedLayout(files);
+  const olderStarter = (path: string, source: string) => {
+    const digest = createHash('sha256').update(source).digest('hex');
+    return digest === pinnedDigests?.[path] || earlierDigests?.[path]?.includes(digest);
+  };
+  const lock = files['package-lock.json'];
+  const baseline = lock && olderStarter('package-lock.json', lock)
+    ? JSON.parse(lock).packages?.['']?.dependencies ?? linkedStarter.dependencies : linkedStarter.dependencies;
+  const untouched = olderStarter('package.json', manifest);
+  return Object.fromEntries(Object.entries(pins).filter(([name, version]) =>
+    version !== dependencies[name] && !Object.hasOwn(devDependencies, name) &&
+    (!Object.hasOwn(dependencies, name) || untouched || dependencies[name] === baseline[name])));
+}
+
+function linkedOutputManifests(files: Record<string, string>, edits: Record<string, string>, shared: Record<string, string>) {
+  const rootPath = 'package.json';
+  const mobile = linkedLayout(files).mobile;
+  const phonePath = mobile + '/package.json';
+  const rootText = manifestPatch(files, edits, false)[rootPath] ?? files[rootPath]!;
+  if (!Object.keys(shared).length) return { [rootPath]: rootText };
+  const root = JSON.parse(rootText);
+  const phone = JSON.parse(files[phonePath] ?? '{}');
+  root.workspaces ??= [mobile];
+  return {
+    [rootPath]: JSON.stringify(root, null, 2) + '\n',
+    [phonePath]: JSON.stringify({ ...phone, dependencies: { ...shared, ...phone.dependencies } }, null, 2) + '\n',
+  };
+}
+
+/** Stage the private app lock entries as npm's starting data. Keep starter entries for
+ * shared slots except where an app-approved root pin explicitly replaces that slot. */
+async function installedLockSeed(previous: string | undefined, deps: string, edits: Record<string, string>) {
+  const installed = await readIfPresent(join(deps, 'package-lock.json'));
+  if (!installed) return previous;
+  verifyRegistryLock(installed, packageRegistry(process.env.JENZI_NPM_REGISTRY), [], true);
+  const app = JSON.parse(installed).packages;
+  const base = JSON.parse(previous ?? '{"lockfileVersion":3,"packages":{"":{}}}');
+  const approved = new Set(Object.keys(edits).map(name => 'node_modules/' + name));
+  for (const [path, entry] of Object.entries(app)) {
+    if (path && (approved.has(path) || !Object.hasOwn(base.packages, path))) base.packages[path] = entry;
+  }
+  // npm reads the staged roots and resolves the final graph. A v2 lock repeats its old graph.
+  base.lockfileVersion = 3;
+  delete base.dependencies;
+  return JSON.stringify(base);
+}
+
+const refreshLockNotice = 'Run npm install from the project root to refresh the lockfile.';
+
+async function sourcePhoneLock(input: Record<string, string>, seed: string | undefined, additions: OutputAdditions, signal: AbortSignal) {
+  const stage = (offline: boolean) => withAppTaskStage({
+    files: { ...input, ...(seed !== undefined && { 'package-lock.json': seed }) }, signal,
+  }, cwd => refreshPhoneOutputLock(cwd, signal, additions, offline));
+  try { return await stage(true); }
+  catch (error) {
+    if (!(error instanceof PhoneLockInstallError)) throw error;
+  }
+  try { return await stage(false); }
+  catch (error) {
+    if (!(error instanceof PhoneLockInstallError) || !error.unavailable) throw error;
+  }
+}
+
+/** Linked exports project approved pins onto a copy of the starter and never mutate its saved lock. */
+export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>,
+  shared: Record<string, string>, deps: string, signal: AbortSignal) {
+  const edits = linkedPackageEdits(files, pins);
+  if (!files['package.json']) return { files };
+  if (files['package-lock.json'] !== undefined && !Object.keys(edits).length && !Object.keys(shared).length) return { files };
+  const input = linkedOutputManifests(files, edits, shared);
+  const seed = await installedLockSeed(files['package-lock.json'], deps, edits);
+  const additions = { '': Object.keys(edits), [linkedLayout(files).mobile]: Object.keys(shared) };
+  const lock = await sourcePhoneLock(input, seed, additions, signal);
+  const output: Record<string, string> = { ...files, ...input };
+  if (lock !== undefined) return { files: { ...output, 'package-lock.json': lock } };
+  delete output['package-lock.json'];
+  return { files: output, skipped: { path: 'package-lock.json', reason: refreshLockNotice } };
 }
 
 /** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */

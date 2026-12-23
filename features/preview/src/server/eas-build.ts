@@ -1,3 +1,4 @@
+// jini-first: glue — chooses the npm install root for the staged Expo workspace
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,12 +61,64 @@ function json(raw: string): unknown {
   }
 }
 
+type RefreshLock = (directory: string, signal: AbortSignal, additions: Readonly<Record<string, readonly string[]>>) => Promise<unknown>;
+
+type Dependencies = Readonly<Record<string, string>>;
+type StagedPackages = {
+  files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Dependencies;
+  phonePackages: Dependencies; linked: boolean; replacePackages: readonly string[]; signal: AbortSignal; refreshLock?: RefreshLock;
+};
+type InstallManifest = { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; workspaces?: unknown };
+
+function declaredPackages(manifest: InstallManifest) {
+  return { ...manifest.devDependencies, ...manifest.dependencies };
+}
+
+function newPackages(pins: Dependencies, manifest: InstallManifest, replace: readonly string[] = [], phone: InstallManifest = {}) {
+  const local = declaredPackages(phone);
+  const current = declaredPackages(manifest);
+  return Object.fromEntries(Object.entries(pins).filter(([name]) =>
+    replace.includes(name) || (!Object.hasOwn(local, name) && !Object.hasOwn(current, name))));
+}
+
+async function writeManifest(path: string, manifest: InstallManifest, additions: Dependencies) {
+  if (Object.keys(additions).length) manifest.dependencies = { ...manifest.dependencies, ...additions };
+  await writeFile(path, JSON.stringify(manifest, null, 2) + '\n');
+}
+
+/** EAS installs from the shared root when the phone face is an npm workspace. */
+async function stagePhoneWorkspace({ files, stage, prefix, packages, phonePackages, replacePackages, signal, refreshLock }: StagedPackages) {
+  const root = JSON.parse(files['package.json']!);
+  const phonePath = prefix + 'package.json';
+  const phone = JSON.parse(files[phonePath] ?? '{}');
+  const mobile = prefix.slice(0, -1);
+  const additions = newPackages(packages, root, replacePackages, phone);
+  const phoneAdditions = newPackages(phonePackages, phone);
+  if (refreshLock) root.workspaces ??= [mobile];
+  if (Object.keys(phoneAdditions).length) await writeManifest(join(stage, phonePath), phone, phoneAdditions);
+  await writeManifest(join(stage, 'package.json'), root, additions);
+  await refreshLock?.(stage, signal, { '': Object.keys(additions), [mobile]: Object.keys(phoneAdditions) });
+}
+
+async function stagePackages(input: StagedPackages) {
+  const { files, stage, prefix, packages, phonePackages, linked, signal, refreshLock } = input;
+  const createLock = linked && !Object.hasOwn(files, 'package-lock.json');
+  if (!createLock && !Object.keys({ ...packages, ...phonePackages }).length) return;
+  if (prefix && Object.hasOwn(files, 'package.json')) return stagePhoneWorkspace(input);
+  const path = prefix + 'package.json';
+  const manifest = JSON.parse(files[path] ?? '{}');
+  const additions = newPackages({ ...packages, ...phonePackages }, manifest);
+  await writeManifest(join(stage, path), manifest, additions);
+  await refreshLock?.(join(stage, prefix), signal, { '': Object.keys(additions) });
+}
+
 /**
  * Starts EAS cloud builds for an app's mobile face. A temporary copy of the saved source is staged,
  * so nothing is written back to the app, and only the Expo token from Secrets reaches EAS, as EXPO_TOKEN.
  */
-export function createEasBuilds({ dataDir, openToken, run = runEas }: {
+export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock }: {
   dataDir: string; openToken: (appId: string) => Promise<string | undefined>; run?: EasRunner;
+  refreshLock?: RefreshLock;
 }) {
   const { read, save, exclusive, usage, review } = easHistory(dataDir);
   const environment = (token: string) => ({
@@ -103,7 +156,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   }
 
   /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
-  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>>;
+  type Start = { id: string; files: Readonly<Record<string, string>>; assetBytes?: Readonly<Record<string, Uint8Array>>; signal: AbortSignal; acknowledged?: string; linked?: boolean; packages?: Readonly<Record<string, string>>; phonePackages?: Readonly<Record<string, string>>; replacePackages?: readonly string[];
     platform?: unknown; profile?: unknown };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
@@ -121,7 +174,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     });
   }
 
-  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, ...wanted }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, assetBytes, signal, acknowledged, packages = {}, phonePackages = {}, replacePackages = [], linked = false, ...wanted }: Start): Promise<EasBuildStarted> {
     const target = buildTarget(wanted);
     if (!target) throw new EasBuildInputError(buildTargetChoices);
     const { platform, profile } = target;
@@ -130,7 +183,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     if (Object.keys(files).length === 0) {
       throw new EasBuildInputError('Save the mobile app in the workspace first. Then set ' + appIdField + ' in mobile/app.json before starting a build.');
     }
-    const readiness = expoReadiness(files, packages);
+    const readiness = expoReadiness(files, { ...packages, ...phonePackages });
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
     if (platform === 'ios' ? !readiness.iosBundleIdentifier : !readiness.androidPackage) throw new EasBuildInputError(`Set ${appIdField} in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
     if (profile === 'development' && !readiness.development) throw new EasBuildInputError('Add expo-dev-client to the mobile app’s package.json dependencies, save it, then start the build. A development build needs it.');
@@ -156,12 +209,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       if (!Object.hasOwn(files, prefix + 'eas.json')) {
         await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { [profile]: buildProfiles[profile] } }, null, 2));
       }
-      if (Object.keys(packages).length) {
-        const manifestPath = join(cwd, 'package.json');
-        const manifest = JSON.parse(await readFile(manifestPath, 'utf8').catch(() => '{}'));
-        manifest.dependencies = { ...packages, ...object(manifest.dependencies) ? manifest.dependencies : {} };
-        await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-      }
+      await stagePackages({ files, stage, prefix, packages, phonePackages, replacePackages, linked, signal, refreshLock });
       await writeFile(join(stage, '.easignore'), 'node_modules\n');
       const appPath = join(cwd, 'app.json');
       const withProject = async (projectId: string) => {

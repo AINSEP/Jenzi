@@ -35,7 +35,7 @@ export function isProjectModule(path: string) {
 }
 // Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
 // their (group), [param], [...rest] and +special names, and legacy text assets.
-const expoConfig = /^(?:app\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
+const expoConfig = /^(?:app\.json|eas\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
 const routeDirectory = /^(?:\([\w-]+\)|\[(?:\.\.\.)?[\w-]+\]|[\w-]+)$/;
 const routeFile = /^(?:\[(?:\.\.\.)?[\w-]+\]|\+?[\w-]+)(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 const assetFile = /^[\w@-]+(?:\.[\w-]+)*\.(?:svg|json|txt|md|csv|html|css)$/;
@@ -53,7 +53,7 @@ export function isExpoProjectPath(path: string, layout: 'src' | 'faces') {
 export const maxSourcePathLength = 200;
 export function isEditableSourcePath(path: string) {
   return path.length <= maxSourcePathLength && (sourcePath.test(path) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src')
-    || path === 'apps/mobile/app.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
+    || path === 'apps/mobile/app.json' || path === 'apps/mobile/eas.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
