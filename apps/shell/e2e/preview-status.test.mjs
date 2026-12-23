@@ -223,3 +223,49 @@ test("agent reads the running Preview's runtime error without rebuilding", { tim
   assert.equal(pairedStatus.shownRevision, linkedBuild.revision.revisionId);
   assert.ok(pairedStatus.runtimeErrors.some(error => error.message.includes('Fixture linked web rejection')));
 });
+
+test('a startup error reaches the replacement lease once for the same revision', { timeout: 60_000 }, async t => {
+  const { url, call, request, page, send } = await actionFixture(t, { sandbox: true, selectFixtureModel: 'claude-sonnet-4-5' });
+  const thrown = 'Fixture error during lease replacement';
+  const message = 'Uncaught Error: ' + thrown;
+  const { id, route } = await reactPreview(call, `throw new Error(${JSON.stringify(thrown)});`);
+  const tab = await page();
+  let replacement, viewId;
+  const reports = [];
+  let acknowledge;
+  const reported = new Promise(resolve => { acknowledge = resolve; });
+  await tab.route(url + '/api/tools/call', async intercepted => {
+    const { tool, input } = intercepted.request().postDataJSON();
+    if (tool === 'workspace.preview_shown' && !replacement) await reported;
+    if (tool !== 'workspace.preview_errors' || input.report.message !== message) return intercepted.fallback();
+    viewId = input.viewId;
+    reports.push(input.leaseVersion);
+    if (!replacement) {
+      try {
+        replacement = await call('workspace.preview', { id, viewId });
+        const response = await request(tool, input);
+        return await intercepted.fulfill({ status: response.status, json: await response.json() });
+      } finally {
+        acknowledge();
+      }
+    }
+    return intercepted.fallback();
+  });
+  const retried = tab.waitForResponse(response => response.ok() && response.url().endsWith('/api/tools/call') &&
+    response.request().postDataJSON()?.tool === 'workspace.preview_errors' &&
+    response.request().postDataJSON()?.input.leaseVersion === replacement?.leaseVersion, { timeout: 15_000 });
+  void retried.catch(() => {});
+  await tab.goto(url + route);
+  assert.deepEqual(await (await retried).json(), { status: 'accepted' });
+  assert.equal(reports.length, 2);
+  assert.notEqual(reports[0], reports[1]);
+  await tab.evaluate(async ({ id, viewId, leaseVersion }) => {
+    const response = await fetch('/api/tools/call', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool: 'workspace.preview_shown', input: { id, viewId, leaseVersion, visible: true } }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }, { id, viewId, leaseVersion: replacement.leaseVersion });
+  const status = await chatStatus(send, tab);
+  assert.equal(status.runtimeErrors.filter(error => error.message === message).length, 1);
+});

@@ -107,7 +107,8 @@ test('MCP HTTP saves no grants, probes, changes access and survives restart', ti
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
-  await json(200, 'DELETE', id);
+  const deletion = await json(200, 'DELETE', id);
+  assert.deepEqual(deletion, { removed: true, restartRequired: false });
   await restartShell();
   assert.deepEqual(await list(), []);
   assert.deepEqual(calls, []);

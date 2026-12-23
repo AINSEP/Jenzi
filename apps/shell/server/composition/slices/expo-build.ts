@@ -1,5 +1,6 @@
 import { ToolInputError } from '@jini-ai/core';
 import { createEasBuilds, EasBuildInputError, type EasRunner } from '@jenzi/preview/server';
+import { refreshPhoneOutputLock } from '../../dependencies.ts';
 import type { bindSecrets } from './secrets.ts';
 export type { EasRunner };
 export { buildName, buildTarget, buildTargetChoices, platformNames } from '@jenzi/preview/server';
@@ -8,7 +9,7 @@ export { buildName, buildTarget, buildTargetChoices, platformNames } from '@jenz
 export function bindExpoBuild({ dataDir, secrets, run }: {
   dataDir: string; secrets: Pick<ReturnType<typeof bindSecrets>, 'openWellKnown'>; run?: EasRunner;
 }) {
-  const builds = createEasBuilds({ dataDir, openToken: appId => secrets.openWellKnown('expo', appId), run });
+  const builds = createEasBuilds({ dataDir, openToken: appId => secrets.openWellKnown('expo', appId), run, refreshLock: refreshPhoneOutputLock });
   const refuse = (error: unknown): never => {
     if (error instanceof EasBuildInputError) throw new ToolInputError({ message: error.message }, { cause: error });
     throw error;

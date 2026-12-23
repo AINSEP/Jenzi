@@ -1,5 +1,5 @@
 import type { BuildTarget } from '../expo-readiness.ts';
-import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
+import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewReportResult, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: PreviewPlatform; faces?: { web: boolean; mobile: boolean }; facesError?: string };
 /** Web, Mobile or Both. The shell owns the rule (apps contract); Preview only follows it. */
@@ -24,7 +24,8 @@ export type PreviewHost = {
   /** Owner-safe copy for a failed render request. */
   renderFailure: (cause: unknown) => string;
   shown: (input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible: boolean }) => Promise<PreviewShownResult>;
-  report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }) => Promise<unknown>;
+  report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; artifactKey: string; report: PreviewRuntimeReport }) => Promise<PreviewReportResult>;
+  reportFailure: () => void;
   repairState: (input: { id: string; viewId: string; leaseVersion: number; observed?: true }, signal: AbortSignal) => Promise<PreviewRepairState>;
   runtimeEvent: string;
   maxErrorLength: number;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
-import { isWebFault, isWebReportKind, type PreviewRepairState, type PreviewView } from '../contract.ts';
+import { isWebFault, isWebReportKind, type PreviewRepairState, type PreviewRuntimeReport, type PreviewView } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
 /** After this wait the owner is offered a retry. The request itself is left running: a slow build may still finish. */
@@ -110,7 +110,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     }).catch(() => {});
     return () => { mounted = false; };
   }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
-  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, serverOrigin: view.serverOrigin };
+  const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, artifactKey, serverOrigin: view.serverOrigin };
   const requestFailed = !preview.loading && preview.error !== null;
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure : view.error ?? checkpointError,
@@ -119,24 +119,52 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     setupPending: !preview.document, updating: !revision || preview.loading };
 }
 
-/** Only the mounted React iframe can report errors for its offered revision. */
-export function usePreviewErrors({ id, viewId, leaseVersion, revision }: ReturnType<typeof useLivePreview>['reportScope'], host: PreviewHost, onReport?: () => void) {
+function runtimeReport(data: MessageEvent['data'], host: PreviewHost): PreviewRuntimeReport | undefined {
+  const { type, kind, message, stack } = data ?? {};
+  if (type !== host.runtimeEvent || !isWebReportKind(kind)
+    || (stack !== undefined && (typeof stack !== 'string' || stack.length > 1024))
+    || typeof message !== 'string' || message.length > host.maxErrorLength) return;
+  return { kind, message, stack };
+}
+
+async function deliverPreviewReport(host: PreviewHost, input: Parameters<PreviewHost['report']>[0],
+  stillShown: () => boolean, onReport?: () => void) {
+  try {
+    let reply = await host.report(input);
+    if (reply.status === 'retry') {
+      if (!stillShown()) return;
+      // Only retry an explicit lease refusal. An interrupted response could have already stored the report.
+      reply = await host.report({ ...input, leaseVersion: reply.leaseVersion });
+    }
+    if (reply.status === 'retry' && stillShown()) host.reportFailure();
+    if (reply.status === 'accepted' && isWebFault(input.report.kind) && stillShown()) onReport?.();
+  } catch {
+    host.reportFailure();
+  }
+}
+
+/** Only the mounted preview iframe can report errors for its offered build. */
+export function usePreviewErrors({ id, viewId, leaseVersion, revision, artifactKey }: ReturnType<typeof useLivePreview>['reportScope'], host: PreviewHost, onReport?: () => void) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const visibleBuild = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (leaseVersion === undefined || !revision) return;
+    visibleBuild.current = artifactKey;
+    return () => { visibleBuild.current = undefined; };
+  }, [id, viewId, artifactKey]);
+  useLayoutEffect(() => {
+    if (leaseVersion === undefined || !revision || !artifactKey) return;
     const receive = (event: MessageEvent) => {
-      const source = frame.current?.contentWindow;
+      const shown = frame.current;
+      const source = shown?.contentWindow;
       if (!source || event.source !== source) return;
-      const { type, kind, message, stack } = event.data ?? {};
-      if (type !== host.runtimeEvent || !isWebReportKind(kind)
-        || (stack !== undefined && (typeof stack !== 'string' || stack.length > 1024))
-        || typeof message !== 'string' || message.length > host.maxErrorLength) return;
-      void host.report({ id, viewId, leaseVersion, revision, report: { kind, message, stack } })
-        .then(isWebFault(kind) ? onReport : undefined).catch(() => {});
+      const report = runtimeReport(event.data, host);
+      if (!report) return;
+      const stillShown = () => frame.current === shown && visibleBuild.current === artifactKey && !shown.closest('[hidden]');
+      void deliverPreviewReport(host, { id, viewId, leaseVersion, revision, artifactKey, report }, stillShown, onReport);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, [host, id, viewId, leaseVersion, revision, onReport]);
+  }, [host, id, viewId, leaseVersion, revision, artifactKey, onReport]);
   return frame;
 }
 

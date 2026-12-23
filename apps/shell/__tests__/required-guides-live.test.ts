@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { bundledGuidanceIds, jiniGuidanceIds, loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
+import { bundledGuidanceIds, jiniGuidanceIds, jiniPins, loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
 
 const require = createRequire(import.meta.url);
 const pluginsDir = dirname(dirname(require.resolve('@jini-ai/agent-plugins/react')));
@@ -49,7 +49,7 @@ it('puts the real guide text into an app turn for react and expo', async () => {
     expect(manifest).toMatchObject({ name: id, version: '0.1.0' });
     expect(seed.pinned.get(id)?.version).toBe(manifest.version);
   }
-  expect(seed.pinned.get('software-engineering')?.version).toBe('0.4.4');
+  for (const { pluginId, version } of jiniPins) expect(seed.pinned.get(pluginId)?.version, pluginId).toBe(version);
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   for (const platform of ['react', 'expo']) {
     const prompt = await guidance.requiredGuidance({ platform, runId: 'test-run' });

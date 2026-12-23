@@ -3,9 +3,12 @@ import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
+import { CHAT_DISPLAY_KEYS, CHAT_DISPLAY_NAMESPACE, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
+import { subscribeExecutionConfigRefresh } from '@jini-ai/admin/shell/components/AssistantDock/hooks/execution-config-refresh';
+import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
+import { startVisibleInterval } from '@jini-ai/ui/visible-interval';
 import { isSelectionNormalizationEcho } from '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo';
 import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
@@ -14,8 +17,8 @@ import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus,
 import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
+import { newestIdleChat } from './thread-picker';
 import { displayCitations } from '../workspace-citations.ts';
-import { newestIdleChat } from './newest-chat.ts';
 import { recordPendingSave } from './retry-turn';
 import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
@@ -208,28 +211,104 @@ export function writeLocal({ key, value }: { key: string; value: unknown }) {
 }
 
 function readLedger() {
-  const keys = [...Object.values(CHAT_DISPLAY_KEYS), REPLY_LENGTH_KEY, PREFER_SUBAGENTS_KEY, CHAT_AGENT_PLUGINS_KEY];
+  const keys = [...Object.values(CHAT_DISPLAY_KEYS), REPLY_LENGTH_KEY, CHAT_AGENT_PLUGINS_KEY];
   return { values: new Map(keys.map((key) => [key, readLocal({ key: `jenzi:${key}`, fallback: null })])) };
 }
 
-export function useDockPreferences() {
+const legacyMultiAgentKey = `jenzi:${PREFER_SUBAGENTS_KEY}`;
+
+function clearLegacyMultiAgentPreference() {
+  try { localStorage.removeItem(legacyMultiAgentKey); }
+  catch { /* The server's conditional import still prevents an overwrite. */ }
+}
+
+function useMultiAgentPreference(invoke: ChatInvoke) {
+  const [value, setValue] = useState(DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents);
+  const [draft, setDraft] = useState<boolean>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const write = useRef<Promise<void> | null>(null);
+  const revision = useRef(0);
+
+  useEffect(() => {
+    const lifetime = new AbortController();
+    let reading = false;
+    async function refresh() {
+      if (reading || write.current) return;
+      reading = true;
+      const at = revision.current;
+      const legacy = readLocal<unknown>({ key: legacyMultiAgentKey, fallback: null });
+      try {
+        const result = await invoke('chat.multi_agent_preference',
+          typeof legacy === 'boolean' ? { value: legacy, migrate: true } : {}, lifetime.signal);
+        if (lifetime.signal.aborted || at !== revision.current) return;
+        if (typeof legacy === 'boolean') clearLegacyMultiAgentPreference();
+        setValue(result.value);
+        setLoadFailed(false);
+      } catch {
+        if (!lifetime.signal.aborted && at === revision.current) setLoadFailed(true);
+      } finally { reading = false; }
+    }
+    const unsubscribe = subscribeExecutionConfigRefresh({ revalidate: refresh, deps: {
+      window, document, subscribeToSettingsRefresh, EXECUTION_NAMESPACE: CHAT_DISPLAY_NAMESPACE,
+    } });
+    const stop = startVisibleInterval({ tick: refresh, periodMs: 5_000 });
+    void refresh();
+    return () => { lifetime.abort(); stop(); unsubscribe(); };
+  }, [invoke]);
+
+  function update(next: boolean) {
+    // Serialize user edits and invalidate any read that started before the edit.
+    revision.current += 1;
+    setDraft(next);
+    const pending = (write.current ?? Promise.resolve()).then(async () => {
+      try {
+        const result = await invoke('chat.multi_agent_preference', { value: next });
+        clearLegacyMultiAgentPreference();
+        setValue(result.value);
+        setLoadFailed(false);
+        setSaveFailed(false);
+        publishSettingsRefresh([CHAT_DISPLAY_NAMESPACE]);
+      } catch {
+        if (write.current !== pending) return;
+        setSaveFailed(true);
+        setDraft(undefined);
+        // A different window may have saved since our last read.
+        const committed = await invoke('chat.multi_agent_preference', {}).catch(() => undefined);
+        if (committed) setValue(committed.value);
+      }
+    }).finally(() => {
+      if (write.current !== pending) return;
+      write.current = null;
+      setDraft(undefined);
+    });
+    write.current = pending;
+  }
+
+  return { value: draft ?? value, saveFailed: loadFailed || saveFailed, update };
+}
+
+export function useDockPreferences(invoke: ChatInvoke) {
   const [display, setDisplay] = useState(() => readChatDisplayPreferences(readLedger()));
   const [runtime, setRuntime] = useState(() => readAssistantRuntimePreferences(readLedger()));
   const [plugins, setPlugins] = useState(() => readChatAgentPlugins(readLedger()));
   const [saveFailed, setSaveFailed] = useState(false);
+  const multiAgent = useMultiAgentPreference(invoke);
   return {
     display: { preferences: display, saveFailed, update(patch: Partial<typeof display>) {
       setDisplay({ ...display, ...patch });
       setSaveFailed(Object.entries(patch).map(([key, value]) =>
         writeLocal({ key: `jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value })).includes(false));
     } },
-    runtime: { preferences: runtime, saveFailed, update(patch: Partial<typeof runtime>) {
-      setRuntime({ ...runtime, ...patch });
-      const writes = [];
-      if (patch.replyLength) writes.push(writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
-      if (patch.preferSubagents !== undefined) writes.push(writeLocal({ key: 'jenzi:' + PREFER_SUBAGENTS_KEY, value: patch.preferSubagents }));
-      setSaveFailed(writes.includes(false));
-    } },
+    runtime: {
+      preferences: { ...runtime, preferSubagents: multiAgent.value },
+      saveFailed: saveFailed || multiAgent.saveFailed,
+      update({ preferSubagents, ...patch }: Partial<typeof runtime>) {
+        if (preferSubagents !== undefined) multiAgent.update(preferSubagents);
+        setRuntime(previous => ({ ...previous, ...patch }));
+        setSaveFailed(!!patch.replyLength && !writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
+      },
+    },
     plugins: { mode: plugins, saveFailed, update(mode: typeof plugins) {
       setPlugins(mode);
       setSaveFailed(!writeLocal({ key: `jenzi:${CHAT_AGENT_PLUGINS_KEY}`, value: mode }));
@@ -497,8 +576,8 @@ function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
     let alive = true;
     const load = () => { invoke('chat.recent', { limit: Number.MAX_SAFE_INTEGER }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
     load();
-    const timer = setInterval(load, 8000);
-    return () => { alive = false; clearInterval(timer); };
+    const stop = startVisibleInterval({ tick: load, periodMs: 8_000 });
+    return () => { alive = false; stop(); };
   }, [enabled, invoke, tick]);
   const reload = useCallback(() => setTick(count => count + 1), []);
   return { recent, reload };
@@ -513,13 +592,19 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
+  const adminClient = { useAssistantChats(...args: Parameters<typeof chatClient.useAssistantChats>) {
+    const chats = chatClient.useAssistantChats(...args);
+    return { ...chats, async persistUserTurn(input: Parameters<typeof chats.persistUserTurn>[0]) {
+      await chats.persistUserTurn(input);
+    } };
+  } };
   return function useScopedThread(appId?: string, links?: AppChatLinks, visible = true): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
     const { lastConversation, rememberedId, port } = useMemo(() =>
       bindThreadScope({ appId, scope, invoke, isAppId, chatClient, markRestored: () => setRestored(true) }), [appId, scope]);
-    const chats = useAssistantChats({ port, client: chatClient, lastConversation });
+    const chats = useAssistantChats({ port, client: adminClient, lastConversation });
     useLayoutEffect(() => {
       // Jini commits the transcript and active ID together. The list response alone is
       // not enough to let controls on the placeholder pane accept input.
@@ -627,7 +712,7 @@ export function useAppLinks() {
 type ScopedTransportSettings = {
   onAppLink: (link: AppLink) => void;
   runtimeAccess: RuntimeAccess; unsupportedReason?: string;
-  appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
+  appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>, detached?: boolean) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
@@ -651,7 +736,7 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
 function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
-  const { appId, executionMode, preferSubagents, replyLength } = config;
+  const { appId, executionMode, replyLength } = config;
   if (executionMode === 'local-cli') {
     if (config.unsupportedReason) throw new Error(config.unsupportedReason);
     const { runnable, blocked } = config.runtimeAccess.current();
@@ -664,7 +749,7 @@ function buildReplyInput({ ports, config, input, message }: {
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
-    previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
+    previewRepair,
     previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: previewRepair ? undefined : input.folders,
@@ -853,14 +938,14 @@ function bindScopedTransport({ ports, config, activeThread }: {
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
-  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, preferSubagents, onResult, onSettled,
+  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, onResult, onSettled,
     onConfirmation, onTerminalAction, onAppLink } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
     [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
-      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
+      replyLength, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
 }
 
 /** Attach explanations only to the dialog identified by this pane's own runtime trigger. */

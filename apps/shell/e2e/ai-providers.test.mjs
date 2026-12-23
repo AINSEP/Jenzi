@@ -92,7 +92,7 @@ test('BYOK Save key and Disconnect share an action row', { timeout: 90_000 }, as
   } }));
   await tab.route('**/api/ai-providers/models', route => route.fulfill({ json: { ok: true, models: ['fixture-hosted-sonnet'] } }));
   await tab.reload();
-  await tab.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  await tab.getByRole('tab', { name: /^API key/ }).click(visible);
   const save = tab.getByRole('button', { name: 'Save key', exact: true });
   const disconnect = tab.getByRole('button', { name: 'Disconnect', exact: true });
   await save.waitFor(visible);
@@ -121,7 +121,7 @@ async function byokDiscovery(t) {
   // The direct URL already selects AI agent. Wait for BYOK on a cold mount
   // instead of gating this flow on the outer tab and the Local CLI Rescan control.
   await tab.getByRole('tabpanel', { name: 'AI agent', exact: true })
-    .getByRole('tab', { name: /^BYOK/ }).click({ timeout: 30_000 });
+    .getByRole('tab', { name: /^API key/ }).click({ timeout: 30_000 });
   const discovering = tab.waitForRequest(request => request.url().endsWith('/api/ai-providers/models'), visible);
   await tab.locator('.jini-byok-card input[autocomplete="new-password"]').fill('sk-ant-fixture-do-not-send-anywhere-7rQx');
   await tab.getByRole('button', { name: 'Save key', exact: true }).click();
@@ -390,7 +390,7 @@ test('Saved provider discovers models without returning its key', { timeout: 120
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerFetch } });
   const tab = await fixture.page('/settings?tab=agents');
   await settings(tab);
-  const chooseByok = page => page.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  const chooseByok = page => page.getByRole('tab', { name: /^API key/ }).click(visible);
   await chooseByok(tab);
   const save = tab.getByRole('button', { name: 'Save key', exact: true });
   await save.waitFor(visible).catch(error => assert.fail('Provider settings has no explicit Save key control: ' + error.message.split('\n')[0]));
@@ -440,7 +440,7 @@ test('Saved provider discovers models without returning its key', { timeout: 120
   await tab.close();
   await fixture.restartShell();
   const fresh = await fixture.page('/settings?tab=agents');
-  await fresh.getByRole('tab', { name: /^BYOK/, selected: true }).waitFor(visible);
+  await fresh.getByRole('tab', { name: /^API key/, selected: true }).waitFor(visible);
   const status = await request('credential');
   assert.equal(status.status, 200);
   const payload = await status.text();
@@ -668,4 +668,53 @@ test('An agent changes execution settings only after owner approval', { timeout:
   proveTool(t, 'settings_set_value', 'lobby');
   assert.equal((await read()).byok.apiKey, '');
   await tab.getByRole('tab', { name: 'AI agent', selected: true }).waitFor(visible);
+});
+
+test('assistant chat behavior writes need no card and use the same saved settings as the dock', { timeout: 120_000 }, async t => {
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
+  const namespace = 'core.chat';
+  const read = () => fixture.call('chat.behavior.get', {});
+  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false });
+  const tab = await fixture.page();
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click(visible);
+  await tab.getByRole('menuitem', { name: /More settings/ }).click(visible);
+  const dialog = tab.getByRole('dialog', { name: 'Chat settings' });
+  await dialog.getByRole('tab', { name: 'Agent behavior' }).click(visible);
+  assert.equal(await dialog.getByRole('switch', { name: 'Always on' }).isChecked(), true);
+  assert.equal(await dialog.getByRole('switch', { name: 'Compact chat history' }).isChecked(), true);
+  const stopOnExit = dialog.getByRole('switch', { name: 'Stop AI chat when you exit chat assistant' });
+  assert.equal(await stopOnExit.isChecked(), false);
+  const toolResponse = tool => tab.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.tool === tool, visible);
+  const saved = toolResponse('chat.behavior.set');
+  await stopOnExit.check(visible);
+  assert.equal((await saved).status(), 200);
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click(visible);
+  await dock.locator('textarea.jini-composer-input').fill('Fixture watchdog idle');
+  const started = toolResponse('agent.reply.start');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  assert.equal((await started).status(), 202);
+  await dock.getByRole('button', { name: 'Stop run', exact: true }).waitFor(visible);
+  const stopping = toolResponse('agent.reply.stop');
+  await dock.getByRole('button', { name: 'Close assistant', exact: true }).click(visible);
+  const stopped = await stopping;
+  assert.equal(stopped.status(), 200);
+  assert.equal((await stopped.json()).status, 'canceled');
+  await tab.close();
+  const expected = { alwaysOn: false, historyCompaction: false, stopOnExit: true };
+  const steps = Object.entries(expected).map(([key, value]) => ({
+    toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value },
+  }));
+  steps.push({ toolId: 'settings_get_effective', input: { namespace } });
+  const { results, approvals } = await fixture.turn(steps, undefined, {
+    message: 'Change my chat behavior and read it back.',
+    onApproval: () => assert.fail('Chat behavior must not request approval'),
+  });
+  assert.equal(approvals, 0);
+  const output = toolOutput(results.at(-1), 'settings_get_effective');
+  assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), expected);
+  assert.deepEqual(await read(), expected);
+  await fixture.restartShell();
+  assert.deepEqual(await read(), expected);
 });

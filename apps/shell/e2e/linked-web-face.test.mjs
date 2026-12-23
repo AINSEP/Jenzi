@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
+import { changePackages, linkedPackageEdits } from '../server/dependencies.ts';
 import { createProjects } from '../server/projects.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
+import { registryFixture } from './package-registry-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
@@ -326,7 +328,7 @@ function earlierPins(commit) {
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100', '2966482']) {
+  for (const commit of ['7fc3d8f', '2966482', '5db0922', 'f0b42d9']) {
     const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
@@ -405,6 +407,97 @@ test('A running Web face leaves room for the task form while offering the Phone 
 });
 
 
+test('a linked source archive installs the inbox from its root manifest and lock', async t => {
+  const sdk = { 'expo-camera': '58.0.14', 'expo-router': '58.0.20', 'expo-font': '58.0.12', 'expo-dev-client': '58.0.22' };
+  const { files, projects, signal } = await budgetFixture(t, {
+    sharedRequirements: async names => Object.fromEntries(names.filter(name => name in sdk).map(name => [name, sdk[name]])),
+  });
+  const name = '@jini-ai/rn-app-modules';
+  const pin = '0.1.1';
+  await registryFixture(t, { packages: [
+    { name, version: pin, dependencies: { '@jini-ai/core': '^0.7.31' } },
+    { name: '@jini-ai/core', version: '0.7.46' },
+    ...Object.entries(sdk).map(([name, version]) => ({ name, version })),
+    ...['0.468.0', '0.499.0', '0.500.0'].map(version => ({ name: 'lucide-react', version })),
+  ] });
+  const saved = {
+    'package.json': '{"name":"inbox-fixture","private":true,"dependencies":{"lucide-react":"0.468.0"}}',
+    'package-lock.json': '{"name":"inbox-fixture","lockfileVersion":3,"packages":{"":{"name":"inbox-fixture"}}}',
+    'mobile/package.json': '{"private":true,"main":"expo-router/entry"}',
+    'mobile/app.json': '{"expo":{"plugins":[["expo-font",{}]]}}',
+    'mobile/eas.json': '{"build":{"development":{"developmentClient":true}}}',
+    'mobile/src/App.tsx': "import 'expo-camera'; export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
+    'core/inbox/client.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
+  };
+  for (const [path, content] of Object.entries(saved)) {
+    await mkdir(join(files, path, '..'), { recursive: true });
+    await writeFile(join(files, path), content);
+  }
+  await mkdir(join(files, '..', 'deps'));
+  await writeFile(join(files, '..', 'deps', 'package.json'), JSON.stringify({ dependencies: { [name]: pin, 'lucide-react': '0.500.0' } }));
+  const archive = (await projects.readShippingSource('fixture', signal, 'source-zip')).files;
+  assert.equal(JSON.parse(archive['package.json']).dependencies?.[name], pin);
+  assert.equal(JSON.parse(archive['package.json']).dependencies['lucide-react'], '0.500.0');
+  const lock = JSON.parse(archive['package-lock.json']).packages;
+  assert.equal(lock[''].dependencies[name], pin);
+  assert.equal(lock['node_modules/' + name].version, pin);
+  assert.equal(lock['node_modules/lucide-react'].version, '0.500.0');
+  assert.deepEqual(JSON.parse(archive['mobile/package.json']).dependencies, sdk);
+  assert.deepEqual(lock.mobile.dependencies, sdk);
+  assert.equal(lock['node_modules/@jini-ai/core'].version, '0.7.46');
+  assert.equal(archive['core/inbox/client.ts'], saved['core/inbox/client.ts']);
+  assert.equal(archive['mobile/src/App.tsx'], saved['mobile/src/App.tsx']);
+  assert.equal(await readFile(join(files, 'package-lock.json'), 'utf8'), saved['package-lock.json']);
+  await writeFile(join(files, 'package.json'), saved['package.json'].replace('0.468.0', '0.499.0'));
+  const backup = (await projects.readShippingSource('fixture', signal, 'github-source')).files;
+  assert.equal(JSON.parse(backup['package.json']).dependencies['lucide-react'], '0.499.0');
+  assert.deepEqual(JSON.parse(backup['mobile/package.json']).dependencies, sdk);
+  assert.equal(JSON.parse(backup['package-lock.json']).packages['node_modules/lucide-react'].version, '0.499.0');
+});
+
+test('linked source uses the installed graph offline and explains an omitted unresolved lock', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const { approved, requests, goOffline } = await registryFixture(t);
+  const name = '@jenzi-fixture/label';
+  const version = '1.2.3';
+  const app = join(files, '..');
+  await writeFile(join(files, 'package.json'), '{"name":"offline-fixture","private":true}');
+  await writeFile(join(files, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"":{}}}');
+  await changePackages(app, { action: 'add', requests: [{ name, version }] }, approved, signal, undefined, async () => {});
+  const before = requests.length;
+  const archive = await projects.readShippingSource('fixture', signal, 'source-zip');
+  assert.equal(JSON.parse(archive.files['package-lock.json']).packages['node_modules/' + name].version, version);
+  assert.equal(requests.length, before, 'the installed graph must be sufficient');
+  goOffline();
+  await writeFile(join(app, 'deps/package.json'), JSON.stringify({ dependencies: { [name]: version, 'unavailable-fixture': '2.0.0' } }));
+  for (const purpose of ['source-zip', 'github-source']) {
+    const result = await projects.readShippingSource('fixture', signal, purpose);
+    assert.equal(JSON.parse(result.files['package.json']).dependencies['unavailable-fixture'], '2.0.0', purpose);
+    assert.equal(result.files['package-lock.json'], undefined, purpose);
+    assert.ok(result.skipped.some(file => file.path === 'package-lock.json' && /npm install/i.test(file.reason)), purpose);
+  }
+});
+
+test('linked ZIP and backup create a missing lock for the older layout', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const saved = {
+    'package.json': '{"name":"older-fixture","private":true}',
+    'apps/mobile/package.json': '{"name":"older-phone","main":"index.js"}',
+    'apps/mobile/src/App.tsx': 'export default function App() { return null; }',
+    'packages/core/model.ts': 'export const model = 1;',
+  };
+  for (const [path, text] of Object.entries(saved)) {
+    await mkdir(join(files, path, '..'), { recursive: true });
+    await writeFile(join(files, path), text);
+  }
+  for (const purpose of ['source-zip', 'github-source']) {
+    const output = (await projects.readShippingSource('fixture', signal, purpose)).files;
+    assert.equal(JSON.parse(output['package-lock.json']).packages[''].name, 'older-fixture', purpose);
+    for (const [path, text] of Object.entries(saved)) assert.equal(output[path], text, purpose);
+  }
+  await assert.rejects(readFile(join(files, 'package-lock.json')), { code: 'ENOENT' });
+});
+
 test('saved text assets and face-local asset names are included byte for byte', async t => {
   const { files, projects, signal } = await budgetFixture(t);
   const entries = {
@@ -471,4 +564,14 @@ test('more than 400 assets leave the 400-source-file allowance intact', async t 
   const source = await projects.readSource('fixture', signal);
   assert.equal(Object.keys(source.assets).length, 401);
   assert.equal(source.files['core/rules.ts'], 'export {};');
+});
+
+test('an approved package replaces an earlier starter’s version, not one the owner wrote', () => {
+  const files = version => ({
+    'package.json': JSON.stringify({ dependencies: { 'lucide-react': version } }),
+    'package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { 'lucide-react': '0.450.0' } } } }),
+  });
+  const pins = { 'lucide-react': '0.500.0' };
+  assert.deepEqual(linkedPackageEdits(files('0.450.0'), pins), pins);
+  assert.deepEqual(linkedPackageEdits(files('0.499.0'), pins), {});
 });

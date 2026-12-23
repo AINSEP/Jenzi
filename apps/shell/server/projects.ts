@@ -12,7 +12,7 @@ import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLoc
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, maxSourcePathLength, isAssetLocation, isBinaryAssetPath, isEditableSourcePath, isExpoProjectPath, isProjectModule, reactSources, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type SkippedFile, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
+import { changePackages, dependencyPins, linkedOutputPackages, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles, webStarter } from './starter.ts';
@@ -402,12 +402,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       const binary = { assetMetadata: assets, assetBytes, skipped: snapshot.skipped };
       const layout = sourceLayout(Object.keys(files));
       const faces = appFaces(platform, files);
-      // Linked archives preserve the reviewed package/lock pair. They have no
-      // standalone React web export and must never pass the Pages build check.
-      if (publish === 'source-zip' && platform === 'linked') {
-        const archive = { ...files };
+      // Linked source uses one root install for both faces and core/. Its saved starter stays locked.
+      if ((publish === 'source-zip' || publish === 'github-source') && platform === 'linked') {
+        const archive = publish === 'source-zip' ? { ...files } : mobileBackup(snapshot, {});
         delete archive[facesManifestPath];
-        return { files: archive, revision: revision.revisionId, ...binary };
+        const shared = preview.sharedRequirements ? await usedSharedPackages({ platform, files: archive }, preview.sharedRequirements, isAppTestPath) : {};
+        const output = await linkedOutputPackages(archive, await dependencyPins(deps), shared, deps, signal);
+        return { files: output.files, revision: revision.revisionId, ...binary,
+          ...(output.skipped && { skipped: [...binary.skipped ?? [], output.skipped] }) };
       }
       if (publish !== 'github-source' && !(publish === 'source-zip' && faces.mobile) && (!hasReactWeb({ platform, faces }) || !files[reactSources(Object.keys(files)).entry])) {
         throw new ToolInputError({ message: 'Save a React web app before shipping.' });

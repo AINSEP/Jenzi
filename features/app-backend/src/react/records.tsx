@@ -13,6 +13,8 @@ import { embedMarkerSnippet } from '@jini-ai/cms/widgets/markers';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { formatTimestamp } from '@jini-ai/core/text';
 import { useI18n } from '@jini-ai/ui';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
+import '@jini-ai/ui/load-failure.css';
 import { FetchQueryProvider, useCachedLoader, useFetchMutation, useFetchQuery, useFetchQueryScope, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { Badge, ConfirmDialog, Notice } from '@jini-ai/ui-kit/react';
 import type { AdminRequest } from './hooks';
@@ -43,7 +45,10 @@ function RecordList({ signOut, port, href, Header }: {
   const invalidate = useInvalidate();
   useContentRefreshSubscription({ resource: href(), onRefresh: () => invalidate({ key: KEYS.entries({ contentTypeKey: key }) }) });
   const list = useCollectionEntries({ contentTypeKey: key, port, locale, t: translate, kit: rules });
-  if (list.error) return <Notice tone="danger">{list.error}</Notice>;
+  if (list.error) return list.reload
+    ? <LoadFailureNotice message="Could not load records." detail={list.error}
+        onRetry={list.reload} retryLabel="Try again" retryingLabel="Trying again…" />
+    : <Notice tone="danger">{list.error}</Notice>;
   if (!list.entries || list.contentType === undefined) return <Notice>Loading records…</Notice>;
   if (!list.contentType) return <Notice tone="danger">Records are unavailable.</Notice>;
   // Same Jini table and controller as CollectionEntries. The bundled screen's /admin/collections

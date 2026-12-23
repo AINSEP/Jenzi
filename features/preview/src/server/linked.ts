@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, posix, relative } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
@@ -26,13 +26,10 @@ function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedE
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
   return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
+// jini-first: glue — names the starter files a saved app keeps fixed and copies the starter's own lockfile for npm; it never checks or edits one.
 const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|css|json|svg)$`;
 export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
-  /** Pinned files that no longer exist in the template are checked by digest. */
-  pinnedDigests?: Readonly<Record<string, string>>;
-  /** Earlier versions of the template's pinned files, still accepted by digest so apps made with them keep building. */
-  earlierDigests?: Readonly<Record<string, readonly string[]>>;
 };
 // Spec web-mobile-both, slice 2: a new Both app is one shared core/ plus a web/ and a mobile/ face.
 const faces: LinkedLayout = {
@@ -40,40 +37,12 @@ const faces: LinkedLayout = {
   pinned: ['package.json', 'package-lock.json', 'tsconfig.json', 'oxlint.json', 'web/index.html', 'web/tsconfig.json',
     'mobile/index.js', 'mobile/app.json', 'mobile/package.json', 'mobile/metro.config.cjs', 'mobile/tsconfig.json'],
   source: new RegExp(String.raw`^(?:(?:web|mobile)\/src\/|core\/)` + sourceFile),
-  // Owner 12-10: 7fc3d8f (before @expo/ui and expo/types) and c4cc14e (without lucide-react).
-  earlierDigests: {
-    'package.json': [
-      'd571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055',
-      'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2',
-      '467c5e35bce88fdb5bdde5ba52d87932d7229b36369649d36583927341e028e1', // e467e8f, before Jini UI 0.7.20
-      '578e7e0c78dee3ca195b8c17b3ddab517ce2936509c46086719ecaffb5cdb76d', // 5b13100, before Jini UI 0.7.21
-      'e1a6d12592ea63eeaf603698e330f42d9c56a2d80c4ee099c37de538f827897e', // 2966482, before starter code checks
-    ],
-    'package-lock.json': [
-      '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
-      '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae',
-      '1e2918c3ed9ed42e1f98885436ea81acf3cecd383ebbfab7e304711c8eec0bde', // 1bf12ba, before Jini 0.7.16
-      '911f2deaf09fb877ba1b84eccc0ae0f13bd3f2cd60d91f00557e8055f725a116', // e467e8f, before Jini UI 0.7.20
-      'c8d28695912b2fd811f7571ab24308dbccb106aecadad5752b0abef3e76974f0', // 5b13100, before Jini UI 0.7.21
-      '44d792e65f0ed8b010cf13bafbf7ebcad5818dd3e425529f683f5937735fca7d', // 2966482, before starter code checks
-    ],
-    'mobile/tsconfig.json': ['ebb8bb87d59e749d6d48a41715332d93d85ac35fefd9554f8d051a8bd23b9d90'],
-  },
 };
 // Both apps made before slice 2 keep the packages/core layout. Moving them needs the owner's OK (spec, "Not in this work").
-const legacyDigests = {
-  'package.json': '934b9f17d6819ce10fb86ccee355efb972a0db1889ad78cbf20954b4d98e1436',
-  'package-lock.json': '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
-  'tsconfig.json': 'a3f63594e0d26e0dfe5694c8591348c6b1155eae8dd210518d8a431154d78ba8',
-  'apps/web/index.html': 'd2ffd81d5a2f04d26f5e4afdf6f56fb1e88cdc7be441502a1ba24c6492c2353d',
-  'apps/mobile/index.js': 'd93097ac7890ef596c5cb3971a3c531874a53eb8ab90288765b9032430ce941f',
-  'apps/mobile/app.json': '43b61a0853fa2a9a8eec642893f7487da322769ea1e1dcf36c78fe2c6a2c54f9',
-  'apps/mobile/package.json': 'b402880c79e5fc0e238723d6a8ae6fdb146dcc5df4a19f436363616db10a283f',
-  'apps/mobile/metro.config.cjs': 'd9fae1a56a3d8e2a7ebf9b45f6ac660d1821b681efc24819d4417c7485b91c55',
-} as const;
 const legacy: LinkedLayout = {
   name: 'legacy', core: 'packages/core', web: 'apps/web', mobile: 'apps/mobile',
-  pinned: Object.keys(legacyDigests), pinnedDigests: legacyDigests,
+  pinned: ['package.json', 'package-lock.json', 'tsconfig.json', 'apps/web/index.html', 'apps/mobile/index.js', 'apps/mobile/app.json',
+    'apps/mobile/package.json', 'apps/mobile/metro.config.cjs'],
   source: new RegExp(String.raw`^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)` + sourceFile),
 };
 export const linkedLayouts = { faces, legacy } as const;
@@ -85,15 +54,7 @@ export function linkedLayout(files: Files): LinkedLayout {
 /** An editable source path, in the given layout or in either one. */
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
   return (layout ? [layout] : [faces, legacy]).some(({ source, mobile, web }) =>
-    source.test(path) || path === mobile + '/app.json' || path === web + '/index.html');
-}
-/**
- * The scaffold files a linked preview still requires to match the starter: the package manifests and lockfile, since
- * they describe the locked starter independently of any packages added to this app's deps/. The other
- * scaffold files (entry points, app.json, index.html, tsconfig, oxlint) are the app's own to change (owner 2026-12-16).
- */
-export function linkedLockedFiles({ pinned }: Pick<LinkedLayout, 'pinned'>) {
-  return pinned.filter((path) => /(?:^|\/)package(?:-lock)?\.json$/.test(path));
+    source.test(path) || path === mobile + '/app.json' || path === mobile + '/eas.json' || path === web + '/index.html');
 }
 export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
 
@@ -108,26 +69,41 @@ export async function templateModulesReady(template: string) {
 }
 
 export async function linkedStarterFiles(template: string): Promise<Files> {
-  async function walk(dir: string): Promise<string[]> {
-    const entries = await readdir(dir, { withFileTypes: true });
-    return (await Promise.all(entries.map((entry) => {
-      const path = join(dir, entry.name);
-      return entry.isDirectory() ? walk(path) : [relative(template, path)];
-    }))).flat().filter((path) => isLinkedSourcePath(path, faces));
+  // The app's source keys always use slash separators, including when read on Windows.
+  async function walk(sourceDir: string): Promise<string[]> {
+    const entries = await readdir(join(template, sourceDir), { withFileTypes: true });
+    return (await Promise.all(entries.map(entry => {
+      const source = sourceDir + '/' + entry.name;
+      return entry.isDirectory() ? walk(source) : [source];
+    }))).flat().filter(path => isLinkedSourcePath(path, faces));
   }
-  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map((part) => walk(join(template, part))))).flat();
+  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map(walk))).flat();
   return Object.fromEntries(await Promise.all([...faces.pinned, 'jenzi.json', ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
-/**
- * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
- * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
- */
-/**
- * The first stylesheet target that would leave the app, or undefined. CSS may @import packages and its own files and
- * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
- * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
- */
+const linkedAssetRoot = /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/;
+
+function linkedPackageStylesheet(kind: string, path: string) {
+  // Bare package imports resolve through node_modules. Parent segments are local paths.
+  return kind.startsWith('@') && !/url\(/i.test(kind) && !path.startsWith('.') && !path.split('/').includes('..');
+}
+
+function linkedCssTarget(files: Readonly<Record<string, string>>, source: string, kind: string, target: string) {
+  let path: string;
+  try { path = decodeURIComponent(target.split(/[?#]/)[0]!); }
+  catch { return false; }
+  if (/[\\\u0000]/.test(path) || /^[a-z][\w+.-]*:/i.test(path)) return false;
+  if (path.startsWith('/')) {
+    // Vite stages saved assets under the export's public root.
+    const asset = path.slice(1);
+    return linkedAssetRoot.test(asset) && posix.normalize(asset) === asset && Object.hasOwn(files, asset);
+  }
+  const local = posix.normalize(posix.join(posix.dirname(source), path));
+  if (/^\.\.(?:\/|$)/.test(local)) return false;
+  return Object.hasOwn(files, local) || linkedPackageStylesheet(kind, path);
+}
+
+/** The first local stylesheet reference that cannot be resolved inside the app. */
 export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
@@ -138,16 +114,15 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
     for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
-      if (target.startsWith('/assets/') && Object.hasOwn(files, target.slice(1).split(/[?#]/)[0]!)) continue;
-      if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
-      // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
-      if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
-      const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
-      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+      if (!linkedCssTarget(files, path, kind!, target)) return target;
     }
   }
 }
 
+/**
+ * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
+ * name, and Node refuses NUL bytes in child-process arguments.
+ */
 export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
   stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
 }) {
@@ -454,20 +429,6 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     return outcomes;
   }
 
-  async function assertPinned(files: Files) {
-    const layout = linkedLayout(files);
-    const { pinnedDigests, earlierDigests } = layout;
-    const required = await Promise.all(linkedLockedFiles(layout).map(async (path) => {
-      const file = files[path];
-      if (file === undefined) return false;
-      const digest = () => createHash('sha256').update(file).digest('hex');
-      const expected = pinnedDigests?.[path];
-      if (expected) return digest() === expected;
-      return file === await readFile(join(template, path), 'utf8') || Boolean(earlierDigests?.[path]?.includes(digest()));
-    }));
-    if (required.includes(false)) throw new Error('This linked preview builds with the starter\'s packages, so its package.json and package-lock.json must match the starter. Restore those files before building.');
-  }
-
   /** Web builds and captures only need the locked starter, even while Phone needs setup. */
   async function sdkModules() {
     const modules = await installedModules();
@@ -476,7 +437,6 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function phone(id: string, files: Files) {
-    await assertPinned(files);
     const modules = await sdkModules();
     if (!await sharedSdk.installed()) throw new ExpoSetupRequired();
     // The QR serves a source snapshot, even if the desktop has not published that revision.
@@ -490,9 +450,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     };
   }
 
+  // An app keeps the package.json and lockfile of the starter it was made with. Never compare them with today's starter:
+  // builds use Jenzi's installed packages and the app's deps/, and Vite or Metro names a package that is missing.
   async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string>; assetBytes?: Record<string, Uint8Array>; assetRevision?: string }) {
     const layout = linkedLayout(files);
-    await assertPinned(files);
     const assetEntries = Object.entries(deps.assetBytes ?? {});
     const escape = linkedCssEscape({ ...Object.fromEntries(assetEntries.map(([path]) => [path, ''])), ...files });
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
@@ -540,7 +501,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, bytes, { signal });
       }
-      const assetRoots = new Set(assetEntries.map(([path]) => /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/.exec(path)?.[0]));
+      const assetRoots = new Set(assetEntries.map(([path]) => linkedAssetRoot.exec(path)?.[0]));
       for (const root of assetRoots) {
         if (!root) continue;
         const dest = join(stage, root);

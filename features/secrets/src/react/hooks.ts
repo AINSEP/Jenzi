@@ -5,6 +5,7 @@ import { reconnectsOnSave } from './reconnect';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared';
 
 type Project = { id: string; name: string };
+type TokenScope = 'app' | 'all';
 export interface SecretsPort {
   listProjects(signal?: AbortSignal): Promise<Project[]>;
   list(signal?: AbortSignal): Promise<SecretMetadata[]>;
@@ -35,7 +36,7 @@ export function useSecrets() {
   const [editing, setEditing] = useState<SecretMetadata>();
   const [removal, setRemoval] = useState<SecretMetadata>();
   const [selection, setSelection] = useState(scope ? globalScope : '');
-  const [tokenScopes, setTokenScopes] = useState<Partial<Record<WellKnownKey, 'app' | 'all'>>>({});
+  const [tokenScopes, setTokenScopes] = useState<Partial<Record<WellKnownKey, TokenScope>>>({});
   const [replacing, setReplacing] = useState<{ row: SecretMetadata; replaceId: string; reconnect: boolean }>();
   const [shareError, setShareError] = useState('');
   const [newName, setNewName] = useState('');
@@ -153,7 +154,7 @@ export function useSecrets() {
   const tokens = wellKnownSecrets.map(entry => {
     const own = !!scope && rows.some(row => row.name === entry.name && row.appId === scope);
     const wide = rows.some(row => row.name === entry.name && !row.appId);
-    const target: 'app' | 'all' = scope && (tokenScopes[entry.key] ?? (own ? 'app' : 'all')) === 'app' ? 'app' : 'all';
+    const target: TokenScope = scope && (tokenScopes[entry.key] ?? (own ? 'app' : 'all')) === 'app' ? 'app' : 'all';
     const reconnect = reconnectsOnSave(rows, { name: entry.name, appId: target === 'app' ? scope : undefined });
     return { ...entry, own, wide, target, reconnect, saved: target === 'app' ? own : wide };
   });
@@ -172,6 +173,7 @@ export function useSecrets() {
       await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId, value });
       form.reset();
       await refresh();
+      setTokenScopes(current => ({ ...current, [key]: undefined }));
     } catch (error) {
       const message = (error as Error).message;
       if (message !== secretSaveErrors.appId) { setError(message); return; }
@@ -181,9 +183,14 @@ export function useSecrets() {
     }
     finally { setBusy(false); }
   }
-  const chooseTokenScope = (key: WellKnownKey, next: 'app' | 'all') => setTokenScopes(current => ({ ...current, [key]: next }));
+  function beginTokenDraft(key: WellKnownKey, target: TokenScope) {
+    if (!scope) return;
+    // A refresh may change the default while the draft still belongs to the original scope.
+    setTokenScopes(current => current[key] === undefined ? { ...current, [key]: target } : current);
+  }
+  const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
-    removal, setRemoval, remove, setNewName, newReconnects, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
+    removal, setRemoval, remove, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

@@ -61,10 +61,14 @@ export async function startShell({
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
   const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
-    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+    async close() {
+      const closing = api.close();
+      await Promise.all([closing, api.drainPreviewReplies().then(() => closeVite(server))]);
+    } };
 }
 
 /** @param {'127.0.0.1' | '::1'} host @param {number} port */

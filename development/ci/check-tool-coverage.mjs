@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { toolCoverage } from './om-gate.mjs';
+import { checkToolCoverage } from '@jini-ai/devops/checks/coverage';
 import { isE2E, planSuite } from './suite-plan.mjs';
 export const scopes = ['lobby', 'workspace', 'opted-in entries', 'browser add-on', 'hosted workspace'];
 const exact = ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.length && id === id.trim()) && new Set(ids).size === ids.length;
@@ -25,7 +25,7 @@ export function checkCoverage({ catalog, evidence, allowlist, base }) {
     for (const id of proved) tested.add(id);
     perScope[scope] = { proven: proved.size, total: executable.size, unavailable };
   }
-  const result = toolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
+  const result = checkToolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
   return { ...result, perScope, total: [...union.values()].filter(Boolean).length };
 }
 // An unbootstrapped repository has zero exemptions. A lost file or unreadable base is a gate failure.

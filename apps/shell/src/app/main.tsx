@@ -11,6 +11,8 @@ import '@jini-ai/ui/styles/file-tree.css';
 import remixiconCss from '@jini-ai/ui/remixicon.css?inline';
 import '@jini-ai/ui-kit/react/native/styles.css';
 import '@jini-ai/admin/themes/default/admin.css';
+import '@jini-ai/chat/react/styles/conversation-list.css';
+import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import '../styles/theme-bridge.css';
 import '../styles/shell.css';
 import '../styles/pages.css';
