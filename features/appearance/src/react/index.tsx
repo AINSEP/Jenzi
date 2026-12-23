@@ -1,11 +1,14 @@
 import { RemixIcon, useT } from '@jini-ai/ui';
+import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, Notice, TextArea, TextField } from '@jini-ai/ui-kit/react';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { AppearancePort } from './ports';
 import { fonts, modes, type ColorMode } from '../shared/appearance';
 import type { Preview as Colours } from '../shared/theme-package';
 import { themeTokens } from '@jini-ai/theming';
-import { modeIcons, useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useGuideDialog, useThemeCards } from './hooks';
+import {
+  appearanceTabs, modeIcons, useAppearance, useAppearanceTabs, useEffectiveAccent, useGuideDialog, useThemeCards, useThemeGuide,
+} from './hooks';
 import './appearance.css';
 
 const modeLabels: Record<ColorMode, string> = { light: 'Light', dark: 'Dark', system: 'System' };
@@ -28,10 +31,10 @@ function Preview({ colours }: { colours: Colours }) {
 }
 
 const tokenGroups = [...new Set(themeTokens.map(token => token.group))];
-/** Plain-English guide to a design-system package, built from the same contract the upload checks. */
+/** Plain-English guide to a theme package, built from the same contract the upload checks. */
 function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: () => void; onTemplate: () => void }) {
   const t = useT();
-  const guide = useGuideDialog(open, t('What a design system needs'), onClose, t('Close'));
+  const guide = useGuideDialog(open, t('What a theme needs'), onClose, t('Close'));
   return <dialog {...guide.props}>
     <header className="appearance-guide-head">
       <h2 id={guide.titleId} className="jini-dialog-title">{guide.title}</h2>
@@ -40,12 +43,12 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
       </IconButton>
     </header>
     <div className="appearance-guide-body" ref={guide.bodyRef}>
-      <p>{t('A design system is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
+      <p>{t('A theme is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
         <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colors. If you specify schemes, list both light and dark.')}</dd>
         <dt><code>theme.css</code></dt>
-        <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every design system needs. Do not use selectors, url() or scripts.')}</dd>
+        <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every theme needs. Do not use selectors, url() or scripts.')}</dd>
         <dt><code>fonts/</code></dt>
         <dd>{t('Optional WOFF2 files. Name each family in manifest.json and use it in --font-ui or --font-display. A Google Fonts @import at the top of theme.css works too.')}</dd>
       </dl>
@@ -70,61 +73,14 @@ export { useColorMode, useColorModeToggle, usePillNavigation } from './hooks';
 export { bootAppearance, getAppearance } from './runtime';
 export type { AppearancePort } from './ports';
 
-export function Appearance({ Header, port }: { Header: ComponentType<{ title: string; description?: string }>; port: AppearancePort }) {
+type Model = ReturnType<typeof useAppearance>;
+
+/** Color mode, accent and font. */
+function UiTab({ look, change, changeAccent }: Pick<Model, 'look' | 'change' | 'changeAccent'>) {
   const t = useT();
-  const { look, error, busy, change, changeAccent, importer, packages } = useAppearance(port);
   const effectiveAccent = useEffectiveAccent();
   const accent = look.accent ?? effectiveAccent;
-  const cards = useThemeCards(look);
-  const carousel = useCarousel(cards.length);
-  const add = useAddDesignSystem();
-  // webkitdirectory is not in React's input props; set it on the element.
-  const folderInput = (input: HTMLInputElement | null) => { if (input) input.webkitdirectory = true; };
-  return <section className="jini-page appearance-page">
-    <Header title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
-    {error && <Notice tone="danger">{error}</Notice>}
-
-    <section className="appearance-panel">
-      <header className="appearance-panel-head appearance-panel-head-row">
-        <span>
-          <h2 id="appearance-theme-title">{t('Design system')}</h2>
-          <p>{t('Colors, fonts and shapes for every page and the assistant.')}</p>
-        </span>
-        <span className="appearance-carousel-controls" hidden={carousel.start && carousel.end}>
-          <IconButton label={t('Previous design systems')} variant="ghost" disabled={carousel.start} onPress={() => carousel.step(-1)}>
-            <RemixIcon name="arrow-left-s-line" size={18} />
-          </IconButton>
-          <IconButton label={t('Next design systems')} variant="ghost" disabled={carousel.end} onPress={() => carousel.step(1)}>
-            <RemixIcon name="arrow-right-s-line" size={18} />
-          </IconButton>
-        </span>
-      </header>
-      <div className="appearance-themes" role="radiogroup" aria-labelledby="appearance-theme-title" ref={carousel.ref}>
-        {cards.map(card => <div className="appearance-theme" key={card.id}>
-          <label className="appearance-option">
-            <input type="radio" name="appearance-theme" value={card.id} aria-label={card.name}
-              checked={look.theme === card.id} onChange={() => change({ theme: card.id })} />
-            <Preview colours={card.preview} />
-            <span className="appearance-option-copy">
-              <strong>{card.name}</strong>
-              <small>{t(card.description)}</small>
-            </span>
-          </label>
-          {card.custom && <Button variant="ghost" disabled={busy} onPress={() => void importer.remove(card.id)}
-            attrs={{ 'aria-label': t('Remove') + ' ' + card.name }}>
-            <RemixIcon name="delete-bin-line" size={15} /> {t('Remove')}
-          </Button>}
-        </div>)}
-        <div className="appearance-theme">
-          <button type="button" className="appearance-add-card" onClick={add.focusAdd}>
-            <RemixIcon name="add-line" size={22} />
-            <strong>{t('Add design system')}</strong>
-            <small>{t('Upload your own folder of colors and fonts.')}</small>
-          </button>
-        </div>
-      </div>
-    </section>
-
+  return <>
     <div className="appearance-row">
       <section className="appearance-panel">
         <header className="appearance-panel-head"><h2 id="appearance-mode-title">{t('Color mode')}</h2></header>
@@ -145,7 +101,7 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
           </label>
           <span className="appearance-accent-copy">
             <strong>{accent.toUpperCase()}</strong>
-            <small>{look.accent ? t('Your accent') : t('The design system’s own accent')}</small>
+            <small>{look.accent ? t('Your accent') : t('The theme’s own accent')}</small>
           </span>
           {look.accent && <Button variant="secondary" onPress={() => change({ accent: null })}>
             <RemixIcon name="arrow-go-back-line" size={15} /> {t('Reset to default accent')}
@@ -166,59 +122,121 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
         </label>)}
       </div>
     </section>
+  </>;
+}
 
-    <section className="appearance-panel" id="appearance-add" aria-labelledby="appearance-add-title">
+/** Every theme as a card, then adding and exporting a theme folder. */
+function ThemesTab({ look, busy, change, importer, packages, onGuide }:
+  Pick<Model, 'look' | 'busy' | 'change' | 'importer' | 'packages'> & { onGuide: () => void }) {
+  const t = useT();
+  const cards = useThemeCards(look);
+  // webkitdirectory is not in React's input props; set it on the element.
+  const folderInput = (input: HTMLInputElement | null) => { if (input) input.webkitdirectory = true; };
+  return <>
+    <section className="appearance-panel">
+      <header className="appearance-panel-head">
+        <h2 id="appearance-theme-title">{t('Themes')}</h2>
+        <p>{t('Colors, fonts and shapes for every page and the assistant.')}</p>
+      </header>
+      <div className="appearance-themes" role="radiogroup" aria-labelledby="appearance-theme-title">
+        {cards.map(card => <div className="appearance-theme" key={card.id}>
+          <label className="appearance-option">
+            <input type="radio" name="appearance-theme" value={card.id} aria-label={card.name}
+              checked={look.theme === card.id} onChange={() => change({ theme: card.id })} />
+            <Preview colours={card.preview} />
+            <span className="appearance-option-copy">
+              <strong>{card.name}</strong>
+              <small>{t(card.description)}</small>
+            </span>
+          </label>
+          {card.custom && <Button variant="ghost" disabled={busy} onPress={() => void importer.remove(card.id)}
+            attrs={{ 'aria-label': t('Remove') + ' ' + card.name }}>
+            <RemixIcon name="delete-bin-line" size={15} /> {t('Remove')}
+          </Button>}
+        </div>)}
+      </div>
+    </section>
+
+    <section className="appearance-panel" aria-labelledby="appearance-add-title">
       <header className="appearance-panel-head">
         <span className="appearance-title-row">
-          <h2 id="appearance-add-title" tabIndex={-1}>{t('Add a design system')}</h2>
-          <IconButton label={t('What a design system needs')} variant="ghost" onPress={add.openGuide}>
+          <h2 id="appearance-add-title">{t('Add a theme')}</h2>
+          <IconButton label={t('What a theme needs')} variant="ghost" onPress={onGuide}>
             <RemixIcon name="information-line" size={18} />
           </IconButton>
         </span>
-        <p>{t('A design system is a folder that holds your own colors and fonts for light and dark. Upload the folder, or pick its files together.')}</p>
+        <p>{t('A theme is a folder that holds your own colors and fonts for light and dark. Upload the folder, or pick its files together.')}</p>
       </header>
       {packages.error && <Notice tone="danger">{packages.error}</Notice>}
       {packages.note && <p className="appearance-note" role="status">{packages.note}</p>}
       <div className="appearance-file-actions">
         <label className="appearance-upload">
           <RemixIcon name="folder-upload-line" size={15} /><span>{t('Upload folder')}</span>
-          <input type="file" ref={folderInput} aria-label="Upload design system folder" onChange={event => void packages.upload(event)} disabled={busy} />
+          <input type="file" ref={folderInput} aria-label="Upload theme folder" onChange={event => void packages.upload(event)} disabled={busy} />
         </label>
         <label className="appearance-upload">
           <RemixIcon name="upload-2-line" size={15} /><span>{t('Upload files')}</span>
-          <input type="file" multiple accept=".json,.css,.woff2,application/json,text/css,font/woff2" aria-label="Upload design system files"
+          <input type="file" multiple accept=".json,.css,.woff2,application/json,text/css,font/woff2" aria-label="Upload theme files"
             onChange={event => void packages.upload(event)} disabled={busy} />
         </label>
         <Button variant="secondary" onPress={() => void packages.exportDesignSystem()}>
-          <RemixIcon name="folder-download-line" size={15} /> {t('Export design system')}
+          <RemixIcon name="folder-download-line" size={15} /> {t('Export theme folder')}
         </Button>
       </div>
     </section>
-    <PackageGuide open={add.guideOpen} onClose={add.closeGuide} onTemplate={() => void packages.downloadTemplate()} />
+  </>;
+}
 
-    <section className="appearance-panel">
-      <header className="appearance-panel-head">
-        <h2 id="appearance-files-title">{t('Theme files')}</h2>
-        <p>{t('A theme file (theme.css) holds colors, fonts and shapes. Export or duplicate the current theme to get a starting point.')}</p>
-      </header>
-      <div className="appearance-file-actions">
-        <Button variant="secondary" onPress={importer.exportTheme}><RemixIcon name="download-2-line" size={15} /> {t('Export theme.css')}</Button>
-        <Button variant="secondary" onPress={importer.duplicate}><RemixIcon name="file-copy-line" size={15} /> {t('Duplicate')}</Button>
+/** The theme.css editor. Its draft lives in useAppearance, so it outlasts a change of tab. */
+function FilesTab({ busy, importer }: Pick<Model, 'busy' | 'importer'>) {
+  const t = useT();
+  return <section className="appearance-panel">
+    <header className="appearance-panel-head">
+      <h2 id="appearance-files-title">{t('Theme files')}</h2>
+      <p>{t('A theme file (theme.css) holds colors, fonts and shapes. Export or duplicate the current theme to get a starting point.')}</p>
+    </header>
+    <div className="appearance-file-actions">
+      <Button variant="secondary" onPress={importer.exportTheme}><RemixIcon name="download-2-line" size={15} /> {t('Export theme.css')}</Button>
+      <Button variant="secondary" onPress={importer.duplicate}><RemixIcon name="file-copy-line" size={15} /> {t('Duplicate')}</Button>
+    </div>
+    <div className="appearance-import">
+      <TextField label={t('Theme name')} value={importer.name} onValueChange={({ value }) => importer.setName(value)}
+        placeholder={t('My theme')} disabled={busy} />
+      <TextArea label={t('Theme file contents')} className="appearance-css" rows={8} value={importer.css}
+        onValueChange={({ value }) => importer.setCss(value)} placeholder={':root {\n  --surface: #ffffff;\n}'} disabled={busy} />
+      {importer.error && <Notice tone="danger">{importer.error}</Notice>}
+      <div className="appearance-import-actions">
+        <label className="appearance-upload">
+          <RemixIcon name="upload-2-line" size={15} /><span>{t('Upload theme.css')}</span>
+          <input type="file" accept=".css,text/css" aria-label="Upload theme.css" onChange={event => void importer.upload(event)} disabled={busy} />
+        </label>
+        <Button variant="primary" disabled={busy} onPress={importer.importTheme}>{t('Import theme.css')}</Button>
       </div>
-      <div className="appearance-import">
-        <TextField label={t('Theme name')} value={importer.name} onValueChange={({ value }) => importer.setName(value)}
-          placeholder={t('My theme')} disabled={busy} />
-        <TextArea label={t('Theme file contents')} className="appearance-css" rows={8} value={importer.css}
-          onValueChange={({ value }) => importer.setCss(value)} placeholder={':root {\n  --surface: #ffffff;\n}'} disabled={busy} />
-        {importer.error && <Notice tone="danger">{importer.error}</Notice>}
-        <div className="appearance-import-actions">
-          <label className="appearance-upload">
-            <RemixIcon name="upload-2-line" size={15} /><span>{t('Upload theme.css')}</span>
-            <input type="file" accept=".css,text/css" aria-label="Upload theme.css" onChange={event => void importer.upload(event)} disabled={busy} />
-          </label>
-          <Button variant="primary" disabled={busy} onPress={importer.importTheme}>{t('Import theme.css')}</Button>
-        </div>
-      </div>
-    </section>
+    </div>
+  </section>;
+}
+
+export function Appearance({ Header, port, tab, onTabChange }: {
+  Header: ComponentType<{ title: string; description?: string }>;
+  port: AppearancePort;
+  tab?: string | null;
+  onTabChange: (tab: string) => void;
+}) {
+  const t = useT();
+  const model = useAppearance(port);
+  const tabs = useAppearanceTabs(tab, onTabChange);
+  const guide = useThemeGuide();
+  const panels: Record<string, ReactNode> = {
+    ui: <UiTab {...model} />,
+    themes: <ThemesTab {...model} onGuide={guide.openGuide} />,
+    files: <FilesTab {...model} />,
+  };
+  return <section className="jini-page appearance-page">
+    <Header title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
+    {model.error && <Notice tone="danger">{model.error}</Notice>}
+    <TabBar ariaLabel={t('Appearance sections')} activeId={tabs.tab} onChange={tabs.selectTab}
+      tabs={appearanceTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))}
+      renderPanel={id => <div className="appearance-tab">{panels[id]}</div>} />
+    <PackageGuide open={guide.guideOpen} onClose={guide.closeGuide} onTemplate={() => void model.packages.downloadTemplate()} />
   </section>;
 }

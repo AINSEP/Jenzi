@@ -63,7 +63,7 @@ export function templatePackage(sheets: readonly string[]) {
     ':root[data-color-scheme="light"] {\n  /* Light-only overrides, if any. */\n}',
     ':root[data-color-scheme="dark"] {\n' + darkLines.join('\n') + '\n}',
   ].join('\n\n') + '\n';
-  const { manifest } = exportPackage({ name: 'My design system', description: 'One sentence on how it looks.',
+  const { manifest } = exportPackage({ name: 'My theme', description: 'One sentence on how it looks.',
     sheets: [css], look: { font: 'theme', accent: null } });
   return { manifest, css };
 }

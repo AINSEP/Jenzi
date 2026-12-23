@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
+import { resolveActiveTabId } from '@jini-ai/core/text';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
@@ -46,34 +47,20 @@ function subscribeAccent(listener: () => void) {
 }
 export const useEffectiveAccent = () => useSyncExternalStore(subscribeAccent, readAccent);
 
-/** A horizontal row that scrolls by arrow buttons; reports whether either end is reached. */
-export function useCarousel(count: number) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [ends, setEnds] = useState({ start: true, end: true });
-  useEffect(() => {
-    const row = ref.current;
-    if (!row) return;
-    const measure = () => {
-      const max = row.scrollWidth - row.clientWidth;
-      const next = { start: row.scrollLeft <= 2, end: row.scrollLeft >= max - 2 };
-      setEnds(current => current.start === next.start && current.end === next.end ? current : next);
-    };
-    measure();
-    row.addEventListener('scroll', measure, { passive: true });
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    return () => { row.removeEventListener('scroll', measure); observer.disconnect(); };
-  }, [count]);
-  const step = useCallback((direction: 1 | -1) => {
-    const row = ref.current;
-    if (!row) return;
-    const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row.scrollBy({ left: direction * row.clientWidth * 0.8, behavior: smooth ? 'smooth' : 'auto' });
-  }, []);
-  return { ref, ...ends, step };
+export const appearanceTabs = [
+  { id: 'ui', label: 'UI', icon: 'layout-line' },
+  { id: 'themes', label: 'Themes', icon: 'palette-line' },
+  { id: 'files', label: 'Theme files', icon: 'file-code-line' },
+] as const;
+
+/** The tab named in the page address; the host writes a chosen tab back there. */
+export function useAppearanceTabs(requestedTab: string | null | undefined, onTabChange: (tab: string) => void) {
+  const tab = resolveActiveTabId({ tabId: requestedTab, validIds: appearanceTabs.map(item => item.id), defaultId: 'ui' });
+  const selectTab = (next: string) => { if (next !== tab) onTabChange(next); };
+  return { tab, selectTab };
 }
 
-/** Every design system as a card: its name, one line about it, and its own light and dark colours. */
+/** Every theme as a card: its name, one line about it, and its own light and dark colours. */
 export function useThemeCards(look: AppearanceState) {
   return look.themes.map(theme => {
     const custom = look.imported.find(item => item.id === theme.id);
@@ -141,9 +128,9 @@ async function readPackage(list: FileList, fontBytes: number) {
   const byPath = new Map(all.map((file, index) => [top && paths[index].startsWith(top) ? paths[index].slice(top.length) : paths[index], file]));
   const find = (path: string) => byPath.get(path) ?? all.find(file => file.name === path.split('/').at(-1));
   const manifestFile = find('manifest.json');
-  if (!manifestFile) throw new Error('A design system package needs a manifest.json. Open “What a design system needs” for the files.');
+  if (!manifestFile) throw new Error('A theme package needs a manifest.json. Open “What a theme needs” for the files.');
   const cssFile = find('theme.css');
-  if (!cssFile) throw new Error('A design system package needs a theme.css.');
+  if (!cssFile) throw new Error('A theme package needs a theme.css.');
   if (manifestFile.size > maxManifestBytes) throw new Error('manifest.json can be up to ' + maxManifestBytes + ' bytes.');
   if (cssFile.size > maxThemeCssBytes) throw new Error('theme.css can be up to ' + maxThemeCssBytes + ' bytes.');
   const text = (file: File, label: string) => file.arrayBuffer().then(buffer => {
@@ -187,16 +174,18 @@ export function useAppearance(port: AppearancePort) {
   const [css, setCss] = useState('');
   const [importError, setImportError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [packageError, setPackageError] = useState('');
+  const [packageNote, setPackageNote] = useState('');
 
-  async function run(action: () => Promise<AppearanceState>, onDone?: () => void) {
+  async function run(action: () => Promise<AppearanceState>, onDone?: () => void, report = setImportError) {
     if (busy) return;
     setBusy(true);
     try {
       await updateAppearance(action);
-      setImportError('');
+      report('');
       onDone?.();
     } catch (failure) {
-      setImportError(message(failure));
+      report(message(failure));
     } finally {
       setBusy(false);
     }
@@ -242,10 +231,8 @@ export function useAppearance(port: AppearancePort) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const remove = (id: string) => run(() => port.remove(id));
+  const remove = (id: string) => run(() => port.remove(id), undefined, setPackageError);
 
-  const [packageError, setPackageError] = useState('');
-  const [packageNote, setPackageNote] = useState('');
   async function uploadPackage(event: ChangeEvent<HTMLInputElement>) {
     const list = event.currentTarget.files;
     if (!list?.length || busy) return;
@@ -313,13 +300,7 @@ export function useGuideDialog(open: boolean, title: string, onClose: () => void
   return { ...dialog, bodyRef };
 }
 
-/** The guide dialog and the jump from the "Add design system" card to the upload panel. */
-export function useAddDesignSystem() {
+export function useThemeGuide() {
   const [guideOpen, setGuideOpen] = useState(false);
-  function focusAdd() {
-    const heading = document.getElementById('appearance-add-title');
-    heading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    heading?.focus({ preventScroll: true });
-  }
-  return { guideOpen, openGuide: () => setGuideOpen(true), closeGuide: () => setGuideOpen(false), focusAdd };
+  return { guideOpen, openGuide: () => setGuideOpen(true), closeGuide: () => setGuideOpen(false) };
 }

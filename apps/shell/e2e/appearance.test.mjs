@@ -20,6 +20,7 @@ const computed = node => node.evaluate(el => {
 });
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
+const openTab = (tab, name) => tab.getByRole('tab', { name, exact: true }).click();
 
 // Without an explicit scope the primary action intentionally uses the disabled palette.
 async function enableSecretButton(tab) {
@@ -78,7 +79,7 @@ test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google F
   assert.deepEqual(google, [], 'The shell asked Google Fonts for a font');
 });
 
-test('Appearance switches design system, mode and font on Jini components and shell pages, live and persisted per install', { timeout: 150_000 }, async t => {
+test('Appearance switches theme, mode and font on Jini components and shell pages, live and persisted per install', { timeout: 150_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
   const { page, call, send, restartShell } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Appearance fixture', platform: 'react' });
@@ -96,7 +97,11 @@ test('Appearance switches design system, mode and font on Jini components and sh
   const entry = nav.getByRole('link', { name: 'Appearance', exact: true });
   assert.equal(await entry.count(), 1, 'The look cannot be changed: Administration has no Appearance page');
   await entry.click();
-  assert.equal(await checked(tab, 'Design system'), 'Glide', 'Glide is the default design system');
+  const sections = tab.getByRole('tablist', { name: 'Appearance sections' });
+  assert.equal(await sections.getByRole('tab', { selected: true }).textContent(), 'UI', 'Appearance does not open on the UI tab');
+  await openTab(tab, 'Themes');
+  assert.equal(await checked(tab, 'Themes'), 'Glide', 'Glide is the default theme');
+  await openTab(tab, 'UI');
   await choice(tab, 'Color mode', 'Light').check();
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
   const surfaces = {
@@ -119,7 +124,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
     values.designToolbar = await computed(toolbar);
     await jenziTab.click();
     await entry.click();
-    await tab.getByRole('radiogroup', { name: 'Design system' }).waitFor();
+    await tab.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
     return values;
   }
   const light = await snapshot();
@@ -128,9 +133,10 @@ test('Appearance switches design system, mode and font on Jini components and sh
   await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
   const dark = await snapshot();
   for (const key of Object.keys(light)) assert.notEqual(dark[key].backgroundColor, light[key].backgroundColor, key + ' did not react to the color mode');
-  await choice(tab, 'Design system', 'Mono').check();
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Mono').check();
   const mono = await snapshot();
-  for (const key of Object.keys(dark)) assert.notDeepEqual(mono[key], dark[key], key + ' did not react to the design system');
+  for (const key of Object.keys(dark)) assert.notDeepEqual(mono[key], dark[key], key + ' did not react to the theme');
   await choice(tab, 'Font', 'Manrope').check();
   const manrope = await snapshot();
   for (const key of Object.keys(manrope)) assert.match(manrope[key].fontFamily, /Manrope/, key + ' did not react to the font');
@@ -150,17 +156,19 @@ test('Appearance switches design system, mode and font on Jini components and sh
   const state = toolOutput(results[1], 'appearance.get');
   assert.deepEqual({ theme: state.theme, mode: state.mode, font: state.font, accent: state.accent },
     { theme: 'classic', mode: 'dark', font: 'geist', accent: '#99bb55' });
-  assert.ok(state.themes.some(theme => theme.id === 'glide'), 'appearance.get lists the available design systems');
+  assert.ok(state.themes.some(theme => theme.id === 'glide'), 'appearance.get lists the available themes');
   await waitFor(tab, () => location.pathname === '/appearance' && document.documentElement.dataset.jenziTheme === 'classic');
-  assert.equal(await checked(tab, 'Design system'), 'Classic', 'The agent change did not reach the open window');
+  await openTab(tab, 'Themes');
+  assert.equal(await checked(tab, 'Themes'), 'Classic', 'The agent change did not reach the open window');
   await restartShell();
   const fresh = await page('/appearance');
-  await fresh.getByRole('radiogroup', { name: 'Design system' }).waitFor();
+  await fresh.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
   await waitFor(fresh, () => document.documentElement.dataset.colorScheme === 'dark');
-  assert.equal(await checked(fresh, 'Design system'), 'Classic');
   assert.equal(await checked(fresh, 'Color mode'), 'Dark');
   assert.equal(await checked(fresh, 'Font'), 'Geist');
   assert.equal(await fresh.getByLabel('Accent color').inputValue(), '#99bb55');
+  await openTab(fresh, 'Themes');
+  assert.equal(await checked(fresh, 'Themes'), 'Classic');
   proveTool(t, 'appearance.set', 'lobby');
   proveTool(t, 'appearance.get', 'lobby');
   assert.match(await fresh.locator('body').evaluate(el => getComputedStyle(el).fontFamily), /Geist/);
@@ -176,24 +184,28 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   const css = tab.getByLabel('Theme file contents');
   assert.equal(await css.count(), 1, 'The Appearance page has no theme.css import');
   const submit = tab.getByRole('button', { name: 'Import theme.css', exact: true });
-  const themes = tab.getByRole('radiogroup', { name: 'Design system' }).getByRole('radio');
+  const themes = tab.getByRole('radiogroup', { name: 'Themes', includeHidden: true }).getByRole('radio', { includeHidden: true });
   await choice(tab, 'Color mode', 'Light').check();
+  const builtIn = await themes.count();
+  await openTab(tab, 'Theme files');
   for (const input of ['body{display:none}', ':root{display:none}', ':root{--surface:url(https://invalid.example/image)}',
     '@import "https://invalid.example/theme.css";', ':root{--bg:red}</style><script>alert(1)</script>']) {
     await css.fill(input);
     await submit.click();
     await tab.getByRole('alert').filter({ hasText: /custom propert|token/i }).waitFor();
     assert.equal(await tab.locator('body').evaluate(el => getComputedStyle(el).display), 'block');
-    assert.equal(await themes.count(), 3, 'A rejected theme was added: ' + input);
+    assert.equal(await themes.count(), builtIn, 'A rejected theme was added: ' + input);
   }
   await tab.getByLabel('Theme name').fill('Mint test');
   await css.fill(':root { --surface: #afefd7; }\n:root[data-color-scheme="dark"] { --surface: #102e2a; }');
   await submit.click();
-  await choice(tab, 'Design system', 'Mint test').waitFor();
-  assert.equal(await checked(tab, 'Design system'), 'Mint test');
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Mint test').waitFor();
+  assert.equal(await checked(tab, 'Themes'), 'Mint test');
   const card = tab.locator('.appearance-panel').first();
   await waitFor(tab, () => getComputedStyle(document.querySelector('.appearance-panel')).backgroundColor === 'rgb(175, 239, 215)');
   assert.equal(await card.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(175, 239, 215)');
+  await openTab(tab, 'Theme files');
   const exportEvent = tab.waitForEvent('download');
   await tab.getByRole('button', { name: 'Export theme.css' }).click();
   const download = await exportEvent;
@@ -204,16 +216,19 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   await restartShell();
   const fresh = await page('/appearance');
   await fresh.emulateMedia({ colorScheme: 'light' });
-  await choice(fresh, 'Design system', 'Mint test').waitFor();
-  assert.equal(await checked(fresh, 'Design system'), 'Mint test');
+  await openTab(fresh, 'Themes');
+  await choice(fresh, 'Themes', 'Mint test').waitFor();
+  assert.equal(await checked(fresh, 'Themes'), 'Mint test');
   await fresh.getByRole('button', { name: 'Remove Mint test' }).click();
-  await choice(fresh, 'Design system', 'Mint test').waitFor({ state: 'detached' });
-  assert.equal(await checked(fresh, 'Design system'), 'Glide');
+  await choice(fresh, 'Themes', 'Mint test').waitFor({ state: 'detached' });
+  assert.equal(await checked(fresh, 'Themes'), 'Glide');
+  await openTab(fresh, 'Theme files');
   await fresh.getByRole('button', { name: 'Duplicate', exact: true }).click();
   assert.match(await fresh.getByLabel('Theme file contents').inputValue(), /--font-ui/);
   assert.equal(await fresh.getByLabel('Theme name').inputValue(), 'Glide copy');
   await fresh.getByRole('button', { name: 'Import theme.css', exact: true }).click();
-  await choice(fresh, 'Design system', 'Glide copy').waitFor();
+  await openTab(fresh, 'Themes');
+  await choice(fresh, 'Themes', 'Glide copy').waitFor();
   await fresh.getByLabel('Upload theme.css').setInputFiles({ name: 'other.css', mimeType: 'text/css', buffer: Buffer.from(':root { --surface: #789abc; }') });
   // The file is read asynchronously, so wait for it to land in the field.
   await waitFor(fresh, () => [...document.querySelectorAll('textarea')].some(field => field.value.includes('#789abc')));
@@ -240,7 +255,7 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   assert.notEqual(holes.padding, '0px', 'Shell layout keeps its spacing when the theme leaves it out');
 });
 
-test('The default design system is the one line in the theme config', { timeout: 60_000 }, async t => {
+test('The default theme is the one line in the theme config', { timeout: 60_000 }, async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const look = await call('appearance.get', {});
   assert.equal(look.theme, themeConfig.defaultTheme);
@@ -287,7 +302,7 @@ test('Appearance audit rejects malformed UTF-8 in the HTTP theme import', { time
 
 test('Appearance audit rejects a non-UTF-8 theme upload before populating the editor', { timeout: 60_000 }, async t => {
   const { page } = await actionFixture(t, { scratchRoot });
-  const tab = await page('/appearance');
+  const tab = await page('/appearance?tab=files');
   const editor = tab.getByLabel('Theme file contents');
   await editor.fill(':root { --font-ui: serif; }');
   await tab.getByLabel('Upload theme.css').setInputFiles({ name: 'broken.css', mimeType: 'text/css',
@@ -357,16 +372,19 @@ test('Appearance audit round-trips an active custom theme independently of the r
   await call('appearance.set', { theme: 'classic', mode: 'dark', font: 'manrope', accent: '#526a94' });
   await call('appearance.import', { name: 'Original classic', css: ':root { --surface: #9fe2c5; --r-sm: 14px; }\n:root[data-color-scheme="dark"] { --surface: #123f3b; --highlight: #442244; }' });
   const tab = await page('/appearance');
-  await choice(tab, 'Design system', 'Original classic').waitFor();
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Original classic').waitFor();
   const tokens = () => tab.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
     return ['--surface', '--bg', '--primary', '--r-sm', '--font-ui', '--highlight', '--nav-bg', '--nav-active-bg', '--overlay', '--shadow-md']
       .map(name => style.getPropertyValue(name).trim());
   });
   const expectedDark = await tokens();
+  await openTab(tab, 'UI');
   await choice(tab, 'Color mode', 'Light').check();
   await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'light');
   const expectedLight = await tokens();
+  await openTab(tab, 'Theme files');
   await tab.getByRole('button', { name: 'Duplicate', exact: true }).click();
   const copy = { name: await tab.getByLabel('Theme name').inputValue(), css: await tab.getByLabel('Theme file contents').inputValue() };
   const exportEvent = tab.waitForEvent('download');
@@ -374,14 +392,19 @@ test('Appearance audit round-trips an active custom theme independently of the r
   const download = await exportEvent;
   let exported = '';
   for await (const chunk of await download.createReadStream()) exported += chunk;
-  await choice(tab, 'Design system', 'Glide').check();
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Glide').check();
+  await openTab(tab, 'UI');
   await choice(tab, 'Font', 'Theme default').check();
   await tab.getByRole('button', { name: 'Reset to default accent' }).click();
+  await openTab(tab, 'Theme files');
   await tab.getByLabel('Theme name').fill('Round trip');
   await tab.getByLabel('Theme file contents').fill(exported);
   await tab.getByRole('button', { name: 'Import theme.css', exact: true }).click();
-  await choice(tab, 'Design system', 'Round trip').waitFor();
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Round trip').waitFor();
   const actualLight = await tokens();
+  await openTab(tab, 'UI');
   await choice(tab, 'Color mode', 'Dark').check();
   await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
   const actualDark = await tokens();
@@ -395,20 +418,22 @@ test('Appearance audit shares a saved owner or agent change with another open wi
   const writer = await page('/appearance');
   const reader = await writer.context().newPage();
   await reader.goto(new URL('/appearance', writer.url()).href);
-  await choice(reader, 'Design system', 'Glide').waitFor();
-  await choice(writer, 'Design system', 'Glide').waitFor();
-  await choice(writer, 'Design system', 'Mono').check();
-  await choice(reader, 'Design system', 'Mono').waitFor();
-  let actual = await checked(reader, 'Design system');
+  await openTab(reader, 'Themes');
+  await openTab(writer, 'Themes');
+  await choice(reader, 'Themes', 'Glide').waitFor();
+  await choice(writer, 'Themes', 'Glide').waitFor();
+  await choice(writer, 'Themes', 'Mono').check();
+  await choice(reader, 'Themes', 'Mono').waitFor();
+  let actual = await checked(reader, 'Themes');
   try {
     await waitFor(reader, () => document.documentElement.dataset.jenziTheme === 'mono');
     await writer.getByRole('button', { name: 'Toggle assistant' }).click();
     const { results } = await send(writer, [{ toolId: 'appearance.set', input: { theme: 'classic' } }]);
     assert.equal(toolOutput(results[0], 'appearance.set').theme, 'classic');
     await waitFor(reader, () => document.documentElement.dataset.jenziTheme === 'classic');
-    actual = await checked(reader, 'Design system');
+    actual = await checked(reader, 'Themes');
   } catch (error) {
-    assert.fail('The other window stayed on ' + await checked(reader, 'Design system') + ': ' + error.message);
+    assert.fail('The other window stayed on ' + await checked(reader, 'Themes') + ': ' + error.message);
   }
   assert.equal(actual, 'Classic');
 });
@@ -453,7 +478,9 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
     return { actual: Object.fromEntries(Object.keys(roles).map(property => [property, actual[property]])), expected };
   }, roles);
   for (const [theme, font, titleFont] of [['Glide', 'Inter Tight', 'Inter Tight'], ['Mono', 'Geist', 'Geist'], ['Classic', 'DM Sans', 'Space Grotesk']]) {
-    await choice(tab, 'Design system', theme).check();
+    await openTab(tab, 'Themes');
+    await choice(tab, 'Themes', theme).check();
+    await openTab(tab, 'UI');
     for (const mode of ['Light', 'Dark']) {
       await choice(tab, 'Color mode', mode).check();
       await waitFor(tab, scheme => document.documentElement.dataset.colorScheme === scheme, mode.toLowerCase());

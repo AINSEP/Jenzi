@@ -8,18 +8,20 @@ test('An earlier appearance save cannot repaint over newer theme and font picks'
   const { page, call } = await actionFixture(t, { scratchRoot });
   await call('appearance.set', { theme: 'classic', font: 'manrope' });
   const tab = await page('/appearance');
-  const choice = (group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
+  const choice = (group, name) => tab.getByRole('radiogroup', { name: group, includeHidden: true })
+    .getByRole('radio', { name, exact: true, includeHidden: true });
+  const openTab = name => tab.getByRole('tab', { name, exact: true }).click();
   const cached = (theme, font) => tab.waitForFunction(([theme, font]) => {
     const saved = JSON.parse(localStorage.getItem('jenzi-appearance'));
     return saved?.theme === theme && saved.font === font;
   }, [theme, font], { timeout: 8000 });
   await cached('classic', 'manrope');
-  const glide = choice('Design system', 'Glide');
-  const mono = choice('Design system', 'Mono');
+  const glide = choice('Themes', 'Glide');
+  const mono = choice('Themes', 'Mono');
   const font = choice('Font', 'Theme default');
   const assertLatest = async () => {
-    assert.ok(await font.isChecked(), 'Saving the design system undid the newer font');
-    assert.ok(await mono.isChecked(), 'Saving an earlier choice undid the newer design system');
+    assert.ok(await font.isChecked(), 'Saving the theme undid the newer font');
+    assert.ok(await mono.isChecked(), 'Saving an earlier choice undid the newer theme');
     assert.equal(await tab.evaluate(() => document.documentElement.dataset.jenziTheme), 'mono');
     assert.equal(await tab.evaluate(() => document.documentElement.style.getPropertyValue('--font-ui')), '');
   };
@@ -31,8 +33,11 @@ test('An earlier appearance save cannot repaint over newer theme and font picks'
     await route.fallback();
   });
   try {
+    await openTab('Themes');
     await glide.check();
+    await openTab('UI');
     await font.check();
+    await openTab('Themes');
     await mono.check();
     await assertLatest();
     gates.get('glide').resolve();
@@ -56,6 +61,7 @@ test('A failed appearance save resyncs without undoing the next choice', { timeo
   await call('appearance.set', { theme: 'classic', font: 'manrope' });
   const tab = await page('/appearance');
   const choice = name => tab.getByRole('radio', { name, exact: true });
+  const openTab = name => tab.getByRole('tab', { name, exact: true }).click();
   await tab.getByRole('radio', { name: 'Manrope', checked: true }).waitFor();
   const failed = Promise.withResolvers();
   const next = Promise.withResolvers();
@@ -69,11 +75,15 @@ test('A failed appearance save resyncs without undoing the next choice', { timeo
     return route.fallback();
   });
   try {
+    await openTab('Themes');
     await choice('Glide').check();
+    await openTab('UI');
     await choice('Theme default').check();
     failed.resolve();
     await tab.getByText('Fixture theme save failed').waitFor();
+    await openTab('Themes');
     await tab.getByRole('radio', { name: 'Classic', checked: true }).waitFor();
+    await openTab('UI');
     assert.ok(await choice('Theme default').isChecked(), 'Recovery discarded a later font choice');
     next.resolve();
     await tab.waitForFunction(() => JSON.parse(localStorage.getItem('jenzi-appearance'))?.font === 'theme');

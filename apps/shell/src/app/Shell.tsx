@@ -192,7 +192,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
-      render: () => <Appearance /> },
+      render: () => <Appearance tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>

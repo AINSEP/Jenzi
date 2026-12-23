@@ -1,5 +1,15 @@
 /* Appearance page. Every value is a theme token, so the page previews the look it sets. */
-.appearance-page { display: grid; gap: var(--space-4); align-content: start; }
+.appearance-page, .appearance-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-content: start; }
+.appearance-page .jini-ui-tab-bar { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-1); border-bottom: 1px solid var(--border); }
+.appearance-page .jini-ui-tab-bar-item {
+  display: flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 10px var(--space-2); border: 0;
+  border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); cursor: pointer;
+  font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui);
+}
+.appearance-page .jini-ui-tab-bar-item:hover { color: var(--fg); }
+.appearance-page .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--selected-ring); }
+.appearance-page .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
+.appearance-page .jini-ui-tab-bar-icon { display: inline-flex; }
 .appearance-panel {
   display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-6);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
@@ -13,35 +23,11 @@
 .appearance-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-4); }
 @container admin-content (max-width: 46rem) { .appearance-row { grid-template-columns: minmax(0, 1fr); } }
 
-/* Design systems: one row of cards that scrolls sideways once there are more than fit, ending in Add. */
-.appearance-panel-head-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-4); }
-.appearance-panel-head-row > span:first-child { display: grid; gap: var(--space-1); }
-.appearance-carousel-controls { display: flex; gap: var(--space-1); }
-.appearance-carousel-controls[hidden] { display: none; }
-.appearance-carousel-controls .jini-btn[disabled] { opacity: 0.35; }
-.appearance-themes {
-  display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 3 * var(--space-3)) / 4);
-  gap: var(--space-3); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
-  scroll-padding-inline: 2px; padding: 3px 2px var(--space-2); margin: -3px -2px 0; scrollbar-width: thin;
-}
-@container admin-content (max-width: 46rem) { .appearance-themes { grid-auto-columns: calc((100% - 2 * var(--space-3)) / 3); } }
-@container admin-content (max-width: 36rem) {
-  .appearance-themes { grid-auto-columns: calc((100% - var(--space-3)) / 2); }
-}
-@container admin-content (max-width: 24rem) {
-  .appearance-themes { grid-auto-columns: 100%; }
-}
-.appearance-theme { display: grid; gap: var(--space-1); align-content: start; scroll-snap-align: start; }
-.appearance-add-card {
-  display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-height: 100%; padding: var(--space-4);
-  border: 1px dashed var(--border-strong); border-radius: var(--r-md); background: transparent; color: var(--muted);
-  font: inherit; text-align: center; cursor: pointer; transition: border-color 120ms ease, color 120ms ease;
-}
-.appearance-add-card strong { font: var(--weight-strong) var(--text-base)/1.3 var(--font-ui); color: var(--fg); }
-.appearance-add-card small { max-width: 22ch; font-size: var(--text-sm); line-height: 1.4; }
-.appearance-add-card:hover { border-color: var(--fg); color: var(--fg); }
-.appearance-add-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.appearance-theme > .jini-btn { justify-self: start; }
+/* Every theme at once: as many columns as fit, never a sideways scroll. */
+.appearance-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: var(--space-3); }
+.appearance-theme { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.appearance-theme > .appearance-option { flex: 1; align-content: start; }
+.appearance-theme > .jini-btn { align-self: flex-start; }
 .appearance-option {
   position: relative; display: grid; gap: var(--space-3); padding: var(--space-3);
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); cursor: pointer;
@@ -102,13 +88,11 @@
 .appearance-font { grid-template-columns: minmax(0, 1fr); }
 .appearance-specimen { font: 300 2.6rem/1 var(--font-display); letter-spacing: -0.04em; color: var(--fg); }
 
-/* Add a design system. */
+/* Add a theme. */
 .appearance-title-row { display: flex; align-items: center; gap: var(--space-1); }
-.appearance-title-row h2:focus { outline: none; }
-.appearance-title-row h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: var(--r-sm); }
 .appearance-note { margin: 0; font-size: var(--text-sm); color: var(--muted); }
 
-/* What a design system needs: the package guide. */
+/* What a theme needs: the package guide. */
 /* A themed modal: the header and footer stay put, only the body scrolls. */
 .appearance-guide {
   box-sizing: border-box; width: min(44rem, calc(100vw - 2rem)); max-height: min(46rem, calc(100dvh - 2rem));
@@ -171,4 +155,4 @@
 .appearance-upload:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .appearance-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-@media (prefers-reduced-motion: reduce) { .appearance-option, .appearance-add-card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .appearance-option { transition: none; } }

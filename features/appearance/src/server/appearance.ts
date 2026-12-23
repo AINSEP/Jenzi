@@ -177,7 +177,7 @@ export function createAppearance(dataDir: string) {
       } else if (hasFontRoot && await entryInfo(dir)) continue;
       return id;
     }
-    return fail('Could not create a unique design-system ID. Try importing the theme again.');
+    return fail('Could not create a unique theme ID. Try importing the theme again.');
   }
   async function deleteFontDir(path: string) {
     if (!await fontDirectoryExists(fontRoot) || !await fontDirectoryExists(path)) return;
@@ -193,7 +193,7 @@ export function createAppearance(dataDir: string) {
     return mutate({ signal, change(stored) {
       const { theme, mode, font, accent } = input;
       if (theme !== undefined) {
-        if (!isBuiltInTheme(theme) && !stored.imported.some(item => item.id === theme)) fail('Unknown design system. Use appearance.get to list them.');
+        if (!isBuiltInTheme(theme) && !stored.imported.some(item => item.id === theme)) fail('Unknown theme. Use appearance.get to list them.');
         stored.theme = theme as string;
       }
       if (mode !== undefined) stored.mode = isMode(mode) ? mode : fail('Color mode must be light, dark or system.');
