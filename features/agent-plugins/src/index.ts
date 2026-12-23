@@ -1,7 +1,8 @@
 export { agentPluginSchemaUrl, readProviderPlugin, validateAgentPluginManifest, type ManifestResult } from './manifest.ts';
 export { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 export type { AgentPluginRow, AgentPluginsClient, AgentPluginsService, AgentPluginStore, ProviderActivationPort, AgentPluginOrigin,
-  AgentPluginSkillInput, AgentPluginSkillContent } from './types.ts';
+  AgentPluginSkillInput, AgentPluginSkillContent,
+  AgentPluginFile, AgentPluginFileInput } from './types.ts';
 export { createAgentPluginsService, PROVIDER_LINK_ACTOR } from './service.ts';
 export { createMemoryAgentPluginStore, createMemoryProviderActivations } from './memory.ts';
 export { createJiniAgentPluginStore, type PluginMcpRoster } from './jini-store.ts';

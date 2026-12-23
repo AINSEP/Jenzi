@@ -23,8 +23,9 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   isPluginEnabled?: (id: string) => Promise<boolean>;
   after: Promise<void>; onAdmitted?: () => void; confirmCall?: FederationDeps['confirmCall'];
 }) {
-  const session = mcpHttpSession(testOrigin);
-  const pluginSession = mcpHttpSession(undefined, { plugin: true });
+  const { trackClient } = store;
+  const session = mcpHttpSession(testOrigin, { trackClient });
+  const pluginSession = mcpHttpSession(undefined, { plugin: true, trackClient });
   // Third-party URLs and response bodies are not needed to diagnose a host error.
   const reportFailure = ({ error }: { error: unknown }) => {
     reporter.record({

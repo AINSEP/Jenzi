@@ -1,10 +1,10 @@
 import { renderReactPreview } from '@jenzi/preview/server';
 import { expect, it } from 'vitest';
 import { createFacePlanner } from '../server/add-face.ts';
-import { appFacesFiles, expoFacesFiles, offlineTodoFiles } from '../server/starter.ts';
-import { appFaces, facesManifestPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
+import { appFacesFiles, expoFacesFiles, offlineTodoFiles, phoneStarter, prepareWebArchive, unusedPhoneStarterHooks } from '../server/starter.ts';
+import { appFaces, facesManifestPath, isExpoProjectPath, reactSources, sourceLayout } from '../src/shared/contracts.ts';
 
-const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 it('starts new web apps, new web faces and the offline starter in TypeScript', () => {
   expect(facesScaffold('react', {})['web/index.html']).toContain('/src/main.tsx');
@@ -38,4 +38,28 @@ it('previews the entry web/index.html names and resolves a bare import in Vite o
   expect(html).toContain('jsx-app');
   expect(html).not.toContain('tsx-app');
   expect(html).not.toContain('stale-entry');
+});
+
+it('the web ZIP still prunes the unused starter hooks of an app saved with flat core/hooks.ts', () => {
+  const hooks = offlineTodoFiles()['core/tasks/hooks.ts']!;
+  for (const used of [false, true]) {
+    const files = { 'web/index.html': '', 'package.json': '{"dependencies":{}}',
+      'web/src/App.tsx': used ? "import { useTodo } from '../../core/hooks';" : '', 'core/hooks.ts': hooks };
+    prepareWebArchive(files, { escapedTitle: 'Old', stem: 'old' }, { generated: true, pinnedUi: false });
+    expect(Object.hasOwn(files, 'core/hooks.ts')).toBe(used);
+  }
+});
+
+it('drops the unused phone starter hook only when its screen is replaced and the hook is untouched', () => {
+  const screen = 'mobile/src/App.tsx';
+  const next = { [screen]: "import { useTasks } from '../../core/tasks/hooks';", 'core/tasks/hooks.ts': 'export {};' };
+  const hook = phoneStarter['core/quiet-mode/hooks.ts']!;
+  const old = { ...phoneStarter, 'core/hooks.ts': hook,
+    [screen]: phoneStarter[screen]!.replace('core/quiet-mode/hooks', 'core/hooks') };
+  delete (old as Record<string, string>)['core/quiet-mode/hooks.ts'];
+  expect(unusedPhoneStarterHooks(phoneStarter, next)).toEqual(['core/quiet-mode/hooks.ts']);
+  expect(unusedPhoneStarterHooks(old, next)).toEqual(['core/hooks.ts']);
+  expect(unusedPhoneStarterHooks({ ...phoneStarter, 'core/quiet-mode/hooks.ts': hook + '// mine' }, next)).toEqual([]);
+  expect(unusedPhoneStarterHooks(phoneStarter, { [screen]: "import '../../core/quiet-mode/hooks';" })).toEqual([]);
+  expect(unusedPhoneStarterHooks(old, { ...next, 'core/sound/logic.ts': "export * from '../hooks';" })).toEqual([]);
 });

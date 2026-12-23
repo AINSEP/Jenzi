@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { ToolInputError } from '@jini-ai/core';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { cloudflareTarget, pagesRegistry, saveCloudflareCredential, type CloudflareSecrets } from './cloudflare.ts';
 import { maxCompiledPageBytes, type SavedWeb } from './pages-artifact.ts';
@@ -142,6 +144,8 @@ export type ShippingPorts = {
   location(id: string): string;
   ownerId: string;
   transport?: ShippingTransport;
+  reporter?: Pick<ErrorReporter, 'record'>;
+  trackClient?: (client: HttpClientPort) => HttpClientPort;
   resolveApp(value: unknown, purpose?: 'github-source' | 'source-zip'): Promise<{ id: string; name: string }>;
   readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip',
     download?: { title: string; stem: string }): Promise<SavedWeb>;
@@ -182,7 +186,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     const secret = await githubSecret(appId, providerId);
     return { connection, token: secret.value.trim(), secretId: secret.id };
   }
-  const github = createShippingGitHub(transport);
+  const github = createShippingGitHub(transport, ports.reporter, ports.trackClient);
   const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
   const jobs = new SiteBackupPushJobs<BackupPushResult>({});
@@ -466,7 +470,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       return { targets: registry.list().map(({ descriptor }) => ({ id: descriptor.id, label: descriptor.label })),
         connection: await secrets.cloudflareConnection(id), writable: Boolean(transport?.cloudflareFixture) };
     }
-    if (tool === 'shipping.cloudflare_save') return saveCloudflareCredential(id, input, signal, secrets, transport);
+    if (tool === 'shipping.cloudflare_save') return saveCloudflareCredential(id, input, signal, secrets, transport, ports.reporter, ports.trackClient);
     if (tool === 'shipping.providers') return { providers: shippingProviders, switchedOff: [], refusals: [] };
     const providerId = slot(input.providerId);
     const expectedId = isId(input.credentialId) ? input.credentialId : undefined;

@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import type { Files } from '../src/shared/contracts.ts';
 import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
 import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
@@ -118,14 +119,14 @@ export const phoneSwitch = '<Switch label="Quiet mode" value={quiet} onValueChan
 export const phoneStarter: Files = {
   ...expoFacesFiles,
   'core/ports.ts': corePorts,
-  'core/hooks.ts': `import { useState } from 'react';
+  'core/quiet-mode/hooks.ts': `import { useState } from 'react';
 
 export function useQuietMode() {
   return useState(false);
 }
 `,
   'mobile/src/App.tsx': `import { Column, Host, Switch, Text } from '@expo/ui';
-import { useQuietMode } from '../../core/hooks';
+import { useQuietMode } from '../../core/quiet-mode/hooks';
 
 export default function App() {
   const [quiet, setQuiet] = useQuietMode();
@@ -140,6 +141,28 @@ export default function App() {
 }
 `,
 };
+
+/** The phone starter's sample hooks a write leaves behind: it replaced the sample screen, the hook is still the
+ * starter's exact text and no code refers to it. A computed reference keeps it, as in the web ZIP. */
+export function unusedPhoneStarterHooks(previous: Files, patch: Files): string[] {
+  const screen = 'mobile/src/App.tsx';
+  const sample = phoneStarter[screen]!;
+  // core/hooks is where the starter kept its hook before feature folders.
+  const samples = [sample, sample.replace('core/quiet-mode/hooks', 'core/hooks')];
+  if (!Object.hasOwn(patch, screen) || samples.includes(patch[screen]!) || !samples.includes(previous[screen]!)) return [];
+  const code = Object.entries({ ...previous, ...patch })
+    .filter(([path]) => /\.[cm]?[jt]sx?$/.test(path) && path !== 'jenzi-check.mjs');
+  if (code.some(([, text]) => /\b(?:import|require)\s*[(.]|\\[ux]/.test(text))) return [];
+  return ['core/quiet-mode/hooks', 'core/hooks'].flatMap(stem => {
+    const hook = stem + '.ts';
+    if (Object.hasOwn(patch, hook) || previous[hook] !== phoneStarter['core/quiet-mode/hooks.ts']) return [];
+    const used = code.some(([path, text]) => path !== hook && (text.match(/[\w.@~-]*(?:\/[\w.@~-]+)+/g) ?? []).some(found => {
+      const target = (found.startsWith('.') ? posix.join(posix.dirname(path), found) : found).replace(/\.[cm]?[jt]sx?$/, '');
+      return target === stem || target.endsWith('/' + stem);
+    }));
+    return used ? [] : [hook];
+  });
+}
 
 const todoHooks = `import { useState } from 'react';
 
@@ -169,7 +192,7 @@ export function useTodo() {
 `;
 
 const todoApp = `import React from 'react';
-import { useTodo } from '../../core/hooks';
+import { useTodo } from '../../core/tasks/hooks';
 import './styles.css';
 
 export default function App() {
@@ -194,7 +217,7 @@ export function offlineTodoFiles(): Files {
   return {
     'web/src/main.tsx': typedReactEntry,
     'web/src/App.tsx': todoApp,
-    'core/hooks.ts': todoHooks,
+    'core/tasks/hooks.ts': todoHooks,
     'web/src/styles.css': `* { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; padding: clamp(1rem, 6vw, 4rem) 1rem; background: #eef3f8; color: #182838; font: 16px/1.55 system-ui, sans-serif; }
 main { max-width: 34rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 2.25rem); border: 1px solid #d4dfe9; border-radius: 18px; background: white; box-shadow: 0 12px 35px #273a4d15; }
@@ -225,8 +248,10 @@ export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escape
   if (!dynamic) {
     const used = (token: string) => source.some(([, text]) => text.includes(token));
     if (!pinnedUi && !used('@jini-ai/ui')) delete manifest.dependencies['@jini-ai/ui'];
-    const hooks = index === 'web/index.html' ? 'core/hooks.ts' : 'src/hooks.ts';
-    if (files[hooks] === todoHooks && !used('hooks')) delete files[hooks];
+    // core/hooks.ts is where apps saved before feature folders keep the starter's hooks.
+    for (const hooks of index === 'web/index.html' ? ['core/tasks/hooks.ts', 'core/hooks.ts'] : ['src/hooks.ts']) {
+      if (files[hooks] === todoHooks && !used('hooks')) delete files[hooks];
+    }
     const styles = index === 'web/index.html' ? 'web/src/styles.css' : 'src/styles.css';
     if (files[styles] === offlineTodoFiles()['web/src/styles.css'] && !used('styles.css')) delete files[styles];
   }

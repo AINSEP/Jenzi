@@ -1,4 +1,5 @@
 import type { runPhonePreview } from './expo-phone-lan.ts';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { Server } from 'node:net';
 import type { PreviewOptions, InlineConfig, PreviewServer } from 'vite';
 
@@ -30,4 +31,5 @@ export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   previewErrorScript: string;
   serverOrigin?: (id: string) => string | undefined;
   isAppId: (value: string) => boolean;
+  reporter?: Pick<ErrorReporter, 'record'>;
 };

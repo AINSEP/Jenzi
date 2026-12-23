@@ -54,7 +54,8 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     await scope.waitFor();
     assert.equal(await scope.isDisabled(), true);
     assert.ok(await token.isDisabled());
-    assert.equal(await tab.getByText(/Tokens saved here apply to all apps/).count(), 0);
+    // An app's page never shows the all-apps page's wording, even before the app is known.
+    assert.equal(await tab.getByText(/Save an override on the app’s Secrets page/).count(), 0);
     apps.resolve();
     await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await scope.isDisabled(), true);
@@ -68,13 +69,13 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.match(choice, label(app));
     assert.equal(await switcher.locator(option).innerText(), choice);
   }
-  assert.equal(await scope.inputValue(), first.id);
+  assert.equal(await scope.inputValue(), 'global');
   assert.ok(await scope.isEnabled());
   assert.ok(await token.isEnabled());
   assert.match(await tab.locator('.jenzi-secrets .page-kicker').textContent(), label(first));
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
-  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
+  await tab.locator('.jenzi-secrets .page-kicker').filter({ hasText: label(second) }).waitFor();
 });
 
 test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {

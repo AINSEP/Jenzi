@@ -9,6 +9,7 @@ function fakePort(rows: AgentPluginRow[]) {
   const calls: string[] = [];
   return { calls, port: {
     async list() { return rows.map(r => ({ ...r })); },
+    async readFile(_id: string, relativePath: string) { return { relativePath, sizeBytes: 0, content: '', omitted: null }; },
     async installFolder(path: string) { calls.push('installFolder:' + path); rows.push(row({ pluginId: 'new' })); },
     async installZip(_name: string, _bytes: Uint8Array) { calls.push('installZip'); },
     async setEnabled(id: string, enabled: boolean) {

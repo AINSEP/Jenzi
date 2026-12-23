@@ -6,7 +6,7 @@ export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, Pr
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
 export { appByRoute, appFaces, facesManifestPath, FacesManifestError, hasReactWeb, summaryFaces, appIdPattern, appKind, appKindLabels, appPlatforms, inSourceRoots, platformFaces, reactSources, sourceLayout, sourceLayouts, type AppFaces, type AppKind, type AppPlatform, type AppSummary, type SourceLayout } from '../../composition/app-catalog.ts';
 import type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
-import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
@@ -126,6 +126,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };
   'agent_plugins.list': { input: Record<string, never>; output: AgentPluginToolRow[] };
   'agent_plugins.read_skill': { input: AgentPluginSkillInput; output: AgentPluginSkillContent };
+  'agent_plugins.read_file': { input: AgentPluginFileInput; output: AgentPluginFile };
   'agent_plugins.install': { input: { path: string } | { zipBase64: string }; output: AgentPluginToolRow[] };
   'agent_plugins.enable': { input: { id: string }; output: AgentPluginToolRow };
   'agent_plugins.disable': { input: { id: string }; output: AgentPluginToolRow };
@@ -139,7 +140,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
-  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }; output: SecretMetadata };
+  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }
+    | { id: string; useForAllApps: true; replaceId?: string }; output: SecretMetadata };
   'secrets.delete': { input: { id: string }; output: object };
   'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
   'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };

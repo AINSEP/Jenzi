@@ -21,8 +21,12 @@ export interface PluginsService {
 }
 
 /** @complexity O(n) plugins at creation (one list). */
-export async function createPluginsService(required: { readonly registry: PluginRegistry }): Promise<PluginsService> {
-  const { registry } = required;
+export async function createPluginsService(required: {
+  readonly registry: PluginRegistry;
+  /** Hears a failure that must not stop the action it happened in. */
+  readonly reportError?: (error: unknown) => void;
+}): Promise<PluginsService> {
+  const { registry, reportError = error => console.warn('[Jenzi] Could not turn off a plugin before removing it.', error) } = required;
   const enabled = new Set((await registry.list()).filter((plugin) => plugin.enabled).map((plugin) => plugin.id));
   const listeners = new Set<(change: ActivationChange) => unknown>();
 
@@ -50,6 +54,8 @@ export async function createPluginsService(required: { readonly registry: Plugin
     enable: (id) => setEnabled(id, true),
     disable: (id) => setEnabled(id, false),
     async remove(id) {
+      // Off first: a linked agent plugin is found through this plugin's manifest, which removal deletes.
+      if (enabled.has(id)) await setEnabled(id, false).catch(reportError);
       await registry.remove(id);
       if (enabled.delete(id)) await emit({ id, enabled: false });
     },

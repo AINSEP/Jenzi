@@ -9,6 +9,7 @@ import {
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
 import { expoAppFiles, expoDependencies, expoFacesFiles } from '../../starter.ts';
 import { dependencyNames, dependencyPins, packageNameForImport } from '../../dependencies.ts';
@@ -36,9 +37,10 @@ const vueRuntime = new URL('../../../assets/vue/vue.runtime.esm-browser.prod.js'
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners,
-  serverOrigin?: (id: string) => string | undefined): ExpoPreviewRuntime<Board> {
+  serverOrigin?: (id: string) => string | undefined,
+  reporter?: Pick<ErrorReporter, 'record'>): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {
-    linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
+    linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan, reporter), reporter, enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
     ...(serverOrigin && { serverOrigin }),
     isAppId: id => appIdPattern.test(id),
@@ -87,6 +89,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   return {
     ...cache,
     sharedPackages: expo.sharedPackages,
+    sharedRequirements: expo.sharedRequirements,
     publicAssets: (id, files, bytes) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), bytes),
     staticWeb: (id, files, bytes) =>
       renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true, bytes),

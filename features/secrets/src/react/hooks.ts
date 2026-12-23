@@ -1,21 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
+import { reconnectsOnSave } from './reconnect';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared';
 
 type Project = { id: string; name: string };
 export interface SecretsPort {
   listProjects(signal?: AbortSignal): Promise<Project[]>;
   list(signal?: AbortSignal): Promise<SecretMetadata[]>;
-  save(input: { id?: string; appId?: string; name?: string; value: string; fields?: SecretField[] }): Promise<unknown>;
+  save(input: { id?: string; appId?: string; name?: string; value: string; fields?: SecretField[] }
+    | { id: string; useForAllApps: true; replaceId?: string }): Promise<unknown>;
   remove(id: string): Promise<unknown>;
 }
 
 export const useAdminLocale = () => useI18n().locale;
 export const useSecretPermissions = () => ({ canManageSiteKey: false });
 
-/** The app tab's Secrets page names one app: show only that app's secrets and save new ones to it. */
+/** The app tab's Secrets page names one app: show what that app can use, and save for all apps unless told otherwise. */
 export const SecretScope = createContext<{ appId?: string; port: SecretsPort } | undefined>(undefined);
+
+const chooseAgain = 'Choose an available app or explicitly select Jenzi for all projects.';
 
 // The empty value is an unanswered choice, including while the project list
 // loads. Only selecting this distinct option requests an all-project secret.
@@ -30,7 +34,11 @@ export function useSecrets() {
   const resolvingScope = !!scope && roster === undefined;
   const [editing, setEditing] = useState<SecretMetadata>();
   const [removal, setRemoval] = useState<SecretMetadata>();
-  const [selection, setSelection] = useState(scope ?? '');
+  const [selection, setSelection] = useState(scope ? globalScope : '');
+  const [tokenScopes, setTokenScopes] = useState<Partial<Record<WellKnownKey, 'app' | 'all'>>>({});
+  const [replacing, setReplacing] = useState<{ row: SecretMetadata; replaceId: string; reconnect: boolean }>();
+  const [shareError, setShareError] = useState('');
+  const [newName, setNewName] = useState('');
   const [invalid, setInvalid] = useState<'appId' | 'name' | 'value'>();
   const [fieldCount, setFieldCount] = useState(0);
   const [error, setError] = useState('');
@@ -39,11 +47,13 @@ export function useSecrets() {
   const hasScope = available && (selection === globalScope || !!selected);
   function clearError() {
     setError('');
+    setShareError('');
     setInvalid(undefined);
   }
   function edit(row?: SecretMetadata) {
     clearError();
     setEditing(row);
+    setNewName('');
     setFieldCount(0);
   }
   const [busy, setBusy] = useState(false);
@@ -71,7 +81,7 @@ export function useSecrets() {
     const fields = new FormData(form);
     if (!editing && (!hasScope || fields.get('appId') !== selection)) {
       setInvalid('appId');
-      setError('Choose an available app or explicitly select Jenzi for all projects.');
+      setError(chooseAgain);
       return;
     }
     const value = String(fields.get('value') ?? '');
@@ -87,15 +97,18 @@ export function useSecrets() {
       // Keep rejected drafts in their mounted inputs only. Reset after the
       // server accepts the exact scope, never before awaiting its decision.
       form.reset();
-      if (!editing && selection === globalScope) setSelection(scope ?? '');
+      if (!editing) setSelection(scope ? globalScope : selection === globalScope ? '' : selection);
       edit();
       await refresh();
     } catch (failure) {
       const message = (failure as Error).message;
       if (message === secretSaveErrors.appId) {
         setInvalid('appId');
+        setError(chooseAgain);
         await refresh();
-      } else if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
+        return;
+      }
+      if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
       else if (message === secretSaveErrors.value) setInvalid('value');
       setError(message);
     }
@@ -114,26 +127,63 @@ export function useSecrets() {
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  /** Saving or replacing a well-known token: fixed name, explicitly selected scope. The value is read from the form and never kept. */
+  async function share(row: SecretMetadata, replaceId?: string) {
+    if (busy) return;
+    setReplacing(undefined);
+    setBusy(true);
+    clearError();
+    try {
+      await port.save({ id: row.id, useForAllApps: true, ...(replaceId ? { replaceId } : {}) });
+      await refresh();
+    } catch (error) {
+      setShareError((error as Error).message);
+      // The list is out of date when this fails: reload it so the next try asks about the right token.
+      await refresh();
+    }
+    finally { setBusy(false); }
+  }
+  /** Ask first when an all-apps token of this name exists; it is never overwritten silently. */
+  function useForAllApps(row: SecretMetadata) {
+    const prior = rows.find(other => !other.appId && other.name === row.name);
+    if (prior) setReplacing({ row, replaceId: prior.id, reconnect: !!prior.cloudflare });
+    else void share(row);
+  }
+  // A custom secret can be a token Jenzi reads, typed by name.
+  const newReconnects = !!selection && reconnectsOnSave(rows, { name: newName, appId: selection === globalScope ? undefined : selection });
+  const tokens = wellKnownSecrets.map(entry => {
+    const own = !!scope && rows.some(row => row.name === entry.name && row.appId === scope);
+    const wide = rows.some(row => row.name === entry.name && !row.appId);
+    const target: 'app' | 'all' = scope && (tokenScopes[entry.key] ?? (own ? 'app' : 'all')) === 'app' ? 'app' : 'all';
+    const reconnect = reconnectsOnSave(rows, { name: entry.name, appId: target === 'app' ? scope : undefined });
+    return { ...entry, own, wide, target, reconnect, saved: target === 'app' ? own : wide };
+  });
+  /** Saving or replacing a well-known token: fixed name, the scope shown beside the button. The value is read from the form and never kept. */
   async function saveWellKnown(key: WellKnownKey, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !available) return;
     const form = event.currentTarget;
     const value = String(new FormData(form).get('value') ?? '');
-    const entry = wellKnownSecrets.find(item => item.key === key)!;
-    const saved = rows.find(row => row.name === entry.name && row.appId === scope);
+    const entry = tokens.find(item => item.key === key)!;
+    const appId = entry.target === 'app' ? scope : undefined;
+    const saved = rows.find(row => row.name === entry.name && row.appId === appId);
     setBusy(true);
     clearError();
     try {
-      await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId: scope, value });
+      await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId, value });
       form.reset();
       await refresh();
-    } catch (error) { setError((error as Error).message); }
+    } catch (error) {
+      const message = (error as Error).message;
+      if (message !== secretSaveErrors.appId) { setError(message); return; }
+      // The app is gone: never save this anywhere else by itself.
+      setError(chooseAgain);
+      await refresh();
+    }
     finally { setBusy(false); }
   }
-  const tokens = wellKnownSecrets.map(entry => ({ ...entry, saved: rows.some(row => row.name === entry.name && row.appId === scope) }));
-  const shown = scope ? rows.filter(row => row.appId === scope) : rows;
+  const chooseTokenScope = (key: WellKnownKey, next: 'app' | 'all') => setTokenScopes(current => ({ ...current, [key]: next }));
+  const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
-    removal, setRemoval, remove };
+    removal, setRemoval, remove, setNewName, newReconnects, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

@@ -88,20 +88,32 @@ export function runAgentPluginsContract({ describe, it, expect }: Runner, label:
       expect(await code(service.uninstall('ghost'))).toBe('AGENT_PLUGIN_NOT_INSTALLED');
     }));
 
-    it('a linked plugin has no switch of its own and mirrors the regular plugin', () => withHarness(async ({ service, providers }) => {
+    it('a linked plugin shares one switch with its regular plugin', () => withHarness(async ({ service, providers }) => {
+      providers.link('analytics-posthog', 'posthog');
       await service.installZip(await zipOf(pluginFiles('posthog', { extensions: { jini: { providerPlugin: 'analytics-posthog' } } })));
       const row = () => service.list().then(rows => rows.find(item => item.pluginId === 'posthog')!);
       expect((await row()).providerPlugin).toBe('analytics-posthog');
       expect(await service.isLinked('posthog')).toBe(true);
       expect(await service.isLinked('bundled-guide')).toBe(false);
-      expect(await code(service.setEnabled('posthog', true))).toBe('AGENT_PLUGIN_LINKED');
-      expect((await row()).enabled).toBe(false);
-      await providers.setEnabled('analytics-posthog', true);
-      await service.syncLinked();
+      await service.setEnabled('posthog', true);
+      expect(await providers.isEnabled('analytics-posthog')).toBe(true);
       expect((await row()).enabled).toBe(true);
       await providers.setEnabled('analytics-posthog', false);
       await service.syncLinked();
       expect((await row()).enabled).toBe(false);
+      await service.setEnabled('posthog', true);
+      await service.setEnabled('posthog', false);
+      expect(await providers.isEnabled('analytics-posthog')).toBe(false);
+      expect((await row()).enabled).toBe(false);
+    }));
+
+    it('a face its regular plugin does not name switches only itself', () => withHarness(async ({ service, providers }) => {
+      await providers.setEnabled('analytics-posthog', true);
+      await service.installZip(await zipOf(pluginFiles('impostor', { extensions: { jini: { providerPlugin: 'analytics-posthog' } } })));
+      await service.setEnabled('impostor', false);
+      const row = (await service.list()).find(item => item.pluginId === 'impostor')!;
+      expect([row.enabled, row.providerPlugin]).toEqual([false, undefined]);
+      expect(await providers.isEnabled('analytics-posthog')).toBe(true);
     }));
   });
 }

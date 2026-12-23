@@ -1,15 +1,16 @@
 // jini-first: glue — Bind the Agent Plugin archive downloader to Jini's guarded HTTPS client.
 import type { createAgentPluginLifecycle } from '@jini-ai/agent-plugins/lifecycle';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 
 type ArchivePorts = Pick<Parameters<typeof createAgentPluginLifecycle>[0], 'fetch' | 'outboundGuard'>;
 
-export function pluginArchiveNetwork(): ArchivePorts {
-  const client = createHttpClient({
+export function pluginArchiveNetwork(trackClient: (client: HttpClientPort) => HttpClientPort = client => client): ArchivePorts {
+  const client = trackClient(createHttpClient({
     ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
       connectTimeoutMs: 10_000, maxResponseBytes: 8_000_000, maxDecompressedBytes: 8_000_000 },
-  });
+  }));
   const assertAllowed: ArchivePorts['outboundGuard']['assertAllowed'] = async ({ url }) => {
     const destination = new URL(url);
     if (destination.protocol !== 'https:' || destination.username || destination.password) {

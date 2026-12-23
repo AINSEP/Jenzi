@@ -3,6 +3,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { buildSync } from 'esbuild';
 import { appFacesFiles, corePorts, expoFacesFiles, webStarter } from './starter.ts';
 
+type ExpoProjectPath = (path: string, layout: 'src' | 'faces') => boolean;
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
 const coreSource = /^core\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/;
@@ -55,10 +56,11 @@ function importsCore([path, contents]: [string, string]) {
 }
 
 /** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
-function faceScreens(face: Face, screens: Files): Files {
+function faceScreens(face: Face, screens: Files, isExpoProjectPath: ExpoProjectPath): Files {
   const entry = face === 'web' && Object.hasOwn(screens, 'web/src/App.jsx') ? 'web/src/App.jsx' : faceEntry[face];
-  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/'));
-  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src; shared code stays in core/.` });
+  const route = (path: string) => face === 'mobile' && path.startsWith('mobile/app/') && isExpoProjectPath(path, 'faces');
+  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/') && !route(path));
+  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src${face === 'mobile' ? ' and Expo Router routes under mobile/app' : ''}; shared code stays in core/.` });
   if (!Object.hasOwn(screens, entry)) throw new ToolInputError({ message: `Send ${entry} too: it is the new ${face} face's entry screen.` });
   if (!Object.entries(screens).some(importsCore)) {
     throw new ToolInputError({ message: `None of these screens imports from core/. Build the ${face} face on the shared rules in core/ (for example import from '../../core/...'), not on logic copied into ${face}/src.` });
@@ -66,9 +68,10 @@ function faceScreens(face: Face, screens: Files): Files {
   return screens;
 }
 
-export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, sourceLayout }: {
+export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout }: {
   appFaces: (platform: Platform, files: Files) => Record<Face, boolean>;
   facesManifestPath: string;
+  isExpoProjectPath: ExpoProjectPath;
   sourceLayout: (paths: string[]) => string;
 }) {
   function facesScaffold(platform: Platform, files: Files, patch: Files = {}): Files {
@@ -97,7 +100,7 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
     }
     const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
     const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
-    if (screens) Object.assign(patch, faceScreens(face, screens));
+    if (screens) Object.assign(patch, faceScreens(face, screens, isExpoProjectPath));
     else if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
     else patch['web/src/App.tsx'] = webScreen;
     for (const path of Object.keys(patch)) {

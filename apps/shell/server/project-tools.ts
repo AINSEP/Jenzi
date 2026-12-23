@@ -4,7 +4,7 @@ import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning, isBinaryAssetPath, maxSourcePathLength } from '../src/shared/contracts.ts';
+import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -15,6 +15,7 @@ import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts
 import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
+import { timedClients } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { LocalAccessPolicy } from './local-access.ts';
@@ -24,6 +25,7 @@ import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
 import { dependencyPins, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
+import { usedSharedPackages } from './shipping-packages.ts';
 import { ToolInputError } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { appFaces, appKind, appPlatforms, hasReactWeb, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -37,7 +39,8 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
-import { offlineTodoFiles, phoneSwitch } from './starter.ts';
+import { assetFiles, type ChatFile } from './asset-sources.ts';
+import { offlineTodoFiles, phoneSwitch, unusedPhoneStarterHooks } from './starter.ts';
 import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEntries, isDesignTool,
   object, openablePages, string, type ProjectTool } from './project-tool-catalog.ts';
 
@@ -50,7 +53,7 @@ export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: 
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -108,17 +111,6 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
   }));
 }
 
-function assetFiles(value: unknown): Record<string, Uint8Array> {
-  if (value === undefined) return {};
-  return Object.fromEntries(Object.entries(object(value)).map(([path, encoded]) => {
-    if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
-    if (typeof encoded !== 'string' || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-      throw new BadRequest('Send asset bytes as standard base64.');
-    }
-    return [path, Buffer.from(encoded, 'base64')];
-  }));
-}
-
 function retryAssetReads(scope: AgentToolScope, workspace: WorkspaceScope, paths: string[]) {
   if (!scope.retryReads) return;
   for (const path of paths) {
@@ -151,7 +143,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
   managedServer.onOriginChange(onChanged);
-  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter);
   const androidPhone = createAndroidPhone(expo.phone.androidShare, androidPhoneRun);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
@@ -160,8 +152,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
-  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
+    trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
+  // A cloud build installs from package.json alone: the app's own pins, plus the shared SDK packages it uses.
+  const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> }) => ({
+    ...await dependencyPins(join(apps.location(id), 'deps')),
+    ...await usedSharedPackages(source, expo.sharedRequirements, workspaceScaffold.isAppTestPath),
+  });
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
@@ -270,14 +268,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued: false };
   }
 
-  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
+  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
-    const assetPatch = editorSave ? {} : assetFiles(input.assets);
+    const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
+    // A new phone screen takes the starter's now unused sample hook with it, in the same revision.
+    const deletePaths = !editorSave && Object.hasOwn(patch, 'mobile/src/App.tsx')
+      ? unusedPhoneStarterHooks((await projects.readSource(id, signal)).files, patch) : [];
     const workspace = await projects.update({
-      id, expectedRevision: revision(input.revision), patch, assetPatch,
+      id, expectedRevision: revision(input.revision), patch, assetPatch, deletePaths,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);
@@ -401,10 +402,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         // Only an admitted, same-origin shell action can acknowledge a missing
         // Expo receipt. The delegated handler always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
-        const { files, assetBytes } = await projects.readOutputSource(id, signal);
+        const source = await projects.readOutputSource(id, signal);
+        const { files, assetBytes } = source;
         return expoBuild.start({ id, files, assetBytes, signal, acknowledged,
-          platform: input.platform, profile: input.profile,
-          packages: await dependencyPins(join(apps.location(id), 'deps')) });
+          platform: input.platform, profile: input.profile, packages: await cloudPackages(id, source) });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
       case 'expo.dev_build_usage': {
@@ -525,9 +526,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       throw new ToolInputError({ message: 'App saved (' + app.id + '). Use apps.open and continue in its app chat. Do not create it again.' });
     }
     const starter = {
-      react: 'Empty React app. Write web/src/App.tsx and put shared logic in core/.',
-      expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] with useState(false) and put this inside Host: ' + phoneSwitch,
-      linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
+      react: 'Empty React app. Write web/src/App.tsx and put each feature\'s logic and hooks in core/<feature>/.',
+      expo: 'Empty Expo app. Write mobile/src/App.tsx and its hooks in core/<feature>/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] from a useQuietMode hook in core/quiet-mode/hooks.ts and put this inside Host: ' + phoneSwitch,
+      linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/<feature>/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
     };
     return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], await structureFor(app.platform),
@@ -810,8 +811,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const source = await projects.readOutputSource(workspace.id, signal);
       if (!sameRepairRevision(source.revision, workspace.snapshot.revision)) throw new BadRequest('Source changed. Read the current revision before starting Expo.');
       return expoBuild.start({ id: workspace.id, files: source.files, assetBytes: source.assetBytes, signal,
-        platform: object(args).platform, profile: object(args).profile,
-        packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
+        platform: object(args).platform, profile: object(args).profile, packages: await cloudPackages(workspace.id, source) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace, signal);
@@ -871,7 +871,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         ? await structureFor('mobile-ui') : '';
       const previousAssets = workspace.snapshot.assets;
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
-        : await save(scopedInput, signal, false, workspace.turnId);
+        : await save(scopedInput, signal, false, workspace.turnId, scope.chatFiles);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length || input.assets !== undefined) workspace.updated = output;

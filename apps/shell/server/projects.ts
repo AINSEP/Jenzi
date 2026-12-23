@@ -1,5 +1,6 @@
 import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
+import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
@@ -16,7 +17,7 @@ import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles, webStarter } from './starter.ts';
 
-const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 400;
@@ -78,6 +79,9 @@ function checkProposedTree(files: Files, platform: AppPlatform) {
 export type WorkspaceScaffoldPort = {
   checkEntry: string;
   isAppTestPath: (path: string) => boolean;
+  /** Shared SDK packages a phone app uses but its package.json files leave out, at the SDK's versions. */
+  usedSharedPackages: (source: { platform: string; files: Files }, requirements: WorkspacePreviewPort['sharedRequirements'],
+    isTest: (path: string) => boolean) => Promise<Record<string, string>>;
   prepareStarter: (files: Files) => Files;
   withCodeChecks: (files: Files) => Files;
   codeCheckPatch: (files: Files) => Files;
@@ -95,6 +99,7 @@ export type WorkspacePreviewHost = {
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
   sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
+  sharedRequirements: (names: readonly string[]) => Promise<Record<string, string>>;
   publicAssets: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -152,7 +157,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
-  const { checkEntry, isAppTestPath, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
+  const { checkEntry, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
@@ -166,7 +171,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location, maxTreeBytes);
+  const turns = createTurnChanges(location, maxTreeBytes, reporter);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
@@ -411,7 +416,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const pins = await dependencyPins(deps);
         if (faces.mobile) {
           if (Object.keys(pins).length) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
-          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId, ...binary };
+          const used = await usedSharedPackages({ platform, files: mobileBackup(snapshot, {}) }, preview.sharedRequirements, isAppTestPath);
+          return { files: mobileBackup(snapshot, { ...pins, ...used }), revision: revision.revisionId, ...binary };
         }
         if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
         // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
@@ -667,12 +673,17 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           }).finally(() => committing.delete(id));
           if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
           else additions.delete(id);
-          const savedRevision = assetsChanged ? await project.readRevision({ revisionId: result.revision.revisionId }) : undefined;
-          const assets = savedRevision ? savedAssets(savedRevision) : previousAssets;
-          if (savedRevision) for (const path of Object.keys(assetPatch)) {
-            if (sourcePolicy({ relativePath: path, platform }) && Object.hasOwn(savedRevision.parts, path)) {
-              files[path] = savedRevision.parts[path]!;
-            } else delete files[path];
+          // Derived from what was just committed. Reading the revision back could fail a save that already happened.
+          const assets = Object.fromEntries([
+            ...Object.entries(previousAssets).filter(([path]) => !deletePaths.includes(path)),
+            // Jini records the SHA-256 and length of the raw bytes, which for UTF-8 text is sourceChecksum of that text.
+            ...Object.entries(candidateAssets).map(([path, bytes]) =>
+              [path, { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength }] as const),
+          ]);
+          for (const [path, bytes] of Object.entries(assetPatch)) {
+            delete files[path];
+            if (!sourcePolicy({ relativePath: path, platform })) continue;
+            try { files[path] = sourceDecoder.decode(bytes); } catch { /* Binary assets have no text entry. */ }
           }
           const source = { files, assets, platform, ...(skipped.size && { skipped: [...skipped.values()] }), ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, { files: previous, generation: expectedRevision.generation }, source, turnId);

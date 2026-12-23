@@ -55,10 +55,10 @@ const definitions = [
     name: 'plugins_enable',
     description:
       'Turn an installed Jenzi HTML/JS plugin on.\n' +
-      'Use when: the user wants to activate an installed plugin or a plugin linked to an Agent plugin face.\n' +
+      'Use when: the person\'s current request plainly needs an installed plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message.\n' +
       'Don\'t use when: turning a plugin off — use plugins_disable instead; for an unlinked Agent plugin — use agent_plugins.enable instead; for a standalone skill — use skills.set_enabled instead.\n' +
       'Arguments: id (required string): installed plugin ID obtained from plugins_list.\n' +
-      'Returns: Updated PluginSummary { id, name, version, enabled: true, surfaces, description?, agentPlugin? }.\n' +
+      'Returns: Updated PluginSummary { id, name, version, enabled: true, surfaces, description?, agentPlugin? } plus changed (false when it was already on).\n' +
       'Side effects: Marks the plugin enabled in SQLite and notifies activation listeners (including any linked Agent plugin face); does not reinstall or edit plugin files.\n' +
       'Fails when: id is missing or malformed (invalid-input), no plugin with that id is installed (not-found), or activation fails unexpectedly (install-failed).\n' +
       'Keywords: enable plugin, turn on add-on, activate plugin. Example requests: "Turn on my installed plugin"; "Enable this plugin for me".',
@@ -113,7 +113,10 @@ export function createPluginTools(deps: { readonly service: PluginsService; read
       catch (error) { if (error instanceof PluginError) throw error; throw new PluginError('install-failed', 'That folder could not be read.'); }
       return summarize(await service.install(pkg));
     },
-    plugins_enable: async ({ id }: { id: string }) => summarize(await service.enable(id)),
+    plugins_enable: async ({ id }: { id: string }) => {
+      const wasOn = service.isEnabled(id);
+      return { ...summarize(await service.enable(id)), changed: !wasOn };
+    },
     plugins_disable: async ({ id }: { id: string }) => summarize(await service.disable(id)),
     plugins_remove: async ({ id }: { id: string }) => { await service.remove(id); return { id, removed: true }; },
   };

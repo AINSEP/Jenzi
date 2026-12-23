@@ -3,8 +3,9 @@ import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-ca
 import { createFacePlanner } from '../server/add-face.ts';
 import { planFeature } from '../server/move-feature.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
+import { isExpoProjectPath } from '../src/shared/contracts.ts';
 
-const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
 it('pins one React in both starters', () => {
   for (const starter of [appFacesFiles, expoFacesFiles]) {
@@ -84,6 +85,21 @@ it('saves the real screens it is given instead of the placeholder', () => {
   expect(patch['mobile/src/features/home/HomeView.tsx']).toBe(screens['mobile/src/features/home/HomeView.tsx']);
   expect(Object.values(patch).join('\n')).not.toContain('ready to build');
   expect(rollback.deletePaths).toEqual(expect.arrayContaining(['mobile/src/App.tsx', 'mobile/src/features/home/HomeView.tsx']));
+});
+
+it('accepts Expo Router routes under mobile/app/ for a new phone face and a moved feature, but not phone config', async () => {
+  const route = 'mobile/app/(tabs)/[id].tsx';
+  const screens = { 'mobile/src/App.tsx': phoneEntry, [route]: 'export default () => null;' };
+  expect(planFaceAddition('react', withCore, 'mobile', screens).patch[route]).toBe(screens[route]);
+  expect(() => planFaceAddition('react', withCore, 'mobile', { ...screens, 'mobile/package.json': '{}' })).toThrow(/mobile\/src/);
+  const source = {
+    'core/mix.ts': 'export const mix = 1;',
+    'web/src/App.jsx': "import { mix } from '../../core/mix'; export default () => mix;",
+    'mobile/src/App.tsx': "import { mix } from '../../core/mix'; export default () => mix;",
+    [route]: "import App from '../../src/App'; export default App;",
+  };
+  const files = Object.keys(source).map(path => ({ from: path, path }));
+  await expect(planFeature(source, files)).resolves.toHaveProperty([route]);
 });
 
 it.each([

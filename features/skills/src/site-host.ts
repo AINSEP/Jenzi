@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { createSkillFileReader } from '@jini-ai/agent-plugins/lifecycle';
 import { adaptLegacyAuthorize, requireToolPermission } from '@jini-ai/cms/core';
 import { SkillInputError, validateSkillMarkdown } from '@jini-ai/agentic/skills/install';
@@ -30,13 +31,13 @@ export function skillLayoutForProfile(dataDir: string) {
 }
 
 // Jini supplies the commit-pinned GitHub reader. Bind Tovu's DNS-pinned outbound client under it.
-export function createSkillFetch(): typeof fetch {
-  const client = createHttpClient({
+export function createSkillFetch(trackClient: (client: HttpClientPort) => HttpClientPort = client => client): typeof fetch {
+  const client = trackClient(createHttpClient({
     ...createNodeGuardedHttpPorts({}),
     userAgent: 'Jenzi',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
       connectTimeoutMs: 10_000, maxResponseBytes: 16 * 1024 * 1024, maxDecompressedBytes: 16 * 1024 * 1024 },
-  });
+  }));
   return (input, init) => {
     if (typeof input !== 'string' || new URL(input).origin !== 'https://api.github.com') {
       throw new SkillInputError({ message: 'Skills can only be downloaded from public GitHub repositories.' });

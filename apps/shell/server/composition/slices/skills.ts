@@ -14,6 +14,7 @@ import { hostedJsonRoute, jsonErrorResponse, jsonResponse, ok, recordRouteIncide
 import { rejectRoute, RouteRefusalError } from '@jini-ai/core/errors/route-refusal';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import type { ShellObservability } from '../observability.ts';
+import { timedClients } from '../call-timings.ts';
 import { routeHost } from '../../daemon-http.ts';
 
 export { isSkillsTool, skillsCapabilities, skillsEffects } from '@jenzi/skills/tools';
@@ -23,7 +24,7 @@ export async function bindSkills({ dataDir, origin, ownerId, observability, skil
   dataDir: string; origin: string; ownerId: string; observability: ShellObservability; skillFetch?: typeof fetch;
 }) {
   const { reporter, outbound } = observability;
-  const service = await createSkillsService(dataDir, skillFetch);
+  const service = await createSkillsService(dataDir, skillFetch, timedClients(outbound));
   const dispatcher = createNodeDispatcher({}, { reporter });
   const expectedHost = new URL(origin).host;
   const daemonHost = routeHost(() => Number(new URL(origin).port), reporter);

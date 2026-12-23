@@ -274,7 +274,7 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.19');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.20');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
@@ -313,7 +313,7 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(catalog.get('apps.add_face'), /missing web or mobile face/);
   assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
   const write = catalog.get('workspace.write_files');
-  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /re-export/]) {
+  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /core\/<feature>\//]) {
     assert.match(write, rule, `workspace.write_files description lacks ${rule}`);
   }
 });

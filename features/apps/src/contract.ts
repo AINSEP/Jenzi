@@ -113,11 +113,11 @@ export type SourceLayout = 'src' | 'faces';
 export const sourceLayouts = {
   src: {
     react: { roots: ['src/'], app: 'src/App.jsx', entry: 'src/main.jsx' },
-    expo: { roots: ['src/'], app: 'src/App.tsx', hooks: 'src/hooks.ts' },
+    expo: { roots: ['src/'], app: 'src/App.tsx' },
   },
   faces: {
     react: { roots: ['web/src/', 'core/'], app: 'web/src/App.tsx', entry: 'web/src/main.tsx' },
-    expo: { roots: ['mobile/src/', 'core/'], app: 'mobile/src/App.tsx', hooks: 'core/hooks.ts' },
+    expo: { roots: ['mobile/src/', 'core/'], app: 'mobile/src/App.tsx' },
   },
 } as const;
 const facesScaffold = new Set(['web/index.html', 'web/src/main.jsx', 'web/src/main.tsx', 'mobile/app.json', 'mobile/index.js']);

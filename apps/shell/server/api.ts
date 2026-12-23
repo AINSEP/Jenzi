@@ -4,11 +4,13 @@ import { publishDoor } from '@jini-ai/sidecar';
 import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { timedClients } from './composition/call-timings.ts';
 import { bindSkills } from './composition/slices/skills.ts';
 import { ExpoSetupRequired, expoRegistry, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
+import { withOffPluginsNote } from './off-plugins-note.ts';
 import { seedJenziGuidance, type GuideDirectory } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -19,6 +21,7 @@ import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
+import { describeChatFailure } from './chat-failure.ts';
 import { createSseStream, readBodyBytes } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
 import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
@@ -171,9 +174,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   });
   const chatEdits = await chatEditPolicy(dataDir);
   const speechPort = localSpeechPort(dataDir, suppliedSpeech);
-  const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
+  const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture, reporter);
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
     if (error instanceof ToolInputError && error.message.startsWith(staleCode + ':')) {
       return { status: 409, body: { error: error.message, code: staleCode } };
@@ -192,8 +195,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const errorId = failed.receipt?.errorId;
     return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
   }
-  const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => incident(error, 'Run engine', 'jenzi.chat',
-    'Jenzi could not finish this reply.', 'Try sending your message again.', tracker);
+  const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => describeChatFailure(reporter, error, tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; phone: boolean; order: number; artifact: Offer };
@@ -217,7 +219,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       view.notify?.();
     }
   };
-  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
+  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
+    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     return undefined;
   })]);
@@ -227,11 +230,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
     isPluginEnabled: id => checkPlugin(id) });
-  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster);
+  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter,
+    timedClients(observability.outbound));
   checkPlugin = agentPlugins.isEnabled;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
-  const execution = await openExecutionSettings(dataDir, operator);
+  const execution = await openExecutionSettings(dataDir, operator, reporter);
   const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   // The owner is host identity, never a caller-selected field on a delegated read.
   const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
@@ -240,7 +244,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = await bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
-    agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes });
+    agyConfigHome, providerAdapters, installedSkills: withOffPluginsNote(installedSkills, plugins.service, agentPlugins.service),
+    engineCredentials, toolCallJsonMaxBytes });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
@@ -752,6 +757,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (scope.readOnlyLobby && paths.length) throw new BadRequest('Use an app chat to attach local folders.');
       scope.folders = paths;
       const upload = repair ? undefined : await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
+      scope.chatFiles = upload?.files;
       const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
       const note = (upload?.notice ?? '') + folderNote;
       const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;
@@ -1192,7 +1198,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const controller = new AbortController();
     response.once('close', () => controller.abort());
     const signal = AbortSignal.any([controller.signal, shutdown.signal]);
-    const task = (async () => {
+    const task = observability.withTraceparent(request.headers.traceparent, async () => {
       let failedApp: string | undefined;
       let failedTool: unknown;
       let lastGoodPhone: string | undefined;
@@ -1378,6 +1384,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             const result = await runtime.control(input.action, input.target, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch {
+            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.'), step: 'Control phone preview', operation: 'jenzi.preview' });
             if (!response.destroyed) json(response, 400, { error: 'Could not reach that phone. Check the connection in Expo Go.' });
           }
           return;
@@ -1514,7 +1521,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
       }
-    })();
+    });
     pending.add(task);
     void task.finally(() => pending.delete(task));
   }

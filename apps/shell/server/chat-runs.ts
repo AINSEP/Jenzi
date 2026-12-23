@@ -1,11 +1,13 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
+import { withoutReplySecrets, withoutResultSecrets } from './reply-secrets.ts';
 
 type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
 type Store = {
   byId(owner: string, runId: string, scope: string, thread: string): Row | undefined;
   frames(runId: string, after: number): { seq: number; kind: string; data: unknown }[];
   events(runId: string): AgentEvent[];
+  rewrite(runId: string, change: (events: AgentEvent[]) => AgentEvent[]): void;
   checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>): void;
 };
 type Publish = (kind: string, data: unknown, seq?: number, backlog?: boolean) => void;
@@ -50,7 +52,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       let sawText = false;
       const agent = (event: AgentEvent) => {
         if (event.kind === 'text' && event.text) sawText = true;
-        persist('agent', event);
+        persist('agent', withoutResultSecrets(event));
       };
       let landing: WindowEvent | undefined;
       try {
@@ -81,6 +83,10 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       }
       // A completed approval card is never delivered to a late follower.
       live.reviews.clear();
+      // Before 'end', which builds the saved message from these events; covers failed and stopped replies.
+      // A failed clean-up must still end the run. Report a fixed message: parse errors can quote reply text.
+      try { store.rewrite(key, withoutReplySecrets); }
+      catch { report(new Error('Jenzi could not clean keys from a saved reply.')); }
       persist('end', { status, error }, status);
     }).catch(report).finally(() => {
       release();

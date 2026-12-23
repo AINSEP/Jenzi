@@ -12,6 +12,7 @@ import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
+import { withoutReplySecrets } from '../../reply-secrets.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
 import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
@@ -50,11 +51,11 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
       guidancePrompt(platform, snapshot, onLoaded, turn) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
         const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
-        if (turn?.repair) return faces?.mobile ? installedSkills.guidancePrompt('mobile-ui', onLoaded) : Promise.resolve('');
+        if (turn?.repair) return faces?.mobile ? installedSkills.guidancePrompt('mobile-ui', onLoaded, turn.message) : Promise.resolve('');
         // apps.add_face takes real screens on its first call. Supply the UI guidance before the
         // model writes those files, even when the saved app still only has a web face.
         const phone = faces?.mobile || /\b(?:mobile|phone|android|ios|iphone|expo|react native)\b/i.test(turn?.userMessage ?? '');
-        return installedSkills.guidancePrompt(phone ? (faces?.web ? 'linked' : 'expo') : platform, onLoaded);
+        return installedSkills.guidancePrompt(phone ? (faces?.web ? 'linked' : 'expo') : platform, onLoaded, turn?.message);
       },
     } : undefined,
     guidance: { ownerApprovalInstruction, guideInstruction },
@@ -104,13 +105,13 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }));
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }), reporter);
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);
     },
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
-    workspace: { root: projects.root, readSource: projects.readSource } });
+    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
   return { agents: runtime, history, attachments };
 }
