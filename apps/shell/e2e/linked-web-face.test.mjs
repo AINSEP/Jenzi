@@ -10,6 +10,7 @@ import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/previ
 import { createProjects } from '../server/projects.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
+import { registryFixture } from './package-registry-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
@@ -404,6 +405,38 @@ test('A running Web face leaves room for the task form while offering the Phone 
   });
 });
 
+
+test('a linked source archive installs the inbox from its root manifest and lock', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const name = '@jini-ai/rn-app-modules';
+  const pin = '0.1.1';
+  await registryFixture(t, { packages: [
+    { name, version: pin, dependencies: { '@jini-ai/core': '^0.7.31' } },
+    { name: '@jini-ai/core', version: '0.7.46' },
+  ] });
+  const saved = {
+    'package.json': '{"name":"inbox-fixture","private":true}',
+    'package-lock.json': '{"name":"inbox-fixture","lockfileVersion":3,"packages":{"":{"name":"inbox-fixture"}}}',
+    'mobile/package.json': '{"private":true,"main":"index.js"}',
+    'mobile/src/App.tsx': "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
+    'core/inbox/client.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
+  };
+  for (const [path, content] of Object.entries(saved)) {
+    await mkdir(join(files, path, '..'), { recursive: true });
+    await writeFile(join(files, path), content);
+  }
+  await mkdir(join(files, '..', 'deps'));
+  await writeFile(join(files, '..', 'deps', 'package.json'), JSON.stringify({ dependencies: { [name]: pin } }));
+  const archive = (await projects.readShippingSource('fixture', signal, 'source-zip')).files;
+  assert.equal(JSON.parse(archive['package.json']).dependencies?.[name], pin);
+  const lock = JSON.parse(archive['package-lock.json']).packages;
+  assert.equal(lock[''].dependencies[name], pin);
+  assert.equal(lock['node_modules/' + name].version, pin);
+  assert.equal(lock['node_modules/@jini-ai/core'].version, '0.7.46');
+  assert.equal(archive['core/inbox/client.ts'], saved['core/inbox/client.ts']);
+  assert.equal(archive['mobile/src/App.tsx'], saved['mobile/src/App.tsx']);
+  assert.equal(await readFile(join(files, 'package-lock.json'), 'utf8'), saved['package-lock.json']);
+});
 
 test('saved text assets and face-local asset names are included byte for byte', async t => {
   const { files, projects, signal } = await budgetFixture(t);

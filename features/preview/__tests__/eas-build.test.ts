@@ -109,6 +109,35 @@ describe('Expo cloud development build', () => {
     expect(JSON.parse(calls.at(-1)!.packageJson ?? '{}').dependencies).toEqual({ 'date-fns': '4.1.0', expo: '1', 'expo-dev-client': '1' });
   });
 
+  it('gives the shared core and phone one root install for the inbox', async () => {
+    const pin = { '@jini-ai/rn-app-modules': '0.1.1' };
+    const dependencies = { expo: '1.0.0', react: '19.3.0', 'react-native': '0.88.1' };
+    const files = {
+      ...mobile,
+      'package.json': JSON.stringify({ dependencies }),
+      'mobile/package.json': JSON.stringify({ main: 'index.js', dependencies: { 'expo-dev-client': '1' } }),
+      'mobile/src/App.tsx': "export { NotificationsInboxView as default } from '@jini-ai/rn-app-modules/notifications';",
+      'core/rules.ts': "export { createNotificationsClient } from '@jini-ai/rn-app-modules/notifications/core';",
+    };
+    const run = fake();
+    const refreshLock = vi.fn(async (root: string) => {
+      const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      expect(manifest.workspaces).toEqual(['mobile']);
+      await writeFile(join(root, 'package-lock.json'), JSON.stringify({ packages: { '': manifest } }));
+    });
+    await createEasBuilds({ dataDir: dir, openToken: async () => token, refreshLock, run: async (args, options) => {
+      const root = options.env.EAS_PROJECT_ROOT!;
+      expect(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).dependencies).toEqual({ ...dependencies, ...pin });
+      expect(await readFile(join(options.cwd, 'package.json'), 'utf8')).toBe(files['mobile/package.json']);
+      expect(await readFile(join(root, 'core/rules.ts'), 'utf8')).toBe(files['core/rules.ts']);
+      expect(await readFile(join(options.cwd, 'src/App.tsx'), 'utf8')).toBe(files['mobile/src/App.tsx']);
+      const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
+      expect(lock.packages[''].dependencies).toEqual({ ...dependencies, ...pin });
+      return run(args, options);
+    } }).start({ id: 'a1', files, signal, packages: pin });
+    expect(refreshLock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps an existing eas.json exactly as it is', async () => {
     const owner = '{"build":{"development":{"developmentClient":true,"channel":"mine"}}}';
     await builds(fake()).start({ id: 'a1', files: { ...mobile, 'mobile/eas.json': owner }, signal });

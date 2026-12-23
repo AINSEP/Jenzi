@@ -60,12 +60,30 @@ function json(raw: string): unknown {
   }
 }
 
+/** EAS installs from the shared root when the phone face is an npm workspace. */
+async function stagePackages({ files, stage, prefix, packages, signal, refreshLock }: {
+  files: Readonly<Record<string, string>>; stage: string; prefix: string; packages: Readonly<Record<string, string>>;
+  signal: AbortSignal; refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
+}) {
+  if (!Object.keys(packages).length) return;
+  const sharedRoot = Boolean(prefix && files['package.json']);
+  const manifestPath = sharedRoot ? 'package.json' : prefix + 'package.json';
+  const manifest = JSON.parse(files[manifestPath] ?? '{}');
+  const phone = sharedRoot ? JSON.parse(files[prefix + 'package.json'] ?? '{}') : {};
+  const existing = { ...manifest.dependencies, ...phone.dependencies };
+  manifest.dependencies = { ...Object.fromEntries(Object.entries(packages).filter(([name]) => !Object.hasOwn(existing, name))), ...manifest.dependencies };
+  if (sharedRoot && refreshLock) manifest.workspaces ??= [prefix.slice(0, -1)];
+  await writeFile(join(stage, manifestPath), JSON.stringify(manifest, null, 2) + '\n');
+  await refreshLock?.(sharedRoot ? stage : join(stage, prefix), signal);
+}
+
 /**
  * Starts EAS cloud builds for an app's mobile face. A temporary copy of the saved source is staged,
  * so nothing is written back to the app, and only the Expo token from Secrets reaches EAS, as EXPO_TOKEN.
  */
-export function createEasBuilds({ dataDir, openToken, run = runEas }: {
+export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock }: {
   dataDir: string; openToken: (appId: string) => Promise<string | undefined>; run?: EasRunner;
+  refreshLock?: (directory: string, signal: AbortSignal) => Promise<unknown>;
 }) {
   const { read, save, exclusive, usage, review } = easHistory(dataDir);
   const environment = (token: string) => ({
@@ -156,12 +174,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       if (!Object.hasOwn(files, prefix + 'eas.json')) {
         await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { [profile]: buildProfiles[profile] } }, null, 2));
       }
-      if (Object.keys(packages).length) {
-        const manifestPath = join(cwd, 'package.json');
-        const manifest = JSON.parse(await readFile(manifestPath, 'utf8').catch(() => '{}'));
-        manifest.dependencies = { ...packages, ...object(manifest.dependencies) ? manifest.dependencies : {} };
-        await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-      }
+      await stagePackages({ files, stage, prefix, packages, signal, refreshLock });
       await writeFile(join(stage, '.easignore'), 'node_modules\n');
       const appPath = join(cwd, 'app.json');
       const withProject = async (projectId: string) => {

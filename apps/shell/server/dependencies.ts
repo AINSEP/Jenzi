@@ -5,7 +5,7 @@ import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { expoDependencies } from './starter.ts';
-import { appNpmEnv } from './app-task-stage.ts';
+import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
 // npm permits mixed-case names for existing registry packages.
@@ -161,6 +161,33 @@ function verifyRegistryLock(lockfileText: string, registry: string, requests: re
       '. Git, local paths, links and URLs outside this registry are not allowed.' });
   }
   throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+}
+
+/** Update a shipping copy using npm's own resolver and the reviewed lock as its starting point. */
+export async function refreshPhoneOutputLock(directory: string, signal: AbortSignal) {
+  const path = join(directory, 'package-lock.json');
+  const registry = packageRegistry(process.env.JENZI_NPM_REGISTRY);
+  const previous = await readIfPresent(path);
+  if (previous !== undefined) verifyRegistryLock(previous, registry);
+  const cache = join(directory, '.npm-cache');
+  const result = await execFileBuffered('npm', [
+    'install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
+    '--registry', registry, '--cache', cache,
+    '--userconfig', join(directory, '.npmrc-user'), '--globalconfig', join(directory, '.npmrc-global'),
+  ], { cwd: directory, env: appNpmEnv(directory), signal, timeout: 90_000 }).finally(() => rm(cache, { recursive: true, force: true }));
+  signal.throwIfAborted();
+  if (!result.ok) throw new ToolInputError({ message: 'Could not update the phone output lockfile. ' + redactSecrets({ input: result.stderr }).slice(-700) });
+  return readFile(path, 'utf8');
+}
+
+/** Linked source exports have a reviewed starter lock and store app additions in deps/. */
+export async function linkedOutputPackages(files: Record<string, string>, pins: Record<string, string>, signal: AbortSignal) {
+  const manifest = manifestPatch(files, pins, false, true)['package.json'];
+  if (manifest === undefined) return files;
+  const input = { 'package.json': manifest, ...(files['package-lock.json'] && { 'package-lock.json': files['package-lock.json'] }) };
+  const lock = await withAppTaskStage({ files: input, signal }, cwd => refreshPhoneOutputLock(cwd, signal));
+  verifyRegistryLock(lock, packageRegistry(process.env.JENZI_NPM_REGISTRY));
+  return { ...files, 'package.json': manifest, 'package-lock.json': lock };
 }
 
 /** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */
