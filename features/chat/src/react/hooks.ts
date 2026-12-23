@@ -103,7 +103,7 @@ function useSendAfterStop(pane: ReturnType<typeof useChatPane>, sentAfterStop: {
     if (!before || isStreaming || (queuedMessages.length && !continueQueue)) return;
     queuedAtStop.current = undefined;
     if (!queuedMessages.length || queuedMessages.some(({ id }) => before.has(id))) return;
-    sentAfterStop.current = messages.findLast(message => message.role === 'assistant' && message.runStatus)?.id;
+    sentAfterStop.current = messages.filter(message => message.role === 'assistant' && message.runStatus).at(-1)?.id;
     continueQueue?.();
   }, [continueQueue, queuedMessages, isStreaming, messages, sentAfterStop]);
   return queuedAtStop;
