@@ -274,6 +274,23 @@ test('A theme.css layer keeps its base theme’s picture and layout, and removin
   assert.equal(await checked(tab, 'Themes'), 'Glass');
 });
 
+test('An exported Glass theme keeps its pictures, pill menu and separate top bar when it is added again', { timeout: 60_000 }, async t => {
+  const { page, call } = await actionFixture(t, { scratchRoot });
+  await call('appearance.set', { theme: 'glass' });
+  const exported = await call('appearance.export', {});
+  assert.deepEqual(exported.manifest.layout, { navigation: 'pill', topbar: 'separate' });
+  assert.deepEqual(Object.keys(exported.images).sort(), Object.values(exported.manifest.backdrop).sort());
+  await call('appearance.import', { package: { ...exported, manifest: { ...exported.manifest, name: 'Glass copy' } } });
+  const tab = await page('/appearance');
+  await waitFor(tab, () => 'backdrop' in document.documentElement.dataset);
+  const frame = await tab.evaluate(() => {
+    const { dataset } = document.documentElement;
+    return { nav: dataset.nav, topbar: dataset.topbar, picture: getComputedStyle(document.documentElement).getPropertyValue('--canvas-image').trim().slice(0, 21) };
+  });
+  assert.deepEqual(frame, { nav: 'pill', topbar: 'separate', picture: 'url("data:image/webp;' });
+  assert.deepEqual(Object.values((await call('appearance.export', {})).images).sort(), Object.values(exported.images).sort());
+});
+
 test('The default theme is the one line in the theme config', { timeout: 60_000 }, async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const look = await call('appearance.get', {});

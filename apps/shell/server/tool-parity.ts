@@ -102,6 +102,7 @@ export const parity = {
   'appearance.migrate_mode': { exempt: 'transport', reason: 'One-time migration of the owner’s legacy browser color mode.' },
   'appearance.import': { tool: 'appearance.import' },
   'appearance.fonts': { exempt: 'transport', reason: 'Streams an imported package’s font files to the shell for @font-face.' },
+  'appearance.backdrop': { exempt: 'transport', reason: 'Streams an imported package’s pictures to the shell.' },
   'appearance.export': { tool: 'appearance.export' },
   'appearance.remove': { exempt: 'owner-setting', reason: 'Removes a theme file the owner imported.' },
   'secrets.list': { tool: 'secrets.list' },

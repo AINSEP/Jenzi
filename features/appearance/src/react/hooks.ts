@@ -6,8 +6,8 @@ import type { AppearancePort } from './ports';
 import type { AppearanceSettings, AppearanceState, ColorMode } from '../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../shared/appearance';
 import {
-  checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
-  toBase64, type PackageManifest, type ThemeFont,
+  checkThemePackage, exportPackage as buildPackage, fromBase64, listedPictures, maxManifestBytes, maxPackageFontBytes, maxPackageImageBytes, defaultThemeFontBytes, themeFontLimitMessage, previewFromCss, templatePackage,
+  themeFrame, toBase64, type PackageManifest, type ThemeFont,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
 import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
@@ -112,13 +112,27 @@ async function savePackage(name: string, files: PackageFile[]) {
     }
     return `Saved to the ${slug(name)} folder.`;
   }
-  files.forEach((file, index) => download(file.path.split('/').at(-1)!, file.data,
-    file.path.endsWith('.json') ? 'application/json' : file.path.endsWith('.css') ? 'text/css' : 'font/woff2', index * 200));
-  return files.length > 2 ? 'Downloaded. Put the font files in a fonts folder next to manifest.json.' : '';
+  files.forEach((file, index) => download(file.path.split('/').at(-1)!, file.data, fileTypes[file.path.split('.').at(-1)!], index * 200));
+  const folders = Object.entries(folderNotes).flatMap(([folder, note]) => files.some(file => file.path.startsWith(folder)) ? [note] : []);
+  return folders.length ? `Downloaded. Put ${folders.join(' and ')} next to manifest.json.` : '';
 }
-const packageFiles = (manifest: PackageManifest, css: string, fonts: PackageFile[] = []): PackageFile[] => [
-  { path: 'manifest.json', data: JSON.stringify(manifest, null, 2) + '\n' }, { path: 'theme.css', data: css }, ...fonts,
+const fileTypes: Record<string, string> = { json: 'application/json', css: 'text/css', woff2: 'font/woff2',
+  webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+const folderNotes = { 'fonts/': 'the font files in a fonts folder', 'images/': 'the pictures in an images folder' };
+const packageFiles = (manifest: PackageManifest, css: string, extra: PackageFile[] = []): PackageFile[] => [
+  { path: 'manifest.json', data: JSON.stringify(manifest, null, 2) + '\n' }, { path: 'theme.css', data: css }, ...extra,
 ];
+
+/** The bytes behind a theme's pictures, under the paths its exported manifest names. */
+async function pictureFiles(paths: { light: string; dark: string } | undefined, urls: { light: string; dark: string } | undefined) {
+  if (!paths || !urls) return [];
+  const sources = new Map([[paths.light, urls.light], [paths.dark, urls.dark]]);
+  return Promise.all(Array.from(sources, async ([path, url]): Promise<PackageFile> => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Jenzi could not read the theme’s pictures. Try again.');
+    return { path, data: new Uint8Array(await response.arrayBuffer()) };
+  }));
+}
 
 function packageUploadPaths(all: File[]) {
   const folder = all.every(file => file.webkitRelativePath);
@@ -159,7 +173,21 @@ async function readPackageFonts(listed: ThemeFont[], find: (path: string) => Fil
   return { files, used, missing };
 }
 
-/** Read a picked folder or set of files into a package: manifest.json, theme.css and the fonts the manifest lists. */
+/** Pictures the package lacks are left out here; the package check names them. */
+async function readPackagePictures(manifest: unknown, find: (path: string) => File | undefined) {
+  const images: Record<string, Uint8Array> = {};
+  const used: File[] = [];
+  for (const path of listedPictures(manifest)) {
+    const file = find(path);
+    if (!file) continue;
+    used.push(file);
+    if (file.size > maxPackageImageBytes) throw new Error(path + ' exceeds ' + maxPackageImageBytes + ' bytes.');
+    images[path] = new Uint8Array(await file.arrayBuffer());
+  }
+  return { images, used };
+}
+
+/** Read a picked folder or set of files into a package: manifest.json, theme.css and the fonts and pictures the manifest lists. */
 async function readPackage(list: FileList, fontBytes: number) {
   const all = Array.from(list);
   const { folder, find } = packageUploadPaths(all);
@@ -179,14 +207,16 @@ async function readPackage(list: FileList, fontBytes: number) {
   const css = await text(cssFile, 'theme.css');
   const listed = manifest && typeof manifest === 'object' && Array.isArray((manifest as PackageManifest).fonts) ? (manifest as PackageManifest).fonts : [];
   const { files, used, missing } = await readPackageFonts(listed, find, fontBytes, folder);
+  const pictures = await readPackagePictures(manifest, find);
   if (missing.size) manifest = { ...manifest as PackageManifest, fonts: listed.filter(font => !missing.has(font)) };
-  used.add(manifestFile);
-  used.add(cssFile);
+  for (const file of [manifestFile, cssFile, ...pictures.used]) used.add(file);
   const skipped = all.filter(file => !used.has(file) && !/^(?:\.|preview\.)/i.test(file.name)).map(file => file.name);
   skipped.push(...Array.from(missing, font => font.file));
-  return { manifest, css, files, skipped };
+  return { manifest, css, fonts: files, images: pictures.images, skipped };
 }
 
+const encodeFiles = (files: Record<string, Uint8Array>) =>
+  Object.fromEntries(Object.entries(files).map(([path, data]) => [path, toBase64(data)]));
 const message = (error: unknown) => error instanceof Error ? error.message : 'Jenzi could not change the look.';
 
 function useAppearanceChanges(port: Pick<AppearancePort, 'get' | 'set'>) {
@@ -283,10 +313,10 @@ export function useAppearance(port: AppearancePort) {
     try {
       const fontBytes = look.themeFontBytes ?? defaultThemeFontBytes;
       const read = await readPackage(list, fontBytes);
-      const checked = checkThemePackage(read, fontBytes);
+      const { manifest, css } = read;
+      const checked = checkThemePackage({ manifest, css, files: { ...read.fonts, ...read.images } }, fontBytes);
       if (!checked.ok) throw new Error(checked.error);
-      const fonts = Object.fromEntries(Object.entries(read.files).map(([path, data]) => [path, toBase64(data)]));
-      await updateAppearance(() => port.importTheme({ package: { manifest: read.manifest, css: read.css, fonts } }));
+      await updateAppearance(() => port.importTheme({ package: { manifest, css, fonts: encodeFiles(read.fonts), images: encodeFiles(read.images) } }));
       setPackageError('');
       setPackageNote(checked.value.name + ' added.' + (read.skipped.length ? ' Not used: ' + read.skipped.join(', ') + '.' : ''));
     } catch (failure) {
@@ -301,13 +331,18 @@ export function useAppearance(port: AppearancePort) {
     setPackageError('');
     try {
       const custom = look.imported.find(theme => theme.id === look.theme);
-      const builtIn = themePackages[baseTheme(look)].manifest;
+      const base = themePackages[baseTheme(look)];
+      const builtIn = base.manifest;
+      const frame = themeFrame(custom, builtIn);
+      const urls = custom?.backdrop ? (await port.backdrop(custom.id)).backdrop : base.backdrop;
       const fonts = custom?.fonts?.length ? (await port.fonts(custom.id)).fonts : [];
       const listed = (custom?.fonts ?? []).map(font => ({ ...font, file: 'fonts/' + font.file }));
       const { manifest, css } = buildPackage({ name: custom?.name ?? builtIn.name, description: custom ? custom.description : builtIn.description,
-        sheets: themeSheets(look), look, fonts: listed });
-      setPackageNote(await savePackage(manifest.name, packageFiles(manifest, css,
-        listed.map((font, index) => ({ path: font.file, data: fromBase64(fonts[index]?.data ?? '') })))));
+        sheets: themeSheets(look), look, fonts: listed, ...frame });
+      setPackageNote(await savePackage(manifest.name, packageFiles(manifest, css, [
+        ...listed.map((font, index) => ({ path: font.file, data: fromBase64(fonts[index]?.data ?? '') })),
+        ...await pictureFiles(frame.backdrop, urls),
+      ])));
     } catch (failure) {
       setPackageError(message(failure));
     }

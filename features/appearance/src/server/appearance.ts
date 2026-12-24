@@ -8,9 +8,12 @@ import {
   builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
   type AppearanceSettings, type AppearanceState, type ColorMode, type ImportedTheme,
 } from '../shared/appearance.ts';
-import { checkThemePackage, cleanPreview, exportPackage, fromBase64, isThemeFont, isWoff2, defaultThemeFontBytes, themeFontLimitMessage, maxPackageFontBytes, maxPackageFonts, maxPackageTotalFontBytes, toBase64 } from '../shared/theme-package.ts';
+import {
+  backdropSchemes, checkThemePackage, cleanBackdrop, cleanLayout, cleanPreview, exportPackage, fromBase64, isThemeFont, isThemeImage, isWoff2, defaultThemeFontBytes,
+  themeFontLimitMessage, themeFrame, maxPackageFontBytes, maxPackageFonts, maxPackageImageBytes, maxPackageTotalFontBytes, toBase64,
+} from '../shared/theme-package.ts';
 
-const themeFile = ({ id, file }: { id: string; file: string }) => readFile(new URL(`../themes/${id}/${file}`, import.meta.url), 'utf8');
+const themeFile = ({ id, file }: { id: string; file: string }) => readFile(new URL(`../themes/${id}/${file}`, import.meta.url));
 
 type Stored = Omit<AppearanceSettings, 'mode'> & { mode?: ColorMode; imported: ImportedTheme[] };
 const fail = (message: string): never => { throw new ToolInputError({ message }); };
@@ -32,25 +35,41 @@ async function fontDirectoryExists(path: string) {
   return !!info;
 }
 
-function decodeThemeFont({ path, data, remaining, fontLimit }: { path: string; data: unknown; remaining: number; fontLimit: string }) {
-  if (typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return fail(path + ' is not a readable font file.');
+const packageFileKinds = {
+  font: { tooLarge: 'Font file exceeds ' + maxPackageFontBytes + ' bytes.', maxBytes: maxPackageFontBytes,
+    isValid: (_file: string, data: Uint8Array) => isWoff2(data), invalid: ' is not a WOFF2 font file.' },
+  picture: { tooLarge: 'Backdrop picture exceeds ' + maxPackageImageBytes + ' bytes.', maxBytes: maxPackageImageBytes,
+    isValid: (file: string, data: Uint8Array) => isThemeImage('images/' + file, data, maxPackageImageBytes), invalid: ' does not match its picture type.' },
+};
+/** `remaining` is what is left of a limit shared by several files, and `totalLimit` says so. */
+type PackageFileLimits = { kind: keyof typeof packageFileKinds; remaining?: number; totalLimit?: string };
+
+function decodePackageFile({ path, data, kind, remaining = Infinity, totalLimit = '' }: PackageFileLimits & { path: string; data: unknown }) {
+  const unreadable = path + ' is not a readable ' + kind + ' file.';
+  if (typeof data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) return fail(unreadable);
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   const size = Math.floor((data.length - padding) * 3 / 4);
-  if (size > remaining) fail(fontLimit);
-  if (size > maxPackageFontBytes) fail('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
+  if (size > remaining) fail(totalLimit);
+  if (size > packageFileKinds[kind].maxBytes) fail(packageFileKinds[kind].tooLarge);
   try { return { data: fromBase64(data), size }; }
-  catch { return fail(path + ' is not a readable font file.'); }
+  catch { return fail(unreadable); }
 }
 
 function decodeThemeFonts(encoded: Record<string, unknown>, fontBytes: number) {
   const files: Record<string, Uint8Array> = Object.create(null);
   let remaining = fontBytes;
   for (const [path, data] of Object.entries(encoded)) {
-    const decoded = decodeThemeFont({ path, data, remaining, fontLimit: themeFontLimitMessage(fontBytes) });
+    const decoded = decodePackageFile({ path, data, kind: 'font', remaining, totalLimit: themeFontLimitMessage(fontBytes) });
     remaining -= decoded.size;
     files[path] = decoded.data;
   }
   return files;
+}
+
+function decodeThemePictures(encoded: Record<string, unknown>) {
+  const entries = Object.entries(encoded);
+  if (entries.length > backdropSchemes.length) fail('A theme package can hold one light and one dark picture.');
+  return entries.map(([path, data]) => [path, decodePackageFile({ path, data, kind: 'picture' }).data] as const);
 }
 
 // Re-validate on read so a hand-edited file can never inject non-token CSS.
@@ -69,19 +88,31 @@ function cleanStoredFonts(fonts: ImportedTheme['fonts']) {
 function cleanStoredTheme(theme: ImportedTheme): ImportedTheme {
   const preview = cleanPreview(theme.preview);
   const fonts = cleanStoredFonts(theme.fonts);
+  const backdrop = cleanBackdrop(theme.backdrop);
+  const layout = cleanLayout(theme.layout);
   return { id: theme.id, name: theme.name, base: theme.base, css: theme.css,
     ...(typeof theme.description === 'string' && theme.description ? { description: theme.description.slice(0, 200) } : {}),
-    ...(preview ? { preview } : {}), ...(fonts.length ? { fonts } : {}), ...(theme.layer === true ? { layer: theme.layer } : {}) };
+    ...(preview ? { preview } : {}), ...(fonts.length ? { fonts } : {}),
+    ...(backdrop ? { backdrop } : {}), ...(layout ? { layout } : {}), ...(theme.layer === true ? { layer: theme.layer } : {}) };
 }
 
-async function readExpectedFont({ handle, expected, remaining, file, fontLimit }: {
-  handle: Awaited<ReturnType<typeof open>>; expected: Stats;
-  remaining: number; file: string; fontLimit: string;
+/** Pictures are stored as light.webp and dark.webp, whatever the package called them. Both modes may share one. */
+function storedPictures(backdrop: ImportedTheme['backdrop'], images: { file: string; data: Uint8Array }[]) {
+  if (!backdrop) return { files: [] };
+  const files = images.map(({ file, data }) => ({ from: file, data,
+    file: (file === backdrop.light ? 'light.' : 'dark.') + file.split('.').at(-1) }));
+  const stored = (path: string) => files.find(({ from }) => from === path)!.file;
+  return { files, backdrop: { light: stored(backdrop.light), dark: stored(backdrop.dark) } };
+}
+
+async function readExpectedFile({ handle, expected, file, kind, remaining = Infinity, totalLimit = '' }: PackageFileLimits & {
+  handle: Awaited<ReturnType<typeof open>>; expected: Stats; file: string;
 }) {
+  const { maxBytes, tooLarge, isValid, invalid } = packageFileKinds[kind];
   const info = await handle.stat();
-  if (!info.isFile() || info.ino !== expected.ino || info.dev !== expected.dev) fail('Appearance font storage changed while reading the font.');
-  if (info.size > remaining) fail(fontLimit);
-  if (info.size > maxPackageFontBytes) fail('Font file exceeds ' + maxPackageFontBytes + ' bytes.');
+  if (!info.isFile() || info.ino !== expected.ino || info.dev !== expected.dev) fail('Appearance font storage changed while reading the ' + kind + '.');
+  if (info.size > remaining) fail(totalLimit);
+  if (info.size > maxBytes) fail(tooLarge);
   // Read at most one byte past the checked size, so a concurrent edit cannot exceed the cap.
   const data = new Uint8Array(info.size + 1);
   let read = 0;
@@ -90,20 +121,21 @@ async function readExpectedFont({ handle, expected, remaining, file, fontLimit }
     if (!bytesRead) break;
     read += bytesRead;
   }
-  if (read > remaining) fail(fontLimit);
+  if (read > remaining) fail(totalLimit);
   const contents = data.subarray(0, read);
-  if (read !== info.size || !isWoff2(contents)) fail(file + ' is not a WOFF2 font file.');
+  if (read !== info.size || !isValid(file, contents)) fail(file + invalid);
   return { encoded: toBase64(contents), size: read };
 }
 
-async function readStoredFont({ path, file, remaining, fontLimit }: { path: string; file: string; remaining: number; fontLimit: string }) {
+async function readStoredFile({ dir, file, ...limits }: PackageFileLimits & { dir: string; file: string }) {
+  const path = join(dir, file);
   const expected = await entryInfo(path);
-  if (!expected?.isFile()) return fail('Invalid appearance font storage. Expected a regular font file, not a symlink.');
+  if (!expected?.isFile()) return fail('Invalid appearance font storage. Expected a regular ' + limits.kind + ' file, not a symlink.');
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: unknown) => {
-    if (hasCode({ error, code: 'ELOOP' }) || hasCode({ error, code: 'ENOENT' })) return fail('Appearance font storage changed while reading the font.');
+    if (hasCode({ error, code: 'ELOOP' }) || hasCode({ error, code: 'ENOENT' })) return fail('Appearance font storage changed while reading the ' + limits.kind + '.');
     throw error;
   });
-  try { return await readExpectedFont({ handle, expected, remaining, file, fontLimit }); }
+  try { return await readExpectedFile({ handle, expected, file, ...limits }); }
   finally { await handle.close(); }
 }
 
@@ -112,7 +144,7 @@ export function createAppearance(dataDir: string) {
   const fontBytes = themeFontBudget();
   const themeCount = configuredBudget(process.env.JENZI_THEME_COUNT, 256, 1024);
   const filePath = join(dataDir, 'appearance.json');
-  // Package fonts live beside the settings file, one folder per imported design system.
+  // Package fonts and pictures live beside the settings file, one folder per imported design system.
   const fontRoot = join(dataDir, 'appearance-fonts');
   const fontDir = (id: string) => join(fontRoot, id);
   async function read(): Promise<Stored> {
@@ -228,25 +260,28 @@ export function createAppearance(dataDir: string) {
       addTheme({ stored, theme: { id: await nextThemeId(stored), name, css, base, layer: true } });
     } });
   }
-  /** A whole design system: manifest.json, theme.css and its own WOFF2 fonts, checked with the same rules as the browser. */
+  /** A whole design system: manifest.json, theme.css and its own WOFF2 fonts and pictures, checked with the same rules as the browser. */
   async function importPackage(upload: unknown, signal: AbortSignal) {
-    const raw = (upload && typeof upload === 'object' ? upload : {}) as { manifest?: unknown; css?: unknown; fonts?: unknown };
-    const encoded = raw.fonts && typeof raw.fonts === 'object' ? raw.fonts as Record<string, unknown> : {};
-    const files = decodeThemeFonts(encoded, fontBytes);
+    const raw = (upload && typeof upload === 'object' ? upload : {}) as { manifest?: unknown; css?: unknown; fonts?: unknown; images?: unknown };
+    const encoded = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {};
+    const files = decodeThemeFonts(encoded(raw.fonts), fontBytes);
+    for (const [path, data] of decodeThemePictures(encoded(raw.images))) files[path] = data;
     const checked = checkThemePackage({ manifest: raw.manifest, css: raw.css, files }, fontBytes);
     if (!checked.ok) return fail(checked.error);
-    const { name, description, preview, css, fonts } = checked.value;
+    const { name, description, preview, css, fonts, images, layout } = checked.value;
     const listed = fonts.map(({ family, weight, style }, index) => ({ family, weight, style, file: index + '.woff2' }));
+    const pictures = storedPictures(checked.value.backdrop, images);
+    const packed = [...fonts.map(({ data }, index) => ({ file: listed[index].file, data })), ...pictures.files];
     return withSettings({ signal, async use(stored) {
       checkNewTheme({ stored, name });
       let staging: string | undefined, destination: string | undefined;
       try {
-        if (fonts.length) {
+        if (packed.length) {
           await addFontRoot();
           staging = await mkdtemp(join(fontRoot, '.staging-'));
-          for (const [index, font] of fonts.entries()) {
+          for (const { file, data } of packed) {
             signal.throwIfAborted();
-            await writeFile(join(staging, listed[index].file), font.data, { flag: 'wx', mode: 0o600 });
+            await writeFile(join(staging, file), data, { flag: 'wx', mode: 0o600 });
           }
         }
         const id = await nextThemeId(stored, { withFonts: !!staging });
@@ -264,7 +299,8 @@ export function createAppearance(dataDir: string) {
         }
         // A package inherits optional tokens from the default design system.
         addTheme({ stored, theme: { id, name, css, base: defaultTheme,
-          ...(description ? { description } : {}), ...(preview ? { preview } : {}), ...(listed.length ? { fonts: listed } : {}) } });
+          ...(description ? { description } : {}), ...(preview ? { preview } : {}), ...(listed.length ? { fonts: listed } : {}),
+          ...(pictures.backdrop ? { backdrop: pictures.backdrop } : {}), ...(layout ? { layout } : {}) } });
         signal.throwIfAborted();
         return await save(stored);
       } catch (error) {
@@ -274,15 +310,27 @@ export function createAppearance(dataDir: string) {
       }
     } });
   }
+  async function storedDir({ id }: ImportedTheme) {
+    const dir = fontDir(id);
+    if (!await fontDirectoryExists(fontRoot) || !await fontDirectoryExists(dir)) fail('Appearance font storage is missing.');
+    return dir;
+  }
+  /** A package's own pictures as base64, by stored file name. */
+  async function loadPictures(theme: ImportedTheme) {
+    const images: Record<string, string> = {};
+    if (!theme.backdrop) return images;
+    const dir = await storedDir(theme);
+    for (const file of new Set(Object.values(theme.backdrop))) images[file] = (await readStoredFile({ dir, file, kind: 'picture' })).encoded;
+    return images;
+  }
   async function loadFonts(theme: ImportedTheme) {
     const entries = theme.fonts ?? [];
     if (!entries.length) return [];
-    const dir = fontDir(theme.id);
-    if (!await fontDirectoryExists(fontRoot) || !await fontDirectoryExists(dir)) fail('Appearance font storage is missing.');
+    const dir = await storedDir(theme);
     const fonts = [];
     let remaining = fontBytes;
     for (const font of entries) {
-      const { encoded, size } = await readStoredFont({ path: join(dir, font.file), file: font.file, remaining, fontLimit: themeFontLimitMessage(fontBytes) });
+      const { encoded, size } = await readStoredFile({ dir, file: font.file, kind: 'font', remaining, totalLimit: themeFontLimitMessage(fontBytes) });
       remaining -= size;
       fonts.push({ ...font, data: encoded });
     }
@@ -293,18 +341,27 @@ export function createAppearance(dataDir: string) {
     if (!theme) return fail('That theme was removed.');
     return { fonts: (await loadFonts(theme)).map(({ file: _file, ...font }) => font) };
   }
+  async function backdrop(input: Record<string, unknown>) {
+    const theme = (await read()).imported.find(item => item.id === input.id);
+    if (!theme) return fail('That theme was removed.');
+    if (!theme.backdrop) return {};
+    const images = await loadPictures(theme);
+    const url = (file: string) => 'data:image/' + file.split('.').at(-1)!.replace('jpg', 'jpeg') + ';base64,' + images[file];
+    return { backdrop: { light: url(theme.backdrop.light), dark: url(theme.backdrop.dark) } };
+  }
   /** The active design system as a package, for agents. The browser builds the same package from the same function. */
   async function exportActive() {
     const stored = await read();
     const custom = stored.imported.find(item => item.id === stored.theme);
     const base = custom?.base ?? (isBuiltInTheme(stored.theme) ? stored.theme : defaultTheme);
-    const manifest = JSON.parse(await themeFile({ id: base, file: 'manifest.json' })) as { name: string; description: string };
-    const css = await themeFile({ id: base, file: 'theme.css' });
+    const manifest = JSON.parse((await themeFile({ id: base, file: 'manifest.json' })).toString('utf8')) as { name: string; description: string } & Parameters<typeof themeFrame>[1];
+    const css = (await themeFile({ id: base, file: 'theme.css' })).toString('utf8');
+    const frame = themeFrame(custom, manifest);
     const fonts = (custom?.fonts ?? []).map(font => ({ ...font, file: 'fonts/' + font.file }));
     const build = () => {
       try {
         return exportPackage({ name: custom?.name ?? manifest.name, description: custom ? custom.description : manifest.description,
-          sheets: [css, ...(custom ? [custom.css] : [])], look: stored, fonts });
+          sheets: [css, ...(custom ? [custom.css] : [])], look: stored, fonts, ...frame });
       } catch (error) {
         if (error instanceof RangeError) return fail(error.message);
         throw error;
@@ -312,7 +369,10 @@ export function createAppearance(dataDir: string) {
     };
     const pkg = build();
     const bytes = custom ? await loadFonts(custom) : [];
-    return { ...pkg, fonts: Object.fromEntries(bytes.map(({ file, data }) => ['fonts/' + file, data])) };
+    const images: Record<string, string> = {};
+    if (custom?.backdrop) for (const [file, data] of Object.entries(await loadPictures(custom))) images['images/' + file] = data;
+    else for (const file of new Set(Object.values(frame.backdrop ?? {}))) images[file] = toBase64(await themeFile({ id: base, file }));
+    return { ...pkg, fonts: Object.fromEntries(bytes.map(({ file, data }) => ['fonts/' + file, data])), ...(frame.backdrop ? { images } : {}) };
   }
   function remove(input: Record<string, unknown>, signal: AbortSignal) {
     return withSettings({ signal, async use(stored) {
@@ -320,12 +380,12 @@ export function createAppearance(dataDir: string) {
       if (index < 0) fail('That theme was already removed.');
       const removed = stored.imported[index];
       signal.throwIfAborted();
-      if (removed.fonts?.length) await deleteFontDir(fontDir(removed.id));
+      if (removed.fonts?.length || removed.backdrop) await deleteFontDir(fontDir(removed.id));
       // Once deletion succeeds, finish the settings write even if the request is cancelled.
       stored.imported.splice(index, 1);
       if (stored.theme === removed.id) stored.theme = removed.base;
       return save(stored);
     } });
   }
-  return { get, set, migrateMode, importTheme, remove, fonts, exportActive };
+  return { get, set, migrateMode, importTheme, remove, fonts, backdrop, exportActive };
 }

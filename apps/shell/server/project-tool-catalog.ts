@@ -191,11 +191,11 @@ const capabilities = {
   },
   'appearance.export': {
     description:
-      'Export the active Jenzi theme as a portable { manifest, css, fonts } package.\n' +
-      'Use when: backing up or transferring the current Jenzi theme (with font and accent picks baked into CSS and WOFF2 fonts base64-encoded) to another install.\n' +
+      'Export the active Jenzi theme as a portable { manifest, css, fonts, images? } package.\n' +
+      'Use when: backing up or transferring the current Jenzi theme (with font and accent picks baked into CSS, and WOFF2 fonts and backdrop pictures base64-encoded) to another install.\n' +
       'Don\'t use when: only reading theme settings — use appearance.get instead; installing an exported theme — use appearance.import instead.\n' +
       'Arguments: None.\n' +
-      'Returns: { manifest, css, fonts } where fonts maps manifest paths to base64 WOFF2 data. If paged by the bridge, read every page before passing the complete object unchanged to appearance.import.\n' +
+      'Returns: { manifest, css, fonts, images? } where fonts maps manifest paths to base64 WOFF2 data and images, present when the theme has a backdrop, maps manifest paths to base64 picture data. If paged by the bridge, read every page before passing the complete object unchanged to appearance.import.\n' +
       'Side effects: None; read-only.\n' +
       'Fails when: unexpected arguments are passed or the active theme assets cannot be read (ToolInputError).\n' +
       'Keywords: export theme, backup theme, download look. Example requests: "Export my current Jenzi theme so I can move it to another computer"; "Package up my active appearance settings".',
@@ -204,16 +204,17 @@ const capabilities = {
   'appearance.import': {
     description:
       'Import and activate a portable theme package or token-only CSS layer for this Jenzi install.\n' +
-      'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
+      'Use when: installing a { manifest, css, fonts, images? } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
-      'Arguments: package (optional { manifest, css, fonts? } from appearance.export, with WOFF2 font files) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
+      'Arguments: package (optional { manifest, css, fonts?, images? } from appearance.export, with WOFF2 font files and WebP, PNG or JPEG pictures) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Saves the imported theme in this Jenzi install and activates it; does not edit any app project.\n' +
-      'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
+      'Fails when: neither package nor css is valid, size/font/picture limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
       'Keywords: import theme, custom css theme, install theme. Example requests: "Import this exported Jenzi theme package"; "Apply my custom CSS tokens as a new Jenzi theme".',
     risk: 'write',
     properties: { package: { type: 'object', properties: {
       manifest: { type: 'object' }, css: { type: 'string' }, fonts: { type: 'object', description: 'Base64 WOFF2 data keyed by paths listed in the manifest.' },
+      images: { type: 'object', description: 'Base64 WebP, PNG or JPEG data keyed by the backdrop paths in the manifest.' },
     }, required: ['manifest', 'css'], additionalProperties: false }, css: { type: 'string' }, name: { type: 'string' } },
   },
   'shell.back': {

@@ -13,6 +13,7 @@ const port: AppearancePort = {
   importTheme: input => invoke('appearance.import', input),
   remove: id => invoke('appearance.remove', { id }),
   fonts: id => invoke('appearance.fonts', { id }),
+  backdrop: id => invoke('appearance.backdrop', { id }),
 };
 
 export const bootAppearance = ({ live }: { live: boolean }) => boot({ live, port });

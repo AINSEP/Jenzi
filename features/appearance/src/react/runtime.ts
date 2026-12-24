@@ -2,7 +2,7 @@ import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refr
 import type { AppearancePort } from './ports';
 import {
   accentInk, builtInThemes, defaultAppearance, defaultTheme, fonts, isAccent, isBuiltInTheme, isFont, isMode, splitThemeCss, validateThemeCss,
-  type AppearanceSettings, type AppearanceState, type BuiltInThemeId,
+  type AppearanceSettings, type AppearanceState, type BuiltInThemeId, type ImportedTheme,
 } from '../shared/appearance';
 import { composeThemeCss } from '../shared/theme-package';
 import { themePackages, type ThemeLayout } from '../themes';
@@ -25,7 +25,7 @@ const fallback: AppearanceState = {
 const listeners = new Set<() => void>();
 let state = readCache();
 let booted = false;
-let transport: Pick<AppearancePort, 'get' | 'migrateMode' | 'fonts'>;
+let transport: Pick<AppearancePort, 'get' | 'migrateMode' | 'fonts' | 'backdrop'>;
 
 function readCache(): AppearanceState {
   try {
@@ -55,16 +55,18 @@ export function baseTheme(look: AppearanceState): BuiltInThemeId {
   return look.imported.find(theme => theme.id === look.theme)?.base ?? defaultTheme;
 }
 
-/** The built-in package whose picture and shell layout the active theme wears. A theme.css layer keeps
- *  its base's; a theme folder, and an import saved before layers were marked, brings only its own look. */
-function framePackage(look: AppearanceState) {
-  if (isBuiltInTheme(look.theme)) return themePackages[look.theme];
+/** The theme folder that is active, when it is one the owner added. It brings its own picture and shell
+ *  layout; a theme.css layer keeps its base's. */
+function ownPackage(look: AppearanceState) {
   const custom = look.imported.find(theme => theme.id === look.theme);
-  return custom?.layer ? themePackages[custom.base] : undefined;
+  return custom?.layer ? undefined : custom;
 }
 
 const noLayout: ThemeLayout = {};
-export const themeLayout = (look: AppearanceState): ThemeLayout => framePackage(look)?.manifest.layout ?? noLayout;
+export function themeLayout(look: AppearanceState): ThemeLayout {
+  const own = ownPackage(look);
+  return (own ? own.layout : themePackages[baseTheme(look)].manifest.layout) ?? noLayout;
+}
 
 const applyAfterLoad = () => apply(state);
 
@@ -86,13 +88,7 @@ function apply(look: AppearanceState) {
   const imported = sheet('jenzi-theme-custom');
   const customCss = custom && validateThemeCss(custom.css).ok ? startupCss(custom.css) : '';
   if (imported.textContent !== customCss) imported.textContent = customCss;
-  // A theme's CSS may not hold url(), so its picture arrives here.
-  const picture = framePackage(look)?.backdrop;
-  const backdrop = sheet('jenzi-theme-backdrop');
-  const backdropCss = picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
-:root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
-  if (backdrop.textContent !== backdropCss) backdrop.textContent = backdropCss;
-  root.toggleAttribute('data-backdrop', Boolean(picture));
+  applyBackdrop(ownPackage(look), themePackages[baseTheme(look)].backdrop);
   const { navigation, topbar } = themeLayout(look);
   if (navigation) root.dataset.nav = navigation; else delete root.dataset.nav;
   if (topbar) root.dataset.topbar = topbar; else delete root.dataset.topbar;
@@ -117,6 +113,28 @@ function apply(look: AppearanceState) {
     root.style.removeProperty('--highlight-ink');
     root.style.removeProperty('--nav-pill-ink');
   }
+}
+
+const backdropCss = (picture: { light: string; dark: string } | undefined) => picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
+:root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
+
+/** A theme's CSS may not hold url(), so its picture arrives here. A package's own is fetched once per theme. */
+const pictures = new Map<string, Promise<string>>();
+function applyBackdrop(own: ImportedTheme | undefined, builtIn: { light: string; dark: string } | undefined) {
+  const root = document.documentElement;
+  const element = sheet('jenzi-theme-backdrop');
+  const paint = (css: string) => {
+    if (element.textContent !== css) element.textContent = css;
+    root.toggleAttribute('data-backdrop', Boolean(css));
+  };
+  if (!own?.backdrop) return paint(own ? '' : backdropCss(builtIn));
+  const { id } = own;
+  // Take the previous theme's picture down while this one loads.
+  if (root.dataset.jenziTheme !== id) paint('');
+  if (!pictures.has(id)) {
+    pictures.set(id, transport.backdrop(id).then(({ backdrop }) => backdropCss(backdrop), () => { pictures.delete(id); return ''; }));
+  }
+  void pictures.get(id)!.then(css => { if (root.dataset.jenziTheme === id) paint(css); });
 }
 
 /** A package's own WOFF2 fonts, as @font-face rules Jenzi writes itself. Fetched once per theme. */
