@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
+import { useFileTree } from '@jini-ai/ui';
 import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
@@ -21,6 +22,23 @@ export function useChangedFile(groups: ChangeGroup[]) {
   const first = groups.find(group => group.changes.length);
   return { group: pickedChange ? picked?.group : first?.id, change: pickedChange ?? first?.changes[0],
     pick: (group: string, path: string) => setPicked({ group, path }) };
+}
+
+// jini-first: glue — Jini's tree moves focus in a passive effect. When the file list refreshes just before a key press,
+// that refresh's effect runs first and focuses the old row. A layout effect belongs to the render the key caused.
+export function useWorkspaceFileTree(...input: Parameters<typeof useFileTree>): ReturnType<typeof useFileTree> {
+  const tree = useFileTree(...input);
+  const pressed = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const root = pressed.current;
+    pressed.current = null;
+    // Opening a file may already have moved focus out of the tree. Leave it there.
+    if (root?.contains(document.activeElement)) root.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+  });
+  return { ...tree, onKeyDown(event) {
+    tree.onKeyDown(event);
+    if (event.defaultPrevented) pressed.current = event.currentTarget;
+  } };
 }
 
 /** A file opens at its first change. Both sides have one element per aligned row, so one index places them both. */
