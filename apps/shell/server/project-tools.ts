@@ -13,7 +13,7 @@ import type { ExpoDownloadAction, PreviewViewLease } from '../composition/previe
 import type { ExecutionSettings } from './composition/slices/execution.ts';
 import type { SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts';
-import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { isAgentPluginTool, type AgentPluginToolId, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, buildTarget, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { timedClients } from './composition/call-timings.ts';
@@ -351,7 +351,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
-  async function dispatchAgentPlugin(tool: import('@jenzi/agent-plugins').AgentPluginToolId, input: Record<string, unknown>, scope?: AgentToolScope) {
+  async function dispatchAgentPlugin(tool: AgentPluginToolId, input: Record<string, unknown>, scope?: AgentToolScope) {
     const requested = input.appId === undefined ? undefined : designId(input.appId, 'app');
     const current = scope?.workspace?.id;
     if (requested && current && requested !== current) throw new BadRequest('Use the current app for this plugin switch.');

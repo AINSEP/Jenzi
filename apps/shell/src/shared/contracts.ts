@@ -10,7 +10,7 @@ import type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, Ag
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
-import type { TrashPurgeReport } from '@jenzi/trash';
+import type { TrashPurgeReport } from '../composition/slices/trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';

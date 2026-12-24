@@ -24,6 +24,7 @@ import {
 } from '@jini-ai/chat/react';
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
+import { startVisibleInterval } from '@jini-ai/ui/visible-interval';
 import { Button } from '@jini-ai/ui-kit/react';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
@@ -170,8 +171,8 @@ function TurnTimer({ startedAt }: { startedAt: number }) {
   const [origin] = useState(() => performance.now() - Math.max(0, Date.now() - startedAt));
   const [seconds, setSeconds] = useState(() => Math.floor((performance.now() - origin) / 1000));
   useEffect(() => {
-    const tick = setInterval(() => setSeconds(Math.floor((performance.now() - origin) / 1000)), 1000);
-    return () => clearInterval(tick);
+    const tick = () => setSeconds(Math.floor((performance.now() - origin) / 1000));
+    return startVisibleInterval({ tick, periodMs: 1000 });
   }, [origin]);
   return <div className="jenzi-turn-total" role="timer" aria-label="Total time">
     Total time {formatActivityClock({ totalSeconds: seconds })}

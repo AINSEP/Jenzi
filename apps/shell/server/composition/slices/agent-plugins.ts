@@ -2,7 +2,7 @@ import { createAgentPluginsService, createAgentPluginTools, createJiniAgentPlugi
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { guidanceRoot, guidanceWorkspaceId, frontmatterField } from '../../agent-guidance.ts';
 
-export { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from '@jenzi/agent-plugins';
+export { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type AgentPluginToolId } from '@jenzi/agent-plugins';
 
 export async function bindAgentPlugins(dataDir: string, providers: ProviderActivationPort, mcpRoster: PluginMcpRoster,
   reporter?: Pick<ErrorReporter, 'record'>, trackClient?: Parameters<typeof createJiniAgentPluginStore>[0]['trackClient']) {

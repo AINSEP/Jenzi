@@ -3,6 +3,8 @@ import { clearAppChatQueue } from '@jenzi/chat/react';
 import { invoke } from '../../shared/api';
 import { translateShell } from './settings';
 
+export type { TrashPurgeReport } from '@jenzi/trash';
+
 const port: TrashPort = {
   listTrash: input => invoke('trash.list', input),
   restoreTrashItems: input => invoke('trash.restore', input),
