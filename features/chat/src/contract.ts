@@ -40,10 +40,10 @@ export type ChatOperations = {
   'chat.behavior.get': { input: Record<string, never>; output: ChatBehavior };
   'chat.behavior.set': { input: { key: keyof ChatBehavior; value: boolean }; output: ChatBehavior };
   'plugins.disable': { input: { id: string }; output: object };
-  'agent_plugins.disable': { input: { id: string }; output: object };
+  'agent_plugins.disable': { input: { id: string; appId?: string }; output: object };
   // Read through isStillOn. `unknown` leaves the app's fuller row types intact where the contracts are combined.
   'plugins.list': { input: Record<string, never>; output: unknown };
-  'agent_plugins.list': { input: Record<string, never>; output: unknown };
+  'agent_plugins.list': { input: { appId?: string }; output: unknown };
   'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.multi_agent_preference': { input: { value?: boolean; migrate?: true }; output: { value: boolean } };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };

@@ -225,13 +225,16 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   })]);
   plugins.service.onActivationChange(({ id }) => access.pluginAssets.revoke(id));
   const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
-  let checkPlugin: (id: string) => Promise<boolean> = async () => false;
+  let checkPlugin: Awaited<ReturnType<typeof bindAgentPlugins>>['isEnabled'] = async () => false;
+  let readScopeDisabledPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>['readScopeDisabledPlugins'];
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
-    isPluginEnabled: id => checkPlugin(id) });
+    isPluginEnabled: (id, options) => checkPlugin(id, options),
+    scopeActivations: { readScopeDisabledPlugins: ({ pluginScope }) => readScopeDisabledPlugins(pluginScope) } });
   const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter,
     timedClients(observability.outbound));
   checkPlugin = agentPlugins.isEnabled;
+  readScopeDisabledPlugins = agentPlugins.readScopeDisabledPlugins;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
   const execution = await openExecutionSettings(dataDir, operator, reporter);

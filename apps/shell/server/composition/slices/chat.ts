@@ -82,11 +82,11 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
       guidancePrompt(platform, snapshot, onLoaded, turn) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
         const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
-        if (turn?.repair) return faces?.mobile ? installedSkills.guidancePrompt('mobile-ui', onLoaded, turn.message) : Promise.resolve('');
+        if (turn?.repair) return faces?.mobile ? installedSkills.guidancePrompt('mobile-ui', onLoaded, turn.message, turn.pluginScope) : Promise.resolve('');
         // apps.add_face takes real screens on its first call. Supply the UI guidance before the
         // model writes those files, even when the saved app still only has a web face.
         const phone = faces?.mobile || /\b(?:mobile|phone|android|ios|iphone|expo|react native)\b/i.test(turn?.userMessage ?? '');
-        return installedSkills.guidancePrompt(phone ? (faces?.web ? 'linked' : 'expo') : platform, onLoaded, turn?.message);
+        return installedSkills.guidancePrompt(phone ? (faces?.web ? 'linked' : 'expo') : platform, onLoaded, turn?.message, turn?.pluginScope);
       },
     } : undefined,
     guidance: { ownerApprovalInstruction, guideInstruction },

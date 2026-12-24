@@ -5,9 +5,9 @@ import { PackageFilesModal } from '@jini-ai/admin/screens/plugins/PackageFilesMo
 import type { AgentPluginListRow } from '@jini-ai/admin/agent-plugins/models';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, TextField } from '@jini-ai/ui-kit/react';
+import { Button, Switch, TextField } from '@jini-ai/ui-kit/react';
 import type { AgentPluginRow } from '../types.ts';
-import { agentPluginTabs, useAgentPluginsPanel, type AgentPluginsPanelOptions } from './hooks.ts';
+import { agentPluginTabs, useAgentPluginsPanel, useAppAgentPlugins, type AgentPluginsPanelOptions, type AppAgentPluginsPort } from './hooks.ts';
 
 export { createInvokeClient } from './client.ts';
 export { createAgentPluginsController, useAgentPlugins, type AgentPluginsController, type AgentPluginsState } from './hooks.ts';
@@ -61,4 +61,23 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
       onSelectFile={view.selectFile} onClose={() => view.inspect()} handlePrefix="agent-plugin-file" t={t}
       status={files.length ? null : { role: 'status', text: t('No package files.') }} />}
   </PluginRulesProvider>;
+}
+
+export function AppAgentPluginSwitches({ appId, port }: { appId: string; port: AppAgentPluginsPort }) {
+  const t = useT();
+  const { rows, pending, error, toggle } = useAppAgentPlugins(appId, port);
+  return <section className="dash-panel" aria-label={t('Agent plugins')}>
+    <div className="dash-panel-head"><h2 className="dash-panel-title">{t('Agent plugins')}</h2></div>
+    <div className="dash-panel-body">
+      {error && <p className="page-error" role="alert">{error}</p>}
+      {!rows && !error && <p role="status">{t('Loading…')}</p>}
+      {rows?.length === 0 && <p>{t('No plugins installed yet.')}</p>}
+      {rows?.length ? <ul className="agent-plugin-rows">{rows.map(row => <li key={row.id} aria-label={row.name}>
+        <strong>{row.name}</strong>
+        {!row.enabled && <p>{t('Off for all apps')}</p>}
+        <Switch label={t('The assistant uses this plugin in this app')} checked={row.enabledInApp !== false}
+          disabled={pending} onCheckedChange={({ checked }) => void toggle(row.id, checked)} />
+      </li>)}</ul> : null}
+    </div>
+  </section>;
 }

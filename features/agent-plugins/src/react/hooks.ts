@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createAgentPluginsController as createOperatorAgentPluginsController } from '@jini-ai/admin/agent-plugins';
 import { resolveActiveTabId } from '@jini-ai/core/text';
+import type { AgentPluginToolRow } from '../tools.ts';
 import type { AgentPluginFile, AgentPluginRow, AgentPluginsClient } from '../types.ts';
 
 export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string }
@@ -124,4 +125,44 @@ export function useAgentPluginsPanel({ client, requestedTab, onTabChange, onRefr
       catch (error) { plugins.fileError(describe(error)); }
     },
   };
+}
+
+export type AppAgentPluginsPort = {
+  subscribe: (refresh: () => void) => () => void;
+  list: (appId: string, signal: AbortSignal) => Promise<AgentPluginToolRow[]>;
+  setEnabled: (appId: string, id: string, enabled: boolean) => Promise<AgentPluginToolRow>;
+};
+
+export function useAppAgentPlugins(appId: string, port: AppAgentPluginsPort) {
+  const [rows, setRows] = useState<AgentPluginToolRow[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    function refresh() {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      port.list(appId, controller.signal).then(rows => {
+        if (!controller.signal.aborted) { setRows(rows); setError(''); }
+      }, failure => {
+        if (!controller.signal.aborted) setError(describe(failure));
+      });
+    }
+    refresh();
+    const unsubscribe = port.subscribe(refresh);
+    return () => { request.current?.abort(); unsubscribe(); };
+  }, [appId, port]);
+  async function toggle(id: string, enabled: boolean) {
+    setPending(true);
+    setError('');
+    try {
+      const row = await port.setEnabled(appId, id, enabled);
+      // A refresh started before this write may carry the previous switch value.
+      request.current?.abort();
+      setRows(current => current?.map(item => item.id === id ? row : item));
+    } catch (failure) { setError(describe(failure)); }
+    finally { setPending(false); }
+  }
+  return { rows, pending, error, toggle };
 }

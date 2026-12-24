@@ -128,12 +128,12 @@ export type Operations = DesignOperations & ChatOperations & {
   'plugins.enable': { input: { id: string }; output: PluginSummary };
   'plugins.disable': { input: { id: string }; output: PluginSummary };
   'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };
-  'agent_plugins.list': { input: Record<string, never>; output: AgentPluginToolRow[] };
+  'agent_plugins.list': { input: { appId?: string }; output: AgentPluginToolRow[] };
   'agent_plugins.read_skill': { input: AgentPluginSkillInput; output: AgentPluginSkillContent };
   'agent_plugins.read_file': { input: AgentPluginFileInput; output: AgentPluginFile };
   'agent_plugins.install': { input: { path: string } | { zipBase64: string }; output: AgentPluginToolRow[] };
-  'agent_plugins.enable': { input: { id: string }; output: AgentPluginToolRow };
-  'agent_plugins.disable': { input: { id: string }; output: AgentPluginToolRow };
+  'agent_plugins.enable': { input: { id: string; appId?: string }; output: AgentPluginToolRow };
+  'agent_plugins.disable': { input: { id: string; appId?: string }; output: AgentPluginToolRow };
   'agent_plugins.uninstall': { input: { id: string }; output: { removed: string } };
   'apps.delete': { input: { id: string }; output: object };
   'appearance.get': { input: Record<string, never>; output: AppearanceState };

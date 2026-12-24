@@ -10,5 +10,7 @@ export async function bindAgentPlugins(dataDir: string, providers: ProviderActiv
     readSkillSummary: frontmatterField, mcpRoster, reporter,
     faceOf: providers.faceOf, trackClient });
   const service = createAgentPluginsService({ store, providers });
-  return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp, ...createAgentPluginTools(service, input => store.readSkill(input), input => store.readFile(input)) };
+  return { service, isEnabled: store.isEnabled, refreshMcp: store.refreshMcp,
+    readScopeDisabledPlugins: store.readScopeDisabledPlugins,
+    ...createAgentPluginTools(service, input => store.readSkill(input), input => store.readFile(input), store) };
 }

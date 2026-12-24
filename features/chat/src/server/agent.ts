@@ -321,7 +321,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         catalog: ({ registry }) => toolCatalog(registry),
         async prepareRun({ runId, scope, principal }, { signal } = {}) {
           if (!scope || scope.readOnlyLobby || principal.id !== operator.id) return;
-          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
+          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope, pluginScope: scope.workspace?.id });
           signal?.throwIfAborted();
           if (!view?.descriptors.length) return;
           // A remote server's read-only hint is not a host-reviewed read grant. Jini's federation
@@ -729,7 +729,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         },
       },
     });
-    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
+    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope, pluginScope: scope.workspace?.id });
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
       descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
@@ -747,7 +747,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot, ids => {
       // Report what reached this prompt, including cache hits. Never copy private prompt text into the chat.
       if (ids.length) onEvent?.({ kind: 'status', code: 'jenzi_guides', label: ids.join(' · ') });
-    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined }) ?? '';
+    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined, pluginScope: scope?.workspace?.id }) ?? '';
   }
 
   async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent']) {

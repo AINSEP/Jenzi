@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { createSkillsService } from '@jenzi/skills';
+import { listToolIdsHiddenForScope, type AgentPluginScopeResolver, type ScopeHiddenToolsRequired } from '@jini-ai/agent-plugins/lifecycle/host-tools';
 import { bindMcpFederation } from '@jenzi/integrations';
 import { createSkillRefresher } from '@jini-ai/agentic/skills/install';
 import { registerInstalledSkillTools } from '@jini-ai/agentic/skills/site/tool-registrations';
@@ -27,38 +28,44 @@ const missingPlatform = (platform: string) => missingGuidance({ platform });
  * pinned agent-plugin guidance and external MCP federation.
  */
 export function attachInstalledSkills(service: Awaited<ReturnType<typeof createSkillsService>>, ownerId: string, reporter: ErrorReporter,
-  mcp: Pick<Parameters<typeof bindMcpFederation>[0], 'store' | 'testOrigin' | 'isPluginEnabled'>, guidanceSeed?: GuidanceSeed) {
+  mcp: Pick<Parameters<typeof bindMcpFederation>[0], 'store' | 'testOrigin' | 'isPluginEnabled'> & {
+    scopeActivations?: ScopeHiddenToolsRequired['activations'];
+  }, guidanceSeed?: GuidanceSeed) {
   const registry: LiveSkillRegistry = createToolRegistry({});
   const pluginScope = createToolRegistrationScope({ registry });
-  const approval = new AsyncLocalStorage<{ onConfirm: AgentToolScope['onConfirm'] }>();
+  const approval = new AsyncLocalStorage<{
+    onConfirm: AgentToolScope['onConfirm']; runId: string; principalId: string; pluginScope?: string;
+  }>();
+  const scopeFor: AgentPluginScopeResolver = ({ run, principal }) => {
+    const active = approval.getStore();
+    if (principal.id !== ownerId || (active && (active.runId !== run.id || active.principalId !== principal.id))) {
+      throw new ToolInputError({ message: 'This tool call belongs to another assistant run.' });
+    }
+    return active?.pluginScope;
+  };
   const bindApproval = (registration: ToolRegistration) => {
     const { id } = registration.descriptor;
     const declared = Object.hasOwn(effects, id) ? effects[id as keyof typeof effects] : undefined;
     return withGuideApproval(registration, declared, ownerId, () => approval.getStore()?.onConfirm);
   };
   let guidanceIds = '';
-  let guidancePrompt = '';
-  let platformPrompt = missingPlatform;
-  let skillMenu: (platform?: string) => string = () => '';
-  let requiredGuidance: Awaited<ReturnType<typeof loadJenziGuidance>>['requiredGuidance'] = missingGuidance;
-  let guidanceBound = false;
+  let snapshot: Awaited<ReturnType<typeof loadJenziGuidance>> | undefined;
+  const hiddenFor = (pluginScope: string | undefined, descriptors?: ScopeHiddenToolsRequired['descriptors']) =>
+    listToolIdsHiddenForScope({ pluginScope, descriptors, sources: snapshot?.sources,
+      workspaceRoot: guidanceSeed?.workspaceLayout.root ?? '',
+      activations: guidanceSeed?.lifecycle ?? mcp.scopeActivations ?? {} });
   const guidance = createSkillRefresher({
-    load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
-    replace: ({ tools: [snapshot] }) => {
-      const registrations = (snapshot?.registrations ?? []).map(bindApproval);
+    load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId, scopeFor })] : [],
+    replace: ({ tools: [next] }) => {
+      const registrations = (next?.registrations ?? []).map(bindApproval);
       // Bundles are digest-pinned for this boot. Retain the same registration generation
       // while the active IDs are unchanged so another turn cannot revoke ongoing reads.
-      const ids = (snapshot?.toolIds ?? []).slice().sort().join(',');
+      const ids = (next?.toolIds ?? []).slice().sort().join(',');
       const changed = ids !== guidanceIds;
       if (changed) pluginScope.replace({ registrations });
       guidanceIds = ids;
-      guidancePrompt = snapshot?.prompt ?? '';
-      platformPrompt = snapshot?.platformPrompt ?? missingPlatform;
-      skillMenu = snapshot?.skillMenu ?? (() => '');
-      // Each refresh builds a new snapshot. While the pinned ids are unchanged keep the first one, so its cached guide text
-      // survives and the guides are not re-read on every turn.
-      if (changed || !guidanceBound) requiredGuidance = snapshot?.requiredGuidance ?? missingGuidance;
-      guidanceBound = true;
+      // Keep the cached unscoped guide text while the pinned registration set stays the same.
+      if (changed || !snapshot) snapshot = next;
       return changed;
     },
   });
@@ -116,34 +123,43 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const refreshSkills = () => refresh().catch(error => {
     reporter.record({ error, operation: 'jenzi.chat', step: 'Refresh installed skills' });
   });
-  const federation = bindMcpFederation({ ...mcp, registry, ownerId, reporter, confirmCall,
+  const federation = bindMcpFederation({ ...mcp, registry, ownerId, reporter, confirmCall, scopeFor,
     after: Promise.all([refreshSkills(), refreshGuidance()]).then(() => undefined) });
   const inner = createToolExecutor({ registry });
 
   return {
     federation,
-    structureFor: (platform: string) => platformPrompt(platform),
-    /** Every turn carries the common guides. An existing app also gets its platform guides before launch. */
-    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void, message?: object) {
-      await refreshGuidanceFor(message);
-      const required = await requiredGuidance({ platform, onLoaded });
-      if (platform === 'mobile-ui') return required;
-      // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
-      return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
+    async structureFor(platform: string, pluginScope?: string) {
+      return snapshot ? snapshot.platformPrompt(platform, { pluginScope, hidden: await hiddenFor(pluginScope) }) : missingPlatform(platform);
     },
-    async prepare({ onConfirm, message }: Pick<AgentToolScope, 'onConfirm'> & { message?: object } = {}) {
+    /** Every turn carries the common guides. An existing app also gets its platform guides before launch. */
+    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void, message?: object, pluginScope?: string) {
+      await refreshGuidanceFor(message);
+      if (!snapshot) return missingGuidance({ platform });
+      const guides = snapshot;
+      const hidden = await hiddenFor(pluginScope);
+      const required = await guides.requiredGuidance({ platform, onLoaded, pluginScope, hidden });
+      if (platform === 'mobile-ui') return required;
+      return [guides.prompt(hidden), required, guides.skillMenu(platform, hidden).trim()].filter(Boolean).join(' ');
+    },
+    async prepare({ onConfirm, message, pluginScope }: Pick<AgentToolScope, 'onConfirm'> & { message?: object; pluginScope?: string } = {}) {
       await Promise.all([refreshSkills(), refreshGuidanceFor(message)]);
       await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => undefined);
-      const descriptors = registry.list({});
+      // Native and hosted turns each build their own catalog from this descriptor set.
+      const all = registry.list({});
+      const hidden = await hiddenFor(pluginScope, all);
+      const descriptors = all.filter(tool => !hidden.has(tool.id));
       const executor: typeof inner = { ...inner, async execute(args, options) {
         options?.signal?.throwIfAborted();
+        const execute = () => approval.run({ onConfirm, pluginScope, runId: args.run.id, principalId: args.principal.id },
+          () => inner.execute(args, options));
         if (parseFederatedConnectionId({ toolId: args.toolId })) {
           // The registry scope and hosted gate both recheck current access, including after approval.
-          return approval.run({ onConfirm }, () => inner.execute(args, options));
+          return execute();
         }
         await refresh().catch(() => { throw new ToolInputError({ message: 'Installed skills are unavailable.' }); });
         if (!registry.has({ toolId: args.toolId })) throw new ToolInputError({ message: 'This skill is no longer enabled or installed.' });
-        return approval.run({ onConfirm }, () => inner.execute(args, options));
+        return execute();
       } };
       return { descriptors, executor };
     },

@@ -39,6 +39,10 @@ const spanish: Record<string, string> = {
     'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
   Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',
   'Instructions for your assistant. Type /sk in chat to use one.': 'Instrucciones para tu asistente. Escribe /sk en el chat para usar una.',
+  'App settings': 'Ajustes de la aplicación',
+  'The assistant uses this plugin in this app': 'El asistente usa este complemento en esta aplicación',
+  'Off for all apps': 'Desactivado para todas las aplicaciones',
+  'No plugins installed yet.': 'Aún no hay complementos instalados.',
   'Plugin sections': 'Secciones de complementos', 'Agent plugin sections': 'Secciones de complementos de agente',
   Downloaded: 'Descargados', 'Add a plugin': 'Añadir un complemento', Marketplace: 'Mercado', Integrations: 'Integraciones',
   'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.':

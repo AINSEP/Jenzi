@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,10 +16,11 @@ it('refreshes guidance once per chat message and drops a plugin switched off bef
   const store = { repo: {}, configs: async () => ({ configs: [], failures: [] }) } as unknown as Parameters_[3]['store'];
   const installed = attachInstalledSkills(service, 'jenzi-operator', { record: vi.fn() } as unknown as Parameters_[2], { store }, seed);
   const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-  async function send() {
+  async function send(pluginScope?: string) {
     const message = {};
-    const { descriptors } = await installed.prepare({ message });
-    return { tools: descriptors.map(({ id }) => id), prompt: await installed.guidancePrompt('react', undefined, message) };
+    const { descriptors } = await installed.prepare({ message, pluginScope });
+    return { tools: descriptors.map(({ id }) => id),
+      prompt: await installed.guidancePrompt('react', undefined, message, pluginScope) };
   }
   try {
     await installed.federation.awaitFederation({ timeoutMs: 5_000 });
@@ -28,9 +30,18 @@ it('refreshes guidance once per chat message and drops a plugin switched off bef
     expect(first.tools).toContain('agent_plugin_react');
     expect(first.prompt).toContain('### react / react');
 
+    const pluginScope = randomUUID();
+    await seed.lifecycle.setScopeAgentPluginEnabled({ workspaceRoot: seed.workspaceLayout.root, pluginScope,
+      pluginId: 'react', enabled: false, actor: 'owner' });
+    const disabled = await send(pluginScope);
+    const sibling = await send(randomUUID());
+    expect(disabled.tools).not.toContain('agent_plugin_react');
+    expect(disabled.prompt).not.toContain('### react / react');
+    expect(sibling.tools).toContain('agent_plugin_react');
+    expect(sibling.prompt).toContain('### react / react');
     await seed.lifecycle.setAgentPluginActivation({ workspaceRoot: seed.workspaceLayout.root, pluginId: 'react', enabled: false, actor: 'owner' });
     const second = await send();
-    expect(refreshes).toHaveBeenCalledTimes(2);
+    expect(refreshes).toHaveBeenCalledTimes(4);
     expect(second.tools).not.toContain('agent_plugin_react');
     expect(second.prompt).not.toContain('### react / react');
   } finally {

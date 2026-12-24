@@ -9,6 +9,7 @@ import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPlugin
 export type AgentPluginToolId = keyof typeof agentPluginCapabilities;
 type Effect = 'read' | 'write' | 'delete';
 
+const appId = { type: 'string', description: 'Optional Jenzi app ID. With it, this action concerns only that app’s assistant.' } as const;
 const pluginId = { type: 'string', description: 'The plugin id from agent_plugins.list.' } as const;
 
 /** Every Agent plugins button has exactly one of these. The app mounts them on its single tool dispatcher. */
@@ -18,12 +19,12 @@ export const agentPluginCapabilities = {
       'List all installed Agent plugins (Agent Plugins Specification skill packages) and their status.\n' +
       'Use when: the user asks which Agent plugins or bundled/owner skill packages are installed, enabled, or linked to regular plugins.\n' +
       'Don\'t use when: listing HTML/JS UI plugins — use plugins.list instead; listing standalone GitHub skills — use skills.list instead; reading a skill\'s guidance text — use agent_plugins.read_skill instead.\n' +
-      'Arguments: None.\n' +
-      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
+      'Arguments: optional appId to include enabledInApp, the switch for that app. The global enabled flag still applies.\n' +
+      'Returns: Array of rows { id, name, version, description, skills, enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails, providerPlugin?, enabledInApp? }. Use id and skills in agent_plugins.read_skill, agent_plugins.enable, agent_plugins.disable, or agent_plugins.uninstall.\n' +
       'Side effects: None; read-only and never exposes store filesystem paths.\n' +
       'Fails when: the local Agent plugin store cannot be read.\n' +
       'Keywords: agent plugins, skill packages, assistant extensions. Example requests: "Which agent plugins are installed?"; "Show my available skill packs and whether they are on".',
-    risk: 'read', properties: {},
+    risk: 'read', properties: { appId },
   },
   'agent_plugins.read_skill': {
     description:
@@ -70,31 +71,31 @@ export const agentPluginCapabilities = {
       'Turn an installed Agent plugin on so its skills are active.\n' +
       'Use when: the person\'s current request plainly needs an Agent plugin that is off, or they ask for one. Then say you switched it on and that they can switch it off; its tools are ready from their next message, while its skill text can be read now with agent_plugins.read_skill.\n' +
       'Don\'t use when: turning an Agent plugin off — use agent_plugins.disable instead; enabling a standalone GitHub skill — use skills.set_enabled instead.\n' +
-      'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
-      'Returns: Updated AgentPluginToolRow for id with enabled set to true, plus changed (false when it was already on).\n' +
-      'Side effects: Updates the plugin\'s enabled flag to true; a plugin with providerPlugin switches that regular plugin on too. Does not modify plugin files.\n' +
+      'Arguments: id (required): plugin ID obtained from agent_plugins.list. Optional appId changes only that app’s switch.\n' +
+      'Returns: Updated plugin row. Scoped changes set enabledInApp to true. Global enables set enabled to true and include changed.\n' +
+      'Side effects: With appId, clears the per-app override. The globally disabled plugin stays disabled. Otherwise enables the plugin globally, including its linked provider if any. Does not modify plugin files.\n' +
       'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: enable agent plugin, turn on skill pack, activate agent plugin. Example requests: "Turn on the UI design agent plugin"; "Enable this skill package".',
-    risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
+    risk: 'write', properties: { id: pluginId, appId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
   'agent_plugins.disable': {
     description:
       'Turn an installed Agent plugin off without removing its files.\n' +
       'Use when: the user wants to deactivate an Agent plugin.\n' +
       'Don\'t use when: turning an Agent plugin on — use agent_plugins.enable instead; removing an Agent plugin\'s files — use agent_plugins.uninstall instead; disabling a standalone skill — use skills.set_enabled instead.\n' +
-      'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
-      'Returns: Updated AgentPluginToolRow for id with enabled set to false.\n' +
-      'Side effects: Updates the plugin\'s enabled flag to false; a plugin with providerPlugin switches that regular plugin off too. Does not delete plugin files.\n' +
+      'Arguments: id (required): plugin ID obtained from agent_plugins.list. Optional appId changes only that app’s switch.\n' +
+      'Returns: Updated plugin row with enabledInApp false for an app switch or enabled false for a global switch.\n' +
+      'Side effects: With appId, switches off the plugin’s assistant face for that app only. Otherwise disables it globally, including its linked provider if any. Does not delete plugin files.\n' +
       'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), or plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED).\n' +
       'Keywords: disable agent plugin, turn off skill pack, pause agent plugin. Example requests: "Turn off the UI design agent plugin"; "Disable that skill package for now".',
-    risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
+    risk: 'write', properties: { id: pluginId, appId }, required: ['id'], inputExample: { id: 'ui-ux-design' },
   },
   'agent_plugins.uninstall': {
     description:
       'Remove an installed Agent plugin after owner approval.\n' +
       'Use when: the user wants to uninstall an Agent plugin they added.\n' +
       'Don\'t use when: only disabling an Agent plugin — use agent_plugins.disable instead; removing a regular HTML/JS plugin — use plugins.remove instead; removing a standalone GitHub skill — use skills.remove instead.\n' +
-      'Arguments: id (required string, 1–64 chars): plugin ID obtained from agent_plugins.list.\n' +
+      'Arguments: id (required): plugin ID obtained from agent_plugins.list.\n' +
       'Returns: { removed: id }.\n' +
       'Side effects: Shows an owner confirmation card and, if approved, deletes the owner-installed Agent plugin from the store; does not remove bundled plugins or touch the original source folder/ZIP.\n' +
       'Fails when: id is empty or over 64 chars (AGENT_PLUGIN_INVALID_MANIFEST), plugin is not installed (AGENT_PLUGIN_NOT_INSTALLED), plugin ships bundled with Jenzi (AGENT_PLUGIN_NOT_UNINSTALLABLE), or owner declines confirmation.\n' +
@@ -116,7 +117,9 @@ export const agentPluginToolRow = ({ pluginId: id, displayName, version, descrip
   ({ id, name: displayName, version, description, skills: skills.map(skill => skill.name), enabled, origin, files, archiveDigest, keywords, mcpServerIds, skillDetails: skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })),
     ...(providerPlugin ? { providerPlugin } : {}) });
 
-export type AgentPluginToolRow = ReturnType<typeof agentPluginToolRow>;
+export type AgentPluginToolRow = ReturnType<typeof agentPluginToolRow> & { enabledInApp?: boolean };
+type ScopeStore = Pick<Awaited<ReturnType<typeof import('./jini-store.ts').createJiniAgentPluginStore>>,
+  'readScopeDisabledPlugins' | 'setScopeEnabled'>;
 
 function text(value: unknown, field: string, max: number) {
   if (typeof value !== 'string' || !value || value.length > max) throw new AgentPluginError('AGENT_PLUGIN_INVALID_MANIFEST', `Invalid ${field}.`);
@@ -124,22 +127,50 @@ function text(value: unknown, field: string, max: number) {
 }
 
 export function createAgentPluginTools(service: AgentPluginsService, readSkill: (input: AgentPluginSkillInput) => Promise<AgentPluginSkillContent>,
-  readFile: (input: AgentPluginFileInput) => Promise<AgentPluginFile>) {
+  readFile: (input: AgentPluginFileInput) => Promise<AgentPluginFile>, scopes?: ScopeStore) {
+  async function list(pluginScope?: string): Promise<AgentPluginToolRow[]> {
+    const disabled = pluginScope && await scopes?.readScopeDisabledPlugins(pluginScope);
+    return (await service.list()).map(row => ({ ...agentPluginToolRow(row),
+      ...(disabled && { enabledInApp: !disabled.has(row.pluginId) }) }));
+  }
+
+  async function setEnabled(tool: 'agent_plugins.enable' | 'agent_plugins.disable', id: string, pluginScope?: string) {
+    const enabled = tool === 'agent_plugins.enable';
+    if (pluginScope && scopes) {
+      await scopes.setScopeEnabled(id, pluginScope, enabled, 'owner');
+      return (await list(pluginScope)).find(row => row.id === id);
+    }
+    const before = (await service.list()).find(row => row.pluginId === id)?.enabled;
+    await service.setEnabled(id, enabled);
+    const after = (await list()).find(row => row.id === id);
+    return after && enabled ? { ...after, changed: !before } : after;
+  }
+
+  async function assertScopeEnabled(id: string, pluginScope?: string) {
+    if (pluginScope && (await scopes?.readScopeDisabledPlugins(pluginScope))?.has(id)) {
+      throw new ToolInputError({ message: 'This Agent plugin is switched off in this app.' });
+    }
+  }
+
   return {
-    async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>) {
+    async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>, pluginScope?: string) {
       switch (tool) {
-        case 'agent_plugins.list': return (await service.list()).map(agentPluginToolRow);
+        case 'agent_plugins.list': return list(pluginScope);
         case 'agent_plugins.read_skill': {
           const { id, skill, file } = input;
           if (typeof id !== 'string' || !isAgentPluginName({ value: id })) {
             throw new ToolInputError({ message: 'Use the plugin ID from agent_plugins.list.' });
           }
+          await assertScopeEnabled(id, pluginScope);
           return readSkill({ id, ...(skill === undefined ? {} : { skill: text(skill, 'skill name', 256) }),
             ...(file === undefined ? {} : { file: text(file, 'skill file', 4096) }) });
         }
-        case 'agent_plugins.read_file':
-          return readFile({ id: text(input.id, 'id', 64), file: text(input.file, 'file', 4096),
+        case 'agent_plugins.read_file': {
+          const id = text(input.id, 'id', 64);
+          await assertScopeEnabled(id, pluginScope);
+          return readFile({ id, file: text(input.file, 'file', 4096),
             ...(input.archiveDigest === undefined ? {} : { archiveDigest: text(input.archiveDigest, 'archiveDigest', 256) }) });
+        }
         case 'agent_plugins.install': {
           if (typeof input.zipBase64 === 'string') {
             if (input.zipBase64.length > Math.ceil(maxZipBytes / 3) * 4) throw zipSizeError();
@@ -153,14 +184,8 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
           }
           return (await service.list()).map(agentPluginToolRow);
         }
-        case 'agent_plugins.enable': case 'agent_plugins.disable': {
-          const id = text(input.id, 'id', 64);
-          const enabled = tool === 'agent_plugins.enable';
-          const before = (await service.list()).find(row => row.pluginId === id)?.enabled;
-          await service.setEnabled(id, enabled);
-          const after = (await service.list()).map(agentPluginToolRow).find(row => row.id === id);
-          return after && enabled ? { ...after, changed: !before } : after;
-        }
+        case 'agent_plugins.enable': case 'agent_plugins.disable':
+          return setEnabled(tool, text(input.id, 'id', 64), pluginScope);
         case 'agent_plugins.uninstall': {
           const id = text(input.id, 'id', 64);
           await service.uninstall(id);
