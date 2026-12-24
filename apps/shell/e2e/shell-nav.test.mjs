@@ -106,6 +106,15 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await step('shell.open_page', { page: 'plugins' }, '/plugins');
   await step('shell.open_page', { page: 'agent-plugins' }, '/agent-plugins');
   await step('shell.open_page', { page: 'integrations' }, '/addons/integrations');
+  for (const [page, tabId, name] of [['plugins', 'add', 'Add a plugin'], ['agent-plugins', 'downloaded', 'Downloaded'],
+    ['appearance', 'files', 'Theme files'], ['settings', 'about', 'About']]) {
+    await step('shell.open_page', { page, tab: tabId }, `/${page}?tab=${tabId}`);
+    await tab.getByRole('tab', { name, exact: true, selected: true }).waitFor();
+  }
+  await step('shell.open_page', { page: 'skills', tab: 'add' }, '/addons/skills?tab=add');
+  await tab.getByRole('heading', { name: 'Add a skill', exact: true }).waitFor();
+  const wrongTab = await send(tab, [{ toolId: 'shell.open_page', input: { page: 'plugins', tab: 'files' } }]);
+  assert.match(JSON.stringify(wrongTab.results[0]), /plugins page has these tabs: installed, downloaded, add/);
   await step('shell.open_page', { page: 'settings' }, '/settings');
   const { results } = await send(tab, [{ toolId: 'shell.page_context', input: {}, read: true }]);
   assert.equal(toolOutput(results[0], 'shell.page_context').page, 'settings');
