@@ -33,7 +33,7 @@ import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createReplyText } from './reply-text.ts';
-import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from './run-failure.ts';
+import { mergeRunFailure, nativeRunError, noReplyCause, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -469,15 +469,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return { record, read: () => ({ text: reply.text(), sessionRef, failure, stderr, runFailure }) };
   }
 
-  function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
-    const cliError = cliErrorText(stderr);
-    const input = cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim();
-    // The SubQ key is scoped to this launch, so make it an exact redaction
-    // secret too: a CLI error must never echo it into a report or trace.
-    return redactSecrets({ input }, opencodeCredential ? { exactSecrets: [opencodeCredential] } : undefined)
-      .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
-  }
-
   async function concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork, agentId }: {
     daemon: Host; runId: string; signal: AbortSignal; resumeSessionId: string | null;
     output: ReturnType<typeof collectNativeOutput>; didWork: () => boolean; agentId: EngineId;
@@ -490,7 +481,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
     }
-    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr });
+    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr }, opencodeCredential);
     const cause = detail || status.detail || noReplyCause(runFailure);
     throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${cause || `No reply (${status.state}).`}`,
       runFailure, cause);

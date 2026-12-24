@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { evalProfilePrefix } from '../src/contract.ts';
 import { createAgentRuntime } from '../src/server/agent.ts';
+import { nativeRunError } from '../src/server/run-failure.ts';
 
 test('runtime construction preserves parent configuration and applies consistent inventory admission', async () => {
   const scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
@@ -39,4 +40,16 @@ test('runtime construction preserves parent configuration and applies consistent
     await Promise.all(runtimes.map(runtime => runtime.dispose()));
     await rm(scratch, { recursive: true, force: true });
   }
+});
+
+test('long native errors disclose the cut after masking credentials and web addresses', () => {
+  const credential = ['fixture', 'exact', 'credential'].join('_');
+  const url = 'https://example.invalid/secret-path';
+  const prefix = `Error: opening ${url} ` + 'x'.repeat(657) + ' ';
+  const stderr = prefix + credential + ' tail '.repeat(50);
+  const notice = nativeRunError({ failure: 'Agent exited', stderr }, credential);
+  expect(notice).toContain('[redacted URL]');
+  expect(notice).not.toMatch(/example\.invalid|fixture_exact/);
+  expect(notice).toMatch(/\n\[Cut here\. The rest is not shown\.\]$/);
+  expect(nativeRunError({ failure: 'Too busy', stderr: '' })).toBe('Too busy');
 });
