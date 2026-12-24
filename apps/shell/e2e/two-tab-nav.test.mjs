@@ -227,7 +227,8 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   ];
   for (const [label, id] of sections) {
     const row = sectionRow(panel, label);
-    assert.equal(await row.getAttribute('data-soon'), 'Soon');
+    // App settings already works: it holds this app's plugin switches.
+    assert.equal(await row.getAttribute('data-soon'), id === 'settings' ? null : 'Soon');
     assert.equal(await panel.getByRole('link', { name: label, exact: true }).count(), 1,
       `The Soon badge must leave the ${label} link's accessible name unchanged`);
     await row.click();
@@ -243,7 +244,7 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   await tab.waitForURL(url + '/app-admin?app=' + apps.linked.slug + '&section=settings');
   await tabs.getByRole('tab', { name: 'Garden Log', exact: true, selected: true }).waitFor(visible);
   await main.getByRole('heading', { name: 'App settings', exact: true }).waitFor(visible);
-  await main.getByText('Being built', { exact: true }).waitFor(visible);
+  await main.getByRole('region', { name: 'Agent plugins', exact: true }).waitFor(visible);
   assert.equal(await sectionRow(panel, 'App settings').getAttribute('aria-current'), 'page');
 });
 

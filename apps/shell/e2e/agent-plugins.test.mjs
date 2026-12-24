@@ -38,7 +38,7 @@ test('publishing guidance reaches the app chat as read-only skills without conta
 });
 
 test('one app can switch off a plugin without changing a sibling app', { timeout: 90_000 }, async t => {
-  const app = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const app = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await app.call('apps.create', { name: 'Scoped plugin app' });
   const { id: sibling } = await app.call('apps.create', { name: 'Sibling plugin app' });
   const plugin = 'react';
