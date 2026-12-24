@@ -539,12 +539,10 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   assert.equal(preserved.messageCount, 2);
 });
 
-test('the scope header creates a second app chat and history restores both after reload', async t => {
+test('the chat header creates a second app chat and history restores both after reload', async t => {
   const { page, id, legacyId } = await workspace(t, { name: 'Garden', messages: [user('Plan'), assistant('Earlier design')] });
-  const scope = dock(page).getByRole('group', { name: 'Chat scope' });
-  await visible(scope.getByText('App: Garden', { exact: true }));
   await visible(dock(page).getByText('Earlier design', { exact: true }));
-  await scope.getByRole('button', { name: 'New chat', exact: true }).click();
+  await dock(page).getByRole('button', { name: 'New chat', exact: true }).click();
   const second = await until(() => active(page), value => value && value !== legacyId, 'Second conversation did not open');
   await hidden(dock(page).getByText('Earlier design', { exact: true }));
   const saved = await call('chat.save', { appId: id, id: second, message: user('Second plan') });
@@ -594,11 +592,13 @@ test('a scripted file citation opens the exact app and inclusive lines without b
   assert.equal(selected, lines.slice(1, 3).join('\n'));
 });
 
-test('dock title uses chat title, twenty characters including ellipsis, with full tooltip', async (t) => {
+test('dock title keeps the whole chat title, clipped only by its width, with full tooltip', async (t) => {
   const { page } = await workspace(t, { messages: [user(longTitle), assistant('First turn')] });
   await visible(dock(page).getByText('First turn'));
   assert.equal(await header(page).getAttribute('title'), longTitle, 'Full title should be the chat title');
-  assert.equal((await header(page).innerText()).trim(), longTitle.slice(0, 19) + '…');
+  assert.equal(await header(page).locator('.jini-conv-title-button').getAttribute('title'), 'Dock workspace - ' + longTitle,
+    'Hover text on the title names the app too');
+  assert.equal((await header(page).innerText()).trim(), longTitle);
   await screenshot(page, '01-workspace-dock');
 });
 
@@ -872,7 +872,7 @@ test('native resumes go back to their own thread after opening another chat', as
   await page.getByTestId('conversation-select-' + first.threadId).click();
   await until(() => active(page), id => id === first.threadId, 'First thread was not selected');
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
-  await visible(dock(page).getByText('Fixture session alpha', { exact: true }));
+  await visible(dock(page).locator('.jini-message-content').getByText('Fixture session alpha', { exact: true }));
   const resumed = await send(page, 'Fixture session alpha continued');
   assert.equal(resumed.threadId, first.threadId);
   assert.equal(resumed.previousReplyId, first.replyId);
@@ -928,7 +928,6 @@ test('the full-screen chat lists chats from every app', async (t) => {
   await page.goto(shell.url + '/chat');
   const chat = page.getByRole('region', { name: 'Chat', exact: true });
   await visible(chat);
-  await visible(chat.getByRole('group', { name: 'Chat scope' }).getByText('Jenzi', { exact: true }));
   await chat.getByRole('button', { name: 'Chats', exact: true }).click({ timeout: 3500 });
   await visible(page.getByTestId('conversation-menu').getByText(/Chat page app · /));
 });
@@ -1006,7 +1005,7 @@ test('New chat hides the previous reply while opening and cannot carry a stale f
     const old = panel.getByText(fragment, { exact: true });
     await visible(old);
     const pending = await holdChatResponse(t, page, 'chat.create');
-    await panel.getByRole('group', { name: 'Chat scope' }).getByRole('button', { name: 'New chat', exact: true }).click();
+    await panel.getByRole('button', { name: 'New chat', exact: true }).click();
     await pending.arrived;
     try {
       await old.waitFor({ state: 'hidden', timeout: 3000 });
@@ -1091,7 +1090,7 @@ test('text typed while an app page is still finding its app stays in that app’
   await Promise.race([typed, visible(dock(page).getByRole('status').getByText('Restoring chat…', { exact: true }))]);
   await pending.release();
   await typed;
-  await visible(dock(page).getByText('What do you want to build?', { exact: true }));
+  await visible(dock(page).getByText('What should we change in Dock workspace?', { exact: true }));
   assert.equal(await composer.inputValue(), draft, 'Opening the app discarded the typed text');
   const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start');
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click();

@@ -1,5 +1,5 @@
 import type { BuildTarget } from '../expo-readiness.ts';
-import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewReportResult, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
+import type { AndroidPhoneInput, AndroidPhoneResult, ExpoDownloadAction, ExpoDownloadStatus, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewReportResult, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: PreviewPlatform; faces?: { web: boolean; mobile: boolean }; facesError?: string };
 /** Web, Mobile or Both. The shell owns the rule (apps contract); Preview only follows it. */
@@ -40,9 +40,8 @@ export type PreviewHost = {
   phoneControl: (input: PhoneControl, signal: AbortSignal) => Promise<PhoneControlResult>;
   androidPhone: (input: AndroidPhoneInput, signal: AbortSignal) => Promise<AndroidPhoneResult>;
   stopPhone: (id: string, sessionId: string, signal: AbortSignal) => Promise<unknown>;
-  requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string; update?: boolean }>;
+  expoDownload: (id: string, action: ExpoDownloadAction, signal: AbortSignal) => Promise<ExpoDownloadStatus>;
   startCloudBuild: (id: string, signal: AbortSignal, target: BuildTarget, acknowledged?: string) => Promise<CloudBuild>;
   cloudBuildUsage: (id: string, signal: AbortSignal) => Promise<{ used: number; pending?: string; hasTests: boolean }>;
   cloudBuildStatus: (id: string, signal: AbortSignal) => Promise<{ started: false } | (CloudBuild & { started: true })>;
-  answerExpoApproval: (id: string, token: string, decision: 'download' | 'cancel', signal: AbortSignal) => Promise<unknown>;
 };

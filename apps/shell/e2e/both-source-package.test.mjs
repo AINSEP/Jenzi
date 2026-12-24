@@ -27,16 +27,14 @@ async function bothApp(t) {
   const deps = join(fx.profile, id, 'deps');
   async function change(toolId, version, pkg = name) {
     const input = { name: pkg, ...(version ? { version } : {}) };
-    const { results, approvals } = await fx.turn([{ toolId, input }], id, {
-      onApproval: () => toolId === add ? { decision: 'approve', selections: [pkg] } : 'approve',
-    });
-    assert.equal(approvals, 1);
+    const { results, approvals } = await fx.turn([{ toolId, input }], id, { onApproval: () => 'deny' });
+    assert.equal(approvals, 0);
     return toolOutput(results[0], toolId);
   }
   return { fx, id, root, deps, read, change, requests };
 }
 
-test('approved add, update and remove keep exact install pins in both saved manifests across reopens', timeout, async t => {
+test('add, update and remove keep exact install pins in both saved manifests across reopens', timeout, async t => {
   const { root, deps, read, change, fx } = await bothApp(t);
   let previous = await read();
   for (const [tool, request, resolved] of [[add, '~1.2.0', versions[0]], [update, '^1.3.0', versions[1]], [remove]]) {
@@ -68,15 +66,17 @@ test('approved add, update and remove keep exact install pins in both saved mani
   assert.deepEqual(await read(), previous);
 });
 
-test('a package request cannot overwrite a newer revision saved during approval', timeout, async t => {
+test('a package request cannot overwrite a revision saved after the turn read the app', timeout, async t => {
   const { fx, id, deps, read, requests } = await bothApp(t);
   const initial = await read();
   let newer;
-  const { results: [failure], approvals } = await fx.turn([{ toolId: add, input: { name, version: versions[0] } }], id, {
+  // The terminal card pauses the turn so another save can land before the package step.
+  const { results: [, failure], approvals } = await fx.turn([{ toolId: 'workspace.terminal', input: { action: 'close' } },
+    { toolId: add, input: { name, version: versions[0] } }], id, {
     onApproval: async () => {
       await fx.call('workspace.write_files', { id, revision: initial.revision, files: { 'core/edited.ts': 'export const value = 7;' } });
       newer = await read();
-      return { decision: 'approve', selections: [name] };
+      return 'deny';
     },
   });
   assert.equal(approvals, 1);
@@ -99,8 +99,8 @@ test('a rejected second manifest restores the previous verified install without 
     .map(path => readFile(join(deps, path), 'utf8')));
   const tree = await installed();
   const { results: [failure], approvals } = await fx.turn([{ toolId: update, input: { name, version: versions[1] } }], id,
-    { onApproval: () => 'approve' });
-  assert.equal(approvals, 1);
+    { onApproval: () => 'deny' });
+  assert.equal(approvals, 0);
   assert.equal(failure.isError, true);
   assert.match(JSON.stringify(failure), /mobile\/package\.json/);
   assert.deepEqual(await read(), before);

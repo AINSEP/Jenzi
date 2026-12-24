@@ -71,6 +71,8 @@ test('everyday outcomes accept working scripted turns and reject realistic regre
   });
   const page = await fixture.page();
   page.setDefaultTimeout(3000);
+  // The short limit is for missing controls. A full page load on a busy runner can take longer.
+  page.setDefaultNavigationTimeout(30_000);
   await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
     ? route.fulfill({ json: [
       { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },

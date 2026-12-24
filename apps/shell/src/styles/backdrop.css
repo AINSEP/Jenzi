@@ -1,0 +1,193 @@
+/* Themes that carry a picture. Everything here needs html[data-backdrop], which the appearance runtime
+   sets only when the active theme package has one, so themes without a picture are untouched.
+   The manifest's "backdrop" names the picture files inside the package; they arrive as --canvas-image.
+   The theme sets the tokens below, and this file says where they go. All are optional. Ranges are
+   enforced here, and with no token set every panel is solid, as in a theme without a picture.
+
+   --shell-tint        solid colour             var(--bg)       colour of the big panels
+   --shell-opacity     percentage, 0% to 100%   100%            how much of that colour covers the picture
+   --shell-blur        length, 0px to 40px      0px             how far the picture blurs behind a panel
+   --shell-saturate    number, 0.5 to 2         1               colour strength of the picture behind a panel
+   --shell-brightness  number, 0.4 to 1.5       1               evens out the picture so text stays readable
+   --shell-gap         length, 0px to 40px      0px             space between the panels
+   --shell-inset-block   length, 0px to 64px    --shell-gap     space above and below them
+   --shell-inset-inline  length, 0px to 160px   --shell-gap     space at the window's sides
+   --shell-radius      length, 0px to 32px      0px             panel corners
+   --shell-border      colour                   panel's fill    panel outline
+   --shell-shadow      shadow                   none            panel shadow
+   --float-tint        solid colour             var(--surface)  colour of dialogs, menus and pickers
+   --float-opacity     percentage, 0% to 100%   100%            how solid those are
+   --card-sheen        colour                   transparent     light that fades down from a card's top edge
+   --nav-pill-ink      colour                   --highlight-ink icon on the pill's active disc
+
+   --nav-bg, when see-through, is laid over the sidebar's sheet, so navigation can be paler than the page.
+
+   The manifest's "layout" can also move two parts of the shell on wide windows. Both are off by default:
+   "navigation": "pill"     the icon rail floats as a rounded pill, level with the page's top, and is how the
+                            sidebar starts; expanding it gives the ordinary sidebar.
+   "topbar": "separate"     the top bar is its own pill above the page.
+
+   Blur is limited to the sheets (sidebar, page, chat, a separate top bar) plus whatever floats above them. */
+:root:root[data-backdrop] {
+  --shell-blur-used: blur(clamp(0px, var(--shell-blur, 0px), 40px));
+  --shell-filter: var(--shell-blur-used) saturate(clamp(0.5, var(--shell-saturate, 1), 2)) brightness(clamp(0.4, var(--shell-brightness, 1), 1.5));
+  --shell-space: clamp(0px, var(--shell-gap, 0px), 40px);
+  --shell-edge-block: clamp(0px, var(--shell-inset-block, var(--shell-space)), 64px);
+  --shell-edge-inline: clamp(0px, var(--shell-inset-inline, var(--shell-space)), 160px);
+  --shell-corner: clamp(0px, var(--shell-radius, 0px), 32px);
+  --float-filter: var(--shell-blur-used);
+  --float-fill: color-mix(in srgb, var(--float-tint, var(--surface)) var(--float-opacity, 100%), transparent);
+  --jini-theme-app-bg: var(--canvas-image) center / cover no-repeat fixed var(--bg);
+  --jini-theme-shell-bg: color-mix(in srgb, var(--shell-tint, var(--bg)) var(--shell-opacity, 100%), transparent);
+  /* The dock is already a sheet; a second tint from the pane inside it would make chat paler than the page. */
+  --jini-theme-chat-panel: transparent;
+}
+/* Narrower windows keep their width for content. */
+@media (max-width: 1200px) {
+  :root:root[data-backdrop] {
+    --shell-space: clamp(0px, var(--shell-gap, 0px), 14px);
+    --shell-edge-block: var(--shell-space); --shell-edge-inline: var(--shell-space);
+  }
+}
+@media (max-width: 900px) {
+  :root:root[data-backdrop] {
+    --shell-space: clamp(0px, var(--shell-gap, 0px), 6px);
+    --shell-corner: clamp(0px, var(--shell-radius, 0px), 18px);
+  }
+}
+/* Less transparency asked for, more contrast asked for, or no blur support: solid colours, no picture. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root:root[data-backdrop] {
+    --shell-filter: none; --float-filter: none; --float-fill: var(--float-tint, var(--surface));
+    --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root:root[data-backdrop] {
+    --shell-filter: none; --float-filter: none; --float-fill: var(--float-tint, var(--surface));
+    --jini-theme-app-bg: var(--bg); --jini-theme-shell-bg: var(--bg);
+  }
+}
+
+/* The picture, and the sheets that float over it. */
+[data-backdrop] body { background: var(--jini-theme-app-bg); }
+[data-backdrop] .jini-admin-layout { gap: var(--shell-space); padding: var(--shell-edge-block) var(--shell-edge-inline); background: none; }
+[data-backdrop] :is(.cms-nav, .jini-admin-main-col, .admin-chat-dock:not(.is-page)) {
+  border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
+}
+[data-backdrop] .cms-nav {
+  height: auto; background: linear-gradient(var(--nav-bg), var(--nav-bg)), var(--jini-theme-shell-bg);
+  -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
+}
+/* The page and chat hold position: fixed dialogs. A filter on the box itself would trap those inside
+   it, so the blur sits on a layer behind the content. */
+[data-backdrop] .jini-admin-main-col { overflow: clip; }
+[data-backdrop] .admin-chat-dock { background: none; }
+[data-backdrop] :is(.jini-admin-main-col, .admin-chat-dock:not(.is-page))::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: var(--jini-theme-shell-bg);
+  -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
+}
+[data-backdrop] .jini-admin-topbar { background: none; }
+[data-backdrop] :is(.dash-panel, .jini-site-card, .list-table, .appearance-panel, .app-platform-option, .workbench) {
+  background-image: linear-gradient(var(--card-sheen, transparent), transparent);
+}
+
+@media (min-width: 901px) {
+  /* layout.topbar "separate": the bar and the page each become a sheet, with the picture between them. */
+  [data-backdrop][data-topbar="separate"] .jini-admin-layout { --bar-height: 46px; --page-top: calc(var(--bar-height) + var(--shell-space)); }
+  [data-backdrop][data-topbar="separate"] .jini-admin-main-col {
+    gap: var(--shell-space); overflow: visible; border: 0; border-radius: 0; box-shadow: none;
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-main-col::before {
+    top: var(--page-top); border-radius: var(--shell-corner); box-shadow: var(--shell-shadow, none);
+  }
+  [data-backdrop][data-topbar="separate"] :is(.jini-admin-content, .jini-admin-topbar) {
+    border: 1px solid var(--shell-border, var(--jini-theme-shell-bg)); border-radius: var(--shell-corner);
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar {
+    position: relative; height: var(--bar-height); padding-inline: var(--space-3); border-radius: 999px;
+  }
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+    background: var(--jini-theme-shell-bg); box-shadow: var(--shell-shadow, none);
+    -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
+  }
+  /* The app's name, which the shell already renders, sits in a field in the middle of the bar. */
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar-title {
+    display: grid; place-items: center; position: absolute; inset-block: 7px; inset-inline-start: 50%;
+    width: min(38%, 22rem); transform: translateX(-50%); border-radius: 999px; pointer-events: none;
+    background: var(--surface-3); color: var(--fg-2); font-size: var(--text-xs); font-weight: var(--weight-body);
+  }
+
+  /* layout.navigation "pill": only the icon rail changes shape. It starts level with the top of the page.
+     Its items and the space between them shrink with the window's height so the whole menu fits; a list too
+     long even for that scrolls inside the pill. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail {
+    --pill-item: clamp(26px, 3.8vh, 40px);
+    --pill-gap: clamp(0px, 4vh - 19px, 12px);
+    align-self: flex-start; width: calc(var(--pill-item) + 18px); padding: 10px 8px;
+    margin-top: var(--page-top, 0px); max-height: calc(100% - var(--page-top, 0px));
+    border-radius: 999px; scrollbar-width: none;
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail,
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail :is(.cms-section-items, .jenzi-app-nav, .jenzi-app-nav-panel) { gap: var(--pill-gap); }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-section { gap: 0; }
+  /* An open app adds its own icons under the menu, so everything packs closer. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail:has(.jenzi-app-rail) {
+    --pill-item: clamp(24px, 3.1vh, 40px); --pill-gap: clamp(0px, min(3vh - 20px, 1.3vh - 6px), 12px);
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail::-webkit-scrollbar { display: none; }
+  /* The logo stays at the head of the pill, one item tall so the menu still fits under it. */
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .sidebar-brand { flex: none; min-height: 0; height: var(--pill-item); margin: 0; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .brand-mark { width: calc(var(--pill-item) - 8px); height: auto; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail :is(.jenzi-app-nav, .jenzi-app-nav-panel) { flex: none; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item {
+    flex: none; width: var(--pill-item); height: var(--pill-item); padding: 0; border-radius: 50%;
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item > i { color: inherit; transform: scale(1.15); }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item.active {
+    background: var(--highlight); color: var(--nav-pill-ink, var(--highlight-ink));
+  }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-item.active::before { display: none; }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-group { margin: calc(3px + var(--pill-gap) / 2) 10px; background: var(--border-strong); }
+  [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-foot { margin: 0; padding: 0; }
+}
+
+/* Layers that cover other content need a denser fill than a card, but share the card's --surface.
+   Give them the theme's floating colour under every name they read it by. */
+[data-backdrop] :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .settings-dialog,
+  .jini-ui-select-panel, .jini-conv-menu, .jini-runtime-popover, .jini-tooltip-layer, .cms-tooltip-portal,
+  .design-popover, .jenzi-app-reviews, .jini-admin-skip-link) {
+  --surface: var(--float-fill);
+  --jini-surface: var(--float-fill);
+  --jini-bg-panel: var(--float-fill);
+  --jini-bg-elevated: var(--float-fill);
+  --jini-panel-bg: var(--float-fill);
+  --jini-theme-chat-panel: var(--float-fill);
+  --jini-chat-panel: var(--float-fill);
+}
+[data-backdrop] :is(dialog[open], [role="menu"], .settings-dialog, .jini-ui-select-panel, .jini-conv-menu,
+  .jini-runtime-popover, .design-popover, .jenzi-app-reviews) {
+  -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+}
+/* Bars that stay put while content scrolls under them. */
+[data-backdrop] :is(.new-app-actions, .file-tree h2, .code-viewer .gutter, .jini-code-viewer__line-number) {
+  -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+}
+/* The tree heading only had a fill to hide what scrolls under it; the blur does that now. The sidebar foot
+   keeps its own solid fill: a blur inside an already frosted sheet does not hide the rows behind it. */
+[data-backdrop] .file-tree h2 { background: none; }
+/* In the pill the foot scrolls with the icons, so it needs no fill of its own. */
+[data-backdrop][data-nav="pill"] .cms-nav.is-rail .jenzi-app-nav-panel > .cms-foot {
+  position: static; background: none;
+}
+@media (max-width: 900px) {
+  /* The sidebar becomes a drawer over the page, and below 640px chat becomes a sheet over it. */
+  [data-backdrop] .cms-nav {
+    background: var(--float-fill); -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+  }
+}
+@media (max-width: 640px) {
+  [data-backdrop] .admin-chat-dock:not(.is-page)::before { background: var(--float-fill); }
+}

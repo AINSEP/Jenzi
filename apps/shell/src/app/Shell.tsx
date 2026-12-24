@@ -12,7 +12,7 @@ import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composi
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
-import { Appearance, useColorMode, useColorModeToggle } from '../composition/slices/appearance';
+import { Appearance, useColorMode, useColorModeToggle, usePillNavigation } from '../composition/slices/appearance';
 import { mobileStoreFixture } from '../composition/app-nav/hooks';
 import { StorePublishingPage } from '../composition/slices/store-publishing';
 import { PublishingDestinations } from '../composition/slices/shipping';
@@ -146,6 +146,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     await send;
   }
   const colorMode = useColorMode();
+  const pillNavigation = usePillNavigation();
   useSkipLinkFocus();
   usePageScrollReset(pathname);
   const interfaceSettings = useInterfaceSettings();
@@ -196,7 +197,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
-      render: () => <Appearance /> },
+      render: () => <Appearance tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
@@ -225,7 +226,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     appName: unavailable ? undefined : activeApp?.name, translate: t }));
   return <PhoneReportProvider value={stageReport}>
   <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
-    defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
+    defaultPanelId="dashboard" railStorageKey={pillNavigation ? 'jenzi-shell-sidebar-pill' : 'jenzi-shell-sidebar'} railDefaultCollapsed={pillNavigation}
+    navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,

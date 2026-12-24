@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { actionFixture } from './action-fixture.mjs';
-import { browserTab } from './browser-tab.mjs';
+import { browserTab, openDownloads } from './browser-tab.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
 const timeout = { timeout: 120_000 };
+
 async function fixture(t, platform) {
   useFixturePorts(t, '5760-5769');
   const fx = await actionFixture(t, { sandbox: true, previewListeners: true });
@@ -16,6 +17,7 @@ async function fixture(t, platform) {
   const read = () => fx.call('workspace.read_source', { id });
   const save = async files => fx.call('workspace.write_files', { id, revision: (await read()).revision, files });
   async function download(tab, name) {
+    await openDownloads(tab);
     const [item] = await Promise.all([tab.waitForEvent('download', { timeout: 20_000 }),
       tab.getByRole('button', { name, exact: true }).click({ timeout: 15_000 })]);
     const zip = join(fx.scratch, 'source.zip');
@@ -36,6 +38,8 @@ test('a linked workspace downloads its complete named source ZIP with locked sta
   await writeFile(join(fx.profile, id, 'files', '.env'), 'PRIVATE=fixture-never-ship');
   await fx.call('secrets.save', { appId: id, name: 'ROOM_SECRET', value: 'fixture-never-ship' });
   const tab = await open();
+  await openDownloads(tab);
+  await tab.getByRole('button', { name: 'Download source ZIP' }).waitFor();
   assert.equal(await tab.getByRole('button', { name: 'Download web ZIP' }).count(), 0);
   const archive = await download(tab, 'Download source ZIP');
   assert.match(archive.filename, /^pantry[-_ ]rescue(?:[-_ ][a-z0-9-]+)?\.zip$/i);

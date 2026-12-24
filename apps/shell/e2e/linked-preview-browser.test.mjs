@@ -34,7 +34,8 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
     await page.click('radio', 'Web + Expo');
     await page.click('button', 'Create app');
     await page.click('tab', 'Preview');
-    await page.see('React web preview', 100_000);
+    // A linked app's preview has loaded once the toolbar offers its phone simulator command.
+    await page.see('Run on device', 100_000);
     // Both opens on its Web face. The Phone face holds the QR panel.
     await page.click('tab', 'Phone');
     await page.see('Preview on your phone');

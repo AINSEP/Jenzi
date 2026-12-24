@@ -118,7 +118,9 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision, artifactKey, serverOrigin: view.serverOrigin };
   const requestFailed = !preview.loading && preview.error !== null;
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
-  return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure : view.error ?? checkpointError,
+  return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : requestFailed ? failure
+      // The download panel says why nothing is shown yet.
+      : view.needsExpoSdkToShow ? undefined : view.error ?? checkpointError,
     /** Present while the last request failed or has gone unanswered. A build error is repaired in the source instead. */
     retry: requestFailed || stalled ? () => setReentry(value => value + 1) : undefined,
     setupPending: !preview.document, updating: !revision || preview.loading };

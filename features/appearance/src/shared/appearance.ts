@@ -12,6 +12,7 @@ export const builtInThemes = [
   { id: 'glide', name: 'Glide' },
   { id: 'mono', name: 'Mono' },
   { id: 'classic', name: 'Classic' },
+  { id: 'glass', name: 'Glass' },
 ] as const;
 export type BuiltInThemeId = typeof builtInThemes[number]['id'];
 
@@ -24,7 +25,9 @@ export const fonts = [
   { id: 'dm-sans', label: 'DM Sans', family: 'DM Sans' },
 ] as const;
 export type FontId = typeof fonts[number]['id'];
-export type ImportedTheme = Omit<JiniImportedTheme, 'base'> & { base: BuiltInThemeId };
+/** `layer` marks a single theme.css laid over its base, which keeps the base's picture and shell layout.
+ *  A theme folder, or an import saved before the mark, has none. */
+export type ImportedTheme = Omit<JiniImportedTheme, 'base'> & { base: BuiltInThemeId; layer?: true };
 export type AppearanceSettings = Omit<JiniSettings, 'font'> & { font: FontId };
 export type AppearanceState = AppearanceSettings & Pick<JiniState, 'themes'> & { imported: ImportedTheme[]; themeFontBytes?: number };
 

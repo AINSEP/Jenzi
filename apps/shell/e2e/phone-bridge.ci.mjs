@@ -42,16 +42,11 @@ async function expoLauncher() {
 
 async function preparePhone(fixture, id) {
   const tab = await fixture.page('/workspace?app=' + id + '&tab=preview');
-  const approval = tab.locator('.expo-download-approval');
-  await approval.locator('summary').click();
-  const [response] = await Promise.all([
-    tab.waitForResponse(reply => reply.url().endsWith('/api/tools/call')
-      && reply.request().postDataJSON()?.tool === 'workspace.expo_answer', { timeout: 380_000 }),
-    approval.frameLocator('iframe').getByRole('button', { name: 'Download once' }).click(),
-  ]);
-  assert.equal(response.status(), 200, await response.text());
-  await approval.waitFor({ state: 'detached' });
+  // Choosing the Phone face downloads Expo and then starts the phone preview.
   await tab.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true }).click();
+  const downloading = tab.locator('.expo-download');
+  await downloading.waitFor();
+  await downloading.waitFor({ state: 'detached', timeout: 380_000 });
   const qr = await readQr(tab, 240_000);
   assertPlainExpoUrl(qr);
   assertQrPort(qr);

@@ -10,7 +10,7 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -217,16 +217,18 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     await waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
       if (await installedModules()) return;
       signal.throwIfAborted();
-      await mkdir(batch, { recursive: true });
-      // An older batch (before @expo/ui) stays unusable until this install finishes.
-      await rm(join(batch, '.installed'), { force: true });
+      // Built beside the real folder and swapped in when complete, so a failure leaves an earlier copy as it was.
+      const next = batch + '.next';
+      await rm(next, { recursive: true, force: true });
+      await mkdir(next, { recursive: true });
       await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
-        writeFile(join(batch, path), await readFile(join(template, path)))));
+        writeFile(join(next, path), await readFile(join(template, path)))));
       const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, env: expoInstallEnv(batch), signal, timeout: 90_000 });
+        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: next, env: expoInstallEnv(next), signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
-      await writeFile(join(batch, '.installed'), '');
+      await writeFile(join(next, '.installed'), '');
+      await activateExpoSdk(next, batch);
     } });
     // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
     // after releasing the starter lock, so the two installs never write into the same tree.

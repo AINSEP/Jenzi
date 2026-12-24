@@ -166,11 +166,11 @@ const capabilities = {
   },
   'appearance.get': {
     description:
-      'Read Jenzi\'s active visual theme, color mode, font, accent color, and list of available design systems.\n' +
+      'Read Jenzi\'s active visual theme, color mode, font, accent color, and list of available themes.\n' +
       'Use when: checking the current appearance settings or discovering valid theme IDs before calling appearance.set.\n' +
       'Don\'t use when: changing Jenzi\'s look — use appearance.set instead; exporting a shareable theme package — use appearance.export instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Appearance state object (design system ID, mode, font, accent, and available design systems; excludes raw imported CSS).\n' +
+      'Returns: Appearance state object (theme ID, mode, font, accent, and available themes; excludes raw imported CSS).\n' +
       'Side effects: None; read-only.\n' +
       'Fails when: unexpected arguments are passed or appearance config cannot be read (ToolInputError).\n' +
       'Keywords: current theme, dark mode status, jenzi appearance. Example requests: "What theme and font is Jenzi using right now?"; "Show me the available Jenzi themes".',
@@ -178,39 +178,39 @@ const capabilities = {
   },
   'appearance.set': {
     description:
-      'Update Jenzi\'s design system, light/dark mode, font, or accent color for this installation.\n' +
+      'Update Jenzi\'s theme, light/dark mode, font, or accent color for this installation.\n' +
       'Use when: the user asks to switch themes, toggle light/dark/system mode, change font, or pick/reset the accent color.\n' +
       'Don\'t use when: reading the current theme options — use appearance.get instead; importing a custom CSS or exported theme package — use appearance.import instead.\n' +
-      'Arguments: Any subset of theme (design system ID from appearance.get, e.g. glide, mono, classic), mode ("light", "dark", or "system"), font ("theme", "inter-tight", "geist", "manrope", or "dm-sans"), accent ("#rrggbb" hex color or "" to restore the theme\'s default accent).\n' +
+      'Arguments: Any subset of theme (theme ID from appearance.get, e.g. glide, mono, classic), mode ("light", "dark", or "system"), font ("theme", "inter-tight", "geist", "manrope", or "dm-sans"), accent ("#rrggbb" hex color or "" to restore the theme\'s default accent).\n' +
       'Returns: Updated appearance state object (excluding raw imported CSS).\n' +
       'Side effects: Persists appearance settings for this Jenzi install; open shell windows on the same browser profile refresh when the chat turn ends. Does not modify app styles.\n' +
       'Fails when: an unknown theme ID, invalid mode/font, or malformed hex accent is supplied (ToolInputError).\n' +
       'Keywords: change theme, switch dark mode, accent color. Example requests: "Switch Jenzi to dark mode"; "Change the font to Geist and use a blue accent color".',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
-      font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the design system’s own accent.' } },
+      font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the theme’s own accent.' } },
   },
   'appearance.export': {
     description:
-      'Export the active Jenzi design system as a portable { manifest, css, fonts } package.\n' +
+      'Export the active Jenzi theme as a portable { manifest, css, fonts } package.\n' +
       'Use when: backing up or transferring the current Jenzi theme (with font and accent picks baked into CSS and WOFF2 fonts base64-encoded) to another install.\n' +
       'Don\'t use when: only reading theme settings — use appearance.get instead; installing an exported theme — use appearance.import instead.\n' +
       'Arguments: None.\n' +
       'Returns: { manifest, css, fonts } where fonts maps manifest paths to base64 WOFF2 data. If paged by the bridge, read every page before passing the complete object unchanged to appearance.import.\n' +
       'Side effects: None; read-only.\n' +
       'Fails when: unexpected arguments are passed or the active theme assets cannot be read (ToolInputError).\n' +
-      'Keywords: export theme, backup design system, download look. Example requests: "Export my current Jenzi theme so I can move it to another computer"; "Package up my active appearance settings".',
+      'Keywords: export theme, backup theme, download look. Example requests: "Export my current Jenzi theme so I can move it to another computer"; "Package up my active appearance settings".',
     risk: 'read', properties: {},
   },
   'appearance.import': {
     description:
-      'Import and activate a portable design system package or token-only CSS layer for this Jenzi install.\n' +
+      'Import and activate a portable theme package or token-only CSS layer for this Jenzi install.\n' +
       'Use when: installing a { manifest, css, fonts } theme exported by appearance.export or applying custom token-only CSS on top of the active built-in base.\n' +
       'Don\'t use when: switching among already-installed themes, modes, fonts, or accents — use appearance.set instead; exporting the current theme — use appearance.export instead.\n' +
       'Arguments: package (optional { manifest, css, fonts? } from appearance.export, with WOFF2 font files) OR css (optional token-only CSS string) with optional name (choose a new name if already installed).\n' +
       'Returns: Updated active appearance state object (excluding raw imported CSS).\n' +
-      'Side effects: Saves the imported design system in this Jenzi install and activates it; does not edit any app project.\n' +
+      'Side effects: Saves the imported theme in this Jenzi install and activates it; does not edit any app project.\n' +
       'Fails when: neither package nor css is valid, size/font limits are exceeded, CSS contains disallowed rules, or the theme name is already installed (ToolInputError).\n' +
-      'Keywords: import theme, custom css theme, install design system. Example requests: "Import this exported Jenzi theme package"; "Apply my custom CSS tokens as a new Jenzi theme".',
+      'Keywords: import theme, custom css theme, install theme. Example requests: "Import this exported Jenzi theme package"; "Apply my custom CSS tokens as a new Jenzi theme".',
     risk: 'write',
     properties: { package: { type: 'object', properties: {
       manifest: { type: 'object' }, css: { type: 'string' }, fonts: { type: 'object', description: 'Base64 WOFF2 data keyed by paths listed in the manifest.' },
@@ -441,14 +441,14 @@ const capabilities = {
   },
   'workspace.add_package': {
     description:
-      'Request owner approval to install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
+      'Install one or more npm packages into the open React, Vue, Expo, or Both app.\n' +
       'Use when: adding direct third-party npm dependencies (gather all needed packages into one packages array; Expo Go modules use the shared SDK directly without adding).\n' +
       'Cloud builds and source exports declare the shared SDK packages that the code imports, or that main or the app.json plugins name; one used in none of these places (for example expo-dev-client, which a development build needs) must be written into the phone app\'s package.json dependencies (mobile/package.json in the faces layout) with workspace.write_files.\n' +
       'Don\'t use when: listing already-installed direct packages — use workspace.list_packages instead; upgrading an existing package — use workspace.update_package instead; removing a package — use workspace.remove_package instead.\n' +
       'Arguments: packages (array of { name, version? } where version is exact, range, or tag, default latest) OR single name and optional version.\n' +
-      'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly), or { packages: [], freeText } if the owner replied with a note. Inspect returned versions/freeText before editing source.\n' +
-      'Side effects: Shows a multi-select owner confirmation card; installs only the owner-selected packages with npm install scripts disabled and updates editable manifests (updating workspace snapshot).\n' +
-      'Fails when: no active app chat for approval, package name/spec is disallowed or refused for the app\'s platform (ToolInputNormalizationError), owner denies approval, selection is invalid, or npm install fails (ToolInputError).\n' +
+      'Returns: { packages: Array<{ name, version }> } (or single pin when name was passed directly). Inspect returned versions before editing source.\n' +
+      'Side effects: Installs the packages at once, with no approval card, with npm install scripts disabled, and updates editable manifests (updating workspace snapshot). Tell the owner what you added.\n' +
+      'Fails when: package name/spec is disallowed or refused for the app\'s platform (ToolInputNormalizationError), the app changed since it was read, or npm install fails (ToolInputError).\n' +
       'Keywords: install npm package, add library, add a Preview dependency to this Linked app. Example requests: "Install date-fns and zod for this app"; "Add a charting library to my project".',
     risk: 'write', properties: { ...packageFields, packages: packagesInput },
     inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] },
@@ -467,25 +467,25 @@ const capabilities = {
   },
   'workspace.update_package': {
     description:
-      'Ask the owner to approve updating one direct npm package in the open app.\n' +
+      'Update one direct npm package in the open app.\n' +
       'Use when: upgrading or changing the pinned version of an already-installed direct package listed by workspace.list_packages.\n' +
       'Don\'t use when: installing a new package — use workspace.add_package instead; removing a package — use workspace.remove_package instead (shared Expo SDK packages cannot be updated here).\n' +
       'Arguments: name (required package name from workspace.list_packages); version (optional exact version, range, or tag; omit for latest).\n' +
       'Returns: { name, version } with the resolved installed version.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, runs npm (with scripts disabled) to update the package and updates editable manifests and workspace snapshot.\n' +
-      'Fails when: package is not a direct app dependency or is a shared SDK package (ToolInputNormalizationError), owner declines confirmation, or npm update fails (ToolInputError).\n' +
+      'Side effects: With no approval card, runs npm (with scripts disabled) to update the package and updates editable manifests and workspace snapshot. Tell the owner what you changed.\n' +
+      'Fails when: package is not a direct app dependency or is a shared SDK package (ToolInputNormalizationError), or npm update fails (ToolInputError).\n' +
       'Keywords: update package, upgrade dependency, bump library version. Example requests: "Update date-fns to the latest version"; "Upgrade zod in this project".',
     risk: 'write', properties: packageFields, required: ['name'], inputExample: { name: 'date-fns', version: '^4.0.0' },
   },
   'workspace.remove_package': {
     description:
-      'Ask the owner to approve removing one direct npm package from the open app.\n' +
+      'Remove one direct npm package from the open app.\n' +
       'Use when: uninstalling an unused direct package listed by workspace.list_packages (verify source imports first).\n' +
       'Don\'t use when: deleting source files — use workspace.delete_files instead; updating a package version — use workspace.update_package instead (shared Expo SDK packages cannot be removed here).\n' +
       'Arguments: name (required direct package name from workspace.list_packages).\n' +
       'Returns: { name, removed: true }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, removes the direct dependency (scripts disabled) and updates editable manifests and workspace snapshot; other packages may still retain a transitive copy.\n' +
-      'Fails when: package is not a direct dependency or is a shared SDK package (ToolInputNormalizationError), owner declines confirmation, or npm fails (ToolInputError).\n' +
+      'Side effects: With no approval card, removes the direct dependency (scripts disabled) and updates editable manifests and workspace snapshot; other packages may still retain a transitive copy. Tell the owner what you removed.\n' +
+      'Fails when: package is not a direct dependency or is a shared SDK package (ToolInputNormalizationError), or npm fails (ToolInputError).\n' +
       'Keywords: remove package, uninstall dependency, drop npm library. Example requests: "Uninstall moment from this app"; "Remove the unused package from my dependencies".',
     risk: 'write', properties: { name: packageFields.name }, required: ['name'], inputExample: { name: 'date-fns' },
   },
@@ -520,9 +520,9 @@ const capabilities = {
       'Use when: starting or restarting (clearing Metro cache) the phone QR preview, checking its readiness/staleness, stopping it, or getting its Phone panel route (use apps.open with tab Phone to show the QR).\n' +
       'Don\'t use when: reading Metro/phone logs or getting sessionId — use workspace.phone_logs instead; sending reload/capture/devMenu commands to a connected phone — use workspace.phone_control instead; controlling an Android device over adb — use workspace.android_phone instead.\n' +
       'Arguments: action (required: "show", "status", "stop", "start", or "restart").\n' +
-      'Returns: Object with status ("stopped", "pending", "ready", "sdk-required", "busy", etc.), plus optional holder/message (when another app is sharing), revision/stale (for "status"), or route (for "show"). If sdk-required, ask the owner to approve the Expo SDK download in Phone preview.\n' +
-      'Side effects: "start"/"restart" launches or restarts the Metro phone share for this app; "stop" stops sharing; "status" and "show" make no changes.\n' +
-      'Fails when: the app has no mobile face, the chat has no active app window, the app/session changed mid-start, or Metro/bundle fails (ToolInputError).\n' +
+      'Returns: Object with status ("stopped", "pending", "ready", "sdk-required", "busy", etc.), plus optional holder/message (when another app is sharing), revision/stale (for "status"), route (for "show"), or downloaded (what was fetched, to tell the owner). "start"/"restart" download a missing Expo SDK themselves, with no approval card; "downloading" means check again with "status", then start.\n' +
+      'Side effects: "start"/"restart" launches or restarts the Metro phone share for this app; "stop" stops sharing; "status" and "show" make no changes. A missing Expo SDK is downloaded once (scripts disabled, pinned registry).\n' +
+      'Fails when: the app has no mobile face, the chat has no active app window, the app/session changed mid-start, or the SDK download or Metro/bundle fails (ToolInputError).\n' +
       'Keywords: phone preview, expo qr code, start metro. Example requests: "Start the phone QR preview so I can scan it in Expo Go"; "Restart Metro to clear the cache for my mobile app".',
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop', 'start', 'restart'] } }, required: ['action'], inputExample: { action: 'start' },
   },

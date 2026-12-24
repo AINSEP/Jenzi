@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { access, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
@@ -16,7 +16,7 @@ export function expoInstallEnv(cwd: string) {
     ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '' };
 }
 export class ExpoSetupRequired extends Error {
-  constructor() { super('Use the preview approval card to download the Expo dependencies.'); }
+  constructor() { super('Download the Expo SDK first: open the Phone preview, or start the phone preview from chat.'); }
 }
 const hashPattern = /^[a-f0-9]{24}$/;
 export const linkedBindingFile = '.jenzi-linked-binding';
@@ -40,6 +40,40 @@ export async function exists(path: string) {
 /** Every named package is in this node_modules. A dependency added later (such as @expo/ui) makes an older install incomplete. */
 export async function dependenciesInstalled(nodeModules: string, names: readonly string[]) {
   return (await Promise.all(names.map((name) => exists(join(nodeModules, name, 'package.json'))))).every(Boolean);
+}
+
+export class ExpoSdkRollbackError extends Error {}
+
+// jini-first: glue — Promotion of a completed Expo SDK under the installer's existing lock.
+export async function activateExpoSdk(next: string, sdk: string) {
+  if (!await exists(sdk)) {
+    await rename(next, sdk);
+    return;
+  }
+
+  const backup = await mkdtemp(sdk + '.previous-');
+  const previous = join(backup, 'sdk');
+  try {
+    await rename(sdk, previous);
+    try {
+      await rename(next, sdk);
+    } catch (failure) {
+      try { await rename(previous, sdk); }
+      catch (cause) {
+        // Leave the backup recoverable when the filesystem also refuses to restore it.
+        throw new ExpoSdkRollbackError('The new Expo SDK could not be activated. The earlier copy is in ' + basename(backup) + '.',
+          { cause: new AggregateError([failure, cause]) });
+      }
+      throw failure;
+    }
+  } catch (failure) {
+    if (failure instanceof ExpoSdkRollbackError) throw failure;
+    await rm(backup, { recursive: true, force: true }).catch(() => {});
+    throw failure;
+  }
+  await rm(backup, { recursive: true, force: true }).catch(() => {
+    console.warn('[Jenzi] Could not clean up the previous Expo SDK after activation.');
+  });
 }
 
 /** Count generated preview files without following links. */

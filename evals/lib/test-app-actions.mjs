@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
+import { openDownloads } from '../../apps/shell/e2e/browser-tab.mjs';
 import { FakeGitHub } from '../../apps/shell/e2e/fixtures/ship-fake-github.ts';
 import { createFakeEas, prepareFakeEasApp } from '../../apps/shell/e2e/fixtures/fake-eas.mjs';
 import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs';
@@ -35,6 +36,7 @@ async function restore({ page, call, url }, id, boardId, source) {
 
 async function webZip({ page, url }, id, source) {
   await page.goto(url + '/workspace?app=' + id + '&tab=code');
+  await openDownloads(page);
   const [zip, receipt] = await Promise.all([
     page.waitForEvent('download'),
     page.waitForResponse(r => r.url() === url + '/api/tools/call' && r.request().postDataJSON()?.tool === 'shipping.download'),

@@ -106,7 +106,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     rememberBuildFailure(id, revisionId, error);
   }
 
-  /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */
+  /** A Both app's Web face can be ready while the Phone tab still needs to start the Expo download. */
   async function withPhoneSetup(platform: PreviewPlatform | undefined, view: PreviewView): Promise<PreviewView> {
     if (!platform || view.needsExpoSdk) return view;
     if (platform === 'linked') return await preview.linkedPhoneInstalled() ? view : { ...view, needsExpoSdk: true };
@@ -147,7 +147,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await output?.reservation?.release();
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
-      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, ...(skipped && { skipped }) };
+      if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true, ...(skipped && { skipped }) };
       return await withPhoneSetup(phone, { ...(entry.result = { artifact: entry.lastGood, error: (error as Error).message }), ...(skipped && { skipped }) });
     }
   }

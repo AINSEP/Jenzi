@@ -40,8 +40,13 @@ export type PreviewObservation = { shownRevision: string | null; runtimeErrors: 
 export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
-export type PreviewView = { artifact: PreviewArtifact | null; skipped?: { path: string; reason: string }[]; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number;
+/** `needsExpoSdk`: the phone face needs the download. `needsExpoSdkToShow`: this view cannot be built without it. */
+export type PreviewView = { artifact: PreviewArtifact | null; skipped?: { path: string; reason: string }[]; error?: string; needsExpoSdk?: true; needsExpoSdkToShow?: true; sourceRevision?: string; leaseVersion?: number;
   assistantPhoneSession?: number; serverOrigin?: string };
+/** The one Expo SDK download, shared by Preview and the assistant's phone_qr. */
+export type ExpoDownloadStatus = { state: 'needed' | 'downloading' | 'installed' } | { state: 'failed'; message: string };
+/** `start` never repeats a failed download, so automatic starts cannot loop. Only `retry` does. */
+export type ExpoDownloadAction = 'status' | 'start' | 'retry';
 export type PreviewRepairState = {
   offer?: string;
   diagnostic?: string;

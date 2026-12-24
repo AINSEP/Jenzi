@@ -31,5 +31,5 @@
     "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
     "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
-  "approval": "Ordinary local field changes need no extra approval. The owner controls sending chat messages, attaching files and approving global Antigravity setup. For workspace package downloads and source deletion, use the typed tool and wait for the owner’s confirmation card. For undo and its Diff link, load references/diff.json."
+  "approval": "Ordinary local field changes need no extra approval. The owner controls sending chat messages, attaching files and approving global Antigravity setup. Workspace package changes need no approval: use the typed tool and say what you did. For source deletion, use the typed tool and wait for the owner’s confirmation card. For undo and its Diff link, load references/diff.json."
 }

@@ -298,14 +298,14 @@ test('A Both app builds its Web face with no Expo download, and only the phone a
   const view = await f.call('workspace.preview', { id });
   assert.equal(view.error, undefined, 'The Web face must not wait for the Expo SDK');
   assert.ok(view.artifact?.webUrl, 'The Web face has a preview');
-  // The phone still runs from the approved Expo download, so Preview keeps offering its approval card.
+  // The phone still runs from the Expo download, so Preview still says it is missing.
   assert.equal(view.needsExpoSdk, true);
   const tab = await f.page();
   await tab.goto(view.artifact.webUrl);
   await tab.getByText('Fieldnotes', { exact: true }).first().waitFor();
   const phone = await f.request('workspace.phone_preview', { id });
   assert.equal(phone.status, 400);
-  assert.match((await phone.json()).error, /approval card/);
+  assert.match((await phone.json()).error, /Download the Expo SDK/);
 });
 
 test('a Both web preview serves saved JPEG bytes and replaces them on rebuild', { timeout: 120_000 }, async t => {
@@ -362,7 +362,7 @@ test('A Both app made with earlier pinned starter files still builds its Web fac
 });
 
 // lucide-react comes only with the phone download, so a web face that imports it (every Both app made before
-// c4cc14e does) builds from that download and waits for its approval card instead of failing.
+// c4cc14e does) builds from that download and says it is missing instead of failing on the import.
 test('A Both web face that imports lucide-react waits for the Expo download', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
@@ -373,9 +373,20 @@ test('A Both web face that imports lucide-react waits for the Expo download', { 
   assert.notEqual(app, source.files['web/src/App.tsx'], 'the starter imports its icons from ./ui/icons.tsx');
   await f.call('workspace.write_files', { id, revision: source.revision, files: { 'web/src/App.tsx': app } });
   const view = await f.call('workspace.preview', { id });
-  assert.match(view.error ?? '', /approval card/, JSON.stringify(view).slice(0, 600));
-  assert.match((await f.call('workspace.expo_offer', { id })).html, /build the web page/i);
+  assert.match(view.error ?? '', /Download the Expo SDK/, JSON.stringify(view).slice(0, 600));
   assert.equal(view.needsExpoSdk, true);
+  assert.equal(view.needsExpoSdkToShow, true);
+  const receipt = join(f.scratch, 'npm-installs');
+  // Records each install and fails it: no network, and the panel then shows the failure.
+  await writeFile(join(f.scratch, 'bin', 'npm'), `#!${process.execPath}
+if (['ci', 'install'].includes(process.argv[2])) require('node:fs').appendFileSync(${JSON.stringify(receipt)}, 'run\\n');
+process.exit(1);
+`, { mode: 0o700 });
+  // The Web face has nothing to show without the download, so looking at it starts it.
+  const page = await f.page('/workspace?app=' + id + '&tab=preview');
+  await page.getByRole('tab', { name: 'Web', exact: true, selected: true }).waitFor();
+  await page.locator('.expo-download').getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(await readFile(receipt, 'utf8'), 'run\n');
 });
 
 test('Apps grid shows the same Web, Mobile and Both kinds as the sidebar, including a grown app', async t => {
@@ -400,29 +411,39 @@ test('Apps grid shows the same Web, Mobile and Both kinds as the sidebar, includ
   assert.deepEqual(labels, cases.map(([, , label]) => label));
 });
 
-test('A running Web face leaves room for the task form while offering the Phone download', { timeout: 90_000 }, async t => {
+test('a web-only view starts no Expo download; choosing Phone does', { timeout: 90_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
   const { id } = await f.call('apps.create', { name: 'Phone setup', platform: 'linked' });
-  const page = await f.page('/workspace?app=' + id + '&tab=preview');
+  const receipt = join(f.scratch, 'npm-installs');
+  // Records each install and fails it: no network, and the Phone face then shows the failure.
+  await writeFile(join(f.scratch, 'bin', 'npm'), `#!${process.execPath}
+if (['ci', 'install'].includes(process.argv[2])) require('node:fs').appendFileSync(${JSON.stringify(receipt)}, 'run\\n');
+process.exit(1);
+`, { mode: 0o700 });
+  const page = await f.page('/apps');
+  const downloads = [];
+  page.on('request', request => {
+    const body = request.url().endsWith('/api/tools/call') && request.method() === 'POST' && request.postDataJSON();
+    if (body?.tool === 'workspace.expo_download') downloads.push(body.input.action);
+  });
+  await page.goto(new URL('/workspace?app=' + id + '&tab=preview', f.url).href);
   const web = page.locator('iframe[title="React web preview"]');
   const add = web.contentFrame().getByRole('button', { name: 'Add task' });
   await add.waitFor();
-  await page.locator('.expo-download-approval').waitFor();
   await t.test('Web keeps enough height to show the complete form', async () => {
     const frame = await web.boundingBox();
     const button = await add.boundingBox();
     assert.ok(Math.min(frame.y + frame.height, page.viewportSize().height) - frame.y >= 400 && button.y + button.height <= Math.min(frame.y + frame.height, page.viewportSize().height),
       JSON.stringify({ frame, button }));
   });
-  await t.test('the approval explains that only Phone needs the download', async () => {
-    await page.getByRole('tab', { name: 'Phone', exact: true }).click();
-    const card = page.frameLocator('iframe[title="Expo download approval"]');
-    await card.getByRole('button', { name: 'Download once' }).waitFor();
-    const copy = await card.locator('body').innerText();
-    assert.match(copy, /only (?:the )?phone/i);
-    assert.doesNotMatch(copy, /build the web page/i);
-  });
+  assert.deepEqual(downloads, []);
+  assert.equal(await page.locator('.expo-download').count(), 0);
+  await assert.rejects(readFile(receipt), { code: 'ENOENT' });
+  await page.getByRole('tab', { name: 'Phone', exact: true }).click();
+  await page.locator('.expo-download').getByRole('button', { name: 'Try again' }).waitFor();
+  assert.equal(downloads[0], 'start');
+  assert.equal(await readFile(receipt, 'utf8'), 'run\n');
 });
 
 

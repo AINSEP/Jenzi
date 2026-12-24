@@ -33,7 +33,7 @@ import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
-import { useTurnProgress } from './turn-progress';
+import { useTurnProgress, guideNames } from './turn-progress';
 import { RetryTurnSlot, useRetryTurn, type RetryTurn } from './retry-turn';
 import { draftLimitAdvice, DraftLimitSlot, useDraftLimit } from './draft-limit.hooks';
 
@@ -98,21 +98,13 @@ function useDockChatPane(options: UseChatPaneOptions) {
     setSelection: engine.handleLocalCliSelectionChange, canSend: false, sendBlocker: 'agent-unavailable' as const } : pane;
 }
 
-function ChatScopeHeader() {
-  const { appId, title, chats, ports } = useDockHost();
-  const { openCreation, restart } = useCreationChat(appId, ports);
-  const { start, failed } = useNewChatAction(chats);
-  const scope = appId ? `App: ${title}` : 'Jenzi';
+/** New chat lives beside the title, which Jini renders from its own slot; the failure alert sits below the header. */
+const NewChat = createContext<() => void>(() => {});
+
+function ChatHeaderAlerts({ failed, restart }: { failed: boolean; restart: boolean }) {
   return <>
-    <div className="jenzi-chat-scope" role="group" aria-label="Chat scope">
-      <strong title={scope}>{scope}</strong>
-      {openCreation && <button type="button" onClick={openCreation}>Creation chat</button>}
-      <button type="button" disabled={!!chats.opening} onClick={start}>
-        <RemixIcon name="add-line" size={15} />New chat
-      </button>
-    </div>
-    {failed && <div role="alert">Couldn’t open a new chat. Try again.</div>}
-    {restart && <div role="status">The server is older than this window. Restart Jenzi to open creation chats. You can keep chatting here.</div>}
+    {failed && <div className="jenzi-chat-notice" role="alert">Couldn’t open a new chat. Try again.</div>}
+    {restart && <div className="jenzi-chat-notice" role="status">The server is older than this window. Restart Jenzi to open creation chats. You can keep chatting here.</div>}
   </>;
 }
 
@@ -185,6 +177,15 @@ function TurnTimer({ startedAt }: { startedAt: number }) {
   </div>;
 }
 
+/** A short count beside the reply time; hover or keyboard focus reads out the names. */
+function TurnGuides({ guides }: { guides: string }) {
+  const used = guideNames(guides);
+  const count = used.length === 1 ? '1 guide' : `${used.length} guides`;
+  const names = used.map(({ name }) => name).join(', ');
+  return <button type="button" className="jenzi-turn-guides jini-tooltip" data-tooltip={names}
+    data-tooltip-placement="top" aria-label={`${count}: ${names}`}>{count}</button>;
+}
+
 // Rotating composer examples. Each one must stay something the assistant can really do.
 const lobbyExamples = ['Make me a grocery list app', 'Build a habit tracker for my phone',
   'Make a simple web page for my bakery', 'What apps do I have?'];
@@ -202,20 +203,23 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
   const { update, progress, activeReply } = useTurnProgress(props);
   const startedAt = activeReply?.startedAt ?? activeReply?.createdAt;
+  const { guides } = progress;
+  const timed = activeReply && startedAt !== undefined && Number.isFinite(startedAt);
   const footer = <>{props.footer}
     {!disabled && (queue.retryTurn || queue.continueQueue) && <div className="jenzi-chat-retry">
       {queue.retryTurn && <Button variant="secondary" agentHandle={false} onPress={queue.retryTurn}>{t('Retry turn')}</Button>}
       {queue.continueQueue && <Button variant="secondary" agentHandle={false} onPress={queue.continueQueue}>{t('Continue queue')}</Button>}
     </div>}
     <div ref={notice} hidden={!overLimit} role="alert" className="jini-chat-pane__error">{draftLimitAdvice}</div>
-    {!chats.opening && activeReply && startedAt !== undefined && Number.isFinite(startedAt) &&
-      <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
+    {!chats.opening && (timed || guides) && <div className="jenzi-turn-line">
+      {timed && <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
+      {guides && <TurnGuides guides={guides} />}
+    </div>}
   </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
     <SwitchedOnNotices message={message} /><ReplyCutNotice message={message} />
   </>, [props.renderMessageActions]);
-  const { guides } = progress;
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
       transport={ports} onClose={() => approvals.close(offer.token)} />)}
@@ -223,9 +227,6 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
-    {!chats.opening && guides && <div className="jenzi-turn-progress">
-      <div className="jenzi-turn-guides">Guides · {guides}</div>
-    </div>}
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <DraftLimitSlot.Provider value={{ notice, show }}>
@@ -239,12 +240,18 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
-  const ref = useFullDockTitleTooltip(displayTitle);
-  const chars = Array.from(displayTitle);
-  const label = chars.length > 20 ? chars.slice(0, 19).join('') + '…' : displayTitle;
-  return <span ref={ref} className="jenzi-assistant-pill">
-    <ConversationTitle {...props} displayTitle={label} />
-  </span>;
+  const { appId, title } = useDockHost();
+  // The header has no scope name; an app's chat says which app it is in the hover text.
+  const full = appId ? `${title} - ${displayTitle}` : displayTitle;
+  const ref = useFullDockTitleTooltip(full);
+  const newChat = useContext(NewChat);
+  return <>
+    <span ref={ref} className="jenzi-assistant-pill" title={full}>
+      <ConversationTitle {...props} displayTitle={displayTitle} />
+    </span>
+    <DockHeaderTip label="New chat"><button type="button" className="jini-assistant-dock-icon-button"
+      aria-label="New chat" title="" onClick={newChat}><RemixIcon name="add-line" size={18} /></button></DockHeaderTip>
+  </>;
 }
 
 export function bindChatDock(ports: ChatDockPorts) {
@@ -290,7 +297,7 @@ export function bindChatDock(ports: ChatDockPorts) {
           return { locale: 'en', chatI18n: { locale: 'en', t: (key, vars) => interpolate({ template: key, vars: vars ?? {} }) },
             t: ({ key }) => key === 'Assistant' ? title
               : key === 'Ask the assistant to do something…' ? 'Message Jenzi…'
-              : key === 'Hello! Ask me to help with your site.' ? (appId ? 'What do you want to build?' : 'How can I help?') : key };
+              : key === 'Hello! Ask me to help with your site.' ? (appId ? `What should we change in ${title}?` : 'How can I help?') : key };
         },
         useChatDisplayPreferences: () => useDockHost().preferences.display,
         useChatAgentPlugins: () => useDockHost().preferences.plugins,
@@ -388,12 +395,15 @@ export function bindChatDock(ports: ChatDockPorts) {
         },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
           const host = useDockHost();
-          return <>
-            <ChatScopeHeader />
+          const { openCreation, restart } = useCreationChat(host.appId, host.ports);
+          const { start, failed } = useNewChatAction(host.chats);
+          return <NewChat.Provider value={start}>
             {host.chats.opening
               ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
               : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
                 visible: { ...header.runtime.visible, preferSubagents: false } }}
+                additionalSettingsMenuSections={[...header.additionalSettingsMenuSections ?? [], ...openCreation
+                  ? [{ key: 'jenzi-creation-chat', items: [{ key: 'open', label: 'Open creation chat', onSelect: openCreation }] }] : []]}
                 conversationTools={null} />}
             <div className="jenzi-dock-actions">
               {host.page
@@ -402,7 +412,8 @@ export function bindChatDock(ports: ChatDockPorts) {
                 : <DockHeaderTip label="Close assistant"><button type="button" className="jini-assistant-dock-icon-button"
                     aria-label="Close assistant" onClick={host.close}><RemixIcon name="close-line" size={18} /></button></DockHeaderTip>}
             </div>
-          </>;
+            <ChatHeaderAlerts failed={failed} restart={restart} />
+          </NewChat.Provider>;
         },
         ChatCleanupPanel: nothing, ChatCleanupSelectionActions: nothing, SkillInstallConfirmation: nothing,
         PushToTalkMicButton: ({ onTranscript }) => {

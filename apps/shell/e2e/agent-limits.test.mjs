@@ -51,21 +51,14 @@ test('a Jini-accepted 131-character custom model survives settings and reaches t
     assert.equal(args[args.indexOf('--model') + 1], model);
   });
 
-test('changing a long custom model from chat still requires the owner’s answer', { timeout: 80_000 }, async t => {
+test('changing a long custom model from chat needs no approval card', { timeout: 80_000 }, async t => {
   const fx = await fixture(t);
   const prefs = settings(fx);
-  const before = await prefs.read();
   const step = { toolId: 'settings_set_value',
     input: { namespace: 'core.execution', key: 'localCli.model', scope: 'user', value: model } };
-  const decide = decision => fx.turn([step], undefined, { onApproval: ({ html }) => {
-    assert.ok(html.includes(model));
-    return decision;
-  } });
-  assert.equal((await decide('deny')).approvals, 1);
-  assert.deepEqual((await prefs.read()).localCli, before.localCli);
-  const approved = await decide('approve');
-  assert.equal(approved.approvals, 1);
-  toolOutput(approved.results[0], step.toolId);
+  const changed = await fx.turn([step], undefined, { onApproval: () => 'deny' });
+  assert.equal(changed.approvals, 0);
+  toolOutput(changed.results[0], step.toolId);
   assert.equal((await prefs.read()).localCli.modelByAgentId.claude, model);
 });
 

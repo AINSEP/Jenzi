@@ -13,8 +13,9 @@ const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
+const openTab = (tab, name) => tab.getByRole('tab', { name, exact: true }).click();
 const style = (locator, property) => locator.evaluate((el, name) => getComputedStyle(el)[name], property);
-const card = (tab, name) => tab.locator('.appearance-option').filter({ has: tab.getByRole('radio', { name, exact: true }) });
+const card = (tab, name) => tab.locator('.appearance-option').filter({ has: tab.getByRole('radio', { name, exact: true, includeHidden: true }) });
 const katex = createRequire(import.meta.url).resolve('katex/dist/fonts/KaTeX_Main-Regular.woff2', { paths: [join(import.meta.dirname, '../../../node_modules/.pnpm/node_modules')] });
 
 const packageCss = `:root {
@@ -90,15 +91,19 @@ fixTest('all built-ins import their own export', async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const { effectiveTokens } = await import('@jenzi/appearance/contract');
   const glide = await readFile(new URL('../../../features/appearance/src/themes/glide/theme.css', import.meta.url), 'utf8');
-  for (const theme of ['glide', 'mono', 'classic']) {
-    await call('appearance.set', { theme });
-    const exported = await call('appearance.export', {});
-    const state = await call('appearance.import', { package: exported });
-    const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
-    for (const scheme of ['light', 'dark']) {
-      for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
-      assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
-    }
+  const builtIns = (await call('appearance.get', {})).themes.filter(theme => theme.builtIn);
+  assert.ok(builtIns.length, 'The app advertised built-in themes');
+  for (const { id: theme } of builtIns) {
+    await t.test(theme, async () => {
+      await call('appearance.set', { theme });
+      const exported = await call('appearance.export', {});
+      const state = await call('appearance.import', { package: exported });
+      const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
+      for (const scheme of ['light', 'dark']) {
+        for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
+        assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
+      }
+    });
   }
 });
 
@@ -145,7 +150,7 @@ fixTest('delegated export preserves the font bytes and the package re-imports un
   proveTool(t, 'appearance.import', 'lobby');
 });
 
-fixTest('agent import is delegated in both contexts and activates the design system', async t => {
+fixTest('agent import is delegated in both contexts and activates the theme', async t => {
   const { call, turn } = await actionFixture(t, { scratchRoot });
   const { engineToolCatalog } = await import('../server/project-tools.ts');
   const { parity } = await import('../server/tool-parity.ts');
@@ -353,8 +358,9 @@ fixTest('id allocation retries settings and on-disk collisions without overwriti
 
 fixTest('the package dialog explains the manifest limit and both-mode requirements', async t => {
   const { tab } = await appearancePage(t);
-  await tab.getByRole('button', { name: 'What a design system needs' }).click();
-  const guide = await tab.getByRole('dialog', { name: 'What a design system needs' }).innerText();
+  await openTab(tab, 'Themes');
+  await tab.getByRole('button', { name: 'What a theme needs' }).click();
+  const guide = await tab.getByRole('dialog', { name: 'What a theme needs' }).innerText();
   assert.match(guide, /manifest\.json[\s\S]*font files/);
   assert.match(guide, /Required tokens[\s\S]*both light and dark/);
   assert.match(guide, /additional custom properties/i);
@@ -428,7 +434,7 @@ test('Appearance 2: shell and page weights follow the theme heading, strong and 
     assert.equal(await style(tab.locator(selector).first(), 'fontWeight'), '300', selector + ' ignores the theme weight');
 });
 
-test('Appearance 2: the accent swatch shows the effective accent and resets to the design system accent', { timeout: 60_000 }, async t => {
+test('Appearance 2: the accent swatch shows the effective accent and resets to the theme accent', { timeout: 60_000 }, async t => {
   const { tab, call } = await appearancePage(t);
   const swatch = tab.getByLabel('Accent color', { exact: true });
   const reset = tab.getByRole('button', { name: 'Reset to default accent' });
@@ -445,41 +451,46 @@ test('Appearance 2: the accent swatch shows the effective accent and resets to t
   await reset.waitFor({ state: 'detached' });
   await waitFor(tab, () => document.querySelector('input[type="color"]')?.value === '#ff00aa');
   await waitFor(tab, () => getComputedStyle(document.documentElement).getPropertyValue('--highlight').trim() === '#ff00aa');
-  assert.equal((await call('appearance.get', {})).accent, null, 'Reset did not save the design system accent');
+  assert.equal((await call('appearance.get', {})).accent, null, 'Reset did not save the theme accent');
 });
 
-test('Appearance 2: imported cards preview their own colours, many design systems scroll, and Add opens the package upload', { timeout: 90_000 }, async t => {
+test('Appearance 2: imported cards preview their own colours, and every theme fits the page without sideways scrolling', { timeout: 90_000 }, async t => {
   const { tab, call } = await appearancePage(t);
   await tab.setViewportSize({ width: 1100, height: 900 });
   await call('appearance.import', { name: 'Navy', css: ':root { --bg: #123456; --surface: #234567; --highlight: #abcdef; }' });
   for (const name of ['Extra one', 'Extra two', 'Extra three']) await call('appearance.import', { name, css: ':root { --surface: #eeeeee; }' });
   await tab.reload();
+  await openTab(tab, 'Themes');
   const navyCard = card(tab, 'Navy');
   assert.equal(await style(navyCard.locator('.appearance-preview-half').first(), 'backgroundColor'), 'rgb(18, 52, 86)',
     'An imported card previews its base theme instead of its own colours');
   assert.equal(await style(navyCard.locator('.appearance-preview-rail i').first(), 'backgroundColor'), 'rgb(171, 205, 239)');
   const row = tab.locator('.appearance-themes');
-  assert.ok(await row.evaluate(el => el.scrollWidth > el.clientWidth + 10), 'Seven design systems do not form a scrolling row');
-  const next = tab.getByRole('button', { name: 'Next design systems' });
-  const previous = tab.getByRole('button', { name: 'Previous design systems' });
-  assert.equal(await previous.isDisabled(), true, 'Previous is enabled at the start of the row');
-  await next.click();
-  await waitFor(tab, () => document.querySelector('.appearance-themes').scrollLeft > 50);
-  await waitFor(tab, () => !document.querySelector('[aria-label="Previous design systems"]').disabled);
-  const add = tab.getByRole('button', { name: 'Add design system' });
-  assert.equal(await add.evaluate(el => el.closest('.appearance-themes')?.lastElementChild?.contains(el)), true, 'Add design system is not the last card');
-  await add.click();
-  await waitFor(tab, () => document.activeElement?.closest('#appearance-add'));
-  assert.equal(await tab.getByRole('heading', { name: 'Add a design system' }).isVisible(), true);
+  const total = (await call('appearance.get', {})).themes.length;
+  for (const width of [1100, 390]) {
+    await tab.setViewportSize({ width, height: 900 });
+    const fit = await row.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const shown = [...el.children].filter(item => {
+        const size = item.getBoundingClientRect();
+        return size.width > 0 && size.left >= box.left - 1 && size.right <= box.right + 1;
+      });
+      const root = document.documentElement;
+      return { shown: shown.length, grid: el.scrollWidth - el.clientWidth, page: root.scrollWidth - root.clientWidth };
+    });
+    assert.deepEqual(fit, { shown: total, grid: 0, page: 0 }, `${width}px: not every theme card is visible without sideways scrolling`);
+  }
+  assert.equal(await tab.getByRole('heading', { name: 'Add a theme' }).isVisible(), true);
 });
 
-test('Appearance 2: a design system package uploads as a folder or files, with fonts, and bad packages are refused with a reason', { timeout: 120_000 }, async t => {
+test('Appearance 2: a theme package uploads as a folder or files, with fonts, and bad packages are refused with a reason', { timeout: 120_000 }, async t => {
   const { tab, call } = await appearancePage(t);
   const root = join(scratchRoot, 'packages-' + Date.now());
   const paper = await packageFolder(root, 'paper');
-  await tab.getByLabel('Upload design system folder').setInputFiles(paper);
-  await choice(tab, 'Design system', 'Paper').waitFor();
-  assert.equal(await checked(tab, 'Design system'), 'Paper');
+  await openTab(tab, 'Themes');
+  await tab.getByLabel('Upload theme folder').setInputFiles(paper);
+  await choice(tab, 'Themes', 'Paper').waitFor();
+  assert.equal(await checked(tab, 'Themes'), 'Paper');
   await waitFor(tab, () => getComputedStyle(document.documentElement).getPropertyValue('--font-ui').includes('Package Serif'));
   await waitFor(tab, () => document.fonts.load('16px "Package Serif"').then(faces => faces.length > 0));
   assert.match(await card(tab, 'Paper').innerText(), /Warm paper with a blue accent/);
@@ -496,13 +507,13 @@ test('Appearance 2: a design system package uploads as a folder or files, with f
   for (const [name, options, reason] of cases) {
     const folder = await packageFolder(root, name, options);
     const files = ['theme.css', ...(options.manifest === null ? [] : ['manifest.json']), 'fonts/package-serif.woff2'].map(file => join(folder, file));
-    await tab.getByLabel('Upload design system files').setInputFiles(files);
+    await tab.getByLabel('Upload theme files').setInputFiles(files);
     await tab.getByRole('alert').filter({ hasText: reason }).waitFor();
-    assert.equal(await checked(tab, 'Design system'), 'Paper', name + ' changed the active design system');
+    assert.equal(await checked(tab, 'Themes'), 'Paper', name + ' changed the active theme');
   }
   const again = await packageFolder(root, 'paper-files', { manifest: { ...packageManifest, name: 'Paper files' } });
-  await tab.getByLabel('Upload design system files').setInputFiles(['manifest.json', 'theme.css', 'fonts/package-serif.woff2'].map(file => join(again, file)));
-  await choice(tab, 'Design system', 'Paper files').waitFor();
+  await tab.getByLabel('Upload theme files').setInputFiles(['manifest.json', 'theme.css', 'fonts/package-serif.woff2'].map(file => join(again, file)));
+  await choice(tab, 'Themes', 'Paper files').waitFor();
 });
 
 test('Appearance 2: export writes the same package, the template downloads, and the info dialog lists the real contract', { timeout: 90_000 }, async t => {
@@ -521,7 +532,8 @@ test('Appearance 2: export writes the same package, the template downloads, and 
     });
     window.showDirectoryPicker = async () => dir('');
   });
-  await tab.getByRole('button', { name: 'Export design system' }).click();
+  await openTab(tab, 'Themes');
+  await tab.getByRole('button', { name: 'Export theme folder' }).click();
   await waitFor(tab, () => Object.keys(window.__written).some(file => file.endsWith('theme.css')));
   const written = await tab.evaluate(() => window.__written);
   const prefix = Object.keys(written).find(file => file.endsWith('manifest.json')).replace(/manifest\.json$/, '');
@@ -530,8 +542,8 @@ test('Appearance 2: export writes the same package, the template downloads, and 
   assert.ok(validateThemeCss(written[prefix + 'theme.css']).ok, 'The exported theme.css fails its own import rules');
   assert.match(written[prefix + 'theme.css'], /:root\[data-color-scheme="dark"\]/);
 
-  await tab.getByRole('button', { name: 'What a design system needs' }).click();
-  const dialog = tab.getByRole('dialog', { name: 'What a design system needs' });
+  await tab.getByRole('button', { name: 'What a theme needs' }).click();
+  const dialog = tab.getByRole('dialog', { name: 'What a theme needs' });
   await dialog.waitFor();
   const text = await dialog.innerText();
   for (const file of ['manifest.json', 'theme.css', 'fonts/']) assert.ok(text.includes(file), 'The guide does not explain ' + file);
@@ -545,7 +557,7 @@ test('Appearance 2: export writes the same package, the template downloads, and 
   assert.deepEqual(downloads.sort(), ['manifest.json', 'theme.css'], 'The template did not download as manifest.json and theme.css');
 });
 
-test('Appearance 2: agents can export the active design system, and the guide documents it', { timeout: 90_000 }, async t => {
+test('Appearance 2: agents can export the active theme, and the guide documents it', { timeout: 90_000 }, async t => {
   const { tab, call, send } = await appearancePage(t);
   const direct = await call('appearance.export', {});
   assert.equal(direct.manifest.name, 'Glide');
@@ -563,7 +575,8 @@ fixTest('browser and agent export the same saved look', async t => {
   await call('appearance.import', { package: fontPackage(bytes) });
   await call('appearance.set', { mode: 'dark', accent: '#526a94' });
   await tab.reload();
-  await choice(tab, 'Design system', 'Paper').waitFor();
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Paper').waitFor();
   await tab.evaluate(() => {
     window.__exportFiles = {};
     const dir = (path = '') => ({
@@ -575,7 +588,7 @@ fixTest('browser and agent export the same saved look', async t => {
     });
     window.showDirectoryPicker = async () => dir();
   });
-  await tab.getByRole('button', { name: 'Export design system' }).click();
+  await tab.getByRole('button', { name: 'Export theme folder' }).click();
   await waitFor(tab, () => Object.keys(window.__exportFiles).length === 3);
   const files = Object.fromEntries(Object.entries(await tab.evaluate(() => window.__exportFiles))
     .map(([path, data]) => [path.slice(path.indexOf('/') + 1), Buffer.from(data)]));
@@ -650,4 +663,83 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
   await links.click();
   await nav.getByRole('checkbox', { name: 'Trash', exact: true }).check();
   await nav.getByRole('link', { name: 'Trash', exact: true }).waitFor();
+});
+
+test('a pending theme file cannot overwrite a newer upload or pasted CSS', { timeout: 90_000 }, async t => {
+  const { tab } = await appearancePage(t);
+  await openTab(tab, 'Theme files');
+  await tab.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'slow.css') await new Promise(resolve => { window.releaseThemeFile = resolve; });
+      return read.call(this);
+    };
+  });
+  const upload = tab.getByLabel('Upload theme.css');
+  const editor = tab.getByLabel('Theme file contents');
+  const name = tab.getByLabel('Theme name');
+  const pick = (name, css) => upload.setInputFiles({ name, mimeType: 'text/css', buffer: Buffer.from(css) });
+  const slow = async () => {
+    await pick('slow.css', ':root { --surface: #aaaaaa; }');
+    await waitFor(tab, () => typeof window.releaseThemeFile === 'function');
+  };
+  const release = () => tab.evaluate(async () => {
+    window.releaseThemeFile();
+    delete window.releaseThemeFile;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const current = async () => [await editor.inputValue(), await name.inputValue()];
+  const uploadCss = ':root { --surface: #bbbbbb; }';
+  const pastedCss = ':root { --surface: #cccccc; }';
+  await slow();
+  await pick('latest.css', uploadCss);
+  await waitFor(tab, css => document.querySelector('.appearance-css').value === css, uploadCss);
+  await release();
+  const afterUpload = await current();
+
+  await slow();
+  await editor.fill(pastedCss);
+  await release();
+  assert.deepEqual([afterUpload, await current()], [[uploadCss, 'latest'], [pastedCss, afterUpload[1]]]);
+});
+
+test('a theme folder reports a missing font without substituting a file from another directory', { timeout: 90_000 }, async t => {
+  const { tab, call } = await appearancePage(t);
+  const root = join(scratchRoot, 'folder-font-' + Date.now());
+  const folder = await packageFolder(root, 'paper', { font: false });
+  await mkdir(join(folder, 'backups'));
+  await writeFile(join(folder, 'backups/package-serif.woff2'), await readFile(katex));
+
+  await openTab(tab, 'Themes');
+  await tab.getByLabel('Upload theme folder').setInputFiles(folder);
+  await choice(tab, 'Themes', 'Paper').waitFor();
+  assert.deepEqual((await call('appearance.get', {})).imported.find(theme => theme.name === 'Paper').fonts ?? [], []);
+  await tab.getByText(/Not used:.*fonts\/package-serif\.woff2/).waitFor();
+});
+
+fixTest('Glass export keeps active navigation ink readable with a white accent', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const { effectiveTokens } = await import('@jenzi/appearance/contract');
+  const { resolveToken } = await import('@jini-ai/theming');
+  const colors = (css, scheme) => {
+    const tokens = effectiveTokens([css], scheme);
+    return { accent: resolveToken(tokens, '--highlight'),
+      ink: resolveToken(tokens, '--nav-pill-ink') || resolveToken(tokens, '--highlight-ink'),
+      highlightInk: resolveToken(tokens, '--highlight-ink') };
+  };
+  await call('appearance.set', { theme: 'glass', accent: null });
+  const shipped = await call('appearance.export', {});
+  for (const scheme of ['light', 'dark']) {
+    assert.deepEqual(colors(shipped.css, scheme), { accent: '#e8741a', ink: '#ffffff', highlightInk: '#ffffff' });
+  }
+  await call('appearance.set', { theme: 'glass', accent: '#ffffff' });
+  const exported = await call('appearance.export', {});
+  const imported = await call('appearance.import', { package: { ...exported, manifest: { ...exported.manifest, name: 'White accent' } } });
+  const css = imported.imported.find(theme => theme.id === imported.theme).css;
+  for (const scheme of ['light', 'dark']) {
+    const { accent, ink, highlightInk } = colors(css, scheme);
+    assert.equal(accent, '#ffffff');
+    assert.notEqual(highlightInk, accent);
+    assert.equal(ink, highlightInk);
+  }
 });

@@ -106,8 +106,6 @@ test('a saved Web handler runs without host or credential access and its workspa
     assert.equal((await fetch(url.origin)).ok, false, 'Unauthenticated root must not route to the app');
     const server = region(tab);
     await server.getByText(/127\.0\.0\.1/).waitFor();
-    const stop = server.getByRole('button', { name: 'Stop server', exact: true });
-    await stop.waitFor();
     for (const [player, players] of [['Ada', ['Ada']], ['Lin', ['Ada', 'Lin']]]) {
       const response = await fetch(url, { method: 'POST', body: player, redirect: 'error',
         headers: { authorization: 'Bearer fixture', cookie: 'owner=fixture' }, signal: AbortSignal.timeout(8000) });
@@ -123,7 +121,11 @@ test('a saved Web handler runs without host or credential access and its workspa
     assert.equal(toolOutput(cross.results[0], toolId).running, false);
     assert.ok(!JSON.stringify(cross.results).includes(opened.url));
     assert.equal((await run({ action: 'status' })).sessionId, opened.sessionId);
-    await closesListener(url, () => stop.click());
+    // Stop server is in the header's "More actions" menu.
+    await closesListener(url, async () => {
+      await tab.getByRole('button', { name: 'More actions', exact: true }).click();
+      await tab.getByRole('menuitem', { name: 'Stop server', exact: true }).click();
+    });
     assert.equal((await run({ action: 'status' })).running, false);
     const next = await run(start);
     assert.notEqual(next.sessionId, opened.sessionId);

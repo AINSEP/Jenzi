@@ -1,0 +1,14 @@
+{
+  "id": "glass",
+  "name": "Glass",
+  "description": "Smoky frosted panels over a lounge: lamplight at night, daylight by day.",
+  "schemes": ["light", "dark"],
+  "stylesheets": { "theme": "./theme.css" },
+  "fonts": ["DM Sans", "Geist Mono"],
+  "backdrop": { "light": "./images/day.webp", "dark": "./images/night.webp" },
+  "layout": { "navigation": "pill", "topbar": "separate" },
+  "preview": {
+    "light": { "bg": "#c9b8a4", "surface": "#f3ede5", "text": "#1f1712", "accent": "#e8741a", "border": "#ffffff" },
+    "dark": { "bg": "#1d1613", "surface": "#4a403b", "text": "#ffffff", "accent": "#e8741a", "border": "#a89f99" }
+  }
+}

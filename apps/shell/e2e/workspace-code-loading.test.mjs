@@ -8,6 +8,15 @@ import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 
+/** Waits for keyboard focus on a row, and says which row holds focus and which holds the tab stop when it never arrives. */
+async function focused(tree, row) {
+  await row.and(tree.locator(':focus')).waitFor().catch(async failure => {
+    const [focus, stop] = await tree.evaluate(node => [document.activeElement, node.querySelector('[tabindex="0"]')]
+      .map(item => item?.getAttribute('data-tree-path') ?? item?.outerHTML.slice(0, 200)));
+    throw new Error(`Focus is on ${focus}; the tab stop is on ${stop}`, { cause: failure });
+  });
+}
+
 // Owner 12-14: the Code tab said "No files yet / Generated files appear here" for an app that has files, while it was still reading them.
 test('The Code tab says it is loading, not "No files yet", while the source is still being read', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-code-loading-'));
@@ -77,7 +86,7 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   await entry.waitFor();
   // ArrowRight enters the first sorted child. App.jsx precedes the Row and Workspace files.
   await page.keyboard.press('ArrowRight');
-  await entry.and(tree.locator(':focus')).waitFor();
+  await focused(tree, entry);
   assert.equal(await entry.getAttribute('aria-selected'), 'true');
 
   const code = page.getByRole('tabpanel', { name: 'Code' });
@@ -111,4 +120,71 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   const [left, text, panel] = await Promise.all([files.boundingBox(), selected.boundingBox(), code.boundingBox()]);
   assert.ok(panel.x >= 0 && panel.x + panel.width <= page.viewportSize().width, 'Both columns fit the narrow window');
   assert.ok(left.x + left.width <= text.x && text.width > 80 && text.height > 100 && text.x + text.width <= panel.x + panel.width + 1);
+});
+
+// The file list can refresh between two React steps of a key press. Focus must still reach the row the key moved to.
+test('An arrow key moves focus even while the file list is refreshing', { timeout: 90_000 }, async (t) => {
+  const data = await mkdtemp(join(tmpdir(), 'jenzi-tree-refresh-'));
+  let shell, browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        await unseal(data);
+        await rm(data, { recursive: true, force: true });
+      }
+    }
+  });
+  shell = await startShell({ defaultDataDir: data });
+  const response = await fetch(shell.url + '/api/tools/call', {
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: 'apps.create', input: { name: 'Refreshing Files', platform: 'react' } }),
+  });
+  assert.equal(response.status, 200);
+  const { id } = await response.json();
+  await mkdir(join(data, id, 'files', 'src'), { recursive: true });
+  await writeFile(join(data, id, 'files', 'src/App.jsx'), 'export default function App() { return <h1>Hello</h1>; }\n');
+
+  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  await bindShellSession(page.context(), shell);
+  page.setDefaultTimeout(20_000);
+  const saved = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool !== 'workspace.save_file') return route.fallback();
+    const reply = await route.fetch();
+    const workspace = await reply.json();
+    // Enough new rows that the browser runs other work before React finishes this refresh.
+    for (let i = 0; i < 300; i++) workspace.files[`src/Later${i}.js`] = 'export {};\n';
+    saved.resolve();
+    await release.promise;
+    return route.fulfill({ response: reply, json: workspace });
+  });
+  await page.goto(`${shell.url}/workspace?app=${id}&tab=code`);
+  const tree = page.getByRole('tree', { name: 'Project files', exact: true });
+  const folder = tree.getByTitle('src', { exact: true });
+  const entry = tree.getByTitle('src/App.jsx', { exact: true });
+  await folder.waitFor();
+  if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+  await entry.click();
+  const code = page.getByRole('tabpanel', { name: 'Code' });
+  await code.getByRole('textbox', { name: 'Editor for src/App.jsx' }).fill('export default function App() { return <h1>Saved</h1>; }\n');
+  await code.getByRole('button', { name: 'Save', exact: true }).click();
+  await saved.promise;
+  await folder.focus();
+  await folder.and(tree.locator('[tabindex="0"]')).waitFor();
+  const pressed = await tree.evaluateHandle(node => ({ from: new Promise(resolve => {
+    const refresh = new MutationObserver(() => {
+      refresh.disconnect();
+      const row = document.activeElement;
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      resolve(row.getAttribute('data-tree-path'));
+    });
+    refresh.observe(node, { childList: true });
+  }) }));
+  release.resolve();
+  assert.equal(await pressed.evaluate(({ from }) => from), 'src');
+  await focused(tree, entry);
 });

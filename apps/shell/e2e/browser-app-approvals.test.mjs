@@ -5,14 +5,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
-import { recordNpm, registryFixture, scratchRoot } from './package-registry-fixture.mjs';
+import { scratchRoot } from './package-registry-fixture.mjs';
 
 const timeout = { timeout: 100_000 };
 const wait = { timeout: 12_000 };
 const answer = 'workspace.confirmation_answer';
 const workspace = id => '/workspace?app=' + id + '&tab=code';
 const card = tab => tab.locator('[data-card-id]');
-const packages = tab => tab.locator('iframe[title="Confirm action"]');
 const posted = tool => request => request.method() === 'POST' && request.url().endsWith('/api/tools/call')
   && request.postDataJSON()?.tool === tool;
 
@@ -146,38 +145,27 @@ test('test approval reaches every surface of its app, survives reload and runs o
   assert.equal(unrelated.url(), fx.url + workspace(other.id));
 });
 
-test('a lobby creation shares package review with the newly bound app only and respects the launcher denial', timeout, async t => {
-  const requested = [{ name: 'date-fns', version: '4.1.0' }, { name: 'zustand', version: '5.0.5' }];
-  const { requests } = await registryFixture(t, { packages: requested });
+test('a lobby creation shares terminal review with the newly bound app only and respects the launcher denial', timeout, async t => {
   const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
-  const calls = await recordNpm(fx.scratch);
   const other = await fx.call('apps.create', { name: 'Other project', platform: 'react' });
   const caller = await browserTab(fx, '/chat');
   const unrelated = await fx.sibling(caller, workspace(other.id));
   const steps = [{ toolId: 'apps.create', input: { name: 'New project', platform: 'react' } },
-    { toolId: 'workspace.add_package', input: { packages: requested } }];
-  const { results } = await reviewTurn(fx, caller, steps, 'Create New project and add date-fns and zustand, ask me first.', async windowId => {
-    await packages(caller).waitFor(wait);
+    { toolId: 'workspace.terminal', input: { action: 'open' } }];
+  const { results, events } = await reviewTurn(fx, caller, steps, 'Create New project and open its terminal.', async windowId => {
+    await card(caller).waitFor(wait);
     const app = (await fx.call('apps.list', {})).find(row => row.id !== other.id);
     assert.ok(app);
     const launcher = await fx.page(workspace(app.id));
-    const frame = packages(launcher).contentFrame();
-    await frame.getByRole('checkbox', { name: 'zustand@5.0.5', exact: true }).waitFor(wait);
-    assert.equal(await packages(unrelated).count(), 0);
-    assert.deepEqual(await calls(), []);
-    const [response] = await Promise.all([
-      launcher.waitForResponse(res => posted(answer)(res.request()), wait),
-      frame.getByRole('button', { name: 'Deny', exact: true }).click(wait),
-    ]);
-    assert.equal(response.status(), 200);
-    const { input } = response.request().postDataJSON();
+    await card(launcher).waitFor(wait);
+    assert.equal(await card(unrelated).count(), 0);
+    const { input } = (await decide(launcher, 'Deny')).postDataJSON();
     assert.equal(input.decision, 'deny');
     assert.ok(input.windowId && input.windowId !== windowId);
-    for (const tab of [caller, launcher]) await packages(tab).waitFor({ state: 'detached', ...wait });
-    assert.equal((await fx.request(answer, { ...input, decision: 'approve', selections: ['date-fns'] })).status, 400);
+    for (const tab of [caller, launcher]) await card(tab).waitFor({ state: 'detached', ...wait });
+    assert.equal((await fx.request(answer, { ...input, decision: 'approve' })).status, 400);
   });
   assert.ok(toolOutput(results[0], steps[0].toolId).id);
   assert.match(JSON.stringify(results[1]), /denied|declined/i);
-  assert.deepEqual(requests, []);
-  assert.deepEqual(await calls(), []);
+  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
 });

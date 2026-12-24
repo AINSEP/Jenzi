@@ -5,7 +5,7 @@ import {
   type AppearanceSettings, type AppearanceState, type BuiltInThemeId,
 } from '../shared/appearance';
 import { composeThemeCss } from '../shared/theme-package';
-import { themePackages } from '../themes';
+import { themePackages, type ThemeLayout } from '../themes';
 import { localFontCss } from '../themes/fonts';
 import { jiniFallbackCss } from '../themes/jini-fallback';
 
@@ -55,6 +55,17 @@ export function baseTheme(look: AppearanceState): BuiltInThemeId {
   return look.imported.find(theme => theme.id === look.theme)?.base ?? defaultTheme;
 }
 
+/** The built-in package whose picture and shell layout the active theme wears. A theme.css layer keeps
+ *  its base's; a theme folder, and an import saved before layers were marked, brings only its own look. */
+function framePackage(look: AppearanceState) {
+  if (isBuiltInTheme(look.theme)) return themePackages[look.theme];
+  const custom = look.imported.find(theme => theme.id === look.theme);
+  return custom?.layer ? themePackages[custom.base] : undefined;
+}
+
+const noLayout: ThemeLayout = {};
+export const themeLayout = (look: AppearanceState): ThemeLayout => framePackage(look)?.manifest.layout ?? noLayout;
+
 const applyAfterLoad = () => apply(state);
 
 function apply(look: AppearanceState) {
@@ -75,6 +86,16 @@ function apply(look: AppearanceState) {
   const imported = sheet('jenzi-theme-custom');
   const customCss = custom && validateThemeCss(custom.css).ok ? startupCss(custom.css) : '';
   if (imported.textContent !== customCss) imported.textContent = customCss;
+  // A theme's CSS may not hold url(), so its picture arrives here.
+  const picture = framePackage(look)?.backdrop;
+  const backdrop = sheet('jenzi-theme-backdrop');
+  const backdropCss = picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
+:root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
+  if (backdrop.textContent !== backdropCss) backdrop.textContent = backdropCss;
+  root.toggleAttribute('data-backdrop', Boolean(picture));
+  const { navigation, topbar } = themeLayout(look);
+  if (navigation) root.dataset.nav = navigation; else delete root.dataset.nav;
+  if (topbar) root.dataset.topbar = topbar; else delete root.dataset.topbar;
   root.dataset.jenziTheme = look.theme;
   applyFonts(custom?.fonts?.length ? custom.id : '');
 
@@ -90,9 +111,11 @@ function apply(look: AppearanceState) {
   if (look.accent) {
     root.style.setProperty('--highlight', look.accent);
     root.style.setProperty('--highlight-ink', accentInk(look.accent));
+    root.style.setProperty('--nav-pill-ink', accentInk(look.accent));
   } else {
     root.style.removeProperty('--highlight');
     root.style.removeProperty('--highlight-ink');
+    root.style.removeProperty('--nav-pill-ink');
   }
 }
 

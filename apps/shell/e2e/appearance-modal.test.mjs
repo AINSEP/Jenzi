@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
 
-// The "What a design system needs" guide must look like the rest of Jenzi in every built-in design
-// system: a themed modal over a dimmed page, one close action, and a fixed header over a body that
+// The "What a theme needs" guide must look like the rest of Jenzi in every built-in
+// theme: a themed modal over a dimmed page, one close action, and a fixed header over a body that
 // scrolls without clipping its first line. Set JENZI_MODAL_SHOTS to a folder to keep screenshots.
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const shots = process.env.JENZI_MODAL_SHOTS;
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
+const openTab = (tab, name) => tab.getByRole('tab', { name, exact: true }).click();
 
 /** Resolve theme tokens to the computed colours the browser paints right now. */
 const tokens = tab => tab.evaluate(() => {
@@ -60,13 +61,13 @@ const looks = [
   ['Glide', 'Light'], ['Glide', 'Dark'], ['Mono', 'Light'], ['Mono', 'Dark'], ['Classic', 'Light'], ['Classic', 'Dark'],
 ];
 
-test('Appearance modal: the design-system guide is a themed modal with one close and a fixed header', { timeout: 150_000 }, async t => {
+test('Appearance modal: the theme guide is a themed modal with one close and a fixed header', { timeout: 150_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
   const fixture = await actionFixture(t, { scratchRoot });
   const tab = await fixture.page('/appearance');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   await tab.emulateMedia({ colorScheme: 'light' });
-  await tab.getByRole('radiogroup', { name: 'Design system' }).waitFor();
+  await tab.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await dock.waitFor();
@@ -74,11 +75,14 @@ test('Appearance modal: the design-system guide is a themed modal with one close
 
   const failures = [];
   for (const [theme, mode] of looks) {
-    await choice(tab, 'Design system', theme).check();
+    await openTab(tab, 'Themes');
+    await choice(tab, 'Themes', theme).check();
+    await openTab(tab, 'UI');
     await choice(tab, 'Color mode', mode).check();
     await tab.waitForFunction(scheme => document.documentElement.dataset.colorScheme === scheme, mode.toLowerCase());
-    await tab.getByRole('button', { name: 'What a design system needs' }).click();
-    const dialog = tab.getByRole('dialog', { name: 'What a design system needs' });
+    await openTab(tab, 'Themes');
+    await tab.getByRole('button', { name: 'What a theme needs' }).click();
+    const dialog = tab.getByRole('dialog', { name: 'What a theme needs' });
     await dialog.waitFor();
     await tab.waitForTimeout(150);
     const want = await tokens(tab);
@@ -113,8 +117,8 @@ test('Appearance modal: the design-system guide is a themed modal with one close
 
   // A phone-width window keeps the same shape: inside the window, one close, first line visible.
   await tab.setViewportSize({ width: 390, height: 760 });
-  await tab.getByRole('button', { name: 'What a design system needs' }).click();
-  const phone = tab.getByRole('dialog', { name: 'What a design system needs' });
+  await tab.getByRole('button', { name: 'What a theme needs' }).click();
+  const phone = tab.getByRole('dialog', { name: 'What a theme needs' });
   await phone.waitFor();
   const narrow = await measure(phone);
   if (shots) await tab.screenshot({ path: join(shots, 'classic-dark-390.png') });
@@ -123,5 +127,5 @@ test('Appearance modal: the design-system guide is a themed modal with one close
   if (!(narrow.scrollTop === 0 && narrow.firstVisible)) failures.push('390px: the first body line is clipped');
   await phone.getByRole('button', { name: 'Close', exact: true }).click();
   await phone.waitFor({ state: 'hidden' });
-  assert.deepEqual(failures, [], 'The design-system guide does not look like Jenzi:\n' + failures.join('\n'));
+  assert.deepEqual(failures, [], 'The theme guide does not look like Jenzi:\n' + failures.join('\n'));
 });

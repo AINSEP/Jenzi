@@ -7,6 +7,13 @@ import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
 const timeout = { timeout: 120_000 };
+
+async function openDockSettings(tab, dock) {
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+  const menu = tab.getByRole('menu', { name: 'Settings', exact: true });
+  await menu.waitFor();
+  return menu;
+}
 const openHistory = async (tab, surface) => {
   await surface.getByRole('button', { name: 'Chats', exact: true }).click();
   await tab.getByTestId('conversation-menu').waitFor();
@@ -93,8 +100,8 @@ test('an app created before a failed main reply links to the original conversati
   // An open app suggests changing it. The box first shows the general hint, so wait for the suggestion.
   await dock.getByPlaceholder(/^(Change the main color|Add a search box|Add a settings screen|Make it look good)/)
     .waitFor({ timeout: 10_000 });
-  const creation = { name: /creation (chat|conversation)|chat that created/i };
-  const link = dock.getByRole('link', creation).or(dock.getByRole('button', creation));
+  const menu = await openDockSettings(tab, dock);
+  const link = menu.getByRole('menuitem', { name: 'Open creation chat', exact: true });
   await link.waitFor({ timeout: 10_000 });
   assert.equal(await dock.getByText('Private dashboard planning').count(), 0);
   const appChats = await fx.call('chat.list', { appId: id });
@@ -177,7 +184,9 @@ test('an ordinary app chat resolves an absent creation link on reload without un
   assert.equal(response.status(), 200);
   assert.equal(await response.json(), null);
   await dock.locator('textarea.jini-composer-input').waitFor();
-  assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
+  const menu = await openDockSettings(tab, dock);
+  assert.equal(await menu.getByRole('menuitem', { name: 'Open creation chat', exact: true }).count(), 0);
+  await tab.keyboard.press('Escape');
 });
 
 test('a hot client recognizes an older chat server once and keeps normal chats available', timeout, async t => {
@@ -199,7 +208,9 @@ test('a hot client recognizes an older chat server once and keeps normal chats a
     await dock.getByText(/restart Jenzi/i).first().waitFor({ timeout: 8_000 });
     // The composer is held briefly while the dock looks for this app's newest chat.
     await dock.locator('textarea.jini-composer-input:enabled:not([readonly])').waitFor({ timeout: 8_000 });
-    assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
+    const menu = await openDockSettings(tab, dock);
+    assert.equal(await menu.getByRole('menuitem', { name: 'Open creation chat', exact: true }).count(), 0);
+    await tab.keyboard.press('Escape');
     await tab.goBack();
     await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
   }

@@ -25,7 +25,7 @@ const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
 
 async function fixture(t, platform, packages) {
   useFixturePorts(t, '5760-5769');
-  const requests = packages && (await registryFixture(t, { packages })).requests;
+  if (packages) await registryFixture(t, { packages });
   const f = await actionFixture(t, { scratchRoot, previewListeners: true });
   const { id } = await f.call('apps.create', { name: 'Package inputs', platform, phoneStarter: platform === 'expo' });
   const deps = join(f.profile, id, 'deps');
@@ -33,12 +33,9 @@ async function fixture(t, platform, packages) {
   const save = async files => f.call('workspace.write_files', { id, revision: (await read()).revision, files });
   async function add(pkg, spec) {
     const step = { toolId: 'workspace.add_package', input: { name: pkg, version: spec } };
-    const turn = await f.turn([step], id, { onApproval: () => {
-      assert.deepEqual(requests, []);
-      return { decision: 'approve', selections: [pkg] };
-    } });
+    const turn = await f.turn([step], id, { onApproval: () => 'deny' });
     const output = toolOutput(turn.results[0], step.toolId);
-    assert.equal(turn.approvals, 1);
+    assert.equal(turn.approvals, 0);
     assert.equal(output.name, pkg);
     assert.equal(output.version, version);
     assert.equal((await readJson(join(deps, 'package.json'))).dependencies[pkg], version);
@@ -92,7 +89,7 @@ test('npm installs ordinary required phone peers while the shared SDK still owns
   assert.equal(fromWidget(name), label);
 });
 
-test('a linked app uses one approved helper on both faces without editing its starter pins', timeout, async t => {
+test('a linked app uses one added helper on both faces without editing its starter pins', timeout, async t => {
   const f = await fixture(t, 'linked', []);
   const before = await f.read();
   await f.add(name, version);

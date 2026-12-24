@@ -600,7 +600,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   assert.equal(received.length, previousCalls, 'Local CLI still called the hosted provider');
 });
 
-test('An agent changes execution settings only after owner approval', { timeout: 120_000 }, async t => {
+test('An agent changes execution settings from an active chat with no approval card', { timeout: 120_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
   const nativeFetch = globalThis.fetch;
   const currentModel = 'fixture-current-model';
@@ -642,7 +642,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
   const next = { ...previous, mode: 'byok', byok: { ...provider, model: currentModel, apiKey: '' } };
   const set = await nativeFetch(endpoint + 'settings', { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
   assert.equal(set.status, 200);
-  assert.equal((await fixture.request('settings_set_value', selectTool.args.input)).ok, false, 'The protected tool was callable outside an active, authorized turn');
+  assert.equal((await fixture.request('settings_set_value', selectTool.args.input)).ok, false, 'The settings tool was callable outside an active, authorized turn');
   const tab = await fixture.page('/agent-chat');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.locator('textarea.jini-composer-input').fill('Switch my hosted model and open AI agent Settings.');
@@ -655,18 +655,10 @@ test('An agent changes execution settings only after owner approval', { timeout:
     throw error;
   });
   assert.equal(started.status(), 202, await started.text());
-  const allow = approvalOption(tab, 'Allow once');
-  await allow.waitFor(visible).catch(error => {
-    assert.ok(advertised, 'The hosted fixture received no request and could not inspect the tool roster.');
-    assert.ok(advertised.includes(selectTool.name), 'The hosted tool roster has no protected execution settings action.');
-    assert.fail('Changing execution settings did not request approval: ' + error.message.split('\n')[0]);
-  });
-  assert.deepEqual(advertised.sort(), Object.values(META_TOOLS).sort());
-  assert.equal((await read()).byok.model, currentModel);
-  await screenshot(tab, 'execution-change-approval.png');
-  await answerApproval(tab, 'Allow once');
   await tab.waitForURL('**/settings?tab=agents', visible);
   assert.equal((await read()).byok.model, proposedModel);
+  assert.equal(await approvalOption(tab, 'Allow once').count(), 0);
+  assert.deepEqual(advertised.sort(), Object.values(META_TOOLS).sort());
   proveTool(t, 'settings_set_value', 'lobby');
   assert.equal((await read()).byok.apiKey, '');
   await tab.getByRole('tab', { name: 'AI agent', selected: true }).waitFor(visible);

@@ -15,7 +15,7 @@ afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { re
 async function linked(agentPlugin?: string) {
   const sourceDir = await mkdtemp(join(tmpdir(), 'jenzi-face-'));
   dirs.push(sourceDir);
-  await writeFile(join(sourceDir, 'plugin.json'), 
+  await writeFile(join(sourceDir, 'plugin.json'),
     pluginFiles('probe-face', { extensions: { jini: { providerPlugin: 'hello-widget' } } })['plugin.json']!);
   const plugins = await createPluginsService({ registry: createMemoryPluginRegistry() });
   await plugins.install(samplePackage({ manifest: agentPlugin ? { agentPlugin } : {} }));

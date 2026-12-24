@@ -1,7 +1,18 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { useCallback, useState } from 'react';
 
-/** Only the guides live in the header. Jini displays the current step and its own clock inline. */
+// The guides Jenzi ships or pins, by the names their plugin manifests show.
+const names: Record<string, string> = {
+  'how-jenzi-works': 'How Jenzi works', 'software-engineering': 'Software engineering', react: 'React',
+  'expo-rn': 'Expo and React Native', 'design-taste': 'Design taste', 'ui-ux-design': 'UI and UX design',
+  database: 'Database', operations: 'Operations', 'ai-engineering': 'AI engineering', github: 'GitHub',
+  'cloudflare-pages': 'Cloudflare Pages',
+};
+
+/** The saved status line carries plugin ids; a person reads their names. An unknown id stays as it is. */
+export const guideNames = (label: string) => label.split(' · ').map(id => ({ id, name: names[id] ?? id }));
+
+/** Only the guides are Jenzi's to show. Jini displays the current step and its own clock inline. */
 export function progressForTurn(message?: ChatMessage) {
   const events = message?.role === 'assistant' ? message.events ?? [] : [];
   let guides: string | undefined;

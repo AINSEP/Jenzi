@@ -190,9 +190,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       if (frame.event === 'window' && data.type === 'confirmation' && data.html) {
         assert.ok(onApproval, 'Unexpected owner approval card');
         approvals++;
-        const choice = await onApproval(data);
-        const { decision, selections } = typeof choice === 'string' ? { decision: choice } : choice;
-        await call('workspace.confirmation_answer', { token: data.token, windowId, decision, selections });
+        const decision = await onApproval(data);
+        await call('workspace.confirmation_answer', { token: data.token, windowId, decision });
       }
     }
     assertTurn(events);

@@ -2,13 +2,14 @@ import { PhonePreview } from './phone-preview';
 import type { ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, IconButton, Notice } from '@jini-ai/ui-kit/react';
+import { Button, Dialog, IconButton, Notice } from '@jini-ai/ui-kit/react';
 import type { PreviewApp, PreviewHost } from './host.ts';
 import type { useLivePreview } from './preview.hooks';
-import { useLivePreviewWindow, usePreviewEntry, usePreviewFace, usePreviewFrame, useWorkspacePreviewState, type WorkspacePreviewInput } from './hooks.ts';
-import { ExpoDownloadApproval } from './expo-approval';
+import { useLivePreviewWindow, usePreviewEntry, usePreviewFace, usePreviewFrame, useRunOnDevice, useWorkspacePreviewState, type PreviewFace, type WorkspacePreviewInput } from './hooks.ts';
+import { ExpoDownload } from './expo-download';
 
 const popoutLabel = 'Open preview in its own window';
+const refreshLabel = 'Refresh preview';
 
 type WorkspacePreviewModel = ReturnType<typeof useWorkspacePreviewState>;
 type PreviewFaceModel = ReturnType<typeof usePreviewFace>;
@@ -20,18 +21,44 @@ function PreviewFaceSwitch({ face }: { face: PreviewFaceModel }) {
   return <TabBar tabs={faceTabs} activeId={face.face} ariaLabel="Preview face" onChange={id => face.select(id === 'phone' ? 'phone' : 'web')} />;
 }
 
+/** The simulator command for a linked app's phone build, behind one button. */
+function RunOnDevice({ artifact }: { artifact: Model['artifact'] }) {
+  const device = useRunOnDevice();
+  const command = artifact && 'nativeCommand' in artifact ? artifact.nativeCommand : undefined;
+  if (!command) return null;
+  return <>
+    <Button variant="secondary" onPress={device.show}>Run on device</Button>
+    {device.open && <Dialog open className="workspace-dialog" title="Run on device" onClose={device.close}>
+      <p>In the project’s Files folder, run <code>npm ci</code>, then run this command. You need an iOS simulator installed. Keep this preview open, because the app gets its data from it.</p>
+      <pre className="run-command">{command}</pre>
+      <Button variant="primary" onPress={() => device.copy(command)}>{device.copied ? 'Copied' : 'Copy command'}</Button>
+    </Dialog>}
+  </>;
+}
+
 function PreviewToolbar({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
-  const { previewWindow, app, platform } = input;
+  const { previewWindow, app, platform, refresh } = input;
   const { preview, poppedOut, popoutButton, addFace } = model;
+  const revision = model.face.face === 'web' ? preview.artifact?.revision : undefined;
   return <header className="preview-toolbar">
+    {!poppedOut && <PreviewFaceSwitch face={model.face} />}
     <PreviewStatus updating={preview.updating} />
-    {!poppedOut && addFace.available && <Button variant="secondary" disabled={addFace.disabled}
-      onPress={() => void addFace.add()}>{addFace.label}</Button>}
-    {!poppedOut && <IconButton ref={popoutButton} label={popoutLabel} variant="ghost"
-      className="jini-tooltip" attrs={{ 'data-tooltip': popoutLabel, 'data-tooltip-placement': 'left' }}
-      onPress={() => void previewWindow.open({ ...app, platform })}>
-      <RemixIcon name="external-link-line" size={18} />
-    </IconButton>}
+    <div className="preview-toolbar-actions">
+      {revision && <span className="preview-version" title={revision}><span className="preview-version-word">Version </span><code>{revision.slice(0, 7)}</code></span>}
+      {!poppedOut && addFace.available && <Button variant="secondary" disabled={addFace.disabled}
+        onPress={() => void addFace.add()}>{addFace.label}</Button>}
+      {refresh && <IconButton label={refreshLabel} variant="ghost" className="jini-tooltip"
+        attrs={{ 'data-tooltip': refreshLabel, 'data-tooltip-placement': 'left' }}
+        disabled={refresh.disabled || (preview.updating && !preview.retry)} onPress={refresh.run}>
+        <RemixIcon name="refresh-line" size={18} />
+      </IconButton>}
+      {!poppedOut && <IconButton ref={popoutButton} label={popoutLabel} variant="ghost"
+        className="jini-tooltip" attrs={{ 'data-tooltip': popoutLabel, 'data-tooltip-placement': 'left' }}
+        onPress={() => void previewWindow.open({ ...app, platform })}>
+        <RemixIcon name="external-link-line" size={18} />
+      </IconButton>}
+      {!poppedOut && <RunOnDevice artifact={preview.artifact} />}
+    </div>
   </header>;
 }
 
@@ -97,26 +124,28 @@ function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInpu
     <p>Preview is open in its own window.</p>
     <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
   </PaneEmpty>;
-  if (model.face.face !== 'web') return null;
+  if (model.face.face !== 'web' || preview.needsExpoSdkToShow) return null;
   return <PreviewFrame host={host} {...preview} platform={platform}
     onReport={webVisible ? repair.refresh : undefined} onLoad={webVisible ? repair.loaded : undefined}
     empty="Build an app to see a preview." />;
+}
+
+/** What is on screen starts the download when the server says it needs it: the Phone face, or a view that cannot be built without it. */
+function PreviewExpoDownload({ id, face, preview, host }: { id: string; face: PreviewFace; preview: Pick<Model, 'needsExpoSdk' | 'needsExpoSdkToShow'>; host: PreviewHost }) {
+  if (!preview.needsExpoSdk || !(face === 'phone' || preview.needsExpoSdkToShow)) return null;
+  return <ExpoDownload auto host={host} key={id} id={id} />;
 }
 
 export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const { app, active, host } = input;
   const model = useWorkspacePreviewState(input);
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
-    <div className="preview-bars">
-      {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
-      <PreviewToolbar input={input} model={model} />
-    </div>
+    <PreviewToolbar input={input} model={model} />
     <SkippedPreviewFiles files={model.preview.skipped} />
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {(model.face.face === 'web' || model.repair.state?.diagnostic || model.preview.retry) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
-    {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
-      compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
+    {active && !model.poppedOut && <PreviewExpoDownload id={app.id} face={model.face.face} preview={model.preview} host={host} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
@@ -158,22 +187,12 @@ function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStat
   errorFrame: { current: HTMLIFrameElement | null }; storageStatus: ReactNode;
 }) {
   return <div className="preview-render linked-preview" data-revision={artifact.revision} data-app={appId}>
-      {storageStatus}
-      <div className="linked-preview-info">
-        <span>Version <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
-        <details><summary>Open on simulator/device</summary>
-          <p>In the project’s Files folder, run <code>npm ci</code>, then run this command. You need an iOS simulator installed. Keep this preview open, because the app gets its data from it.</p>
-          <code>{artifact.nativeCommand}</code>
-        </details>
-      </div>
-      <section aria-label="React web preview" className="linked-pane">
-        <div className="linked-pane-label">React web preview</div>
-        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={event => {
-          event.currentTarget.dataset.loaded = artifact.revision;
-          onLoad();
-        }} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
-      </section>
-    </div>;
+    {storageStatus}
+    <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={event => {
+      event.currentTarget.dataset.loaded = artifact.revision;
+      onLoad();
+    }} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+  </div>;
 }
 
 export function PreviewStatus({ updating }: Pick<Model, 'updating'>) {
@@ -198,6 +217,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     <header className="preview-toolbar">
       <h1>{app.name}</h1>
       <PreviewStatus updating={preview.updating} />
+      {face.face === 'web' && <RunOnDevice artifact={preview.artifact} />}
       <Button variant="secondary" onPress={() => void returnToJenzi()}>
         <RemixIcon name="arrow-left-line" size={16} /> Return to Jenzi
       </Button>
@@ -205,13 +225,12 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     <SkippedPreviewFiles files={preview.skipped} />
     {preview.retry ? <PreviewRequestFailure other={closeError} preview={preview} />
       : <PreviewError error={closeError || preview.error} />}
-    {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
-      compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
+    <PreviewExpoDownload id={app.id} face={face.face} preview={preview} host={host} />
     <PreviewFaceSwitch face={face} />
     {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />}
-    {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
+    {face.face === 'web' && !preview.needsExpoSdkToShow && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }
 

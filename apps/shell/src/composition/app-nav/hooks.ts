@@ -32,7 +32,7 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
     sections.push({ id: 'app-expo', label: 'Expo', href: expoPath(ref), icon: 'smartphone-line', active: pathname === pagePaths.expo });
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: shippingPath(ref),
-    icon: 'key-2-line', active: pathname === pagePaths.secrets });
+    icon: 'lock-password-line', active: pathname === pagePaths.secrets });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
@@ -45,7 +45,7 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
 /** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. None is ready, so every row is Soon. */
 const adminRows: readonly (readonly [AppAdminSection, string, string])[] = [
   ['people', 'People', 'team-line'], ['content', 'Content', 'article-line'],
-  ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'settings-3-line'],
+  ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'equalizer-line'],
 ];
 
 /** The same section of another app, so switching apps keeps the owner where they were. */

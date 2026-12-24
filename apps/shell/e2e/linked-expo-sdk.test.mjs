@@ -87,32 +87,28 @@ test('a linked starter install alone keeps Web ready but still requires the Expo
   const view = await call('workspace.preview', { id });
   assert.ok(view.artifact?.webUrl);
   assert.equal(view.needsExpoSdk, true, 'The starter lock does not provide the Expo Go module set');
-  assert.match((await call('workspace.expo_offer', { id })).html, /Expo Go/);
   assert.deepEqual(installs, []);
 });
 
-test('one linked approval stages the shared Expo Go version for both phone platforms without changing source or starter pins',
+test('one linked download stages the shared Expo Go version for both phone platforms without changing source or starter pins',
   { timeout: 120_000 }, async t => {
     const { id, profile, call, page, read } = await linkedApp(t);
     const before = await read();
     const lock = await readFile(starterLock, 'utf8');
     assert.equal(before.files['package-lock.json'], lock);
-    const tab = await page('/workspace?app=' + id + '&tab=preview');
-    const panel = tab.locator('.expo-download-approval');
-    await panel.locator('summary').click();
-    const card = panel.frameLocator('iframe');
-    const allow = card.getByRole('button', { name: 'Download once' });
-    await allow.waitFor();
+    // The download route is for Jenzi's own pages. A page without the preview keeps the phone from starting by itself.
+    const tab = await page('/apps');
+    const download = action => tab.evaluate(async input => (await fetch('/api/tools/call', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool: 'workspace.expo_download', input }) })).json(), { id, action });
+    assert.deepEqual(await download('status'), { state: 'needed' });
     assert.deepEqual(installs, []);
-    const answered = tab.waitForResponse(response => response.url().endsWith('/api/tools/call')
-      && response.request().postDataJSON()?.tool === 'workspace.expo_answer');
-    await allow.click();
-    const result = await answered;
-    assert.equal(result.status(), 200, await result.text());
+    for (let { state } = await download('start'); state !== 'installed'; { state } = await download('status')) {
+      assert.equal(state, 'downloading');
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
     assert.ok(installs.some(row => row.command === 'ci'), 'Preserve the locked starter install');
     assert.ok(installs.some(row => row.dependencies[native] === pin), 'Missing Expo Go package at the published SDK pin');
     assert.deepEqual(installs.flatMap(({ command, leaked }) => leaked.map(key => [command, key])), []);
-    assert.deepEqual(await call('workspace.expo_offer', { id }), {});
     assert.equal((await call('workspace.preview', { id })).needsExpoSdk, undefined);
     const receipt = await call('workspace.phone_preview', { id });
     assert.equal(receipt.revision, before.revision.revisionId);
@@ -124,11 +120,11 @@ test('one linked approval stages the shared Expo Go version for both phone platf
     assert.deepEqual(runtimes, ['android', 'ios'].map(os => ({
       os, cli: realpathSync(join(sdk, 'expo/bin/cli')), starter, appReact: react, starterReact: react,
     })));
-    // A later partial SDK must prompt again, even though the locked starter is still complete.
+    // A later partial SDK must be downloaded again, even though the locked starter is still complete.
     const count = installs.length;
     await rm(join(sdk, native, 'package.json'));
     assert.equal((await call('workspace.preview', { id })).needsExpoSdk, true);
-    assert.match((await call('workspace.expo_offer', { id })).html, /Expo Go/);
+    assert.deepEqual(await download('status'), { state: 'needed' });
     assert.equal(installs.length, count);
     assert.equal(await readFile(starterLock, 'utf8'), lock);
     assert.deepEqual(await read(), before);

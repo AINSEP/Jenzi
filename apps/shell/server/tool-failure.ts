@@ -20,7 +20,7 @@ const pageSteps: Record<string, string> = {
   'shipping.cloudflare_connection': 'Check the Cloudflare connection', 'shipping.cloudflare_save': 'Save the Cloudflare connection',
   'shipping.credential_save': 'Save the publishing token', 'shipping.providers': 'List publishing services',
   'workspace.add_code_checks': 'Add code checks', 'workspace.confirmation_answer': 'Record your approval choice',
-  'workspace.expo_answer': 'Set up Expo', 'workspace.expo_offer': 'Check the Expo setup',
+  'workspace.expo_download': 'Download Expo',
   'workspace.offline_todo': 'Add the offline to-do starter', 'workspace.phone_preview': 'Start the phone preview',
   'workspace.preview': 'Show the app preview', 'workspace.preview_errors': 'Report preview errors',
   'workspace.preview_repair_state': 'Check the preview repair', 'workspace.preview_shown': 'Confirm the preview is showing',

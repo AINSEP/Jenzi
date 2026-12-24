@@ -22,5 +22,5 @@
     "workspace.android_phone": "Start this app’s preview with workspace.phone_qr and get sessionId from workspace.phone_logs. The owner pairs Android using Wireless debugging, then selects List Android phones and Open in Expo Go in Preview to enable one phone for this session. If adb is missing on Mac, suggest brew install android-platform-tools. Never install it yourself. Use list, then pass devices[].id as target. Open reopens only this preview. Use screenshot for a PNG, logs for recent Expo app output, tap or swipe with screen pixels, and type only nonsecret test text. Keep Expo Go in front. Real iPhones do not support adb. Use workspace.phone_control and the Expo bridge for iPhone captures.",
     "apps.open": "Offer a link to this app’s Preview with appId and tab Phone. Following it does not start sharing."
   },
-  "approval": "Start and restart do not require another prompt. If the SDK is missing, offer the Phone link for the owner to approve the download. A ready QR confirms compilation only. Report actual device checks separately."
+  "approval": "Start and restart do not require another prompt. Start and restart download a missing Expo SDK without a card: tell the owner when they did. On a downloading status, check status, then start again. A ready QR confirms compilation only. Report actual device checks separately."
 }

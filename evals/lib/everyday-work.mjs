@@ -48,7 +48,8 @@ async function openAssistant(page) {
 
 async function enterAppChat(page, name) {
   const dock = await openAssistant(page);
-  await dock.getByRole('group', { name: 'Chat scope' }).getByText('App: ' + name, { exact: true }).waitFor();
+  // An app's chat names the app first in the header title's hover text.
+  await dock.locator(`.jini-conv-title-button[title^=${JSON.stringify(name + ' - ')}]`).waitFor();
 }
 
 async function selectConversation(page, id) {

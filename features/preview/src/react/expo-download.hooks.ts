@@ -1,0 +1,35 @@
+import { useEffect, useState } from 'react';
+import type { ExpoDownloadStatus } from '../contract.ts';
+import type { PreviewHost } from './host.ts';
+
+const checkEveryMs = 3000;
+
+/** `auto` starts a missing download when shown. Leaving only stops the checking; the download carries on. */
+export function useExpoDownload({ id, host, auto }: { id: string; host: PreviewHost; auto: boolean }) {
+  const [status, setStatus] = useState<ExpoDownloadStatus>();
+  const [error, setError] = useState('');
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    // Only the first check may start anything, and `start` leaves a failed download alone.
+    const check = (action: 'start' | 'status') => void host.expoDownload(id, action, signal).then(next => {
+      if (signal.aborted) return;
+      setStatus(next);
+      setError('');
+      if (next.state === 'downloading') timer = window.setTimeout(() => check('status'), checkEveryMs);
+    }, (failure: Error) => { if (!signal.aborted) setError(failure.message); });
+    check(auto ? 'start' : 'status');
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [id, host, auto, round]);
+  /** The owner's click: the first download on request, or another try after a failure. */
+  const download = () => {
+    setError('');
+    void host.expoDownload(id, 'retry', new AbortController().signal).then(next => {
+      setStatus(next);
+      setRound(value => value + 1);
+    }, (failure: Error) => setError(failure.message));
+  };
+  return { status, error, download };
+}

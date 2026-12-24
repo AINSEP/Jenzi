@@ -75,7 +75,7 @@ test('the floating assistant button never covers the terminal control, on deskto
     const [a, b] = [await terminal.boundingBox(), await fab.boundingBox()];
     const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     assert.equal(overlaps, false, `${size.width}x${size.height}: the assistant button ${JSON.stringify(b)} covers Open terminal ${JSON.stringify(a)}`);
-    const covered = await tab.locator('.workspace-actions button').evaluateAll((buttons, f) => buttons.filter(button => {
+    const covered = await tab.locator('.workbench button').evaluateAll((buttons, f) => buttons.filter(button => {
       const r = button.getBoundingClientRect();
       return r.x < f.x + f.width && f.x < r.right && r.y < f.y + f.height && f.y < r.bottom;
     }).map(button => button.textContent), b);
@@ -203,4 +203,27 @@ test('an unavailable app’s sidebar tab shows its whole label', { timeout: 120_
       assert.ok(scrollWidth <= clientWidth, `${theme}: the "${text}" tab is clipped (${scrollWidth}px of text in ${clientWidth}px)`);
     }
   }
+});
+
+test('the preview gets most of a 1280x800 window, and a lost-connection message clears on the next good read', { timeout: 120_000 }, async t => {
+  const { app, page } = await shell(t);
+  // A new app is empty and so opens on Code; ask for Preview.
+  const tab = await page('/workspace?app=' + app.id + '&tab=preview');
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  await tab.reload();
+  const surface = tab.locator('.preview-pane .preview-render');
+  await surface.waitFor(visible);
+  const { height } = await surface.boundingBox();
+  assert.ok(height >= 600, `The preview is ${height}px high at 1280x800`);
+  // An aborted request is what the browser reports as "Failed to fetch".
+  let offline = true;
+  await tab.route('**/api/tools/call', route => offline && route.request().postDataJSON()?.tool === 'workspace.read_source'
+    ? route.abort() : route.fallback());
+  await tab.reload();
+  const banner = tab.locator('.workbench-error');
+  await banner.waitFor(visible);
+  offline = false;
+  // A preview update can re-read the source first and clear the message before the press lands.
+  await banner.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2_500 }).catch(() => {});
+  await banner.waitFor({ state: 'detached', timeout: 12_000 });
 });

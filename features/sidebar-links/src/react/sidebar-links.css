@@ -2,7 +2,11 @@
    the Sidebar links disclosure, then the rail toggle as an icon button. Its options open beneath. */
 .jenzi-app-nav-panel > .cms-foot {
   position: sticky; bottom: -10px; z-index: 1; order: 1;
-  margin-block-end: -10px; padding-block: var(--space-2) 10px; background: var(--nav-bg);
+  margin-block-end: -10px; padding-block: var(--space-2) 10px;
+  /* A see-through theme's --nav-bg cannot hide the rows scrolling underneath, so it sits on a solid colour
+     halfway between the panel's tint and the page. */
+  border-radius: var(--r-md);
+  background: linear-gradient(var(--nav-bg), var(--nav-bg)), color-mix(in srgb, var(--shell-tint, var(--bg)) 50%, var(--bg));
 }
 /* A foot pinned while open can be taller than the sidebar, leaving its top out of reach. */
 .jenzi-app-nav-panel > .cms-foot:has(.jini-admin-sidebar-links[open]) { position: static; }
