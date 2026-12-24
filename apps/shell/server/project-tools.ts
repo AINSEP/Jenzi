@@ -31,7 +31,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { appFaces, appKind, appPlatforms, hasReactWeb, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
-import { appAdminPath, appAdminSection, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
+import { appAdminPath, appAdminSection, pagePaths, pageTabs, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import type { PortPlan } from './port-plan.ts';
 import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
 import { checkAppCode } from './app-code-checks.ts';
@@ -67,8 +67,12 @@ function asksToStay(message: string) {
 
 function openShellPage({ args, scope, queued }: { args: Record<string, unknown>; scope: AgentToolScope; queued: boolean }) {
   const page = args.page as typeof openablePages[number];
-  if (args.tab !== undefined && page !== 'settings') throw new BadRequest('The AI agent tab belongs to Settings.');
-  const route = pagePaths[page] + (args.tab === 'agents' ? '?tab=agents' : '');
+  const tab = args.tab as string | undefined;
+  const tabs = pageTabs[page] ?? [];
+  if (tab !== undefined && !tabs.includes(tab)) {
+    throw new BadRequest(tabs.length ? `The ${page} page has these tabs: ${tabs.join(', ')}.` : `The ${page} page has no tabs to choose. Leave tab out.`);
+  }
+  const route = pagePaths[page] + (tab === undefined ? '' : '?tab=' + tab);
   if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
   return { route, page, queued };
 }

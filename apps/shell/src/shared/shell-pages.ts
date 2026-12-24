@@ -29,6 +29,11 @@ export const appAdminPath = (id: string, section: AppAdminSection, local = false
 export const settingsTabs = ['language', 'interface', 'agents', 'about'] as const;
 export type SettingsTab = typeof settingsTabs[number];
 export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
+/** The `?tab=` ids each Jenzi page reads, in page order. shell.open_page offers these, so keep them the same as the page's own tabs. */
+export const pageTabs: Partial<Record<PageId, readonly string[]>> = {
+  settings: settingsTabs, appearance: ['ui', 'themes', 'files'], plugins: ['installed', 'downloaded', 'add'],
+  'agent-plugins': ['installed', 'downloaded', 'add'], skills: ['skills', 'add'],
+};
 export type PageSelection = { type: 'file' | 'board' | 'screen'; id: string };
 export type PageContext = {
   route: string; page: PageId; appId?: string; tab?: WorkbenchTabId;

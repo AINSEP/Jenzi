@@ -2,7 +2,7 @@ import { ToolInputNormalizationError, type AgentToolDefinition } from '@jini-ai/
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import type { CapabilityDef, CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appPlatforms } from '../src/shared/contracts.ts';
-import { appAdminSections, type pagePaths } from '../src/shared/shell-pages.ts';
+import { appAdminSections, pageTabs, type pagePaths } from '../src/shared/shell-pages.ts';
 import type { ToolEffect } from '../src/shared/engine-policy.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { localServerCapability } from './local-server-entry.ts';
@@ -153,16 +153,17 @@ const capabilities = {
   },
   'shell.open_page': {
     description:
-      'Navigate the calling Jenzi window to a top-level shell page after the turn finishes.\n' +
-      'Use when: the user asks to open Settings (or Settings → AI agent), Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations, or Observability.\n' +
+      'Navigate the calling Jenzi window to a top-level shell page, and optionally one of its tabs, after the turn finishes.\n' +
+      'Use when: the user asks to open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations, or Observability.\n' +
       'Don\'t use when: opening a specific app\'s Workspace, Preview, Design board, or app Secrets — use apps.open instead; going back or forward in history — use shell.back or shell.forward instead.\n' +
-      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "integrations", or "observability"); tab (optional: "agents", valid only when page is "settings").\n' +
+      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "integrations", or "observability"); tab (optional; omit for the page\'s first tab): ' +
+      Object.entries(pageTabs).map(([page, tabs]) => `${page}: ${tabs.join(', ')}`).join('; ') + '. In settings, interface is User interface and agents is AI agent. In appearance, files is Theme files.\n' +
       'Returns: { route, page, queued: boolean } (queued is false if the user asked to stay or no window is attached).\n' +
       'Side effects: Queues one window navigation event to route when the turn ends (unless the user asked to stay); does not modify settings or app data.\n' +
-      'Fails when: page is not in the allowed enum or tab is passed for any page other than "settings" (ToolInputError).\n' +
-      'Keywords: open settings, go to page, navigate shell. Example requests: "Open my AI agent settings"; "Take me to the Integrations page".',
+      'Fails when: page is not in the allowed enum or tab is not one of that page\'s tabs (ToolInputError).\n' +
+      'Keywords: open settings, go to page, navigate shell. Example requests: "Open my AI agent settings"; "Show me where to add a theme file"; "Take me to the Integrations page".',
     risk: 'write',
-    properties: { page: { type: 'string', enum: [...openablePages] }, tab: { type: 'string', enum: ['agents'] } }, required: ['page'],
+    properties: { page: { type: 'string', enum: [...openablePages] }, tab: { type: 'string', enum: [...new Set(Object.values(pageTabs).flat())] } }, required: ['page'],
   },
   'appearance.get': {
     description:
