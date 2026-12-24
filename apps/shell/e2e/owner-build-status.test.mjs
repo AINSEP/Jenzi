@@ -35,8 +35,7 @@ async function recordStatus(page) {
 
 // Codex verify (slice 1, round 2): after Run build, a Mobile app with source told the owner "No files to preview yet."
 // The agent is told Mobile code is not compiled until the phone preview starts. The owner must see the same.
-// TEMPORARY: repeated to catch an intermittent failure; removed before merge.
-for (let round = 1; round <= 14; round += 1) test(`round ${round}: ` + 'Run build tells the owner what a Mobile app build actually checked', { timeout: 60_000 }, async (t) => {
+test('Run build tells the owner what a Mobile app build actually checked', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-owner-build-'));
   let shell, browser;
   t.after(async () => {
