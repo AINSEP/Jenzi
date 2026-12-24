@@ -23,9 +23,6 @@
  "features/ai-providers/src/credentials.ts": [
   "csv-xlsx"
  ],
- "features/chat/src/react/index.tsx": [
-  "scheduler"
- ],
  "features/design/src/react/capture.ts": [
   "csv-xlsx"
  ],

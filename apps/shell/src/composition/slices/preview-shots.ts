@@ -1,20 +1,18 @@
-import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
 import { useEffect } from 'react';
-import { readPageContext } from '../../app/page-context';
-import { invoke, shellWindowId } from '../../shared/api';
-import { appIdPattern, type Operations } from '../../shared/contracts';
+import { readPageContext, watchPageApp } from '../../app/page-context';
+import { appIdPattern } from '../../shared/contracts';
+import type { PreviewShotWork as Work } from '../../shared/design';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 
 type Rect = { x: number; y: number; width: number; height: number };
-type Work = NonNullable<Operations['design.preview.poll']['output']>;
 type BrowserSnapshot = { snapshot: string };
 type Cycle = {
   frame: () => { app: string; rect: Rect } | undefined;
-  poll: (app: string, busy: boolean) => Promise<Work | null>;
+  work?: Work;
   capture: ((rect: Rect) => Promise<Uint8Array>) | undefined;
   activeApp?: string;
   render?: (id: string, work: Work) => Promise<Uint8Array | BrowserSnapshot>;
   send: (requestId: string, result: { png: Uint8Array } | BrowserSnapshot | { failed: string }) => Promise<void>;
-  busy: boolean;
 };
 
 type Shot = Parameters<Cycle['send']>[1];
@@ -29,13 +27,12 @@ async function renderShot(app: string, work: Work, shown: ReturnType<Cycle['fram
   return { png: await capture(shown.rect) };
 }
 
-/** One heartbeat. While a preview is on screen it offers to take the agent's screenshot; true means it took one. */
+/** Capture and answer a job already claimed for this viewer by the server. */
 export async function previewShotCycle(cycle: Cycle) {
   const shown = cycle.frame();
   const app = cycle.activeApp ?? shown?.app;
-  if (!app) return false;
-  const work = await cycle.poll(app, cycle.busy);
-  if (!work) return false;
+  const { work } = cycle;
+  if (!app || !work) return false;
   let result: Shot;
   try {
     result = await renderShot(app, work, shown, cycle);
@@ -137,41 +134,51 @@ async function captureWork(app: string, work: Work, signal: AbortSignal, openPre
   return png;
 }
 
-/** A phone screenshot can start from Code, before this window has a visible preview. */
+async function sendShot(viewId: string, requestId: string, result: Shot, signal: AbortSignal) {
+  const query = new URLSearchParams({ request: requestId, view: viewId, ...('failed' in result ? { failed: result.failed } : {}) });
+  if ('snapshot' in result) query.set('render', 'browser');
+  const response = await fetch('/api/design/preview-shot?' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
+    body: 'snapshot' in result ? result.snapshot : 'png' in result ? new Blob([result.png as BlobPart]) : undefined, signal });
+  if (!response.ok) throw new Error('The server did not accept the preview screenshot.');
+}
+
+/** Keep the app subscribed from Code as well, so a job from this window can open Preview. */
 export function usePreviewShots(openPreview: (id: string) => void) {
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
     const viewId = crypto.randomUUID();
-    let timer: ReturnType<typeof setTimeout>;
-    let busy = false;
-    // Failed heartbeats wait longer, up to 5 s. The tab never gives up.
-    const backoff = createRespawnPolicy({ now: () => performance.now() },
-      { backoffScheduleMs: [1000, 2000, 4000, 5000], crashLoopMaxFailures: Number.MAX_SAFE_INTEGER });
-    const tick = async () => {
-      let delayMs = 500;
-      try {
-        if (!busy) {
-          busy = true;
-          await previewShotCycle({ busy: false, frame: visibleFrame, capture: window.jenziPreview?.capture,
-            activeApp: currentApp(),
-            render: (id, work) => captureWork(id, work, controller.signal, openPreview),
-            poll: (id, isBusy) => invoke('design.preview.poll', { id, viewId, windowId: shellWindowId(), busy: isBusy }, controller.signal),
-            send: async (request, result) => {
-              const query = new URLSearchParams({ request, view: viewId, ...('failed' in result ? { failed: result.failed } : {}) });
-              if ('snapshot' in result) query.set('render', 'browser');
-              const response = await fetch('/api/design/preview-shot?' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' },
-                body: 'snapshot' in result ? result.snapshot : 'png' in result ? new Blob([result.png as BlobPart]) : undefined, signal: controller.signal });
-              if (!response.ok) throw new Error('The server did not accept the preview screenshot.');
-            } }).finally(() => { busy = false; });
-          backoff.reset();
-        }
-      } catch { // The next heartbeat reconnects.
-        const decision = backoff.recordFailure({ isPortConflict: false });
-        if (decision.action === 'retry') delayMs = decision.delayMs;
-      }
-      if (!controller.signal.aborted) timer = setTimeout(tick, delayMs);
+    let app: string | undefined;
+    let unsubscribe: (() => void) | undefined;
+    let lastRequest: string | undefined;
+    let capture: Promise<unknown> = Promise.resolve();
+    const receive = (id: string, work: Work) => {
+      // Stream replacement can replay the same claim while capture or upload is in progress.
+      if (lastRequest === work.requestId) return;
+      lastRequest = work.requestId;
+      capture = capture.then(() => {
+        signal.throwIfAborted();
+        return previewShotCycle({ work, activeApp: id, frame: visibleFrame, capture: window.jenziPreview?.capture,
+          render: (target, job) => captureWork(target, job, signal, openPreview),
+          send: (requestId, result) => sendShot(viewId, requestId, result, signal) });
+      }).catch(() => { /* A rejected upload cannot be applied to a different claim. */ });
     };
-    void tick();
-    return () => { controller.abort(); clearTimeout(timer); };
+    const sync = () => {
+      if (signal.aborted) return;
+      const id = currentApp();
+      if (app === id) return;
+      unsubscribe?.();
+      app = id;
+      unsubscribe = id ? subscribeWorkspace({ id, topic: 'preview-shot', viewId },
+        work => receive(id, work as Work)) : undefined;
+    };
+    // A tab change withdraws the page's app and names it again in one commit. Read it after both.
+    const unwatch = watchPageApp(() => queueMicrotask(sync));
+    sync();
+    return () => {
+      controller.abort();
+      unwatch();
+      unsubscribe?.();
+    };
   }, [openPreview]);
 }

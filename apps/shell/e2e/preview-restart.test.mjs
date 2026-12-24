@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
 import * as vite from 'vite';
+import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { launchChromium } from './browser.mjs';
@@ -634,6 +635,20 @@ async function startScreenshotApi({ defaultDataDir, port }) {
   } };
 }
 
+async function claimScreenshot(f, viewer) {
+  const key = randomUUID();
+  const response = await boundedFetch(f.url + '/api/workspace-events', { method: 'POST', headers: {
+    ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
+  }, body: JSON.stringify({ subscriptions: [{ ...viewer, key, topic: 'preview-shot' }] }) });
+  assert.equal(response.status, 200);
+  for await (const frame of decodeSseStream({ source: response.body })) {
+    if (frame.event !== 'update') continue;
+    const update = JSON.parse(frame.data);
+    if (update.key === key) return update.value;
+  }
+  assert.fail('The preview viewer did not receive a screenshot claim.');
+}
+
 test('an in-flight preview screenshot ends on restart and a retry claims a fresh job', { timeout: 45_000 }, async t => {
   const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
   const { id } = await f.call('apps.create', { name: 'Screenshot restart', platform: 'react' });
@@ -644,18 +659,10 @@ test('an in-flight preview screenshot ends on restart and a retry claims a fresh
   const { id: boardId } = await f.call('design.board.create', { id, title: 'Restart' });
   const initialBuilds = f.builds.length;
   const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
-  async function claim() {
-    const deadline = AbortSignal.timeout(5000);
-    for (;;) {
-      const job = await f.call('design.preview.poll', viewer);
-      if (job) return job;
-      await delay(25, undefined, { signal: deadline });
-    }
-  }
   const capture = () => f.request('design.preview.capture', { id, boardId, name: 'Fresh' });
   const pending = capture();
   void pending.catch(() => {});
-  const abandoned = await claim();
+  const abandoned = await claimScreenshot(f, viewer);
   const closing = f.close();
   void closing.catch(() => {});
   const interrupted = await pending;
@@ -666,7 +673,7 @@ test('an in-flight preview screenshot ends on restart and a retry claims a fresh
   await f.start();
   const retried = capture();
   void retried.catch(() => {});
-  const fresh = await claim();
+  const fresh = await claimScreenshot(f, viewer);
   assert.notEqual(fresh.requestId, abandoned.requestId);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSwQAAAAASUVORK5CYII=', 'base64');
   const expired = await f.postShot(abandoned.requestId, viewer.viewId, png);
@@ -686,8 +693,7 @@ test('production shell shutdown sends the pending capture reply before Vite clos
   const viewer = { id, viewId: randomUUID(), windowId: randomUUID() };
   const pending = f.request('design.preview.capture', { id, boardId });
   void pending.catch(() => {});
-  const deadline = AbortSignal.timeout(5000);
-  while (!await f.call('design.preview.poll', viewer)) await delay(25, undefined, { signal: deadline });
+  await claimScreenshot(f, viewer);
   const closing = f.close();
   void closing.catch(() => {});
   const response = await pending;

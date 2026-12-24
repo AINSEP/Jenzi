@@ -37,6 +37,30 @@ test('publishing guidance reaches the app chat as read-only skills without conta
   proveTool(t, pages, 'workspace');
 });
 
+test('one app can switch off a plugin without changing a sibling app', { timeout: 90_000 }, async t => {
+  const app = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { id } = await app.call('apps.create', { name: 'Scoped plugin app' });
+  const { id: sibling } = await app.call('apps.create', { name: 'Sibling plugin app' });
+  const plugin = 'react';
+  const guide = { toolId: 'agent_plugin_react', input: { skill: 'react' }, read: true };
+  const disabled = { toolId: 'agent_plugins.disable', input: { id: plugin, appId: id } };
+  const readSwitch = async appId => (await app.call('agent_plugins.list', { appId })).find(row => row.id === plugin);
+  assert.equal((await readSwitch(id)).enabledInApp, true);
+  const { results: [changed, stale] } = await app.turn([disabled, guide], id);
+  assert.equal(toolOutput(changed, disabled.toolId).enabledInApp, false);
+  assert.ok(stale.isError, 'An already-listed tool must respect the live switch');
+  assert.equal((await readSwitch(id)).enabled, true, 'The workspace enablement stays on');
+  assert.equal((await readSwitch(sibling)).enabledInApp, true);
+  assert.equal(toolOutput((await app.turn([guide], sibling)).results[0], guide.toolId).skillName, 'react');
+
+  const tab = await browserTab(app, '/app-admin?app=' + id + '&section=settings');
+  const toggle = tab.getByRole('region', { name: 'Agent plugins' }).getByRole('switch', { name: 'React', exact: true });
+  await toggle.and(tab.getByRole('switch', { checked: false })).waitFor();
+  await toggle.click();
+  await toggle.and(tab.getByRole('switch', { checked: true })).waitFor();
+  assert.equal((await readSwitch(id)).enabledInApp, true);
+});
+
 test('the in-app agent reads contained installed skills independently of activation', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set the repo-local scratch root');

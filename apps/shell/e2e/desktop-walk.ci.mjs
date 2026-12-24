@@ -217,8 +217,6 @@ async function captureFixture({ page, workbench, call }) {
   const frame = workbench.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe');
   await frame.getByRole('button', { name: 'Show second screen' }).click();
   await frame.getByRole('button', { name: 'Second screen' }).waitFor();
-  await page.waitForResponse(response => response.ok() && response.url() === origin + '/api/tools/call' &&
-    response.request().postDataJSON()?.tool === 'design.preview.poll');
   await call('design.preview.capture', { boardId, name: 'Rendered app' });
   const { assets } = await call('design.board.open', { boardId });
   assert.equal(assets.length, 2);

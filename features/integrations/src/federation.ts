@@ -17,10 +17,13 @@ const settings = '/addons/integrations';
 const messages = defaultFederationMessages;
 const authError = () => new ToolInputError({ message: 'This integration requires sign-in and cannot run in this version.' });
 
+type PluginGate = Parameters<typeof createHostedMcpConnectionGate>[0];
+
 /** Tovu's extension runtime and roster bus, scoped to this local shell/profile. */
-export function bindMcpFederation({ registry, store, ownerId, reporter, testOrigin, after, onAdmitted, confirmCall, isPluginEnabled }: {
+export function bindMcpFederation({ registry, store, ownerId, reporter, testOrigin, after, onAdmitted, confirmCall, isPluginEnabled, scopeFor }: {
   registry: ToolRegistry; store: Store; ownerId: string; reporter: ErrorReporter; testOrigin?: string;
-  isPluginEnabled?: (id: string) => Promise<boolean>;
+  isPluginEnabled?: PluginGate['isPluginEnabled'];
+  scopeFor?: PluginGate['scopeFor'];
   after: Promise<void>; onAdmitted?: () => void; confirmCall?: FederationDeps['confirmCall'];
 }) {
   const { trackClient } = store;
@@ -38,7 +41,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   } };
   const bus = createMcpRosterChangeBus({ createLoweringError: () => new ToolAccessLoweringError() }, { onRefreshFailure: reportFailure });
   const workspaceId = integrationsWorkspaceId;
-  const gate = createHostedMcpConnectionGate({ workspaceId, repo: store.repo, isPluginEnabled: isPluginEnabled ?? (async () => false),
+  const gate = createHostedMcpConnectionGate({ workspaceId, repo: store.repo, isPluginEnabled: isPluginEnabled ?? (async () => false), scopeFor,
     reauthRequired: authError,
     revoked: () => new ToolInputError({ message: 'This integration or its tool access changed. Nothing was sent. Do not retry.' }),
     recovery: { accessHint: () => 'Review allowed tools in Add-ons → Integrations.', pluginOff: () => 'This integration is not enabled.' },
@@ -49,7 +52,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     permissionGate: async ({ context }) => {
       if (context.principal.id !== ownerId) throw new ToolInputError({ message: 'Integration access not allowed.' });
     },
-    assertConnectionUsable: ({ connectionId, call }) => gate(connectionId, call),
+    assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
     ...(confirmCall ? { confirmCall } : {}),
   };
   let configFailures: Array<{ connectionId: string; reason: string }> = [];

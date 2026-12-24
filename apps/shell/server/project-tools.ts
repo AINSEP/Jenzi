@@ -13,7 +13,7 @@ import type { ExpoDownloadAction, PreviewViewLease } from '../composition/previe
 import type { ExecutionSettings } from './composition/slices/execution.ts';
 import type { SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts';
-import { isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { isAgentPluginTool, type AgentPluginToolId, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, buildTarget, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { timedClients } from './composition/call-timings.ts';
@@ -55,7 +55,7 @@ type ExpoKind = 'expo' | 'linked';
 const expoWaitMs = 150_000;
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
-export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; onAppsPurged?: (appIds: readonly string[]) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -140,7 +140,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string, limit?: number) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => Promise<string>, shippingTransport?: ShippingTransport,
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string, appId?: string) => Promise<string>, shippingTransport?: ShippingTransport,
   readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration'], easRunner?: EasRunner,
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
@@ -351,13 +351,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
+  async function dispatchAgentPlugin(tool: AgentPluginToolId, input: Record<string, unknown>, scope?: AgentToolScope) {
+    const requested = input.appId === undefined ? undefined : designId(input.appId, 'app');
+    const current = scope?.workspace?.id;
+    if (requested && current && requested !== current) throw new BadRequest('Use the current app for this plugin switch.');
+    const pluginScope = tool === 'agent_plugins.enable' || tool === 'agent_plugins.disable' ? requested : requested ?? current;
+    if (requested) await apps.summary(requested);
+    return agentPlugins.dispatch(tool, input, pluginScope);
+  }
+
   function dispatch<K extends keyof Operations>(tool: K, input: Operations[K]['input'], signal: AbortSignal): Promise<Operations[K]['output']>;
   function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
     if (isShippingTool(tool)) return shipping.dispatch(tool, input, signal);
     if (isPluginsTool(tool)) return plugins.dispatch(tool, input);
-    if (isAgentPluginTool(tool)) return agentPlugins.dispatch(tool, input);
+    if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input);
     if (tool === 'design.preview.capture') return captureDesignPreview(designId(input.id, 'app'), input, signal);
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
@@ -522,7 +531,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const files = await planFeature(source.files, input.files, { paths: Object.keys(source.assetBytes), selected, skipped: notMoved });
       const assets = Object.fromEntries([...selected].map(([path, from]) => [path, source.assetBytes[from]!]));
       const faces = appFaces('react', files);
-      const phone = faces.mobile ? await structureFor('mobile-ui') : '';
+      const phone = faces.mobile ? await structureFor('mobile-ui', id) : '';
       const app = await apps.create(name, 'react', async (newId, root) => {
         await projects.initializeFeature(newId, root, files, signal, assets);
         const current = await projects.readSource(id, signal);
@@ -561,7 +570,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/<feature>/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
     };
-    return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], await structureFor(app.platform),
+    return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], await structureFor(app.platform, app.id),
       'Use workspace.write_files and workspace.build in this turn. Finish with apps.open on Preview.',
       app.platform === 'expo' || app.platform === 'linked' ? 'The owner starts Phone preview to check both bundles before scanning the QR.' : '',
     ].filter(Boolean).join(' ') };
@@ -604,7 +613,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
-    if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
+    if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input, scope);
+    if (isPluginsTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'settings.local_access.get') return access.get();
     if (tool === 'settings.local_access.set') {
       const result = await access.set(input.mode, signal, scope.onConfirm);
@@ -638,8 +648,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'appearance.export') return appearance.exportActive();
     if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
     if (tool === 'secrets.delete' && !await canDeleteSecret(args.id, scope)) throw new BadRequest('Secret not found.');
-    if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
-      return dispatch(tool, args, signal);
+    if (tool === 'trash.purge') {
+      const result = await trash.purge(args.ids, signal);
+      if (result.purgedAppIds.length) scope.onAppsPurged?.(result.purgedAppIds);
+      return result;
+    }
+    if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
@@ -863,7 +877,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
       if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
       if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${args.face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
-      const guidance = args.face === 'mobile' ? await structureFor('mobile-ui') : '';
+      const guidance = args.face === 'mobile' ? await structureFor('mobile-ui', workspace.id) : '';
       const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
       workspace.snapshot = workspace.updated = output;
       return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
@@ -897,7 +911,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         }
       }
       const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
-        ? await structureFor('mobile-ui') : '';
+        ? await structureFor('mobile-ui', workspace.id) : '';
       const previousAssets = workspace.snapshot.assets;
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
         : await save(scopedInput, signal, false, workspace.turnId, scope.chatFiles);

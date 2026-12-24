@@ -72,14 +72,10 @@ test('design.preview.capture waits for the open preview and puts its screenshot 
   await assert.rejects(dispatch('design.preview.capture', id, { boardId }, signal), /Open the Preview tab/);
 
   const viewId = randomUUID();
-  await dispatch('design.preview.poll', id, { viewId }, signal);
+  const work = Promise.withResolvers();
+  t.after(previewShots.watch({ id, viewId, windowId: randomUUID(), visible: () => true }, work.resolve));
   const pending = dispatch('design.preview.capture', id, { boardId, name: 'Home' }, signal);
-  let work = null;
-  while (!work) {
-    work = await dispatch('design.preview.poll', id, { viewId }, signal);
-    if (!work) await new Promise(done => setTimeout(done, 20));
-  }
-  await previewShots.complete(work.requestId, viewId, Readable.from([png]), signal);
+  await previewShots.complete((await work.promise).requestId, viewId, Readable.from([png]), signal);
   await pending;
   assert.deepEqual((await dispatch('design.board.open', id, { boardId }, signal)).assets.map(asset => asset.name), ['Home']);
 });

@@ -12,14 +12,15 @@ export function describePluginRefusal(error: unknown) {
   }
 }
 
-export function bindLocalIntegrations({ dataDir, origin, ownerId, observability, skills, guidance, testOrigin, isPluginEnabled }: {
+export function bindLocalIntegrations({ dataDir, origin, ownerId, observability, skills, guidance, testOrigin, isPluginEnabled, scopeActivations }: {
   dataDir: string; origin: string; ownerId: string; observability: ShellObservability;
   skills: Parameters<typeof attachInstalledSkills>[0]; guidance?: Parameters<typeof attachInstalledSkills>[4]; testOrigin?: string;
-  isPluginEnabled: (id: string) => Promise<boolean>;
+  isPluginEnabled: NonNullable<Parameters<typeof attachInstalledSkills>[3]['isPluginEnabled']>;
+  scopeActivations?: Parameters<typeof attachInstalledSkills>[3]['scopeActivations'];
 }) {
   // HTTP, UI and delegated tool admission all use the same live store and federation.
   const store = openIntegrationsStore(dataDir, testOrigin, timedClients(observability.outbound));
-  const installedSkills = attachInstalledSkills(skills, ownerId, observability.reporter, { store, testOrigin, isPluginEnabled }, guidance);
+  const installedSkills = attachInstalledSkills(skills, ownerId, observability.reporter, { store, testOrigin, isPluginEnabled, scopeActivations }, guidance);
   const integrations = bindIntegrations({ origin, ownerId, observability, store, federation: installedSkills.federation });
   const mcpRoster: PluginMcpRoster = {
     async provision(pluginId, servers) {

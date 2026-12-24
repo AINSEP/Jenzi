@@ -33,7 +33,7 @@ import { watchEngineLiveness } from './engine-liveness.ts';
 import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createReplyText } from './reply-text.ts';
-import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from './run-failure.ts';
+import { mergeRunFailure, nativeRunError, noReplyCause, replyError } from './run-failure.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -321,7 +321,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         catalog: ({ registry }) => toolCatalog(registry),
         async prepareRun({ runId, scope, principal }, { signal } = {}) {
           if (!scope || scope.readOnlyLobby || principal.id !== operator.id) return;
-          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
+          const view = await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope, pluginScope: scope.workspace?.id });
           signal?.throwIfAborted();
           if (!view?.descriptors.length) return;
           // A remote server's read-only hint is not a host-reviewed read grant. Jini's federation
@@ -469,15 +469,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return { record, read: () => ({ text: reply.text(), sessionRef, failure, stderr, runFailure }) };
   }
 
-  function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
-    const cliError = cliErrorText(stderr);
-    const input = cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim();
-    // The SubQ key is scoped to this launch, so make it an exact redaction
-    // secret too: a CLI error must never echo it into a report or trace.
-    return redactSecrets({ input }, opencodeCredential ? { exactSecrets: [opencodeCredential] } : undefined)
-      .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
-  }
-
   async function concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork, agentId }: {
     daemon: Host; runId: string; signal: AbortSignal; resumeSessionId: string | null;
     output: ReturnType<typeof collectNativeOutput>; didWork: () => boolean; agentId: EngineId;
@@ -490,7 +481,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
     }
-    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr });
+    const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr }, opencodeCredential);
     const cause = detail || status.detail || noReplyCause(runFailure);
     throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${cause || `No reply (${status.state}).`}`,
       runFailure, cause);
@@ -738,7 +729,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         },
       },
     });
-    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope });
+    const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope, pluginScope: scope.workspace?.id });
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
       descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
@@ -756,7 +747,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot, ids => {
       // Report what reached this prompt, including cache hits. Never copy private prompt text into the chat.
       if (ids.length) onEvent?.({ kind: 'status', code: 'jenzi_guides', label: ids.join(' · ') });
-    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined }) ?? '';
+    }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined, pluginScope: scope?.workspace?.id }) ?? '';
   }
 
   async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent']) {

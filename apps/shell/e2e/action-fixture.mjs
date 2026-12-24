@@ -21,6 +21,14 @@ async function namedIfStuck(what, closing) {
   try { await closing; } finally { clearTimeout(timer); }
 }
 
+// Names what keeps a test file alive after its last fixture has closed. It never holds the file open itself.
+let idleReport;
+function reportIfStillAlive() {
+  clearTimeout(idleReport);
+  idleReport = setTimeout(() => console.error(`[fixture] Still running 60 s after the last fixture closed. Open handles: ${process.getActiveResourcesInfo().join(', ')}`), 60_000);
+  idleReport.unref();
+}
+
 export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const fixtureModel = typeof selectFixtureModel === 'string' ? selectFixtureModel : 'claude-sonnet-fixture';
@@ -45,6 +53,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   const previousCodexHome = process.env.CODEX_HOME;
   const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
   let shell, browser;
+  clearTimeout(idleReport);
   t.after(async () => {
     try { await namedIfStuck('the browser', browser?.close()); } finally {
       try { await namedIfStuck('the shell', shell?.close()); } finally {
@@ -61,7 +70,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
           }
           await unseal(scratch);
           await rm(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
-        } finally { isolated?.restore(); }
+        } finally {
+          isolated?.restore();
+          reportIfStillAlive();
+        }
       }
     }
   });

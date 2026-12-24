@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isReadOnlyTool, type ToolRegistration } from '@jini-ai/core';
 import { createAgentPluginLayout, createAgentPluginLifecycle } from '@jini-ai/agent-plugins/lifecycle';
 import { buildAgentPluginToolRegistrations, createAgentPluginToolGate, loadInstalledAgentPluginToolSources,
-  type AgentPluginHostToolPorts } from '@jini-ai/agent-plugins/lifecycle/host-tools';
+  type AgentPluginHostToolPorts, type AgentPluginScopeResolver } from '@jini-ai/agent-plugins/lifecycle/host-tools';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
@@ -242,7 +242,9 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
 }
 
 /** Bind reviewed skills-only packages. No network, binary contributions or MCP servers. */
-export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed; ownerId: string }) {
+export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
+  seed: GuidanceSeed; ownerId: string; scopeFor?: AgentPluginScopeResolver;
+}) {
   const { layout, workspaceLayout, lifecycle, pinned } = seed;
   const ports: AgentPluginHostToolPorts = {
     layout, activations: lifecycle,
@@ -253,8 +255,8 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
     memory: { pluginMemory: lifecycle.pluginMemory, appendNotes: async ({ guidance }) => guidance },
   };
   const sources = await loadInstalledAgentPluginToolSources({ workspaceId, ports });
-  const registrations = buildAgentPluginToolRegistrations({ sources, ports,
-    gate: createAgentPluginToolGate({ workspaceId, ports }),
+  const gate = createAgentPluginToolGate({ workspaceId, ports }, { scopeFor });
+  const registrations = buildAgentPluginToolRegistrations({ sources, ports, gate,
     withExtensionApprovalPolicy: ({ registration }) => registration,
   }).map((registration): ToolRegistration => {
     const id = registration.descriptor.id;
@@ -280,16 +282,25 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   const expoSkills = sources.find(source => source.pluginId === 'expo-rn')?.skills.map(skill => skill.name).sort() ?? [];
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
+  async function scopeAllowsGuide(pluginId: string, pluginScope?: string) {
+    if (!pluginScope) return true;
+    const source = sources.find(item => item.id === toolIdOf(pluginId));
+    return source ? gate.isCallable(source, { pluginScope }) : false;
+  }
   /** Read the required guides through the same gate and handler the model's own read would use, so a disabled plugin stays off. */
-  async function readRequiredGuides({ platform, creating = false }: { platform?: string; creating?: boolean }) {
+  async function readRequiredGuides({ platform, creating = false, hidden, pluginScope }: {
+    platform?: string; creating?: boolean; hidden?: ReadonlySet<string>; pluginScope?: string;
+  }) {
     const principal = { id: ownerId, roles: ['owner'] };
     // Lobby turns already have the common guides. Only the selected platform becomes known at apps.create.
     const reads = creating ? platformSkills[platform ?? ''] ?? [] : requiredGuideReads({ platform });
-    const results = await Promise.all(reads.map(async ([pluginId, skill]) => {
+    const visible = reads.filter(([pluginId]) => !hidden?.has(toolIdOf(pluginId)));
+    const results = await Promise.all(visible.map(async ([pluginId, skill]) => {
       const registration = byToolId.get(toolIdOf(pluginId));
       const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: 'required-guidance' }, input: { skill }, signal: AbortSignal.timeout(5_000) };
       try {
         if (!registration || !isReadOnlyTool({ descriptor: registration.descriptor })) throw new Error('unavailable');
+        if (!await scopeAllowsGuide(pluginId, pluginScope)) throw new Error('unavailable');
         if (await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
         const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
         if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.trim()) throw new Error('empty');
@@ -305,19 +316,34 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   // The installed guides do not change within this snapshot, so the formatted text is read once per platform and reused. A guide
   // that failed to load is not remembered, so the next turn tries again.
   const formatted = new Map<string, Awaited<ReturnType<typeof readRequiredGuides>>>();
-  async function requiredGuidance({ platform, onLoaded }: { platform?: string; runId?: string; onLoaded?: (ids: readonly string[]) => void }) {
+  type ScopeOptions = { hidden?: ReadonlySet<string>; pluginScope?: string };
+  async function requiredGuidance({ platform, onLoaded, hidden, pluginScope }: ScopeOptions & {
+    platform?: string; onLoaded?: (ids: readonly string[]) => void;
+  }) {
     const key = platform ?? '';
-    const guides = formatted.get(key) ?? await readRequiredGuides({ platform });
-    if (guides.complete) formatted.set(key, guides);
+    const cached = pluginScope ? undefined : formatted.get(key);
+    const guides = cached ?? await readRequiredGuides({ platform, hidden, pluginScope });
+    if (!pluginScope && guides.complete) formatted.set(key, guides);
     onLoaded?.(guides.plugins);
     return guides.text;
   }
-  const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
-  return { registrations, toolIds, requiredGuidance, skillMenu: (platform?: string) => expoSkillMenu({ platform, toolIds, expoSkills }),
-    async platformPrompt(platform: string) {
-      const { text } = await readRequiredGuides({ platform, creating: true });
-      return [text, platformGuidancePrompt({ platform, toolIds, expoSkills })].filter(Boolean).join('\n\n');
-    }, prompt: toolIds.length
-    ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
-    : '' };
+  const available = (hidden?: ReadonlySet<string>) => toolIds.filter(id => !hidden?.has(id));
+  function prompt(hidden?: ReadonlySet<string>) {
+    const ids = available(hidden);
+    if (!ids.length) return '';
+    const special = [
+      ids.includes('agent_plugin_ui_ux_design') && 'Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design.',
+      ids.includes('agent_plugin_software_engineering') && 'For a software engineering task, use the engineering router or a relevant named skill.',
+      ids.includes('agent_plugin_how_jenzi_works') && 'For work inside Jenzi, use the Jenzi guide.',
+    ];
+    const navigationHint = !hidden?.size && refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${ids.join(', ')}.`;
+    return ['Use execute_readonly_delegated_tool to load guidance when it applies.', ...special, navigationHint].filter(Boolean).join(' ');
+  }
+  return { registrations, sources, toolIds, requiredGuidance, prompt,
+    skillMenu: (platform?: string, hidden?: ReadonlySet<string>) => expoSkillMenu({ platform, toolIds: available(hidden), expoSkills }),
+    async platformPrompt(platform: string, { hidden, pluginScope }: ScopeOptions = {}) {
+      const { text } = await readRequiredGuides({ platform, creating: true, hidden, pluginScope });
+      return [text, platformGuidancePrompt({ platform, toolIds: available(hidden), expoSkills })].filter(Boolean).join('\n\n');
+    },
+  };
 }

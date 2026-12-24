@@ -109,7 +109,21 @@ export function useDockQueueRecovery() {
     retryTurn: visible.retryTurn ? () => actions.current.retryTurn?.() : undefined };
 }
 
-const queueStorageFor = (scope: string) => createBrowserChatQueueStorage({ prefix: `jenzi:queue:v1:${encodeURIComponent(scope)}:` });
+const queuePrefix = (scope: string) => `jenzi:queue:v1:${encodeURIComponent(scope)}:`;
+const queueStorageFor = (scope: string) => createBrowserChatQueueStorage({ prefix: queuePrefix(scope) });
+
+/** Purge only this Jenzi app's slots, including threads that were never sent. */
+export function clearAppChatQueue(appId: string) {
+  let keys: string[];
+  try { keys = Object.keys(window.localStorage); }
+  catch { return; } // The same browser privacy settings can prevent the original queue write.
+  const prefix = queuePrefix(appId);
+  const storage = queueStorageFor(appId);
+  for (const key of keys) {
+    if (key.startsWith(prefix)) storage.write({ conversationId: key.slice(prefix.length), value: null });
+  }
+}
+
 /** Deletes a chat and the unsent messages this browser kept for it. */
 async function deleteChat(invoke: ChatInvoke, appId: string | undefined, id: string) {
   await invoke('chat.delete', { appId, id });
@@ -822,6 +836,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
       else if (event.type === 'app-link') config.onAppLink(event);
       else if (event.type === 'local-access') ports.refreshLocalAccess();
       else if (event.type === 'execution-settings') ports.refreshExecution();
+      else if (event.type === 'apps-purged') event.appIds.forEach(clearAppChatQueue);
       else if (event.type === 'navigate' || event.type === 'history') landing = event;
     }
     try {

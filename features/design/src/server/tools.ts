@@ -542,8 +542,6 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         return { content: [{ type: 'text', text: asset.name + ' · ' + asset.width + ' × ' + asset.height + ' px' },
           { type: 'image', mimeType: asset.mimeType, data: bytes.toString('base64') }] };
       }
-      case 'design.preview.poll': return previewShots.poll(id, designId(input.viewId, 'view'), input.busy === true,
-        input.windowId === undefined ? undefined : designId(input.windowId, 'window'));
       case 'design.preview.capture': {
         const board = designId(boardId, 'board');
         if (input.face === 'phone' && !target?.phoneHtml) invalid('The Expo web build is unavailable.');

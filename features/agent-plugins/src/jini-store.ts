@@ -59,7 +59,9 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   trackClient?: (client: HttpClientPort) => HttpClientPort;
 }): Promise<AgentPluginStore & {
   refreshMcp(): Promise<void>;
-  isEnabled(pluginId: string): Promise<boolean>;
+  isEnabled(pluginId: string, options?: { pluginScope?: string }): Promise<boolean>;
+  readScopeDisabledPlugins(pluginScope: string): Promise<ReadonlySet<string>>;
+  setScopeEnabled(pluginId: string, pluginScope: string, enabled: boolean, actor: string): Promise<void>;
   readSkill(input: AgentPluginSkillInput): Promise<AgentPluginSkillContent>;
   readFile(input: AgentPluginFileInput): Promise<AgentPluginFile>;
 }> {
@@ -80,11 +82,10 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     },
   }, { includeLoginProxyServers: true });
 
-  async function isEnabled(pluginId: string) {
+  async function isEnabled(pluginId: string, { pluginScope }: { pluginScope?: string } = {}) {
     // The activation record can outlive a removed package during cleanup.
     if (!(await listInstalled()).some(plugin => plugin.pluginId === pluginId)) return false;
-    const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot });
-    return lifecycle.isAgentPluginActive({ activations, pluginId });
+    return (await lifecycle.resolveAgentPluginActivation({ workspaceRoot, pluginId, pluginScope })).verdict === 'active';
   }
 
   async function provisionMcp(pluginId: string, reads: typeof lifecycle = lifecycle) {
@@ -151,6 +152,13 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
 
   return {
     isEnabled,
+    readScopeDisabledPlugins: pluginScope => lifecycle.readScopeDisabledPlugins({ workspaceRoot, pluginScope }),
+    async setScopeEnabled(pluginId, pluginScope, enabled, actor) {
+      if (!(await listInstalled()).some(plugin => plugin.pluginId === pluginId)) {
+        throw new ToolInputError({ message: 'Choose an installed Agent plugin.' });
+      }
+      await lifecycle.setScopeAgentPluginEnabled({ workspaceRoot, pluginId, pluginScope, enabled, actor });
+    },
     async refreshMcp() {
       // One listing for the whole pass: Jini's server lookup would otherwise list every package again per plugin.
       const installed = await listInstalled();
