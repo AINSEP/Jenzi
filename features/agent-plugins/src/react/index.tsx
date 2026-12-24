@@ -72,12 +72,14 @@ export function AppAgentPluginSwitches({ appId, port }: { appId: string; port: A
       {error && <p className="page-error" role="alert">{error}</p>}
       {!rows && !error && <p role="status">{t('Loading…')}</p>}
       {rows?.length === 0 && <p>{t('No plugins installed yet.')}</p>}
-      {rows?.length ? <ul className="agent-plugin-rows">{rows.map(row => <li key={row.id} aria-label={row.name}>
-        <strong>{row.name}</strong>
-        {!row.enabled && <p>{t('Off for all apps')}</p>}
-        <Switch label={t('The assistant uses this plugin in this app')} checked={row.enabledInApp !== false}
-          disabled={pending} onCheckedChange={({ checked }) => void toggle(row.id, checked)} />
-      </li>)}</ul> : null}
+      {rows?.length ? <>
+        <p className="agent-plugins-lede">{t('The assistant uses the plugins that are switched on here, in this app only.')}</p>
+        <ul className="agent-plugin-rows">{rows.map(row => <li key={row.id} className="app-plugin-row">
+          <Switch label={row.name} checked={row.enabledInApp !== false}
+            disabled={pending} onCheckedChange={({ checked }) => void toggle(row.id, checked)} />
+          {!row.enabled && <span className="app-plugin-row-note">{t('Off for all apps')}</span>}
+        </li>)}</ul>
+      </> : null}
     </div>
   </section>;
 }

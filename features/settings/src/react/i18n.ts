@@ -40,7 +40,7 @@ const spanish: Record<string, string> = {
   Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',
   'Instructions for your assistant. Type /sk in chat to use one.': 'Instrucciones para tu asistente. Escribe /sk en el chat para usar una.',
   'App settings': 'Ajustes de la aplicación',
-  'The assistant uses this plugin in this app': 'El asistente usa este complemento en esta aplicación',
+  'The assistant uses the plugins that are switched on here, in this app only.': 'El asistente usa los complementos activados aquí, solo en esta aplicación.',
   'Off for all apps': 'Desactivado para todas las aplicaciones',
   'No plugins installed yet.': 'Aún no hay complementos instalados.',
   'Plugin sections': 'Secciones de complementos', 'Agent plugin sections': 'Secciones de complementos de agente',

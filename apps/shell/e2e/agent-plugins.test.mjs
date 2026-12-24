@@ -54,8 +54,7 @@ test('one app can switch off a plugin without changing a sibling app', { timeout
   assert.equal(toolOutput((await app.turn([guide], sibling)).results[0], guide.toolId).skillName, 'react');
 
   const tab = await browserTab(app, '/app-admin?app=' + id + '&section=settings');
-  const toggle = tab.getByRole('listitem', { name: 'React', exact: true })
-    .getByRole('switch', { name: 'The assistant uses this plugin in this app' });
+  const toggle = tab.getByRole('region', { name: 'Agent plugins' }).getByRole('switch', { name: 'React', exact: true });
   await toggle.and(tab.getByRole('switch', { checked: false })).waitFor();
   await toggle.click();
   await toggle.and(tab.getByRole('switch', { checked: true })).waitFor();
