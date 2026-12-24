@@ -43,7 +43,7 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
       </IconButton>
     </header>
     <div className="appearance-guide-body" ref={guide.bodyRef}>
-      <p>{t('A theme is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
+      <p>{t('A theme is a folder with up to four kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
         <dd>{t('Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colors. If you specify schemes, list both light and dark.')}</dd>
@@ -51,6 +51,8 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
         <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every theme needs. Do not use selectors, url() or scripts.')}</dd>
         <dt><code>fonts/</code></dt>
         <dd>{t('Optional WOFF2 files. Name each family in manifest.json and use it in --font-ui or --font-display. A Google Fonts @import at the top of theme.css works too.')}</dd>
+        <dt><code>images/</code></dt>
+        <dd>{t('Optional pictures behind the whole app: WebP, PNG or JPEG, up to 2 MB each. Name one for light and one for dark in manifest.json, as "backdrop": {"light": "images/day.webp", "dark": "images/night.webp"}. Add "layout": {"navigation": "pill", "topbar": "separate"} for an icon menu and a separate top bar.')}</dd>
       </dl>
       <p>{t('Required tokens are marked and must be set for both light and dark. Put shared values in :root, or set them separately in each mode. Optional tokens fall back to Glide, then to Jini. You can also define additional custom properties for use in your theme.')}</p>
       {tokenGroups.map(group => <section key={group} className="appearance-guide-group">
@@ -181,7 +183,7 @@ function ThemesTab({ look, busy, change, importer, packages, onGuide }:
         </label>
         <label className="appearance-upload">
           <RemixIcon name="upload-2-line" size={15} /><span>{t('Upload files')}</span>
-          <input type="file" multiple accept=".json,.css,.woff2,application/json,text/css,font/woff2" aria-label="Upload theme files"
+          <input type="file" multiple accept=".json,.css,.woff2,.webp,.png,.jpg,.jpeg,application/json,text/css,font/woff2,image/webp,image/png,image/jpeg" aria-label="Upload theme files"
             onChange={event => void packages.upload(event)} disabled={busy} />
         </label>
         <Button variant="secondary" onPress={() => void packages.exportDesignSystem()}>
