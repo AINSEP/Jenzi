@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 
 const { values: args } = parseArgs({ options: {
   device: { type: 'string' }, platform: { type: 'string' }, 'app-id': { type: 'string' }, shots: { type: 'string' },
-  json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, 'read-status': { type: 'boolean', default: false },
+  json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, minutes: { type: 'string', default: '10' }, 'read-status': { type: 'boolean', default: false },
 } });
 const android = args.platform === 'android';
 if (args.shots) await mkdir(args.shots, { recursive: true });
@@ -39,10 +39,12 @@ function bounds(value) {
 }
 const label = (node) => String(node.accessibilityText || node.text || node['content-desc'] || '').trim();
 
-async function hierarchy() {
+let unread = '';
+async function hierarchy(timeout) {
   // Plain `hierarchy` prints the tree as JSON; `--compact` prints CSV, which never parsed here.
-  const result = await maestro(['hierarchy']);
+  const result = await maestro(['hierarchy'], timeout);
   const start = result.stdout.indexOf('{');
+  unread = (result.stderr || result.stdout).trim().slice(-400);
   try { return start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
   catch { return undefined; }
 }
@@ -96,7 +98,7 @@ async function tapFlow(index, target) {
 
 // --read-status: print the probe screen's own verdict ("OK: ..." or "FAILED: ...") from the view hierarchy.
 if (args['read-status']) {
-  const tree = await hierarchy();
+  const tree = await hierarchy(90_000);
   const texts = tree ? flatten(tree).map(label) : [];
   const verdict = texts.find((text) => /^(?:OK|FAILED): /.test(text)) ?? texts.find((text) => /^(?:OK|FAILED)/.test(text));
   console.log(JSON.stringify({ verdict: verdict ?? null, hierarchy: Boolean(tree), texts: texts.filter(Boolean).slice(0, 40) }));
@@ -106,15 +108,22 @@ if (args['read-status']) {
 const report = { platform: args.platform, startedAt: new Date().toISOString(), taps: [], notes: [] };
 let before = await hierarchy();
 if (!before) {
-  report.notes.push('Maestro could not read the view hierarchy, so no controls were tapped.');
+  report.notes.push(`Maestro could not read the view hierarchy, so no controls were tapped. ${unread}`);
 } else {
   const first = screenOf(before);
   report.initialTexts = first.texts;
   report.initialError = first.error;
   const targets = candidates(first);
   report.targets = targets.map((target) => target.text);
+  if (!targets.length) {
+    const unlabeled = first.nodes.filter((node) => String(node.clickable) === 'true' && !label(node)).length;
+    report.notes.push(`Found no control to tap (${unlabeled} tappable items had no label of their own).`);
+  }
+  // A tap takes seconds on Android and minutes on a slow iPhone simulator, so the whole crawl has a time limit.
+  const deadline = Date.now() + Number(args.minutes) * 60_000;
   let index = 1;
   for (const target of targets) {
+    if (Date.now() > deadline) { report.untried = targets.slice(index - 1).map((left) => left.text); break; }
     const tap = await tapFlow(index++, target);
     const after = await hierarchy();
     const was = screenOf(before);
@@ -135,5 +144,9 @@ report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png' 
 report.finishedAt = new Date().toISOString();
 await writeFile(args.json, JSON.stringify(report, null, 2));
 console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${report.taps.filter((tap) => tap.changed === false).length} changed nothing`);
-// The report is written either way. An unreadable screen or an error screen is a failed run, not a finding.
+if (report.untried) console.log(`[phone-qa] crawl: ${args.minutes} minutes were up with ${report.untried.length} of ${report.targets.length} controls not tried`);
+for (const note of report.notes) console.log(`[phone-qa] crawl: ${note}`);
+if (report.notes.length || report.initialError) console.log(`[phone-qa] crawl: on screen: ${JSON.stringify(report.initialTexts ?? []).slice(0, 1500)}`);
+for (const tap of report.taps.filter((tap) => tap.error)) console.log(`[phone-qa] crawl: ${JSON.stringify(tap.label)} led to: ${tap.error.slice(0, 300)}`);
+// The report is written either way. An unreadable screen, a screen with nothing to tap, or an error screen is a failed run, not a finding.
 if (report.notes.length || report.initialError || report.taps.some((tap) => tap.error)) process.exitCode = 1;

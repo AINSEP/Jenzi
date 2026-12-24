@@ -24,15 +24,25 @@ mflags=(); [ "$platform" = ios ] && mflags=(--no-reinstall-driver)
 log() { echo "[phone-qa $(date +%H:%M:%S)] $*"; }
 
 # ---- Device helpers -------------------------------------------------------------------------------------------------
-shot() { # shot <file.png>
-  if [ "$platform" = ios ]; then xcrun simctl io "$DEVICE" screenshot "$1" >/dev/null 2>&1
-  else adb -s "$DEVICE" exec-out screencap -p > "$1" 2>/dev/null; fi
+android_wait() { # the emulator can drop off adb ("device offline") for a moment; wait up to a minute for it
+  perl -e 'alarm shift; exec @ARGV' 60 adb -s "$DEVICE" wait-for-device
+}
+shot() { # shot <file.png> ; fails only when three tries in a row got no picture
+  if [ "$platform" = ios ]; then xcrun simctl io "$DEVICE" screenshot "$1" >/dev/null 2>&1; return; fi
+  local try code=1
+  for try in 1 2 3; do
+    adb -s "$DEVICE" exec-out screencap -p > "$1" 2> "$work/shot.err"; code=$?
+    [ $code = 0 ] && [ -s "$1" ] && return 0
+    log "screenshot $(basename "$1"), try $try: exit $code $(tail -1 "$work/shot.err" | cut -c1-200)"
+    android_wait; sleep 2
+  done
+  return 1
 }
 open_url() {
   # iOS first asks "Open in Expo Go?" and simctl openurl waits for the answer (it timed out after 90s in CI),
   # so it runs in the background while the dismiss flow taps Open.
   if [ "$platform" = ios ]; then (perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl openurl "$DEVICE" "$1" >/dev/null 2>&1 &)
-  else adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id" >/dev/null; fi
+  else android_wait; adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id" >/dev/null; fi
 }
 stop_go() {
   if [ "$platform" = ios ]; then xcrun simctl terminate "$DEVICE" "$app_id" >/dev/null 2>&1 || true
@@ -90,6 +100,13 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
 }
 common() { # common <back|dismiss> <shots dir> : run a shared flow from flows/common
   (cd "$2" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} -e "APP_ID=$app_id" "$qa/flows/common/$1.yaml" >> "$2/maestro.log" 2>&1)
+}
+explain() { # explain <shots dir> : after a failed flow, put its reason in the job log. Call it before the next flow runs.
+  # What Maestro said, what was on the screen, and on Android any crash since the app opened.
+  { grep -vE '^[[:space:]]*$|COMPLETED' "$1/.last.log" | head -20
+    echo "on screen: $(node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --read-status 2>&1 | cut -c1-1500)"
+    [ "$platform" = ios ] || adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F '*:S' 2>&1 | tail -20
+  } | cut -c1-1600 | sed 's/^/    | /'
 }
 
 # ---- Serving ----------------------------------------------------------------------------------------------------------
@@ -228,7 +245,7 @@ stage_open() { # open the app's URL in Expo Go and answer iOS's "Open in Expo Go
   date '+%Y-%m-%d %H:%M:%S' > "$dir/log_start"
   stop_go
   if [ "$platform" = android ]; then adb -s "$DEVICE" logcat -c || true; fi
-  open_url "$url"
+  open_url "$url" || { log "$app: the device did not open $url"; return 1; }
   sleep 4; shot "$shots/00-open-prompt.png"
   common dismiss "$shots"
   shot "$shots/01-opened.png"
@@ -287,6 +304,7 @@ probe_screen() { # probe_screen <id> : run one probe screen's flow, record what 
   summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
   [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
   log "probe $id: $summary"
+  [ $passed = 0 ] || explain "$shots"
   write_result partial
   # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
   if ! common back "$shots"; then
@@ -325,14 +343,14 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
       maestro_test "$flow" "$shots"; local code=$?
       echo "{\"flow\":\"$(basename "$flow" .yaml)\",\"exit\":$code}" >> "$dir/flows.jsonl"
       log "flow $(basename "$flow"): exit $code"
-      [ $code = 0 ] || failed=1
+      [ $code = 0 ] || { failed=1; explain "$shots"; }
     done
   fi
   # Then the generic crawler: tap every labeled control and record which changed nothing.
   stop_go; open_url "$url"; sleep 4
   common dismiss "$shots"
   sleep 20
-  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl || failed=1
+  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 || failed=1
   return $failed
 }
 
@@ -395,9 +413,9 @@ setup_device() { # boot the device and remember it in $work/device-<platform>.en
   echo "DEVICE=$DEVICE" > "$work/device-$platform.env"
   log "device $DEVICE"
 }
-collect_device_logs() { # the simulator's whole system log for the run, for when a stage hangs
+collect_device_logs() { # the simulator's whole system log for the last 15 minutes, for when a stage hangs (90 took over 3 to save)
   if [ "$platform" = ios ]; then
-    xcrun simctl spawn "$DEVICE" log show --style compact --last 90m > "$out_root/ios-simulator.log" 2>&1 || true
+    xcrun simctl spawn "$DEVICE" log show --style compact --last 15m > "$out_root/ios-simulator.log" 2>&1 || true
   else
     adb -s "$DEVICE" logcat -d -v time > "$out_root/android-logcat.log" 2>&1 || true
   fi

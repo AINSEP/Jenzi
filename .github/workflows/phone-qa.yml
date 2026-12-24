@@ -73,7 +73,7 @@ jobs:
   ios:
     needs: plan
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -197,7 +197,8 @@ jobs:
         run: bash development/phone-qa/device.sh ios --stage finish probe-vanilla
       - name: Other apps (each in stages, one after another)
         if: ${{ !cancelled() && steps.install-go.outcome == 'success' }}
-        timeout-minutes: 45
+        # One app took almost 10 minutes just to open on 12-24, and this step runs three.
+        timeout-minutes: 80
         run: |
           d=development/phone-qa/device.sh
           failed=''
