@@ -5,14 +5,22 @@ import { BadRequest } from './project-tools.ts';
 type Publish = (value: unknown, cursor?: number) => void;
 type Watch = (topic: Subscription, send: Publish) => (() => void) | Promise<() => void>;
 
+const uuid = (text: unknown) => typeof text === 'string' && appIdPattern.test(text);
+
+function validAppSubscription({ id, topic, viewId, previewVisible }: Subscription) {
+  if (!uuid(id)) return false;
+  if (topic === 'preview-shot') return uuid(viewId) && typeof previewVisible === 'boolean';
+  if (topic === 'preview') return uuid(viewId);
+  return topic === 'published' || topic === 'approvals' || topic === 'local-server';
+}
+
 function valid(value: unknown): value is Subscription {
   if (!value || typeof value !== 'object') return false;
-  const { key, id, windowId, topic, viewId, after } = value as Subscription;
-  const uuid = (text: unknown) => typeof text === 'string' && appIdPattern.test(text);
+  const subscription = value as Subscription;
+  const { key, id, windowId, topic, after } = subscription;
   if (!uuid(key) || !uuid(windowId) || typeof id !== 'string') return false;
-  if (topic === 'terminal') return /^[a-zA-Z0-9_-]{1,128}$/.test(id)
-    && (after === undefined || Number.isSafeInteger(after) && after >= 0);
-  return uuid(id) && (topic === 'published' || topic === 'approvals' || topic === 'local-server' || topic === 'preview' && uuid(viewId));
+  if (topic !== 'terminal') return validAppSubscription(subscription);
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(id) && (after === undefined || Number.isSafeInteger(after) && after >= 0);
 }
 
 export async function watchWorkspaceEvents(raw: unknown, signal: AbortSignal, watch: Watch,

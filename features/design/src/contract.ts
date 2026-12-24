@@ -44,6 +44,8 @@ export type OpenBoard = DesignBoard & { route: string; drawingSummary?: DrawingS
 type App = { id: string };
 type Board = App & { boardId: string };
 type ScreenInput = Board & { screenId: string };
+export type PreviewShotWork = { requestId: string; revision?: string; phoneHtml?: string; screen?: string };
+
 export type DesignOperations = {
   'design.board.remove': { input: { id: string; boardId: string }; output: object };
   'design.board.list': { input: App; output: BoardSummary[] };
@@ -58,8 +60,6 @@ export type DesignOperations = {
   'design.screen.remove': { input: ScreenInput & { revision: number }; output: Screen };
   'design.screen.read': { input: ScreenInput & { prepareCapture?: true }; output: Screen };
   'design.capture.poll': { input: Board & { viewId: string; busy?: boolean }; output: CaptureWork | null };
-  'design.preview.poll': { input: App & { viewId: string; windowId?: string; busy?: boolean };
-    output: { requestId: string; revision?: string; phoneHtml?: string; screen?: string } | null };
   'design.screen.measure': { input: ScreenInput & { revision: number; contentHeight: number }; output: object };
   'design.undo_turn': { input: Board & { turnId: string }; output: DesignUndo };
   'design.sketch.add': { input: Board & Omit<SketchMark, 'id' | 'appearance'>; output: SketchMark };

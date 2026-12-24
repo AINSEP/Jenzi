@@ -1233,6 +1233,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
               signal.throwIfAborted();
               return watch(() => {}, () => {}, send);
             }
+            if (item.topic === 'preview-shot' && viewId) {
+              return projects.design.previewShots.watch({ id, viewId, windowId, visible: item.previewVisible === true }, send);
+            }
             if (item.topic === 'preview' && viewId) {
               const connection = previewConnection(id, viewId, windowId);
               if (connection) return watchView(viewId, connection, () => send(connection.change));

@@ -2,7 +2,7 @@ import { createWorkspaceStream, type Subscription, type Update } from './workspa
 import { shellWindowId } from './api';
 
 const direct = createWorkspaceStream();
-type Request = Pick<Subscription, 'id' | 'topic' | 'viewId'> & { windowId?: string };
+type Request = Pick<Subscription, 'id' | 'topic' | 'viewId' | 'previewVisible'> & { windowId?: string };
 
 export function subscribeWorkspace(request: Request, receive: (value: unknown) => void) {
   const subscription = { windowId: shellWindowId(), ...request, key: crypto.randomUUID() };

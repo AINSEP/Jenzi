@@ -2,7 +2,7 @@ import { createDeadlineSignal } from '@jini-ai/platform';
 import { ToolInputError } from '@jini-ai/core';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { ReferenceImage } from '../contract.ts';
+import type { PreviewShotWork, ReferenceImage } from '../contract.ts';
 import { invalid, type createBoardStore } from './store.ts';
 import { DesignUploadRefused, imageHeader, readDesignBody, type BodyStream } from './assets.ts';
 import { maxReferenceBytes } from '../contract.ts';
@@ -16,7 +16,9 @@ type Job = { requestId: string; id: string; boardId: string; name: string; claim
   signal: AbortSignal; target?: PreviewTarget; committing?: true;
   claimTimer?: ReturnType<typeof setTimeout>; finish: (result: ReferenceImage | Error) => void; };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
-const seenWindow = 2200;
+type Viewer = { id: string; viewId: string; windowId: string; visible: boolean };
+type Watcher = Viewer & { send: (work: PreviewShotWork) => void };
+const reconnectMs = 650;
 const noPreviewMessage = 'Open the Preview tab for this app first (apps.open with tab Preview), then try again.';
 const noAnswerMessage = 'The preview did not answer. Keep the Preview tab open and try again.';
 const shotFailure = (message: string) => new ToolInputError({ message });
@@ -35,17 +37,33 @@ function validatePhoneShot(target: PreviewTarget | undefined, bytes: Buffer) {
 export function createPreviewShots(store: ReturnType<typeof createBoardStore>, add: Add) {
   const jobs = new Map<string, Job>();
   const shutdown = new AbortController();
-  const views = new Map<string, { app: string; seenAt: number }>();
-  const viewExpiry = (id: string) => Math.max(0, ...[...views.values()]
-    .filter(view => view.app === id).map(view => view.seenAt + seenWindow));
-  const open = (id: string) => viewExpiry(id) > Date.now();
+  const views = new Map<string, Watcher>();
+  const open = (id: string) => [...views.values()].some(view => view.id === id && view.visible);
 
-  function registerViewer(id: string, viewId: string) {
-    const now = Date.now();
-    for (const [key, view] of views) if (now - view.seenAt >= seenWindow) views.delete(key);
-    if (!views.has(viewId) && views.size >= 32) return false;
-    views.set(viewId, { app: id, seenAt: now });
-    return true;
+  function canClaim(job: Job, view: Watcher) {
+    if (job.id !== view.id || job.claim) return false;
+    if (!job.target) return view.visible;
+    if (job.target.windowId) return job.target.windowId === view.windowId;
+    return [...views.values()].filter(candidate => candidate.id === view.id).length === 1;
+  }
+
+  function sendWork(job: Job, view: Watcher) {
+    const { requestId, target } = job;
+    view.send({ requestId, revision: target?.revision, phoneHtml: target?.phoneHtml, screen: target?.screen });
+  }
+
+  function offerWork(view: Watcher) {
+    const pending = [...jobs.values()];
+    if (pending.some(job => job.claim === view.viewId)) return;
+    const job = pending.find(candidate => canClaim(candidate, view));
+    if (!job) return;
+    job.claim = view.viewId;
+    clearTimeout(job.claimTimer);
+    sendWork(job, view);
+  }
+
+  function offerJobs() {
+    if (!shutdown.signal.aborted) for (const view of views.values()) offerWork(view);
   }
 
   function claimed(requestId: string, viewId: string) {
@@ -63,9 +81,13 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   }
 
   function watchUnclaimed(job: Job) {
-    const remaining = viewExpiry(job.id) - Date.now();
-    if (remaining <= 0) job.finish(shotFailure(noPreviewMessage));
-    else job.claimTimer = setTimeout(() => watchUnclaimed(job), remaining);
+    if (job.target || job.claim) return;
+    if (open(job.id)) {
+      clearTimeout(job.claimTimer);
+      job.claimTimer = undefined;
+    } else {
+      job.claimTimer ??= setTimeout(() => job.finish(shotFailure(noPreviewMessage)), reconnectMs);
+    }
   }
 
   function requestShot(id: string, boardId: string, name: string, active: AbortSignal, target?: PreviewTarget) {
@@ -79,6 +101,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
         deadline.dispose();
         if (value instanceof Error) reject(value);
         else resolve(value);
+        offerJobs();
       } };
       const abort = () => {
         // Storage may already have updated the board. Wait for its authoritative result.
@@ -88,7 +111,8 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       };
       jobs.set(job.requestId, job);
       signal.addEventListener('abort', abort, { once: true });
-      if (!target) watchUnclaimed(job);
+      watchUnclaimed(job);
+      offerJobs();
     });
   }
 
@@ -102,27 +126,28 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       const active = AbortSignal.any([signal, shutdown.signal]);
       active.throwIfAborted();
       if (!target && !open(id)) {
-        try { await delay(650, undefined, { signal: active }); }
+        try { await delay(reconnectMs, undefined, { signal: active }); }
         catch (error) { active.throwIfAborted(); throw error; }
         if (!open(id)) return invalid(noPreviewMessage);
       }
       if (jobs.size >= 4) return invalid('A preview screenshot is already in progress. Try again shortly.');
       return requestShot(id, boardId, name, active, target);
     },
-    poll(id: string, viewId: string, busy: boolean, windowId?: string) {
-      if (shutdown.signal.aborted || !registerViewer(id, viewId) || busy) return null;
-      const job = [...jobs.values()].find(candidate => {
-        if (candidate.id !== id || candidate.claim) return false;
-        const target = candidate.target;
-        if (!target) return true;
-        if (!windowId) return false;
-        return target.windowId ? target.windowId === windowId : [...views.values()].filter(view => view.app === id).length === 1;
-      });
-      if (!job) return null;
-      job.claim = viewId;
-      clearTimeout(job.claimTimer);
-      const target = job.target;
-      return { requestId: job.requestId, revision: target?.revision, phoneHtml: target?.phoneHtml, screen: target?.screen };
+    watch(viewer: Viewer, send: Watcher['send']) {
+      if (shutdown.signal.aborted || (!views.has(viewer.viewId) && views.size >= 32)) return () => {};
+      const view = { ...viewer, send };
+      views.set(view.viewId, view);
+      for (const job of jobs.values()) watchUnclaimed(job);
+      // A replacement stream can lose a delivered event. Replay only to the original claimant.
+      const claim = [...jobs.values()].find(job => job.claim === view.viewId && job.id === view.id);
+      if (claim && !claim.saving) sendWork(claim, view);
+      offerJobs();
+      return () => {
+        if (views.get(view.viewId) !== view) return;
+        views.delete(view.viewId);
+        for (const job of jobs.values()) watchUnclaimed(job);
+        offerJobs();
+      };
     },
     async complete(requestId: string, viewId: string, request: BodyStream, signal = new AbortController().signal, render?: PreviewRenderer) {
       const job = claimed(requestId, viewId);
