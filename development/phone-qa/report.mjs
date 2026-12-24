@@ -125,6 +125,8 @@ for (const platform of platforms) {
     const crawl = read(`${platform}/${app}/crawl.json`, undefined);
     if (crawl?.taps) {
       const dead = crawl.taps.filter((tap) => tap.changed === false);
+      for (const note of crawl.notes ?? []) out(`- crawler: ${note.replace(/\s+/g, ' ')}`);
+      if (crawl.untried?.length) out(`- crawler: time ran out before ${crawl.untried.length} of ${crawl.targets.length} controls`);
       out(`- crawler: tapped ${crawl.taps.length} controls; ${dead.length} changed nothing${dead.length ? `: ${dead.map((tap) => `"${tap.label}"`).slice(0, 12).join(', ')}` : ''}; error screens: ${crawl.taps.filter((tap) => tap.error).length}`);
     }
     out();
