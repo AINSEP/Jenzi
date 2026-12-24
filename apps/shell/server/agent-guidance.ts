@@ -20,7 +20,7 @@ const workspaceId = guidanceWorkspaceId;
 export const jiniPins = [
   { pluginId: 'software-engineering', version: '0.4.5' },
   { pluginId: 'react', version: '0.1.2' },
-  { pluginId: 'expo-rn', version: '0.1.4' },
+  { pluginId: 'expo-rn', version: '0.1.5' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
   { pluginId: 'operations', version: '0.1.0' },
