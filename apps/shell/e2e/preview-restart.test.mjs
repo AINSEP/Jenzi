@@ -17,6 +17,7 @@ import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { launchChromium } from './browser.mjs';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
+import { pressWhenEnabled } from './fixtures/press-when-enabled.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
@@ -496,7 +497,7 @@ test('React reopens the last shown frame after a newer unseen edit', { timeout: 
   await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
   assert.deepEqual(f.builds, before, 'Boot, first read and re-entry do not build');
   assert.deepEqual(await readInputs(), inputs, 'Restore does not rewrite sources or dependency metadata');
-  await page.getByRole('button', { name: 'Run build' }).click();
+  await pressWhenEnabled(page.getByRole('button', { name: 'Run build' }));
   await frame.getByRole('heading', { name: 'Unseen B' }).waitFor();
   assert.equal((await f.call('workspace.preview', { id })).artifact.revision, b.artifact.revision);
 });
