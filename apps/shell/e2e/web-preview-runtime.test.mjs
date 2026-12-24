@@ -35,8 +35,35 @@ function action(tab, tool, accept = () => true) {
   }, { timeout: 15_000 });
 }
 
-// Says, only when the wait for a report fails, whether the report was sent, refused or left unanswered.
-// Kind and HTTP status only: report messages never reach the log.
+// Notes when the preview frame is added, removed or loaded, and whether each report the page
+// receives came from the frame then on screen. Message text is never kept.
+function recordPreviewFrames() {
+  if (window !== window.top) return;
+  const title = 'React app preview';
+  const rows = window.previewFrameTrace = [];
+  const note = row => { rows.push({ at: Math.round(performance.now()), ...row }); if (rows.length > 40) rows.shift(); };
+  const shown = () => document.querySelector('iframe[title="' + title + '"]');
+  const frames = nodes => [...nodes].flatMap(node => node instanceof Element
+    ? [node, ...node.querySelectorAll('iframe')].filter(item => item.title === title) : []);
+  new MutationObserver(changes => {
+    for (const { addedNodes, removedNodes } of changes) {
+      for (const _ of frames(removedNodes)) note({ event: 'frame removed' });
+      for (const _ of frames(addedNodes)) note({ event: 'frame added' });
+    }
+  }).observe(document, { childList: true, subtree: true });
+  document.addEventListener('load', event => {
+    if (event.target instanceof HTMLIFrameElement && event.target.title === title) note({ event: 'frame loaded' });
+  }, true);
+  window.addEventListener('message', event => {
+    if (event.data?.type !== 'jenzi:preview-runtime-error') return;
+    const current = shown();
+    note({ event: 'report received', kind: event.data.kind, frame: !!current,
+      fromShownFrame: !!event.source && event.source === current?.contentWindow });
+  });
+}
+
+// Says, only when the wait for a report fails, whether the report was sent, refused or left unanswered,
+// and whether it reached the page at all. Kind and HTTP status only: report messages never reach the log.
 async function diagnoseReports(t, tab, wait) {
   const sent = new Map();
   const note = (request, status) => {
@@ -54,6 +81,9 @@ async function diagnoseReports(t, tab, wait) {
     return await wait();
   } catch (error) {
     t.diagnostic('preview_errors requests during the wait: ' + JSON.stringify([...sent.values()]));
+    const trace = await tab.evaluate(() => ({ now: Math.round(performance.now()), rows: window.previewFrameTrace }))
+      .catch(() => 'page unavailable');
+    t.diagnostic('preview frame trace: ' + JSON.stringify(trace));
     throw error;
   } finally {
     for (const [event, listener] of Object.entries(listeners)) tab.off(event, listener);
@@ -67,6 +97,7 @@ async function fixture(t, prepare) {
   const saved = await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/App.jsx': app } });
   const route = '/workspace?app=' + id + '&tab=preview';
   const tab = await browserTab(fx, '/agent-chat');
+  await tab.addInitScript(recordPreviewFrames);
   await prepare?.(tab);
   const shown = action(tab, 'workspace.preview_shown', input => input.visible);
   await tab.goto(fx.url + route);
