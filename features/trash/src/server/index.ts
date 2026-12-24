@@ -2,8 +2,9 @@ import { lstat, mkdir, realpath, rm } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
-import type { AdminTrashItemDto, AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
+import type { AdminTrashItemDto, AdminTrashPageDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import { createMarkedDirectoryStore, withFileLock, type AppTrashMarker } from '@jini-ai/platform/fs';
+import type { TrashPurgeReport } from '../index.ts';
 import { trashRecord, type TrashActor, type TrashRecord } from './record.ts';
 
 export { trashRecord } from './record.ts';
@@ -136,16 +137,19 @@ export function createTrash(dataDir: string, { checkout, isId, kindLabel, listAp
       return target.map(id => ({ label: 'Trash item', value: available.find(row => row.item.id === id)?.item.title ?? id }));
     });
   }
-  async function purge(value: unknown, signal: AbortSignal): Promise<AdminTrashPurgeReportDto> {
+  async function purge(value: unknown, signal: AbortSignal): Promise<TrashPurgeReport> {
     const target = ids(value);
     return gate(signal, async path => {
       const available = await entries(path);
-      const results: AdminTrashPurgeReportDto['results'][number][] = [];
+      const results: TrashPurgeReport['results'][number][] = [];
+      const purgedAppIds: string[] = [];
       for (const id of target) {
         const row = available.find(row => row.item.id === id);
-        results.push({ id, outcome: !row ? 'already-gone' : await row.settle(true, signal) ? 'purged' : 'version-changed' });
+        const outcome = !row ? 'already-gone' : await row.settle(true, signal) ? 'purged' : 'version-changed';
+        if (outcome === 'purged' && row?.item.entityType === 'App') purgedAppIds.push(row.item.entityId);
+        results.push({ id, outcome });
       }
-      return { purged: results.filter(row => row.outcome === 'purged').length, results };
+      return { purged: results.filter(row => row.outcome === 'purged').length, results, purgedAppIds };
     });
   }
   return { moveApp, list, restore, purge, ids, describe };

@@ -18,6 +18,7 @@ export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: s
 export type PreviewRepairIntent = { viewId: string; offer: string };
 export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
   | { type: 'execution-settings' }
+  | { type: 'apps-purged'; appIds: readonly string[] }
   | { type: 'local-access'; mode: 'open' | 'locked' }
   | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'app-link'; route: string; label: string; threadId: string; replyId: string }

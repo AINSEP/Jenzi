@@ -710,6 +710,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       ownerStopped: () => isOwnerStop(signal),
       onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
+      onAppsPurged: onWindowEvent && (appIds => onWindowEvent({ type: 'apps-purged', appIds })),
       pageContext: windowId ? turnPageContext(input.pageContext) : null,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();

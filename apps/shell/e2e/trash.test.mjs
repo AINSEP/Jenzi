@@ -62,6 +62,14 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   assert.equal(await toolbar.evaluate(element => getComputedStyle(element).display), 'flex',
     'Trash controls must use the Tovu toolbar style');
   const item = name => tab.getByRole('row', { name: new RegExp(name) });
+  const queueKey = (scope, thread = randomUUID()) => 'jenzi:queue:v1:' + encodeURIComponent(scope) + ':' + thread;
+  const queued = JSON.stringify([{ id: 'unsent', text: 'Unsent message' }]);
+  const seedQueue = keys => tab.evaluate(({ keys, queued }) => {
+    for (const key of keys) localStorage.setItem(key, queued);
+  }, { keys, queued });
+  const appQueue = queueKey(id, (await call('chat.create', { appId: id })).id);
+  const otherQueue = queueKey('agent');
+  await seedQueue([appQueue, otherQueue]);
   const restore = async name => {
     await item(name).getByRole('checkbox').check();
     await tab.getByRole('button', { name: 'Restore', exact: true }).click();
@@ -93,6 +101,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await tab.goto(url + '/trash');
   await restore('Trash fixture');
   assert.equal((await call('apps.list', {}))[0].id, id);
+  assert.equal(await tab.evaluate(key => localStorage.getItem(key), appQueue), queued);
   const { results: [moved, listed] } = await agent([
     { toolId: 'apps.delete', input: { id } },
     { toolId: 'trash.list', input: {}, read: true },
@@ -128,7 +137,10 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await tab.reload();
   assert.deepEqual((await call('trash.list', {})).items, []);
   proveTool(t, 'trash.purge', 'lobby');
+  const afterAgentPurge = await tab.evaluate(key => localStorage.getItem(key), appQueue);
   const another = await call('apps.create', { name: 'Purge by owner', platform: 'react' });
+  const ownerQueues = [queueKey(another.id), queueKey(another.id)];
+  await seedQueue(ownerQueues);
   await call('apps.delete', { id: another.id });
   await tab.reload();
   await item('Purge by owner').getByRole('checkbox').check();
@@ -136,6 +148,9 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await tab.getByRole('dialog', { name: 'Delete permanently?' }).getByRole('button', { name: 'Delete permanently' }).click();
   await item('Purge by owner').waitFor({ state: 'detached' });
   assert.deepEqual((await call('trash.list', {})).items, []);
+  assert.deepEqual(await tab.evaluate(keys => keys.map(key => localStorage.getItem(key)), [...ownerQueues, otherQueue]),
+    [null, null, queued]);
+  assert.equal(afterAgentPurge, null);
 });
 
 test('Trash detaches the React preview already running in another window', { timeout: 90_000 }, async t => {

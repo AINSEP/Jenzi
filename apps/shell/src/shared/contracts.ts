@@ -9,7 +9,8 @@ import type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBa
 import type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
-import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
+import type { AdminTrashPageDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
+import type { TrashPurgeReport } from '@jenzi/trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
@@ -148,7 +149,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'secrets.delete': { input: { id: string }; output: object };
   'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
   'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };
-  'trash.purge': { input: { ids: string[] }; output: AdminTrashPurgeReportDto };
+  'trash.purge': { input: { ids: string[] }; output: TrashPurgeReport };
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
   'apps.rename': { input: { id: string; name: string }; output: AppSummary };
   'shipping.connect': { input: { id: string }; output: { href: string } };

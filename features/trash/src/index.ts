@@ -1,2 +1,3 @@
-// Public index: no shared types yet. The feature is used through its subpath exports.
-export {};
+import type { AdminTrashPurgeReportDto } from '@jini-ai/core/contracts/site/cms-trash';
+
+export type TrashPurgeReport = AdminTrashPurgeReportDto & { purgedAppIds: readonly string[] };
