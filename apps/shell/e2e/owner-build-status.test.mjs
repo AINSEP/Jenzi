@@ -8,9 +8,35 @@ import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 
+/** Records what the status line and the page did, so a missing message says whether it was cleared, hidden or never set. */
+async function recordStatus(page) {
+  const events = [];
+  const started = Date.now();
+  const note = text => events.push(`+${Date.now() - started}ms ${text}`);
+  await page.exposeFunction('noteStatus', note);
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) note('address ' + new URL(frame.url()).search); });
+  page.on('pageerror', error => note('page error ' + error.message));
+  page.on('request', request => { if (request.url().endsWith('/api/tools/call')) note('call ' + request.postDataJSON()?.tool); });
+  page.on('requestfailed', request => note('failed ' + new URL(request.url()).pathname + ' ' + request.failure()?.errorText));
+  await page.addInitScript(() => {
+    let last;
+    new MutationObserver(() => {
+      const status = document.querySelector('.build-status');
+      const box = status?.getBoundingClientRect();
+      const now = JSON.stringify({ workspace: Boolean(document.querySelector('.workspace-page')),
+        tab: document.querySelector('[role="tab"][aria-selected="true"]')?.textContent, status: status?.textContent,
+        size: box && [Math.round(box.width), Math.round(box.height)],
+        alerts: [...document.querySelectorAll('[role="alert"]')].map(alert => alert.textContent) });
+      if (now !== last) { last = now; void window.noteStatus(now); }
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  return events;
+}
+
 // Codex verify (slice 1, round 2): after Run build, a Mobile app with source told the owner "No files to preview yet."
 // The agent is told Mobile code is not compiled until the phone preview starts. The owner must see the same.
-test('Run build tells the owner what a Mobile app build actually checked', { timeout: 60_000 }, async (t) => {
+// TEMPORARY: repeated to catch an intermittent failure; removed before merge.
+for (let round = 1; round <= 14; round += 1) test(`round ${round}: ` + 'Run build tells the owner what a Mobile app build actually checked', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-owner-build-'));
   let shell, browser;
   t.after(async () => {
@@ -40,6 +66,7 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
+  const events = await recordStatus(page);
   // A Mobile build has no web artifact (no Expo web export), so build, refresh and render all answer artifact null.
   // Keep the phone preview off: this check is only about the status line.
   await page.route('**/api/tools/call', (route) => {
@@ -54,7 +81,10 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
     // Refresh preview is in the Preview tab's toolbar.
     if (action === 'Refresh preview') await page.getByRole('tab', { name: 'Preview', exact: true }).click();
     await page.getByRole('button', { name: action, exact: true }).click();
-    await status.getByText(/not compiled until the phone preview starts/).waitFor();
+    await status.getByText(/not compiled until the phone preview starts/).waitFor().catch(error => {
+      console.log(`build status trace (${action}):\n` + events.join('\n'));
+      throw error;
+    });
     assert.doesNotMatch(await status.innerText(), /No files to preview yet/, `${action} must not say a Mobile app with source has no files`);
   }
 });
