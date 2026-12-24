@@ -3,6 +3,9 @@ import { mkdirSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { constants, gunzipSync, gzip } from 'node:zlib';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { assistantContentFromEvents, deriveConversationTitle, redactUserMessage, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
 import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
@@ -30,14 +33,48 @@ function retryContext(events: AgentEvent[]) {
 
 type CleanReply = (events: AgentEvent[]) => AgentEvent[];
 
+// jini-first: glue — Jenzi's reply ledger stores plain JSON or a lossless gzip BLOB.
+const gzipFrame = promisify(gzip);
+const largeFrameBytes = 16 * 1024;
+
+function decodeFrame(data: unknown): unknown {
+  return JSON.parse(data instanceof Uint8Array ? gunzipSync(data).toString('utf8') : String(data));
+}
+
+async function compressRunFrames(db: DatabaseSync, runId: string, signal: AbortSignal) {
+  let after = 0;
+  while (!signal.aborted) {
+    await nextTurn();
+    if (signal.aborted) return;
+    // Read short pages by the existing run cursor, even if a reply has many small events.
+    const rows = db.prepare(`SELECT seq, CASE WHEN kind = 'agent' AND typeof(data) = 'text'
+      AND octet_length(data) >= ? THEN data END AS plain FROM jenzi_chat_run_frames
+      WHERE runId = ? AND seq > ? ORDER BY seq LIMIT 8`).all(largeFrameBytes, runId, after);
+    if (!rows.length) return;
+    for (const { seq, plain } of rows) {
+      after = Number(seq);
+      if (typeof plain !== 'string') continue;
+      const compressed = await gzipFrame(plain, { level: constants.Z_BEST_SPEED });
+      if (signal.aborted) return;
+      // Compare the source again after compression. A rewrite or deletion may have won the race.
+      if (compressed.length < Buffer.byteLength(plain)) {
+        db.prepare('UPDATE jenzi_chat_run_frames SET data = ? WHERE runId = ? AND seq = ? AND data = ?')
+          .run(compressed, runId, after, plain);
+      }
+    }
+  }
+}
+
 /** Rewrite saved reply events in place; sequence numbers, and so follower cursors, do not move. */
 function rewriteFrames(db: DatabaseSync, runId: string, change: CleanReply) {
   const rows = db.prepare("SELECT seq, data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq").all(runId);
-  const changed = change(rows.map(row => JSON.parse(String(row.data)) as AgentEvent));
+  const original = rows.map(row => decodeFrame(row.data) as AgentEvent);
+  const before = original.map(event => JSON.stringify(event));
+  const changed = change(original);
   const update = db.prepare('UPDATE jenzi_chat_run_frames SET data = ? WHERE runId = ? AND seq = ?');
   rows.forEach((row, index) => {
     const data = JSON.stringify(changed[index]);
-    if (data !== row.data) update.run(data, runId, Number(row.seq));
+    if (data !== before[index]) update.run(data, runId, Number(row.seq));
   });
 }
 
@@ -152,6 +189,23 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
 
   const connection = await openDatabase(dataDir, cleanReply);
   const database = () => connection.db;
+  const closing = new AbortController();
+  async function compressFinishedFrames(signal: AbortSignal) {
+    const active = AbortSignal.any([signal, closing.signal]);
+    let after = 0;
+    while (!active.aborted) {
+      await nextTurn();
+      if (active.aborted) return;
+      const page = database().prepare('SELECT rowid, runId, status FROM jenzi_chat_runs WHERE rowid > ? ORDER BY rowid LIMIT 16').all(after);
+      if (!page.length) return;
+      for (const row of page) {
+        after = Number(row.rowid);
+        if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'canceled') {
+          await compressRunFrames(database(), String(row.runId), active);
+        }
+      }
+    }
+  }
   function transaction<T>(work: (db: DatabaseSync) => T): T {
     const db = database();
     db.exec('BEGIN IMMEDIATE');
@@ -170,11 +224,11 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
   }
   function frames(runId: string, after: number) {
     const rows = database().prepare('SELECT seq, kind, data FROM jenzi_chat_run_frames WHERE runId = ? AND seq > ? ORDER BY seq').all(runId, after);
-    return rows.map(row => ({ seq: Number(row.seq), kind: String(row.kind), data: JSON.parse(String(row.data)) as unknown }));
+    return rows.map(row => ({ seq: Number(row.seq), kind: String(row.kind), data: decodeFrame(row.data) }));
   }
   function events(runId: string): AgentEvent[] {
     return database().prepare("SELECT data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq")
-      .all(runId).map(row => JSON.parse(String(row.data)) as AgentEvent);
+      .all(runId).map(row => decodeFrame(row.data) as AgentEvent);
   }
   const runs = {
     lookup, byId, frames, events,
@@ -203,17 +257,20 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     recentRuns(owner: string, appId: string | undefined, limit: number) {
       const rows = database().prepare(`SELECT r.runId, r.scope, r.status,
           COALESCE(m.started_at, m.created_at) AS startedAt, m.ended_at AS endedAt,
-          CASE WHEN r.status != 'succeeded' AND json_valid(f.data) THEN json_extract(f.data, '$.error') END AS error
+          CASE WHEN r.status != 'succeeded' AND json_valid(f.data) THEN f.data END AS endFrame
         FROM jenzi_chat_runs r
         JOIN ai_chats c ON c.id = r.thread AND c.owner_kind = 'user' AND c.owner_id = r.owner AND c.scope_id = r.scope
         JOIN ai_chat_messages m ON m.id = r.runId AND m.conversation_id = r.thread AND m.run_id = r.runId
         LEFT JOIN jenzi_chat_run_frames f ON f.runId = r.runId AND f.seq = r.seq AND f.kind = 'end'
         WHERE r.owner = ? AND (? IS NULL OR r.scope = ?) AND r.status IN ('succeeded','failed','canceled')
         ORDER BY m.ended_at DESC, r.rowid DESC LIMIT ?`).all(owner, appId ?? null, appId ?? null, limit);
-      return rows.map(row => ({ runId: String(row.runId), status: String(row.status),
-        startedAt: Number(row.startedAt), endedAt: row.endedAt === null ? undefined : Number(row.endedAt),
-        appId: row.scope === 'agent' ? undefined : String(row.scope),
-        error: typeof row.error === 'string' ? row.error : undefined }));
+      return rows.map(row => {
+        const receipt = row.endFrame === null ? undefined : decodeFrame(row.endFrame) as { error?: unknown } | null;
+        return { runId: String(row.runId), status: String(row.status),
+          startedAt: Number(row.startedAt), endedAt: row.endedAt === null ? undefined : Number(row.endedAt),
+          appId: row.scope === 'agent' ? undefined : String(row.scope),
+          error: typeof receipt?.error === 'string' ? receipt.error : undefined };
+      });
     },
     linkCreation(owner: string, thread: string, replyId: string, appId: string) {
       const run = lookup({ owner, thread, replyId, scope: 'agent' });
@@ -254,6 +311,12 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
             .run(status, assistantContentFromEvents({ events: events(runId) }), Date.now(), runId);
         }
       });
+      if (kind === 'end' && status && status !== 'running') {
+        // Chat runs clean the plain events before their terminal checkpoint commits.
+        void compressRunFrames(database(), runId, closing.signal).catch(() => {
+          console.warn('Jenzi could not compress a saved reply.');
+        });
+      }
     },
   };
   /** Newest chats across the Dashboard and every app, running ones first so they never drop off the limit. */
@@ -370,9 +433,9 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
       default: throw invalidInput('Unknown chat action.');
     }
   }
-  return { dispatch, runs,
+  return { dispatch, runs, compressFinishedFrames,
     compactHistory: (signal: AbortSignal) =>
       createChatMaintenanceForKernel({ kernel: connection.kernel }).compactFinishedRuns?.({}, { signal }),
-    close: () => connection.client.close(),
+    close() { closing.abort(); connection.client.close(); },
   };
 }

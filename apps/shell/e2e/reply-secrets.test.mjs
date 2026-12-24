@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createChatHistory } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
@@ -24,7 +25,7 @@ async function chat(t) {
   const { id: thread } = await history.dispatch('chat.create', { appId: scope });
   const { row } = history.runs.claim({ owner: 'jenzi-operator', scope, thread, replyId: 'test-reply' }, 'test');
   const messages = from => from.dispatch('chat.messages', { appId: scope, id: thread });
-  return { history, row, messages, open };
+  return { history, row, messages, open, dir };
 }
 
 test('a failed clean-up still ends the reply', async t => {
@@ -39,25 +40,60 @@ test('a failed clean-up still ends the reply', async t => {
   assert.equal(reported.length, 1);
 });
 
+function frameStorage(dir, runId) {
+  const db = new DatabaseSync(join(dir, 'chat-history.sqlite'), { readOnly: true });
+  try {
+    return db.prepare("SELECT seq, typeof(data) AS format, octet_length(data) AS bytes FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq")
+      .all(runId).map(row => ({ ...row }));
+  } finally { db.close(); }
+}
+
+test('background compression preserves a large saved result and leaves short legacy rows readable', async t => {
+  const { history, row, messages, open, dir } = await chat(t);
+  const event = { kind: 'tool_result', toolUseId: 'read', content: 'tamaño 🐈\n'.repeat(50_000), isError: false };
+  const legacy = { kind: 'text', text: 'An older plain row' };
+  history.runs.checkpoint(row.runId, 'agent', legacy);
+  history.runs.checkpoint(row.runId, 'agent', event);
+  history.runs.checkpoint(row.runId, 'end', { status: 'succeeded' }, 'succeeded');
+  history.close();
+
+  const reopened = await open();
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.runs.events(row.runId), [legacy, event]);
+  const before = frameStorage(dir, row.runId);
+  await reopened.compressFinishedFrames(new AbortController().signal);
+  const after = frameStorage(dir, row.runId);
+  assert.deepEqual(after.map(frame => frame.format), ['text', 'blob']);
+  assert.deepEqual(after.map(frame => frame.seq), before.map(frame => frame.seq));
+  assert.ok(after[1].bytes < before[1].bytes / 10);
+  assert.deepEqual(reopened.runs.frames(row.runId, 0).map(frame => frame.data), [legacy, event, { status: 'succeeded' }]);
+  assert.deepEqual((await messages(reopened))[0].events, [legacy, event]);
+  reopened.runs.rewrite(row.runId, events => events);
+  assert.deepEqual(frameStorage(dir, row.runId), after);
+});
+
 test('a key repeated by the assistant is not kept in the saved reply', async t => {
-  const { history, row, messages } = await chat(t);
+  const { history, row, messages, dir } = await chat(t);
   t.after(() => history.close());
   // Joined here so that no scanner takes the made-up key for a real one.
   const key = ['gh', 'p_', 'a1B2c3D4e5F6'.repeat(3)].join('');
   const after = ' Then open http://192.168.1.20:8081 and set password={password}.';
+  const report = 'Result 🐈\n'.repeat(5000);
   const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
   await runs.launch(row, undefined, async (_signal, event) => {
     event({ kind: 'text', text: `Your key is ${key.slice(0, 11)}` });
     event({ kind: 'text', text: key.slice(11) });
     event({ kind: 'text', text: after });
     event({ kind: 'tool_use', id: 'read', name: 'read', input: { path: 'a.txt', edits: [`KEY ${key}`], limit: 5 } });
-    event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key}`, isError: false });
+    event({ kind: 'tool_result', toolUseId: 'read', content: `KEY ${key} ${report}`, isError: false });
     return { text: '' };
   }, () => {});
+  await history.compressFinishedFrames(new AbortController().signal);
+  assert.equal(frameStorage(dir, row.runId).at(-1).format, 'blob');
   const [reply] = await messages(history);
   assert.equal(reply.content, `Your key is [REDACTED:credential]${after}`);
   assert.equal(JSON.stringify(history.runs.frames(row.runId, 0)).includes(key.slice(11)), false);
-  assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential]');
+  assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential] ' + report);
   assert.deepEqual(reply.events.find(item => item.kind === 'tool_use').input,
     { path: 'a.txt', edits: ['KEY [REDACTED:credential]'], limit: 5 });
 });

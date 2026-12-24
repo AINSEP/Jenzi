@@ -52,6 +52,8 @@ function bindHistoryCompaction(history: HistoryStore, chatBehavior: ExecutionSet
       compaction ??= nextTurn().then(async () => {
         if (signal.aborted) return;
         const { historyCompaction } = await chatBehavior.get();
+        if (signal.aborted) return;
+        await history.compressFinishedFrames(signal);
         if (historyCompaction && !signal.aborted) await history.compactHistory(signal);
       }).catch(error => { reporter.record({ error, step: 'Compact chat history', operation: 'jenzi.chat' }); });
     },
