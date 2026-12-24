@@ -4,13 +4,25 @@ import { carriesAppId, shellPage, type PageContext } from '../shared/shell-pages
 // One route snapshot per renderer. Only the mounted page can publish its actual selection.
 let active: { route: string; details: Partial<Omit<PageContext, 'route' | 'page'>> } | undefined;
 let appRoute: { route: string; appId: string } | undefined;
+const appWatchers = new Set<() => void>();
+const pageAppChanged = () => { for (const changed of appWatchers) changed(); };
+
+/** An address can name its app by slug, so the page's app is known only once the app list has arrived. */
+export function watchPageApp(changed: () => void) {
+  appWatchers.add(changed);
+  return () => { appWatchers.delete(changed); };
+}
 
 export function usePageAppId(route: string, appId: string | undefined) {
   useLayoutEffect(() => {
     if (!appId) return;
     const snapshot = { route, appId };
     appRoute = snapshot;
-    return () => { if (appRoute === snapshot) appRoute = undefined; };
+    pageAppChanged();
+    return () => {
+      if (appRoute === snapshot) appRoute = undefined;
+      pageAppChanged();
+    };
   }, [route, appId]);
 }
 

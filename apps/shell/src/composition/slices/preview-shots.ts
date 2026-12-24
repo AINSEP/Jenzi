@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { readPageContext } from '../../app/page-context';
+import { readPageContext, watchPageApp } from '../../app/page-context';
 import { appIdPattern } from '../../shared/contracts';
 import type { PreviewShotWork as Work } from '../../shared/design';
 import { subscribeWorkspace } from '../../shared/workspace-events';
@@ -143,7 +143,7 @@ async function sendShot(viewId: string, requestId: string, result: Shot, signal:
 }
 
 /** Keep the app subscribed from Code as well, so a job from this window can open Preview. */
-export function usePreviewShots(openPreview: (id: string) => void, watchRoute: (sync: () => void) => () => void) {
+export function usePreviewShots(openPreview: (id: string) => void) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -172,12 +172,13 @@ export function usePreviewShots(openPreview: (id: string) => void, watchRoute: (
       unsubscribe = id ? subscribeWorkspace({ id, topic: 'preview-shot', viewId },
         work => receive(id, work as Work)) : undefined;
     };
-    const unwatch = watchRoute(() => queueMicrotask(sync));
+    // A tab change withdraws the page's app and names it again in one commit. Read it after both.
+    const unwatch = watchPageApp(() => queueMicrotask(sync));
     sync();
     return () => {
       controller.abort();
       unwatch();
       unsubscribe?.();
     };
-  }, [openPreview, watchRoute]);
+  }, [openPreview]);
 }

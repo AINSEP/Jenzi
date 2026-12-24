@@ -48,8 +48,7 @@ const isPreview = location.pathname === livePreviewRoute;
 bootAppearance({ live: !isPreview });
 document.documentElement.dataset.colorScheme = resolveColorScheme({ preference: getAppearance().mode }, themeEnvironment);
 const openPreview = (id: string) => navigation.navigate({ base: '', routePath: workspaceLandingPath(id, 'Preview') });
-const watchRoute = (onChange: () => void) => navigation.subscribe({ base: '', onChange });
-function PreviewShots() { usePreviewShots(openPreview, watchRoute); return null; }
+function PreviewShots() { usePreviewShots(openPreview); return null; }
 
 mountRecoveringRenderer({
   document, createRoot, reporter: rendererReporter,
