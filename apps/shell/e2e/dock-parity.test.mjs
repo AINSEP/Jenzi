@@ -1097,6 +1097,26 @@ test('text typed while an app page is still finding its app stays in that app’
   assert.equal((await request).postDataJSON().input.id, id);
 });
 
+test('an engine list opened while an app page is still finding its app stays open', { timeout: 30_000 }, async t => {
+  const { page } = await workspace(t, { setupPage: stubInventory });
+  const pending = await holdChatResponse(t, page, 'apps.list');
+  await page.reload();
+  await pending.arrived;
+  await visible(dock(page).getByRole('status').getByText('Restoring chat…', { exact: true }));
+  const picker = dock(page).getByRole('button', { name: 'Choose agent' });
+  const list = page.getByRole('dialog', { name: 'Choose agent' });
+  // Open the list as soon as the button can be used, as a quick owner would.
+  const early = await picker.isVisible();
+  if (early) {
+    await picker.click();
+    await visible(list);
+  }
+  await pending.release();
+  await visible(dock(page).getByText('What should we change in Dock workspace?', { exact: true }));
+  if (!early) await picker.click();
+  await visible(list);
+});
+
 test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
   const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
   const first = await send(page, 'Fixture saved thread');

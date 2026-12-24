@@ -54,6 +54,8 @@
 .jenzi-code-chips button:hover { border-color: currentColor; }
 /* Preserve the previous composer and draft until creation succeeds, without displaying a stale transcript. */
 .jenzi-chat-opening [data-agent-element="chat-transcript"] { visibility: hidden; }
+/* The pane is replaced once its chat is found, which would close an engine list opened before then. */
+.jenzi-chat-opening .jini-runtime-picker { visibility: hidden; }
 .jenzi-app-link {
   color: var(--jini-chat-accent); font-size: var(--text-sm); font-weight: var(--weight-strong);
   margin-left: var(--space-2); overflow-wrap: anywhere; text-underline-offset: 3px;
