@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -191,12 +192,33 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   await assertBrowserRequest(refresh.request());
   assert.equal((await refresh.json()).next, 'manual');
   await button('Upload first AAB to Play internal draft').click();
-  const frame = page.getByRole('dialog', { name: 'Confirm action' }).frameLocator('iframe');
-  const [answer] = await Promise.all([
-    page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.confirmation_answer'),
-    frame.getByRole('button', { name: 'Allow once', exact: true }).click(),
-  ]);
-  await assertBrowserRequest(answer);
+  const form = page.getByRole('dialog', { name: 'Confirm action' });
+  await form.waitFor();
+  // The server closes the card on another stream, which can arrive before its reply to the answer.
+  // Hold that reply until the card is gone. An answer already sent must still complete.
+  const started = channel('http.server.request.start');
+  const closed = Promise.withResolvers();
+  function holdReply({ request, response }) {
+    if (request.url !== '/api/tools/call' || request.headers.host !== new URL(fx.url).host) return;
+    const { end } = response;
+    response.end = (...args) => {
+      void closed.promise.then(() => end.apply(response, args));
+      return response;
+    };
+  }
+  started.subscribe(holdReply);
+  try {
+    const [answer] = await Promise.all([
+      page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.confirmation_answer'),
+      form.frameLocator('iframe').getByRole('button', { name: 'Allow once', exact: true }).click(),
+    ]);
+    await form.waitFor({ state: 'detached', timeout: 5_000 });
+    closed.resolve();
+    await assertBrowserRequest(answer);
+  } finally {
+    started.unsubscribe(holdReply);
+    closed.resolve();
+  }
   await panel.getByText('0.1.0 · draft').waitFor();
   assert.equal(await tab.getByLabel('Signed AAB', { exact: true }).evaluate(input => input.files[0].name), 'signed.aab');
   worker.advance(googleScope);

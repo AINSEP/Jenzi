@@ -9,20 +9,19 @@ type Answer = ChatOperations['workspace.confirmation_answer']['input'];
 
 // Don't leave a decision disabled for the entire 90-second review if the
 // request queues behind another connection. A retry still needs a live ticket.
-async function submit(transport: ConfirmationTransport, input: Answer, signal?: AbortSignal) {
+// Closing the card doesn't cancel a sent answer. The server closes it as soon as it
+// takes the answer, sometimes before this request gets its reply.
+async function submit(transport: ConfirmationTransport, input: Answer) {
   const deadline = AbortSignal.timeout(6000);
-  const gate = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  gate.throwIfAborted();
   // A browser or launcher can queue the POST before its fetch observes abort.
   // Release the UI independently. Never automatically resubmit a decision.
   let stop: () => void;
-  const aborted = new Promise<never>((_, reject) => {
-    stop = () => reject(deadline.aborted
-      ? new Error('Answer not confirmed. If this review is still open, try again.') : gate.reason);
-    gate.addEventListener('abort', stop, { once: true });
+  const expired = new Promise<never>((_, reject) => {
+    stop = () => reject(new Error('Answer not confirmed. If this review is still open, try again.'));
+    deadline.addEventListener('abort', stop, { once: true });
   });
-  return Promise.race([transport.invoke('workspace.confirmation_answer', input, gate), aborted])
-    .finally(() => gate.removeEventListener('abort', stop));
+  return Promise.race([transport.invoke('workspace.confirmation_answer', input, deadline), expired])
+    .finally(() => deadline.removeEventListener('abort', stop));
 }
 
 /** The streaming transcript can replace or split the owning reply while the card is open. */
@@ -170,16 +169,16 @@ export function useToolConfirmation({ token, onClose, transport }: {
 
   useLayoutEffect(() => {
     const element = dialog.current;
-    const controller = new AbortController();
+    let mounted = true;
     const windowId = transport.shellWindowId();
     let ready = false;
     let busy = false;
     function answer(input: Answer, id?: unknown) {
       if (busy) return;
       busy = true;
-      void submit(transport, input, controller.signal)
-        .then(() => closed.current()).catch((failure: Error) => {
-          if (controller.signal.aborted) return;
+      void submit(transport, input)
+        .then(() => { if (mounted) closed.current(); }).catch((failure: Error) => {
+          if (!mounted) return;
           setError(failure.message);
           busy = false;
           // A rejected answer leaves the ticket live. Unlock the Jini form to try again.
@@ -210,7 +209,7 @@ export function useToolConfirmation({ token, onClose, transport }: {
     }
     window.addEventListener('message', receive);
     element?.showModal();
-    return () => { controller.abort(); window.removeEventListener('message', receive); element?.close(); };
+    return () => { mounted = false; window.removeEventListener('message', receive); element?.close(); };
   }, [token, transport]);
   return { dialog, frame, cancel, height, error };
 }
