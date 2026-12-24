@@ -11,10 +11,7 @@ vi.mock('../src/app/page-context', () => ({ readPageContext: () => ({ appId: '0f
 
 beforeEach(() => {
   vi.useFakeTimers();
-  const events = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  vi.stubGlobal('window', events);
-  vi.stubGlobal('document', { ...events, querySelectorAll: () => [] });
-  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('window', {});
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -28,7 +25,7 @@ test('an idle app page sends no screenshot requests', async () => {
   try {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(subscribeWorkspace).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: '0f8fad5b-d9cb-469f-a165-70867728950e', topic: 'preview-shot', previewVisible: false }),
+      expect.objectContaining({ id: '0f8fad5b-d9cb-469f-a165-70867728950e', topic: 'preview-shot' }),
       expect.any(Function));
     expect(poll).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();

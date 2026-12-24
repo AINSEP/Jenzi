@@ -73,7 +73,7 @@ test('design.preview.capture waits for the open preview and puts its screenshot 
 
   const viewId = randomUUID();
   const work = Promise.withResolvers();
-  t.after(previewShots.watch({ id, viewId, windowId: randomUUID(), visible: true }, work.resolve));
+  t.after(previewShots.watch({ id, viewId, windowId: randomUUID(), visible: () => true }, work.resolve));
   const pending = dispatch('design.preview.capture', id, { boardId, name: 'Home' }, signal);
   await previewShots.complete((await work.promise).requestId, viewId, Readable.from([png]), signal);
   await pending;

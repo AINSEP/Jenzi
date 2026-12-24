@@ -639,7 +639,7 @@ async function claimScreenshot(f, viewer) {
   const key = randomUUID();
   const response = await boundedFetch(f.url + '/api/workspace-events', { method: 'POST', headers: {
     ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
-  }, body: JSON.stringify({ subscriptions: [{ ...viewer, key, topic: 'preview-shot', previewVisible: true }] }) });
+  }, body: JSON.stringify({ subscriptions: [{ ...viewer, key, topic: 'preview-shot' }] }) });
   assert.equal(response.status, 200);
   for await (const frame of decodeSseStream({ source: response.body })) {
     if (frame.event !== 'update') continue;

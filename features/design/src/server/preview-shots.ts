@@ -16,7 +16,7 @@ type Job = { requestId: string; id: string; boardId: string; name: string; claim
   signal: AbortSignal; target?: PreviewTarget; committing?: true;
   claimTimer?: ReturnType<typeof setTimeout>; finish: (result: ReferenceImage | Error) => void; };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
-type Viewer = { id: string; viewId: string; windowId: string; visible: boolean };
+type Viewer = { id: string; viewId: string; windowId: string; visible: () => boolean };
 type Watcher = Viewer & { send: (work: PreviewShotWork) => void };
 const reconnectMs = 650;
 const noPreviewMessage = 'Open the Preview tab for this app first (apps.open with tab Preview), then try again.';
@@ -38,11 +38,11 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   const jobs = new Map<string, Job>();
   const shutdown = new AbortController();
   const views = new Map<string, Watcher>();
-  const open = (id: string) => [...views.values()].some(view => view.id === id && view.visible);
+  const open = (id: string) => [...views.values()].some(view => view.id === id && view.visible());
 
   function canClaim(job: Job, view: Watcher) {
     if (job.id !== view.id || job.claim) return false;
-    if (!job.target) return view.visible;
+    if (!job.target) return view.visible();
     if (job.target.windowId) return job.target.windowId === view.windowId;
     return [...views.values()].filter(candidate => candidate.id === view.id).length === 1;
   }
@@ -90,6 +90,11 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
     }
   }
 
+  function updateViewers() {
+    for (const job of jobs.values()) watchUnclaimed(job);
+    offerJobs();
+  }
+
   function requestShot(id: string, boardId: string, name: string, active: AbortSignal, target?: PreviewTarget) {
     const deadline = createDeadlineSignal({ waitMs: 15_000 });
     const signal = AbortSignal.any([active, deadline.signal]);
@@ -133,20 +138,19 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       if (jobs.size >= 4) return invalid('A preview screenshot is already in progress. Try again shortly.');
       return requestShot(id, boardId, name, active, target);
     },
+    updateViewers,
     watch(viewer: Viewer, send: Watcher['send']) {
       if (shutdown.signal.aborted || (!views.has(viewer.viewId) && views.size >= 32)) return () => {};
       const view = { ...viewer, send };
       views.set(view.viewId, view);
-      for (const job of jobs.values()) watchUnclaimed(job);
       // A replacement stream can lose a delivered event. Replay only to the original claimant.
       const claim = [...jobs.values()].find(job => job.claim === view.viewId && job.id === view.id);
       if (claim && !claim.saving) sendWork(claim, view);
-      offerJobs();
+      updateViewers();
       return () => {
         if (views.get(view.viewId) !== view) return;
         views.delete(view.viewId);
-        for (const job of jobs.values()) watchUnclaimed(job);
-        offerJobs();
+        updateViewers();
       };
     },
     async complete(requestId: string, viewId: string, request: BodyStream, signal = new AbortController().signal, render?: PreviewRenderer) {

@@ -149,7 +149,6 @@ export function usePreviewShots(openPreview: (id: string) => void, watchRoute: (
     const { signal } = controller;
     const viewId = crypto.randomUUID();
     let app: string | undefined;
-    let previewVisible = false;
     let unsubscribe: (() => void) | undefined;
     let lastRequest: string | undefined;
     let capture: Promise<unknown> = Promise.resolve();
@@ -167,29 +166,18 @@ export function usePreviewShots(openPreview: (id: string) => void, watchRoute: (
     const sync = () => {
       if (signal.aborted) return;
       const id = currentApp();
-      const visible = !!id && document.visibilityState === 'visible' && visibleFrame()?.app === id;
-      if (app === id && previewVisible === visible) return;
+      if (app === id) return;
       unsubscribe?.();
       app = id;
-      previewVisible = visible;
-      unsubscribe = id ? subscribeWorkspace({ id, topic: 'preview-shot', viewId, previewVisible },
+      unsubscribe = id ? subscribeWorkspace({ id, topic: 'preview-shot', viewId },
         work => receive(id, work as Work)) : undefined;
     };
     const unwatch = watchRoute(() => queueMicrotask(sync));
-    // Frame load, replacement and tab visibility can change without changing the app route.
-    const preview = new MutationObserver(sync);
-    preview.observe(document.body, { subtree: true, childList: true, attributes: true,
-      attributeFilter: ['data-app', 'data-loaded', 'data-revision', 'hidden', 'class', 'style'] });
-    document.addEventListener('visibilitychange', sync);
-    window.addEventListener('resize', sync);
     sync();
     return () => {
       controller.abort();
-      preview.disconnect();
       unwatch();
       unsubscribe?.();
-      document.removeEventListener('visibilitychange', sync);
-      window.removeEventListener('resize', sync);
     };
   }, [openPreview, watchRoute]);
 }

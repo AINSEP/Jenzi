@@ -7,10 +7,9 @@ type Watch = (topic: Subscription, send: Publish) => (() => void) | Promise<() =
 
 const uuid = (text: unknown) => typeof text === 'string' && appIdPattern.test(text);
 
-function validAppSubscription({ id, topic, viewId, previewVisible }: Subscription) {
+function validAppSubscription({ id, topic, viewId }: Subscription) {
   if (!uuid(id)) return false;
-  if (topic === 'preview-shot') return uuid(viewId) && typeof previewVisible === 'boolean';
-  if (topic === 'preview') return uuid(viewId);
+  if (topic === 'preview' || topic === 'preview-shot') return uuid(viewId);
   return topic === 'published' || topic === 'approvals' || topic === 'local-server';
 }
 

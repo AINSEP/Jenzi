@@ -348,6 +348,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return view;
   }
 
+  function shotPreviewVisible(id: string, windowId: string) {
+    return [...previewViews.values()].some(view => view.id === id && view.windowId === windowId
+      && view.notify && view.shown?.visible && !view.shown.phone && !view.deliberatelyClosed);
+  }
+
   function watchView(viewId: string, connection: PreviewConnection, notify: () => void, disconnect?: () => void) {
     const disconnectPrevious = connection.disconnect;
     clearTimeout(connection.expiry);
@@ -355,10 +360,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     connection.disconnect = disconnect;
     disconnectPrevious?.();
     notify();
+    projects.design.previewShots.updateViewers();
     return () => {
       if (connection.notify !== notify || shutdown.signal.aborted) return;
       connection.notify = undefined;
       connection.disconnect = undefined;
+      projects.design.previewShots.updateViewers();
       // A reconnect resumes the same view. Keep its visible artifact pinned in the meantime.
       connection.expiry = setTimeout(() => {
         previewViews.delete(viewId);
@@ -409,6 +416,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const commit = () => {
         view.shown = next;
         for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
+        projects.design.previewShots.updateViewers();
       };
       const kind = marked?.react ? 'react' : marked?.linked ? 'linked' : undefined;
       if (!kind) return { commit };
@@ -1234,7 +1242,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
               return watch(() => {}, () => {}, send);
             }
             if (item.topic === 'preview-shot' && viewId) {
-              return projects.design.previewShots.watch({ id, viewId, windowId, visible: item.previewVisible === true }, send);
+              // The committed preview lease already tracks visibility. Replacing the stream
+              // when the frame loads can interrupt its shown acknowledgement and reports.
+              return projects.design.previewShots.watch({ id, viewId, windowId, visible: () => shotPreviewVisible(id, windowId) }, send);
             }
             if (item.topic === 'preview' && viewId) {
               const connection = previewConnection(id, viewId, windowId);

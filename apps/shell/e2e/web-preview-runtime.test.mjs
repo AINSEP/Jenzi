@@ -60,13 +60,14 @@ async function diagnoseReports(t, tab, wait) {
   }
 }
 
-async function fixture(t) {
+async function fixture(t, prepare) {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Web runtime', platform: 'react' });
   const read = () => fx.call('workspace.read_source', { id });
   const saved = await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/App.jsx': app } });
   const route = '/workspace?app=' + id + '&tab=preview';
   const tab = await browserTab(fx, '/agent-chat');
+  await prepare?.(tab);
   const shown = action(tab, 'workspace.preview_shown', input => input.visible);
   await tab.goto(fx.url + route);
   await shown;
@@ -117,6 +118,26 @@ test('an uncaught click and failed fetch carry locations, timestamps and the act
     if (kind !== 'securitypolicyviolation') assert.match(row.stack, /:\d+:\d+/);
   }
   assert.doesNotMatch(JSON.stringify([clickError, rejection, runtimeErrors]), sentinel);
+});
+
+test('showing a web frame keeps its reporting stream connected', timeout, async t => {
+  const { click, inspect } = await fixture(t, tab => tab.addInitScript(() => {
+    if (window !== window.top) return;
+    Reflect.deleteProperty(window, 'SharedWorker');
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (String(input) === '/api/workspace-events') {
+        const { subscriptions } = JSON.parse(init.body);
+        // Hold a replacement caused solely by a screenshot viewer becoming visible.
+        if (subscriptions.some(item => item.topic === 'preview-shot' && item.previewVisible)) {
+          return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
+        }
+      }
+      return send(input, init);
+    };
+  }));
+  await click('Crash test', row => row.kind === 'error');
+  assert.ok((await inspect(status)).runtimeErrors.some(row => row.kind === 'error'));
 });
 
 test('workspace.web_logs tails redacted output only for this visible app and window', timeout, async t => {

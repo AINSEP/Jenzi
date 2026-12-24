@@ -27,7 +27,7 @@ async function setup() {
 function viewer(tools: Awaited<ReturnType<typeof setup>>['tools'], viewId: string,
   { id = appId, windowId = 'window-one', visible = true } = {}) {
   const send = vi.fn<(work: PreviewShotWork) => void>();
-  const stop = tools.previewShots.watch({ id, viewId, windowId, visible }, send);
+  const stop = tools.previewShots.watch({ id, viewId, windowId, visible: () => visible }, send);
   return { viewId, send, stop, work: () => send.mock.calls[0]![0] };
 }
 

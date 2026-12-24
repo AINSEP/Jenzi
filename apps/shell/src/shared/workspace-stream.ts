@@ -3,7 +3,6 @@ import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 export type Subscription = {
   key: string; id: string; windowId: string; viewId?: string;
   topic: 'preview' | 'published' | 'approvals' | 'terminal' | 'local-server' | 'preview-shot';
-  previewVisible?: boolean;
   after?: number;
 };
 export type Update = { key: string; value: unknown; cursor?: number };
