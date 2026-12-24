@@ -23,7 +23,7 @@ export const jiniPins = [
   { pluginId: 'expo-rn', version: '0.1.5' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
-  { pluginId: 'operations', version: '0.1.0' },
+  { pluginId: 'operations', version: '0.1.1' },
   { pluginId: 'ai-engineering', version: '0.1.0' },
 ] as const;
 const design = {

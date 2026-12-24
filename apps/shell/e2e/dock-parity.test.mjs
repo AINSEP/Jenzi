@@ -1117,6 +1117,27 @@ test('an engine list opened while an app page is still finding its app stays ope
   await visible(list);
 });
 
+test('a remembered chat that cannot load offers Try again and then opens', { timeout: 30_000 }, async t => {
+  const { page, id } = await workspace(t, { name: 'Failed restore', setupPage: stubInventory });
+  const first = await send(page, 'Fixture chat to reopen');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  const path = '**/api/tools/call';
+  const fail = route => {
+    const request = route.request().postDataJSON();
+    if (request?.tool !== 'chat.messages' || request.input.appId !== id || request.input.id !== first.threadId) return route.fallback();
+    return route.fulfill({ status: 500, json: { error: 'Fixture read failed.' } });
+  };
+  await page.route(path, fail);
+  await page.reload();
+  const again = dock(page).getByRole('button', { name: 'Try again', exact: true });
+  await visible(again);
+  assert.equal(await dock(page).getByText('Restoring chat…', { exact: true }).count(), 0);
+  await page.unroute(path, fail);
+  await again.click();
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  assert.equal(await active(page), first.threadId);
+});
+
 test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
   const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
   const first = await send(page, 'Fixture saved thread');

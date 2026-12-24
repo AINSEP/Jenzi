@@ -1,10 +1,10 @@
 import { memo, type ComponentProps, type ComponentType, type CSSProperties, type ReactNode } from 'react';
-import { CodeWithLines, FileTree, formatRevisionTimestamp, RemixIcon } from '@jini-ai/ui';
+import { CodeWithLines, FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, Menu, TextField } from '@jini-ai/ui-kit/react';
 import { binaryUndoMessage, isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useCodeHighlighter, useEditorBackdrop, useFilePaths, useFirstChange, useShowPreview, useUndoDialog, useWorkspaceDialog, useWorkspaceFileTree,
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useChangedFile, useCitedLines, useCodeHighlighter, useEditorBackdrop, useFilePaths, useFirstChange, useShowPreview, useUndoDialog, useWorkspaceDialog,
   type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
@@ -25,7 +25,7 @@ export type WorkspacePublicationSlot = { actions: readonly WorkspaceAction[]; st
 const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-merge-line', Preview: 'window-line' };
 const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
 
-const treeHooks = { useFileTree: useWorkspaceFileTree };
+const treeHooks = { useFileTree };
 
 function SourceEditor({ model, source, readOnly }: { model: Model; source: string; readOnly: boolean }) {
   const { backdrop, syncScroll } = useEditorBackdrop();

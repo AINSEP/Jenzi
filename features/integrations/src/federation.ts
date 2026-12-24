@@ -130,15 +130,10 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
         workspaceId, clock: integrationsClock, externalMcpServerRepo: store.repo,
       } });
     },
-    admissions: () => readAdmissions({ awaitFederation, readAdmissions: async () => {
-      // Work around Jini bug 0854905ea2: reload leaves reports for disabled or removed roster rows.
-      const rows = await store.repo.listByWorkspaceId(workspaceId);
-      const enabled = new Set(rows.filter(row => row.enabled).map(row => row.serverId));
-      return {
-        connections: federation.reports().filter(row => enabled.has(row.connectionId)),
-        configFailures: [...configFailures, ...federation.connectFailures()],
-      };
-    } }),
+    admissions: () => readAdmissions({ awaitFederation, readAdmissions: async () => ({
+      connections: federation.reports(),
+      configFailures: [...configFailures, ...federation.connectFailures()],
+    }) }),
     awaitFederation,
     async close() {
       closed = true;

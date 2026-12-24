@@ -675,7 +675,8 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       finally { setCreating(false); }
     }, [chats.create]);
     const looking = useNewestAppChat({ scope, wanted: visible && appId !== undefined && rememberedId === null, port, chats });
-    const restoring = looking || (rememberedId !== null && !restored && chats.activeId === null);
+    // A transcript that failed to load leaves no active chat. Jini then shows the reason and Try again, so stop waiting.
+    const restoring = looking || (rememberedId !== null && !restored && chats.activeId === null && !chats.loadFailure);
     const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
     const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
       names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
