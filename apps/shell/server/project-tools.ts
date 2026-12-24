@@ -370,6 +370,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'appearance.import': return appearance.importTheme(input, signal);
       case 'appearance.remove': return appearance.remove(input, signal);
       case 'appearance.fonts': return appearance.fonts(input);
+      case 'appearance.backdrop': return appearance.backdrop(input);
       case 'appearance.export': return appearance.exportActive();
       case 'secrets.list': return secrets.list();
       case 'secrets.save': return secrets.save(input, signal);

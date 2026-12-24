@@ -8,4 +8,6 @@ export interface AppearancePort {
   importTheme(input: { name?: string; css: string } | { package: ThemePackageUpload }): Promise<AppearanceState>;
   remove(id: string): Promise<AppearanceState>;
   fonts(id: string): Promise<{ fonts: { family: string; weight: string; style: 'normal' | 'italic'; data: string }[] }>;
+  /** A package's own pictures as data URLs; empty when it has none. */
+  backdrop(id: string): Promise<{ backdrop?: { light: string; dark: string } }>;
 }

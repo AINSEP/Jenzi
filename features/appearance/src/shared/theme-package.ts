@@ -1,20 +1,20 @@
 /**
- * Design-system packages: a folder with manifest.json, theme.css and optional fonts/*.woff2.
+ * Design-system packages: a folder with manifest.json, theme.css, optional fonts/*.woff2 and optional images/ for the backdrop.
  * Pure functions shared by the browser (upload, export, template, card previews) and the server
  * (import validation, appearance.export), so both apply exactly the same rules.
  */
 import {
   checkThemePackage as checkJiniPackage, composeThemeCss as composeJiniCss, effectiveTokens as jiniEffectiveTokens, exportPackage as exportJiniPackage,
   isThemeFontPath, maxPackageTotalFontBytes, previewFromCss as jiniPreviewFromCss,
-  type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeFont,
+  backdropSchemes, isThemeImagePath, type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeBackdrop, type ThemeFont, type ThemeLayout,
   type ThemePackageUpload as JiniThemePackageUpload,
 } from '@jini-ai/theming';
 import { themeTokens } from '@jini-ai/theming';
-import { fonts, splitThemeCss, themeCssOptions, validateThemeCss, type AppearanceSettings } from './appearance.ts';
+import { fonts, splitThemeCss, themeCssOptions, validateThemeCss, type AppearanceSettings, type ImportedTheme } from './appearance.ts';
 
-export { maxManifestBytes, maxPackageFonts, maxPackageFontBytes, maxPackageTotalFontBytes, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
-/** The browser sends base64 font bytes keyed by their manifest path. Jenzi's packages carry no pictures. */
-export type ThemePackageUpload = Required<Omit<JiniThemePackageUpload, 'images'>>;
+export { backdropSchemes, isThemeImage, maxManifestBytes, maxPackageFonts, maxPackageFontBytes, maxPackageImageBytes, maxPackageTotalFontBytes, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
+/** The browser sends base64 font and picture bytes keyed by their manifest path. */
+export type ThemePackageUpload = Required<Omit<JiniThemePackageUpload, 'images'>> & Pick<JiniThemePackageUpload, 'images'>;
 
 export const defaultThemeFontBytes = maxPackageTotalFontBytes;
 export const themeFontLimitMessage = (limit: number) => `Font files can add up to ${Math.round(limit / 1000)} KB in total.`;
@@ -43,6 +43,36 @@ export const composeThemeCss = (sheets: readonly string[], look: Pick<Appearance
 
 export function exportPackage(input: Parameters<typeof exportJiniPackage>[0]) {
   return exportJiniPackage({ ...input, sheets: [mergeSheets(input.sheets)] }, lookOptions);
+}
+
+/** The picture files a manifest names, without a leading "./". Anything that is not text is left for the package check. */
+export function listedPictures(manifest: unknown): string[] {
+  const backdrop = (manifest as { backdrop?: Partial<Record<Scheme, unknown>> } | null)?.backdrop;
+  const paths = backdropSchemes.map(scheme => backdrop?.[scheme]).filter((path): path is string => typeof path === 'string');
+  return [...new Set(paths.map(path => path.replace(/^\.\//, '')))];
+}
+
+const storedPicture = /^(?:light|dark)\.(?:webp|png|jpe?g)$/;
+/** Re-check the picture names in the settings file, which are joined to a folder path when read. */
+export const cleanBackdrop = (backdrop: unknown): ThemeBackdrop | undefined => {
+  const { light, dark } = (backdrop ?? {}) as Partial<ThemeBackdrop>;
+  return typeof light === 'string' && storedPicture.test(light) && typeof dark === 'string' && storedPicture.test(dark) ? { light, dark } : undefined;
+};
+export function cleanLayout(layout: unknown): ThemeLayout | undefined {
+  const { navigation, topbar } = (layout ?? {}) as Record<string, unknown>;
+  if (navigation !== 'pill' && topbar !== 'separate') return;
+  return { ...(navigation === 'pill' ? { navigation } : {}), ...(topbar === 'separate' ? { topbar } : {}) };
+}
+
+/** The picture paths and shell layout the active theme exports: a package's own, or those of the
+ *  built-in theme that is active or sits under a theme.css layer. */
+export function themeFrame(custom: ImportedTheme | undefined, builtIn: { backdrop?: ThemeBackdrop; layout?: unknown }):
+  { backdrop?: ThemeBackdrop; layout?: ThemeLayout } {
+  const own = custom?.layer ? undefined : custom;
+  const layout = own ? own.layout : cleanLayout(builtIn.layout);
+  const { backdrop } = own ?? builtIn;
+  const path = (file: string) => own ? 'images/' + file : file.replace(/^\.\//, '');
+  return { ...(backdrop ? { backdrop: { light: path(backdrop.light), dark: path(backdrop.dark) } } : {}), ...(layout ? { layout } : {}) };
 }
 
 /** A starting point for a new design system: every token in the contract, explained, with the given theme's values. */
@@ -106,8 +136,8 @@ export function isWoff2(bytes: Uint8Array): boolean {
 
 /**
  * Validate a package: manifest.json fields, theme.css under the same token-only rules as a pasted
- * theme.css plus a dark block and the required tokens, and every listed font present and real WOFF2.
- * `files` holds font bytes keyed by the manifest's path, such as fonts/brand.woff2.
+ * theme.css plus a dark block and the required tokens, and every listed font and picture present and of its named type.
+ * `files` holds font and picture bytes keyed by the manifest's path, such as fonts/brand.woff2 or images/day.webp.
  */
 export function checkThemePackage({ manifest, css, files }: { manifest: unknown; css: unknown; files: Record<string, Uint8Array> }, fontBytes = defaultThemeFontBytes):
   { ok: true; value: CheckedPackage } | { ok: false; error: string } {
@@ -117,6 +147,10 @@ export function checkThemePackage({ manifest, css, files }: { manifest: unknown;
   if (!checked.ok) {
     // Jini reports a missing entry generically. Include the manifest path so
     // the owner can identify which file to add to the package.
+    if (checked.error === 'A backdrop picture listed in manifest.json is missing from the package.') {
+      const missing = listedPictures(manifest).find(path => isThemeImagePath(path) && !Object.hasOwn(files, path));
+      if (missing) return { ok: false, error: 'manifest.json lists ' + missing + ', but the package has no such file.' };
+    }
     if (checked.error === 'A font listed in manifest.json is missing from the package.') {
       const fonts = (manifest as Partial<{ fonts: ThemeFont[] }> | null)?.fonts;
       const missing = fonts?.find(font => isThemeFontPath(font.file) && !Object.hasOwn(files, font.file));
