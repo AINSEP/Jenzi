@@ -25,6 +25,7 @@
   --jini-theme-dark-danger: var(--danger);
   --jini-theme-dark-success: var(--ok);
   --jini-theme-dark-warning: var(--warning);
+  --jini-theme-accent-text: var(--accent-text);
 
   /* Jini type and shape inputs. Jini derives its radius scale from --jini-radius. */
   --jini-font-body: var(--font-ui);

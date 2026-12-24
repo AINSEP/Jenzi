@@ -3,7 +3,7 @@
 const pageSteps: Record<string, string> = {
   'agent.inventory': 'Find local assistants', 'agent.reply': 'Get a chat reply', 'agent.reply.start': 'Start a chat reply',
   'agent.reply.status': 'Check the chat reply', 'agent.reply.follow': 'Follow the chat reply', 'agent.reply.stop': 'Stop the chat reply',
-  'appearance.fonts': 'Load theme fonts', 'appearance.migrate_mode': 'Keep your light or dark setting',
+  'appearance.fonts': 'Load theme fonts', 'appearance.backdrop': 'Load theme pictures', 'appearance.migrate_mode': 'Keep your light or dark setting',
   'appearance.remove': 'Remove the theme', 'apps.remove_added_face': 'Remove the added web or mobile version',
   'apps.rename': 'Rename the app',
   'chat.create': 'Start a new chat', 'chat.creation': 'Open the app creation chat', 'chat.delete': 'Delete the chat',

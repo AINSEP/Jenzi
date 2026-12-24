@@ -141,7 +141,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'appearance.migrate_mode': { input: { mode: AppearanceSettings['mode'] }; output: AppearanceState };
   'appearance.import': { input: { name?: string; css: string } | { package: ThemePackageUpload }; output: AppearanceState };
   'appearance.fonts': { input: { id: string }; output: { fonts: { family: string; weight: string; style: 'normal' | 'italic'; data: string }[] } };
-  'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
+  'appearance.backdrop': { input: { id: string }; output: { backdrop?: { light: string; dark: string } } };
+  'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string; fonts: Record<string, string>; images?: Record<string, string> } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
   'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }
