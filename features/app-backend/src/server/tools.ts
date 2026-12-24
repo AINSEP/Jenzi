@@ -1,5 +1,5 @@
 import { buildEntriesRegistrations, entriesAgentToolCatalog, entriesDerivedRisk } from '@jini-ai/cms/entries';
-import { ToolInputError, type ToolHandler, type ToolRegistration } from '@jini-ai/core';
+import { ToolInputError, type ToolApprovalDecision, type ToolHandler, type ToolRegistration } from '@jini-ai/core';
 import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
 import type { bindEntries } from './entries.ts';
 
@@ -65,11 +65,12 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
         if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson) });
         options?.onApprovalStateChange?.({ pending: true });
-        let confirmed = false;
+        let decision: ToolApprovalDecision = 'abandoned';
         try {
-          confirmed = await onConfirm({ title, description: 'This changes the live version of the selected app’s record.', details }) === 'confirm';
+          const confirmed = await onConfirm({ title, description: 'This changes the live version of the selected app’s record.', details }) === 'confirm';
+          decision = confirmed ? 'approved' : 'declined';
           return confirmed ? { confirmed: true } : { confirmed: false, result: { approved: false } };
-        } finally { options?.onApprovalStateChange?.({ pending: false, decision: confirmed ? 'approved' : 'declined' }); }
+        } finally { options?.onApprovalStateChange?.({ pending: false, decision }); }
       },
       run: ({ ctx, prepared }, options) => invoke(tool, prepared.ownerId)(ctx, options),
     });

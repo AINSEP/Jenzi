@@ -24,7 +24,9 @@ test('a scripted tool failure can be replayed by its returned incident ID', { ti
     const fixture = await actionFixture(t, { sandbox: true, shellOptions: {
       async readMemorySnapshot() { calls++; throw new Error('Synthetic sampler failure'); },
     } });
-    const { results: [result] } = await fixture.turn([{ toolId, input: {}, read: true }]);
+    const { results: [read, result] } = await fixture.turn([
+      { toolId: 'appearance.get', input: {}, read: true }, { toolId, input: {}, read: true }]);
+    assert.notEqual(read.isError, true);
     assert.equal(calls, 1);
     assert.equal(result.isError, true);
     const incident = JSON.stringify(result.content).match(/ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/)?.[0];
@@ -47,7 +49,15 @@ test('a scripted tool failure can be replayed by its returned incident ID', { ti
       assert.equal(tool?.is_error, 1);
       if (process.env.GITHUB_ACTIONS) {
         assert.equal(tool.input_text, null);
-        assert.equal(tool.output_text, null);
+        // Jini keeps a failed tool's safe message even when bodies are not captured. The cause stays out of it.
+        assert.ok(tool.output_text?.includes(incident), 'The trace does not say which incident the tool returned');
+        assert.doesNotMatch(tool.output_text, /Synthetic sampler failure/);
+        const succeeded = db.prepare('SELECT is_error, input_text, output_text, output_chars FROM tool_calls WHERE trace_id = ? AND name = ?')
+          .get(row.trace_id, 'appearance.get');
+        assert.equal(succeeded?.is_error, 0);
+        assert.ok(succeeded.output_chars > 0, 'The successful call returned nothing to withhold');
+        assert.equal(succeeded.input_text, null);
+        assert.equal(succeeded.output_text, null, 'The trace kept a successful result without full capture');
         assert.equal(db.prepare('SELECT input_text FROM runs WHERE trace_id = ?').get(row.trace_id).input_text, null);
       }
     } finally { db.close(); }

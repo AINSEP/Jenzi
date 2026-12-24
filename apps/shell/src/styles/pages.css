@@ -310,8 +310,7 @@
 }
 :is(.jini-plugin-icon-btn, .jini-agent-plugin-icon-btn):hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
 .jini-agent-plugin-icon-btn:disabled { opacity: .5; cursor: default; }
-/* Jini ends bundled rows with a "Built in" label, which moves their Inspect button out of line with the others. */
-.jenzi-plugins-body .jini-agent-plugin-row-actions > span:last-child { display: none; }
+.jini-agent-plugin-row-builtin { flex: none; color: var(--muted); font-size: 12.5px; }
 .jini-plugin-row-detail, .jini-agent-plugin-row-detail { display: grid; gap: 10px; padding: 2px 17px 16px 63px; }
 :is(.jini-plugin-row-detail, .jini-agent-plugin-row-detail)[hidden] { display: none; }
 .jini-plugin-row-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }

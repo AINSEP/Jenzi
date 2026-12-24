@@ -41,7 +41,7 @@ export async function checkGuidance({ turns: [first, second], scratch, after, re
   }
   delivered(first, 'expo-rn', jiniPins.find(({ pluginId }) => pluginId === 'expo-rn').version, 'expo-router');
   delivered(second, 'how-jenzi-works', jenziGuideVersion, 'how-jenzi-works');
-  delivered(second, 'operations', '0.1.0', 'jini-observability-boundaries');
+  delivered(second, 'operations', jiniPins.find(({ pluginId }) => pluginId === 'operations').version, 'jini-observability-boundaries');
   assert.equal(first.attempts[0].mode, 'fresh');
   assert.deepEqual(second.attempts.map(a => a.mode), ['resume']);
   for (const name of ['workspace.write_files', 'workspace.build']) {
