@@ -11,6 +11,7 @@ test('closing does not wait for ever on an optimizer that never goes idle', asyn
   const server = {
     environments: { client: { depsOptimizer: { scanProcessing: new Promise<void>(() => {}) } } },
     close: async () => { closed = true; },
+    watcher: { close: async () => {} },
   };
   await closeVite(server as unknown as Parameters<typeof closeVite>[0], { idleLimitMs: 20, log: line => lines.push(line) });
   expect(closed).toBe(true);
