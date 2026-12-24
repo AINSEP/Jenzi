@@ -47,7 +47,9 @@ test('a scripted tool failure can be replayed by its returned incident ID', { ti
       assert.equal(tool?.is_error, 1);
       if (process.env.GITHUB_ACTIONS) {
         assert.equal(tool.input_text, null);
-        assert.equal(tool.output_text, null);
+        // Jini keeps a failed tool's safe message even when bodies are not captured. The cause stays out of it.
+        assert.ok(tool.output_text?.includes(incident), 'The trace does not say which incident the tool returned');
+        assert.doesNotMatch(tool.output_text, /Synthetic sampler failure/);
         assert.equal(db.prepare('SELECT input_text FROM runs WHERE trace_id = ?').get(row.trace_id).input_text, null);
       }
     } finally { db.close(); }

@@ -438,7 +438,10 @@ test('Appearance 2: the accent swatch shows the effective accent and resets to t
   const { tab, call } = await appearancePage(t);
   const swatch = tab.getByLabel('Accent color', { exact: true });
   const reset = tab.getByRole('button', { name: 'Reset to default accent' });
-  await choice(tab, 'Color mode', 'Dark').check();
+  // The radio changes before the save ends, and a reload cancels a save that is still waiting.
+  const saved = tab.waitForResponse(response => response.ok() && response.url().endsWith('/api/tools/call')
+    && response.request().postDataJSON()?.tool === 'appearance.set', { timeout: 8000 });
+  await Promise.all([saved, choice(tab, 'Color mode', 'Dark').check()]);
   await call('appearance.import', { name: 'Pink dark', css: ':root[data-color-scheme="dark"] { --highlight: #ff00aa; }' });
   await tab.reload();
   await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
