@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
+import { pressWhenEnabled } from './fixtures/press-when-enabled.mjs';
 
 test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-preview-recovery-'));
@@ -49,7 +50,7 @@ test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }
   await page.getByRole('status').filter({ hasText: 'Saved src/main.jsx.' }).waitFor();
   const [build] = await Promise.all([
     page.waitForResponse((result) => result.url().endsWith('/api/tools/call') && result.request().postDataJSON()?.tool === 'workspace.build'),
-    page.getByRole('button', { name: 'Run build' }).click(),
+    pressWhenEnabled(page.getByRole('button', { name: 'Run build' })),
   ]);
   assert.equal(build.ok(), false, 'Run build must actually reject the broken source');
   assert.match(await build.text(), oldError);

@@ -8,6 +8,7 @@ import * as shellCommands from '@jini-ai/platform/shell';
 import { expoAppFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
+import { pressWhenEnabled } from './fixtures/press-when-enabled.mjs';
 
 const expoPath = 'mobile/src/App.tsx';
 const expoGood = 'export default function App() { return null; }\n';
@@ -79,7 +80,7 @@ async function buildFailure(fixture) {
   await tab.getByRole('button', { name: 'Save', exact: true }).click();
   await tab.getByRole('status').filter({ hasText: 'Saved ' + path }).waitFor();
   const [build] = await Promise.all([responseFor(tab, 'workspace.build'),
-    tab.getByRole('button', { name: 'Run build' }).click()]);
+    pressWhenEnabled(tab.getByRole('button', { name: 'Run build' }))]);
   assert.equal(build.ok(), false);
   assert.match(await build.text(), brokenImport);
   await before.waitFor();

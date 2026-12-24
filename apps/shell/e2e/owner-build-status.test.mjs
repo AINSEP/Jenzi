@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
+import { pressWhenEnabled } from './fixtures/press-when-enabled.mjs';
 
 /** Records what the status line and the page did, so a missing message says whether it was cleared, hidden or never set. */
 async function recordStatus(page) {
@@ -79,7 +80,7 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
   for (const action of ['Run build', 'Refresh preview']) {
     // Refresh preview is in the Preview tab's toolbar.
     if (action === 'Refresh preview') await page.getByRole('tab', { name: 'Preview', exact: true }).click();
-    await page.getByRole('button', { name: action, exact: true }).click();
+    await pressWhenEnabled(page.getByRole('button', { name: action, exact: true }));
     await status.getByText(/not compiled until the phone preview starts/).waitFor().catch(error => {
       console.log(`build status trace (${action}):\n` + events.join('\n'));
       throw error;
