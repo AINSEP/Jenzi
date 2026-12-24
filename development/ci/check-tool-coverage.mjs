@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkToolCoverage } from '@jini-ai/devops/checks/coverage';
 import { isE2E, planSuite } from './suite-plan.mjs';
@@ -27,6 +27,18 @@ export function checkCoverage({ catalog, evidence, allowlist, base }) {
   }
   const result = checkToolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
   return { ...result, perScope, total: [...union.values()].filter(Boolean).length };
+}
+// "Rerun failed jobs" keeps every attempt's artifact. Read each shard's newest one; a shard that was
+// not rerun still has only its first.
+export function shardFolders(names, count) {
+  return Array.from({ length: count }, (_, shard) => {
+    const attempts = names.flatMap(name => {
+      const [, index, attempt] = /^fixture-tools-(\d+)-(\d+)$/.exec(name) ?? [];
+      return Number(index) === shard ? [Number(attempt)] : [];
+    });
+    assert(attempts.length, 'Missing fixture evidence in shard ' + shard);
+    return `fixture-tools-${shard}-${Math.max(...attempts)}`;
+  });
 }
 // An unbootstrapped repository has zero exemptions. A lost file or unreadable base is a gate failure.
 export function coverageAllowances({ git, readText, baseSha }) {
@@ -60,7 +72,8 @@ if (import.meta.main) {
   const [root, count = '1'] = process.argv.slice(2);
   assert(root && Number.isInteger(+count) && +count > 0, 'Pass the fixture artifact directory and shard count');
   const read = path => JSON.parse(readFileSync(path, 'utf8'));
-  const folder = index => join(root, `fixture-tools-${index}`);
+  const folders = shardFolders(readdirSync(root), Number(count));
+  const folder = index => join(root, folders[index]);
   const shards = planSuite(Number(count));
   const catalogShard = shards.findIndex(({ files }) => files.includes('apps/shell/e2e/ai-tool-coverage.test.mjs'));
   const catalog = read(join(folder(catalogShard), 'tool-catalog.json'));

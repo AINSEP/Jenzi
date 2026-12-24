@@ -67,7 +67,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: fixture-tools-${{ matrix.shard }}
+          # A rerun keeps the earlier attempt's artifact, so each attempt needs its own name.
+          name: fixture-tools-${{ matrix.shard }}-${{ github.run_attempt }}
           path: .ci/fixture-tools-${{ matrix.shard }}/*.json
           include-hidden-files: true
           if-no-files-found: error

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkCoverage, coverageAllowances, scopes } from './check-tool-coverage.mjs';
+import { checkCoverage, coverageAllowances, scopes, shardFolders } from './check-tool-coverage.mjs';
 
 function fixture() {
   return {
@@ -46,6 +46,12 @@ test('missing scopes and out-of-scope evidence fail closed', () => {
   assert.throws(() => checkCoverage(input), /Proof for an unavailable or unknown tool/);
   delete input.catalog['hosted workspace'];
   assert.throws(() => checkCoverage(input), /Missing or unexpected fixture catalog scope/);
+});
+
+test('a rerun shard is read from its newest attempt, and every shard needs evidence', () => {
+  const names = ['fixture-tools-0-1', 'fixture-tools-1-10', 'fixture-tools-1-9', 'traces-2'];
+  assert.deepEqual(shardFolders(names, 2), ['fixture-tools-0-1', 'fixture-tools-1-10']);
+  assert.throws(() => shardFolders(names, 3), /Missing fixture evidence in shard 2/);
 });
 
 const path = 'development/ci/allowlist.json';
@@ -110,6 +116,7 @@ test('a failed shard still uploads mandatory fixture evidence and runs the stric
   assert.match(matrix, /^        run: node development\/ci\/run-suite\.mjs \$\{\{ matrix\.shard \}\} 5$/m);
   const upload = matrix.split(/^      - /m).find(step => step.includes('name: fixture-tools-'));
   assert.match(upload, /if: always\(\)/);
+  assert.match(upload, /name: fixture-tools-\$\{\{ matrix\.shard \}\}-\$\{\{ github\.run_attempt \}\}$/m);
   assert.match(upload, /path: \.ci\/fixture-tools-\$\{\{ matrix.shard \}\}\/\*\.json/);
   assert.match(upload, /include-hidden-files: true/);
   assert.match(upload, /if-no-files-found: error/);
