@@ -13,6 +13,8 @@ Every PR body carries `Jini check: <entry points used / gaps filed / no generic 
 ## Shared lessons: the private lessons tracker (owner 2026-12-20)
 Bugs, to-dos, notes, agent mistakes and learnings go only into the private lessons tracker (JPL). On this Mac its location and commands are in `AGENTS.local.md` (not in git). Search it for the symptom before debugging a CI, Codex, Jini-package, packaging or database problem. Cloud jobs can't reach it: report findings in the PR body and the Coordinator logs them. Never copy its rows or path into tracked files; this repo is public.
 
+When you fix a bug, save it in JPL in the same session, before you call it done: `root_cause` (why it happened, not the symptom), `fix` (what changed, with the commit or PR) and `verified_how`. Add `five_whys` when the cause was not obvious, the bug came back, or other apps could have it. If the bug has no row yet, add one. Test failures that are not product defects are not bug rows. (Owner 2026-12-24.)
+
 ## Cloud dispatch — standing rules
 
 Applies to every unattended run launched against this repository: `RemoteTrigger`, scheduled
