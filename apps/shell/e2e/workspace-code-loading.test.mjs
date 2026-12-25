@@ -50,26 +50,54 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const held = Promise.withResolvers();
+  const releaseRefresh = Promise.withResolvers();
+  t.after(() => releaseRefresh.resolve());
   const entered = Promise.withResolvers();
+  let sourceReads = 0;
   await page.route('**/api/tools/call', async route => {
     if (route.request().postDataJSON()?.tool !== 'workspace.read_source') return route.fallback();
+    sourceReads++;
+    if (sourceReads > 1) {
+      await releaseRefresh.promise;
+      return route.fallback();
+    }
+    const response = await route.fetch();
     entered.resolve();
     await held.promise;
-    return route.fallback();
+    return route.fulfill({ response });
   });
+  const previewRequested = () => page.waitForRequest(request => request.url().endsWith('/api/tools/call') &&
+    request.method() === 'POST' && request.postDataJSON()?.tool === 'workspace.preview');
+  const openedPreview = previewRequested();
   await page.goto(`${shell.url}/workspace?app=${id}&tab=code`);
-  await entered.promise;
   const files = page.getByRole('region', { name: 'Project files' });
-  await files.getByText('Loading files…').waitFor();
-  assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
-  assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
-  held.resolve();
+  try {
+    await entered.promise;
+    await files.getByText('Loading files…').waitFor();
+    assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
+    assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
+    await openedPreview;
+    const refreshedPreview = previewRequested();
+    await writeFile(join(dirname(target), 'ZLast.js'), 'export {};\n');
+    await refreshedPreview;
+    assert.equal(sourceReads, 1, 'Preview updates let the first source read finish');
+  } finally {
+    held.resolve();
+  }
   const tree = files.getByRole('tree', { name: 'Project files', exact: true });
   const row = path => tree.getByRole('treeitem', { name: path.split('/').at(-1), exact: true })
     .and(tree.getByTitle(path, { exact: true }));
   const folder = row('src');
   const entry = row('src/App.jsx');
-  if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+  await folder.waitFor();
+  try {
+    if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+    await entry.waitFor();
+    assert.equal(await row('src/ZLast.js').count(), 0, 'The first snapshot is visible while the refresh is held');
+  } finally {
+    releaseRefresh.resolve();
+  }
+  await row('src/ZLast.js').waitFor();
   await entry.click();
   assert.equal(await page.getByText('Loading files…').count(), 0);
   assert.equal(await entry.getAttribute('title'), 'src/App.jsx');
