@@ -83,6 +83,11 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
   const recovered = new WeakSet();
   /** @param {unknown} value */
   const canTrack = value => (value !== null && typeof value === 'object') || typeof value === 'function';
+  /** @param {string} kind */
+  const fallbackMessage = kind => {
+    if (kind === 'render') return renderMessage;
+    return kind === 'error' ? 'Runtime error' : 'Unhandled rejection';
+  };
   /** @param {string} kind @param {unknown} value @param {string} [browserMessage] @param {string} [location] */
   const report = (kind, value, browserMessage, location) => {
     if (window.parent === window) return;
@@ -91,8 +96,7 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
     if (++count > 30) return;
     // ErrorEvent.message includes the exception type. Keep the original Error for its stack.
     const text = browserMessage || (typeof value === 'string' ? value : value instanceof Error ? value.message : '');
-    const message = clean({ text, limit }) || (kind === 'render' ? renderMessage
-      : kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
+    const message = clean({ text, limit }) || fallbackMessage(kind);
     const stack = (value instanceof Error && stackOf(value.stack)) || stackOf(location);
     // These previews are sandboxed on an opaque origin. The owner shell checks the posting frame.
     window.parent.postMessage({ type, kind, message, stack }, '*');
