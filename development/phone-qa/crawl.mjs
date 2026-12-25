@@ -28,9 +28,14 @@ function maestro([command, ...rest], timeout = 240_000) {
 const errorScreen = /Render Error|Uncaught|Unable to resolve|TypeError|ReferenceError|Invariant Violation|There was a problem|Something went wrong|couldn.t open|Error:/i;
 const systemLabel = /^(?:\d{1,2}:\d{2}.*|Battery.*|.*Wi-?Fi.*|.*signal.*|Cellular.*|Location.*|No SIM.*|Airplane.*|Do Not Disturb.*|Android System.*|space|return|shift|delete|Next keyboard|Dictate|emoji|.)$/i;
 
-function flatten(tree, list = []) {
-  if (tree?.attributes) list.push(tree.attributes);
-  for (const child of tree?.children ?? []) flatten(child, list);
+function flatten(tree, list = [], controlLabels) {
+  if (tree?.attributes) {
+    list.push(tree.attributes);
+    if (controlLabels && String(tree.attributes.clickable) === 'true') {
+      controlLabels.set(tree.attributes, controlLabel(tree));
+    }
+  }
+  for (const child of tree?.children ?? []) flatten(child, list, controlLabels);
   return list;
 }
 function bounds(value) {
@@ -38,6 +43,17 @@ function bounds(value) {
   return match ? match.slice(1).map(Number) : undefined;
 }
 const label = (node) => String(node.accessibilityText || node.text || node['content-desc'] || '').trim();
+
+function controlLabel(tree) {
+  const own = label(tree.attributes ?? {});
+  if (own || !android) return own;
+  for (const child of tree.children ?? []) {
+    if (String(child.attributes?.clickable) === 'true') continue;
+    const text = controlLabel(child);
+    if (text) return text;
+  }
+  return '';
+}
 
 let unread = '';
 async function hierarchy(timeout) {
@@ -50,7 +66,8 @@ async function hierarchy(timeout) {
 }
 
 function screenOf(tree) {
-  const nodes = flatten(tree);
+  const controlLabels = new Map();
+  const nodes = flatten(tree, [], android ? controlLabels : undefined);
   const boxes = nodes.map((node) => bounds(node.bounds)).filter(Boolean);
   const width = Math.max(1, ...boxes.map((box) => box[2]));
   const height = Math.max(1, ...boxes.map((box) => box[3]));
@@ -60,14 +77,14 @@ function screenOf(tree) {
   });
   const texts = [...new Set(visible.map(label).filter((text) => text && !systemLabel.test(text)))];
   const signature = visible.map((node) => [label(node), node.checked, node.selected, node.enabled, node.value].join('|')).filter((row) => !systemLabel.test(row.split('|')[0])).join('\n');
-  return { nodes: visible, texts, signature, width, height, error: texts.find((text) => errorScreen.test(text)) };
+  return { nodes: visible, controlLabels, texts, signature, width, height, error: texts.find((text) => errorScreen.test(text)) };
 }
 
 function candidates(screen) {
   const seen = new Set();
   const picked = [];
   for (const node of screen.nodes) {
-    const text = label(node);
+    const text = screen.controlLabels.get(node) ?? label(node);
     const box = bounds(node.bounds);
     if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text) || !box) continue;
     const area = (box[2] - box[0]) * (box[3] - box[1]);
@@ -116,8 +133,8 @@ if (!before) {
   const targets = candidates(first);
   report.targets = targets.map((target) => target.text);
   if (!targets.length) {
-    const unlabeled = first.nodes.filter((node) => String(node.clickable) === 'true' && !label(node)).length;
-    report.notes.push(`Found no control to tap (${unlabeled} tappable items had no label of their own).`);
+    const unlabeled = first.nodes.filter((node) => String(node.clickable) === 'true' && !first.controlLabels.get(node)).length;
+    report.notes.push(`Found no control to tap (${unlabeled} tappable items had no label).`);
   }
   // A tap takes seconds on Android and minutes on a slow iPhone simulator, so the whole crawl has a time limit.
   const deadline = Date.now() + Number(args.minutes) * 60_000;

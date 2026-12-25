@@ -13,7 +13,7 @@ const crawler = fileURLToPath(new URL('./crawl.mjs', import.meta.url));
 function crawl(t, nodes, extra = []) {
   const dir = mkdtempSync(join(tmpdir(), 'phone-qa-crawl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const tree = { attributes: { bounds: '[0,0][1000,2000]' }, children: nodes.map((attributes) => ({ attributes })) };
+  const tree = { attributes: { bounds: '[0,0][1000,2000]' }, children: nodes.map(({ children, ...attributes }) => ({ attributes, children })) };
   writeFileSync(join(dir, 'maestro'), `#!/bin/sh\ncat <<'TREE'\n${JSON.stringify(tree)}\nTREE\n`);
   chmodSync(join(dir, 'maestro'), 0o755);
   const run = spawnSync(process.execPath, [crawler, '--device', 'fake', '--platform', 'android', '--app-id', 'app', '--shots', dir, '--json', join(dir, 'crawl.json'), ...extra],
@@ -40,4 +40,16 @@ test('the time limit stops the crawl and names what is left', (t) => {
   const { report, stdout } = crawl(t, [title, button], ['--minutes=-1']);
   assert.deepEqual(report.untried, ['Add task']);
   assert.match(stdout, /1 of 1 controls not tried/);
+});
+
+test('an Android clickable parent uses its non-clickable child label', (t) => {
+  const { status, report } = crawl(t, [title, {
+    ...button,
+    text: '',
+    children: [{ attributes: { text: 'Add task', bounds: '[20,420][250,460]', clickable: 'false' } }],
+  }]);
+  assert.equal(status, 0);
+  assert.deepEqual(report.taps.map(({ label, point }) => ({ label, point })), [
+    { label: 'Add task', point: [250, 450] },
+  ]);
 });
