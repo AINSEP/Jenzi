@@ -39,11 +39,10 @@ function Board({ deps }: { deps: Dependencies }) {
           <Row spacing={8}>{filters.map(({ id, label }) => <Button key={id} label={label} variant={model.filter === id ? 'filled' : 'outlined'}
             onPress={() => model.setFilter(id)}/>)}</Row>
           <Text textStyle={s.label}>New task</Text>
-          <Row alignment="center" spacing={8}>
-            <TextInput value={draft} onChangeText={model.setDraft} accessibilityLabel="New task" placeholder="What needs doing?" maxLength={maxTitleLength}
-              returnKeyType="done" onSubmitEditing={() => void model.add()} style={s.field} textStyle={s.fieldText}/>
-            <Button label="Add task" variant="filled" disabled={busy} onPress={() => void model.add()}/>
-          </Row>
+          {/* The button sits under the field: on Android the field takes a whole row and pushes it off screen. */}
+          <TextInput value={draft} onChangeText={model.setDraft} accessibilityLabel="New task" placeholder="What needs doing?" maxLength={maxTitleLength}
+            returnKeyType="done" onSubmitEditing={() => void model.add()} style={s.field} textStyle={s.fieldText}/>
+          <Button label="Add task" variant="filled" disabled={busy} onPress={() => void model.add()}/>
           {model.feedback && <Column alignment="center" spacing={6} style={s.state}>
             <Text textStyle={s.error}>{model.feedback.message}</Text>
             <Button label="Retry" variant="outlined" onPress={() => void model.retry()}/>
@@ -59,8 +58,10 @@ function Board({ deps }: { deps: Dependencies }) {
               <Text textStyle={s.muted}>Add a task or try a different filter.</Text></Column>)}
           <Column alignment="start" spacing={8} style={s.footer}>
             <Text textStyle={s.label}>Appearance</Text>
-            <Row spacing={8}>{themeChoices.map((id) => <Button key={id} label={themes[id].short} variant={theme === themes[id] ? 'filled' : 'outlined'}
-              disabled={busy} onPress={() => void model.chooseTheme(id)}/>)}</Row>
+            {/* Two to a row: four do not fit a phone, and Android squeezes the last to one letter per line. */}
+            {[themeChoices.slice(0, 2), themeChoices.slice(2)].map((pair) => <Row key={pair[0]} spacing={8}>{pair.map((id) =>
+              <Button key={id} label={themes[id].short} variant={theme === themes[id] ? 'filled' : 'outlined'}
+                disabled={busy} onPress={() => void model.chooseTheme(id)}/>)}</Row>)}
           </Column>
         </Column>
       </ScrollView>

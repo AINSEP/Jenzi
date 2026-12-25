@@ -59,6 +59,8 @@ export const expoDependencies = {
   expo: '58.1.1', '@expo/metro-runtime': '~58.0.18', react: '19.3.0', 'react-native': '0.88.1',
   // Universal Expo UI, at the version Expo SDK 58's bundledNativeModules names. Expo Go ships its native side.
   '@expo/ui': '~58.1.0',
+  // Keeps the starter screen clear of the status bar. Expo Go ships its native side too.
+  'react-native-safe-area-context': '~5.11.1',
 };
 
 export const expoAppFiles: Files = {
@@ -116,16 +118,8 @@ export const expoFacesFiles: Files = {
 
 // Keep the editable example separate from the scaffold used for user- and agent-written screens.
 export const phoneSwitch = '<Switch label="Quiet mode" value={quiet} onValueChange={setQuiet} />';
-export const phoneStarter: Files = {
-  ...expoFacesFiles,
-  'core/ports.ts': corePorts,
-  'core/quiet-mode/hooks.ts': `import { useState } from 'react';
-
-export function useQuietMode() {
-  return useState(false);
-}
-`,
-  'mobile/src/App.tsx': `import { Column, Host, Switch, Text } from '@expo/ui';
+// The screen apps were given before it kept clear of the status bar. Those apps still count as holding the sample.
+const edgeToEdgeScreen = `import { Column, Host, Switch, Text } from '@expo/ui';
 import { useQuietMode } from '../../core/quiet-mode/hooks';
 
 export default function App() {
@@ -139,6 +133,35 @@ export default function App() {
     </Host>
   );
 }
+`;
+export const phoneStarter: Files = {
+  ...expoFacesFiles,
+  'core/ports.ts': corePorts,
+  'core/quiet-mode/hooks.ts': `import { useState } from 'react';
+
+export function useQuietMode() {
+  return useState(false);
+}
+`,
+  'mobile/src/App.tsx': `import { Column, Host, Switch, Text } from '@expo/ui';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { useQuietMode } from '../../core/quiet-mode/hooks';
+
+export default function App() {
+  const [quiet, setQuiet] = useQuietMode();
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, padding: 24 }}>
+        <Host style={{ flex: 1 }}>
+          <Column spacing={12}>
+            ${phoneSwitch}
+            <Text>{quiet ? 'Sounds off' : 'Sounds on'}</Text>
+          </Column>
+        </Host>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
 `,
 };
 
@@ -146,9 +169,9 @@ export default function App() {
  * starter's exact text and no code refers to it. A computed reference keeps it, as in the web ZIP. */
 export function unusedPhoneStarterHooks(previous: Files, patch: Files): string[] {
   const screen = 'mobile/src/App.tsx';
-  const sample = phoneStarter[screen]!;
   // core/hooks is where the starter kept its hook before feature folders.
-  const samples = [sample, sample.replace('core/quiet-mode/hooks', 'core/hooks')];
+  const samples = [phoneStarter[screen]!, edgeToEdgeScreen]
+    .flatMap(sample => [sample, sample.replace('core/quiet-mode/hooks', 'core/hooks')]);
   if (!Object.hasOwn(patch, screen) || samples.includes(patch[screen]!) || !samples.includes(previous[screen]!)) return [];
   const code = Object.entries({ ...previous, ...patch })
     .filter(([path]) => /\.[cm]?[jt]sx?$/.test(path) && path !== 'jenzi-check.mjs');
