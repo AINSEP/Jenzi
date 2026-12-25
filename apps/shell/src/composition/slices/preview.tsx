@@ -64,9 +64,9 @@ export const previewHost: PreviewHost = {
 };
 
 /** The left-menu Expo page (owner 12-10): the selected app's phone QR, Expo Go steps and link status. */
-export function ExpoPage({ app, draft }: { app: AppSummary; draft: (text: string) => void }) {
+export function ExpoPage({ app, appLabel = app.name, draft }: { app: AppSummary; appLabel?: string; draft: (text: string) => void }) {
   return <section className="jini-page expo-page">
-    <PageHeader title="Expo" description={app.name} actions={<div className="jini-page-actions">
+    <PageHeader title="Expo" kicker={appLabel} actions={<div className="jini-page-actions">
       <WhatIsExpo />
       <a className="text-link" href={workspacePath(app.id)}>Open workspace</a>
     </div>} />

@@ -79,6 +79,24 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
   await kicker.filter({ hasText: label(second) }).waitFor();
 });
 
+test('app pages align their headings and use the sidebar app switcher', timeout, async t => {
+  const { fx, first } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  const positions = [];
+  for (const [route, title] of [['design', 'Design'], ['expo', 'Expo'], ['secrets', 'Secrets']]) {
+    await tab.goto(fx.url + '/' + route + '?app=' + first.id);
+    await tab.getByRole('combobox', { name: 'Switch app' }).waitFor();
+    const heading = tab.getByRole('heading', { name: title, exact: true, level: 1 });
+    await heading.waitFor();
+    const kicker = tab.locator('.jini-page-kicker, .jenzi-secrets .page-kicker');
+    assert.match(await kicker.textContent(), label(first));
+    assert.equal(await tab.getByRole('combobox', { name: 'App', exact: true }).isVisible(), false);
+    const { x, y } = await heading.boundingBox();
+    positions.push({ x, y });
+  }
+  assert.deepEqual(positions, [positions[0], positions[0], positions[0]]);
+});
+
 test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {
   const { fx, first, second, apps } = await duplicates(t);
   const tab = await browserTab(fx, '/apps');
