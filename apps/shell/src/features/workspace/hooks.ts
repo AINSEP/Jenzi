@@ -180,6 +180,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   const [turnStatus, setTurnStatus] = useState('');
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const readOnce = useRef(false);
+  const refreshSource = useRef<() => void>(undefined);
   const pickedTab = useRef(Boolean(landingTab));
   // With no tab in the route, the landing tab depends on whether the app has files.
   const [tabKnown, setTabKnown] = useState(Boolean(landingTab));
@@ -225,18 +226,49 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     });
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
-      if (controller.signal.aborted) return;
+  const readSource = useCallback(async (signal: AbortSignal) => {
+    try {
+      const workspace = await invoke('workspace.read_source', { id }, signal);
+      if (signal.aborted) return;
       applySnapshot(workspace);
       readSucceeded();
       if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
       readOnce.current = true;
       setTabKnown(true);
-    }).catch((failure: Error) => { if (!controller.signal.aborted) { setTabKnown(true); readFailed(failure.message); } });
-    return () => controller.abort();
-  }, [applySnapshot, id, invoke, previewRevision, attempt, readSucceeded, readFailed]);
+    } catch (failure) {
+      if (signal.aborted) return;
+      setTabKnown(true);
+      readFailed((failure as Error).message);
+    }
+  }, [applySnapshot, id, invoke, readSucceeded, readFailed]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let reading = false;
+    let pending = false;
+    async function drain() {
+      reading = true;
+      while (pending && !controller.signal.aborted) {
+        pending = false;
+        await readSource(controller.signal);
+      }
+      reading = false;
+    }
+    // Stream startup and disk changes can arrive during a read. Show that
+    // snapshot as soon as it lands, then reconcile any changes in one read.
+    refreshSource.current = () => {
+      pending = true;
+      if (!reading) void drain();
+    };
+    return () => {
+      refreshSource.current = undefined;
+      controller.abort();
+    };
+  }, [attempt, readSource]);
+
+  useEffect(() => {
+    refreshSource.current?.();
+  }, [attempt, previewRevision, readSource]);
 
   useEffect(() => {
     if (tab !== 'Diff') return;
