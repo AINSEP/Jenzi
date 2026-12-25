@@ -11,6 +11,6 @@
     "react": "^19.0.0"
   },
   "dependencies": {
-    "@jini-ai/voice": "0.7.53"
+    "@jini-ai/voice": "0.7.54"
   }
 }
