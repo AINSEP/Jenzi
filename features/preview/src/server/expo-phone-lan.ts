@@ -29,7 +29,12 @@ export function phoneStartStep(error: unknown): string {
 
 // Only locally constructed reasons may reach the incident log. Metro's own text can quote source and secrets.
 class PhoneStartupError extends Error {
-  constructor(message: string, readonly safeCause: string) { super(message); }
+  readonly safeCause: string;
+
+  constructor(message: string, safeCause: string) {
+    super(message);
+    this.safeCause = safeCause;
+  }
 }
 
 export function phoneStartCause(error: unknown): string | undefined {
