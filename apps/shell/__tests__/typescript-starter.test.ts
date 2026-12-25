@@ -64,6 +64,33 @@ it('drops the unused phone starter hook only when its screen is replaced and the
   expect(unusedPhoneStarterHooks(old, { ...next, 'core/sound/logic.ts': "export * from '../hooks';" })).toEqual([]);
 });
 
+it('keeps a new phone screen clear of the status bar', () => {
+  const screen = 'mobile/src/App.tsx';
+  const added = planFaceAddition('react', { ...appFacesFiles, 'core/a.ts': 'export {};' }, 'mobile').patch;
+  for (const text of [phoneStarter[screen]!, added[screen]!]) {
+    expect(text).toContain("from 'react-native-safe-area-context'");
+    expect(text).toMatch(/<SafeAreaView[\s\S]*<Host/);
+  }
+  expect(JSON.parse(phoneStarter['package.json']!).dependencies).toHaveProperty('react-native-safe-area-context');
+});
+
+it('still counts the screen older apps were given as the sample', () => {
+  const screen = 'mobile/src/App.tsx';
+  const before = phoneStarter[screen]!
+    .replace("import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';\n", '')
+    .replace(/  return \([\s\S]*\n  \);\n/, `  return (
+    <Host style={{ flex: 1, padding: 24 }}>
+      <Column spacing={12}>
+        <Switch label="Quiet mode" value={quiet} onValueChange={setQuiet} />
+        <Text>{quiet ? 'Sounds off' : 'Sounds on'}</Text>
+      </Column>
+    </Host>
+  );
+`);
+  const next = { [screen]: "import { useTasks } from '../../core/tasks/hooks';", 'core/tasks/hooks.ts': 'export {};' };
+  expect(unusedPhoneStarterHooks({ ...phoneStarter, [screen]: before }, next)).toEqual(['core/quiet-mode/hooks.ts']);
+});
+
 it('says so when a long build error is cut', async () => {
   const host = { root: process.cwd(), resolveRuntime: (name: string) => name, errorScript: '', storageScript: '',
     dependencyNames: async () => new Set<string>(), packageNameForImport: () => undefined };

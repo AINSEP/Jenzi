@@ -21,9 +21,16 @@ function phoneScreen(files: Files) {
   const shared = Object.keys(files).sort().find(path => coreSource.test(path) && !notImportable.test(path) && /\bexport\s/.test(files[path]!));
   const link = shared ? `import '../../${shared.replace(/\.[^.]+$/, '')}';\n` : '';
   return `import { Host, Text } from '@expo/ui';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 ${link}
 export default function App() {
-  return <Host style={{ flex: 1 }}><Text>Your phone face is ready to build.</Text></Host>;
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, padding: 24 }}>
+        <Host style={{ flex: 1 }}><Text>Your phone face is ready to build.</Text></Host>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
 }
 `;
 }

@@ -6,3 +6,7 @@ import { expoDependencies } from '../server/starter.ts';
 it("asks for the Metro runtime range Expo's SDK list names", () => {
   expect(expoDependencies['@expo/metro-runtime']).toBe(catalog['@expo/metro-runtime']);
 });
+
+it("asks for the safe-area version Expo's SDK list names", () => {
+  expect(expoDependencies['react-native-safe-area-context']).toBe(catalog['react-native-safe-area-context']);
+});
