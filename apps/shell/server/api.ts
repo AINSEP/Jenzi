@@ -266,8 +266,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     try { await Promise.allSettled([...previewReplies].map(response => finished(response, { cleanup: true, signal }))); }
     finally { dispose(); }
   }
+  /** The saved CLI is checked before the others, so a slow one cannot hold up the chat that uses it. */
+  async function scanClis(rescan: boolean, signal: AbortSignal,
+    onAgent?: NonNullable<Parameters<typeof agents.inventory>[2]>['onAgent']) {
+    const saved = await execution.load().catch(() => undefined);
+    return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId });
+  }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
-  if (warmCliInventory) void agents.inventory(false, shutdown.signal).catch(() => {});
+  if (warmCliInventory) void scanClis(false, shutdown.signal).catch(() => {});
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
 
@@ -1517,7 +1523,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           response.setHeader('Cache-Control', 'no-store');
           const stream = openToolStream(response, signal);
           try {
-            const rows = await agents.inventory(input.rescan === true, signal, row => stream.send('agent', row));
+            const rows = await scanClis(input.rescan === true, signal, row => stream.send('agent', row));
             stream.send('end', { orderedIds: rows.map(row => row.id) });
           } catch (error) {
             if (!signal.aborted) stream.send('error', { message: incident(error, 'Scan local CLIs', 'jenzi.inventory',
@@ -1525,7 +1531,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           } finally { await stream.close(); }
           return;
         }
-        const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
+        const result = tool === 'agent.inventory' ? await scanClis(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
           : typeof tool === 'string' && tool.startsWith('chat.') ? await dispatchChatTool(tool, input)
           : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)

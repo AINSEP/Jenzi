@@ -180,6 +180,7 @@ test('a mentioned key header keeps the text after it; key blocks are still remov
   assert.equal(clean(`${line('BEGIN')}\n${body}\n${line('END')}\nafter`), '[REDACTED:private_key]\nafter');
   assert.equal(clean(`cut off: ${line('BEGIN')}\n${body}`), 'cut off: [REDACTED:private_key]');
   assert.equal(clean(`     1\t${line('BEGIN')}\n     2\t${body}`), '     1\t[REDACTED:private_key]');
+  assert.equal(clean(`     1  ${line('BEGIN')}\n     2  ${body}\n     3  ${body}`), '     1  [REDACTED:private_key]');
   assert.equal(clean(`${mention}\n${line('BEGIN')}\n${body}\n${line('END')}`), `${mention}\n[REDACTED:private_key]`);
 });
 
@@ -200,10 +201,10 @@ test('a reply cut off by a crash is cleaned at the next start, and a failed clea
   assert.equal((await messages(after))[1].runStatus, 'failed');
 });
 
-test('a header before a very long line of key fields comes back unchanged and quickly', () => {
+test('a header before a very long line of key fields is cleaned quickly', () => {
   const text = `${['-----BEGIN', ' PRIVATE', ' KEY-----'].join('')}\n${'Comment: '.repeat(20_000)}`;
   const started = Date.now();
-  assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, text);
+  assert.equal(withoutReplySecrets([{ kind: 'text', text }])[0].text, '[REDACTED:private_key]');
   assert.ok(Date.now() - started < 10_000);
 });
 
