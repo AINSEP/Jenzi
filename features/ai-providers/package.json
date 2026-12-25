@@ -21,15 +21,15 @@
     }
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.53",
-    "@jini-ai/agent-runtime": "0.7.53",
-    "@jini-ai/cms": "0.7.53",
-    "@jini-ai/core": "0.7.53",
-    "@jini-ai/db": "0.7.53",
-    "@jini-ai/integrations": "0.7.53",
-    "@jini-ai/platform": "0.7.53",
-    "@jini-ai/ui": "0.7.53",
-    "@jini-ai/ui-kit": "0.7.53",
+    "@jini-ai/admin": "0.7.54",
+    "@jini-ai/agent-runtime": "0.7.54",
+    "@jini-ai/cms": "0.7.54",
+    "@jini-ai/core": "0.7.54",
+    "@jini-ai/db": "0.7.54",
+    "@jini-ai/integrations": "0.7.54",
+    "@jini-ai/platform": "0.7.54",
+    "@jini-ai/ui": "0.7.54",
+    "@jini-ai/ui-kit": "0.7.54",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }
