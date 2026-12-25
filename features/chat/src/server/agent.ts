@@ -398,8 +398,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void) {
-    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent });
+  function inventory(rescan: boolean, signal: AbortSignal, { onAgent, preferredAgentId }: {
+    onAgent?: (row: AgentInventory) => void; preferredAgentId?: string | null;
+  } = {}) {
+    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent, preferredAgentId });
   }
 
   type Turn = {

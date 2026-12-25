@@ -67,9 +67,10 @@ export function ambientConfigMessage(names: string[]) {
 }
 
 export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [],
-  openCodeEnv }: {
+  openCodeEnv, preferredAgentId }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
   onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; openCodeEnv?: Awaited<ReturnType<typeof openCodeHome>>;
+  preferredAgentId?: string | null;
 }, { detect = detectAgentsStream, probe }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
   if (ambientOpenCodeConfig.length) {
     throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
@@ -78,7 +79,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
   const processes = new Map<string, number>();
   const configuredEnvByAgent: Record<string, Record<string, string>> = { [opencodeEngineId]: openCodeEnv ?? await openCodeHome(profile) };
   const detected = detect({}, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
-    configuredEnvByAgent,
+    configuredEnvByAgent, ...(preferredAgentId ? { preferredAgentIds: [preferredAgentId] } : {}),
     probeAgent: probe,
     discoveryPolicy: {
       admitAgent: () => true,

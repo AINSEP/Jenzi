@@ -29,6 +29,7 @@ test('inventory streams every detected ID and passes isolated OpenCode configura
     expect(options?.state).toBe(runtime.state);
     expect(options?.signal).toBe(signal);
     expect(options?.force).toBe(true);
+    expect(options?.preferredAgentIds).toEqual(['hermes']);
     const configuredEnv = options?.configuredEnvByAgent?.[opencodeEngineId];
     expect(configuredEnv).toEqual({
       XDG_CONFIG_HOME: join(profile, 'opencode-config'),
@@ -43,7 +44,7 @@ test('inventory streams every detected ID and passes isolated OpenCode configura
   };
   try {
     const rows = await scanEngineInventory({ runtime, profile, signal, rescan: true,
-      onAgent: item => published.push(item) }, { detect, probe });
+      preferredAgentId: 'hermes', onAgent: item => published.push(item) }, { detect, probe });
     expect(probe).toHaveBeenCalledTimes(1);
     expect(published.map(({ id }) => id)).toEqual([opencodeEngineId, 'hermes', 'new-adapter']);
     expect(rows.map(({ id }) => id).sort()).toEqual([opencodeEngineId, 'hermes', 'new-adapter'].sort());
