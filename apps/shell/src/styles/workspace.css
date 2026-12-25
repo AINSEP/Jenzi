@@ -143,12 +143,14 @@
 .expo-download p { margin: 0; }
 /* A long file list must scroll within its own column, leaving the editor in view. */
 .code-pane {
+  /* The editor button, block padding, and border together need 45px. */
+  --code-header-min-height: 45px;
   display: grid; height: 100%; min-width: 0; direction: ltr;
   grid-template-columns: min(40%, clamp(15rem, 30%, 21rem)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 .file-tree {
-  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px;
+  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: calc(var(--code-header-min-height) + var(--space-1));
   padding: 0 var(--space-2) var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2);
   --jini-ui-file-tree-gap: var(--space-1);
   --jini-ui-file-tree-padding: var(--space-1) var(--space-2);
@@ -163,7 +165,7 @@
   font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
 }
 .file-tree h2 {
-  position: sticky; top: 0; min-height: 44px; margin: 0 0 var(--space-1); padding-inline: var(--space-2);
+  position: sticky; top: 0; min-height: var(--code-header-min-height); margin: 0 0 var(--space-1); padding-inline: var(--space-2);
   color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
 }
 .file-tree .jini-ui-file-tree { font: var(--text-xs)/1.4 var(--font-ui); }
@@ -194,7 +196,7 @@
 .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor header {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
-  min-height: 44px; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border);
+  min-height: var(--code-header-min-height); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border);
 }
 .editor-path { min-width: 0; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
 .editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
