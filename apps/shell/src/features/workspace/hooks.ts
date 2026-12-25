@@ -247,7 +247,6 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     let reading = false;
     let pending = false;
     async function drain() {
-      reading = true;
       while (pending && !controller.signal.aborted) {
         pending = false;
         await readSource(controller.signal);
@@ -258,7 +257,10 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     // snapshot as soon as it lands, then reconcile any changes in one read.
     refreshSource.current = () => {
       pending = true;
-      if (!reading) void drain();
+      if (reading) return;
+      reading = true;
+      // Let React finish setting up effects before sending the request.
+      queueMicrotask(() => void drain());
     };
     return () => {
       refreshSource.current = undefined;
