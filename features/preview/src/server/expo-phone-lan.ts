@@ -27,7 +27,16 @@ export function phoneStartStep(error: unknown): string {
   return stage ? phoneStartSteps[stage] : 'Prepare the Expo session (PHONE_SESSION_PREPARE_FAILED)';
 }
 
-export class PhoneBundleError extends Error {}
+// Only locally constructed reasons may reach the incident log. Metro's own text can quote source and secrets.
+class PhoneStartupError extends Error {
+  constructor(message: string, readonly safeCause: string) { super(message); }
+}
+
+export function phoneStartCause(error: unknown): string | undefined {
+  return error instanceof PhoneStartupError ? error.safeCause : undefined;
+}
+
+export class PhoneBundleError extends PhoneStartupError {}
 
 const loopback = '127.0.0.1';
 
@@ -81,7 +90,8 @@ function lanAddress() {
     .flatMap(([, values]) => values ?? []);
   const address = entries.find((entry) => !entry.internal && entry.family === 'IPv4' &&
     /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(entry.address));
-  if (!address) throw new Error('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.');
+  if (!address) throw new PhoneStartupError('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.',
+    'No private IPv4 address was found on an eligible network interface.');
   return address.address;
 }
 
@@ -133,10 +143,12 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
     const headers = { 'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json' };
     const manifest = await fetch(metroOrigin + '/', { headers, signal });
     const body = await manifest.text();
-    if (!manifest.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(body)}`);
+    if (!manifest.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(body)}`,
+      `Metro returned HTTP ${manifest.status} for the ${label} manifest.`);
     let launch: string;
     try { launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url; }
-    catch { throw new Error(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`); }
+    catch { throw new PhoneStartupError(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`,
+      `Metro did not return a valid ${label} manifest.`); }
     // Expo advertises the LAN host for the phone. Jenzi fetches the same path from Metro on this computer.
     const url = new URL(launch);
     // A bundle request can consume a pending HMR delta. Metro keys graphs by resolver options,
@@ -144,7 +156,8 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
     if (recheck) url.searchParams.set('resolver.jenziCheck', '1');
     const bundle = await fetch(metroOrigin + url.pathname + url.search, { headers, signal });
     const source = await bundle.text();
-    if (!bundle.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(source)}`);
+    if (!bundle.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(source)}`,
+      `Metro returned HTTP ${bundle.status} while compiling the ${label} bundle.`);
   }
 }
 
@@ -235,9 +248,19 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
     const started = child;
     let exit = '';
+    let metroStartCause = 'Metro did not become ready in time.';
     exited = new Promise<void>((resolve) => {
-      started.once('exit', (code, killed) => { exit = killed ? ' (Expo stopped on signal ' + killed + '.)' : ' (Expo exited with code ' + code + '.)'; resolve(); });
-      started.once('error', (error: NodeJS.ErrnoException) => { exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)'; resolve(); });
+      started.once('exit', (code, killed) => {
+        const reason = killed ? 'Expo stopped on signal ' + killed : 'Expo exited with code ' + code;
+        exit = ' (' + reason + '.)';
+        metroStartCause = reason + ' while starting Metro.';
+        resolve();
+      });
+      started.once('error', (error: NodeJS.ErrnoException) => {
+        exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)';
+        metroStartCause = 'The Expo process could not start.';
+        resolve();
+      });
     }).then(() => stop.abort());
     onMetro?.(child);
     const starting = AbortSignal.any([lifetime, AbortSignal.timeout(55_000)]);
@@ -254,7 +277,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     } catch {
       signal.throwIfAborted();
       const detail = log.replaceAll(cwd, '[preview]').split('\n').find((line) => /Error:|Failed|already running/i.test(line));
-      throw new Error('Expo could not start the phone preview.' + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.') + exit);
+      throw new PhoneStartupError('Expo could not start the phone preview.'
+        + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.') + exit, metroStartCause);
     }
     starting.throwIfAborted();
     step = 'bundle';
@@ -262,8 +286,11 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
       .catch((error: unknown) => {
         signal.throwIfAborted();
-        if (lifetime.aborted) throw new Error('Expo stopped while Jenzi was checking the phone bundle.' + exit);
-        if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The phone bundle took too long to compile. Try again.');
+        if (lifetime.aborted) throw new PhoneStartupError('Expo stopped while Jenzi was checking the phone bundle.' + exit,
+          'The Expo process stopped during the bundle check.');
+        if (error instanceof DOMException && error.name === 'TimeoutError') {
+          throw new PhoneStartupError('The phone bundle took too long to compile. Try again.', 'The bundle check timed out.');
+        }
         throw error;
       });
     lifetime.throwIfAborted();
