@@ -134,6 +134,16 @@ export async function createObservability(dataDir: string) {
     if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
     return { ingressId, errorId };
   }
+  function recordDesktopCrash({ processType, reason, exitCode }: {
+    processType: string; reason: string; exitCode: number;
+  }) {
+    const errorId = reporting.ids.newId();
+    buffer.append({ level: 'error', source: 'server',
+      message: `[incident] Desktop ${processType} process (${reason}, exit code ${exitCode}) failed
+correlationId: ${errorId}`,
+      metadata: { errorId, appVersion: versions.app, jiniVersion: versions.jini, exitCode },
+    });
+  }
   function read(): readonly IncidentLogEntry[] | null {
     const memory = buffer.entries();
     try {
@@ -157,7 +167,7 @@ export async function createObservability(dataDir: string) {
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

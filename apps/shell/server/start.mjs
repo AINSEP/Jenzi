@@ -63,7 +63,7 @@ export async function startShell({
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
   api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow,
+    closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
     async close() {
       const closing = api.close();
