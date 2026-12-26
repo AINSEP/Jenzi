@@ -18,10 +18,14 @@ cache=${QA_CACHE:-$repo/.phone-qa/cache}
 work=${QA_WORK:-$repo/.phone-qa/work}
 mkdir -p "$out_root" "$data" "$cache" "$work"
 export PATH="${QA_MAESTRO_BIN_DIR:-$HOME/.maestro/bin}:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
+# Maestro gives its on-device driver two minutes to start; a CI iPhone simulator can take longer.
+export MAESTRO_DRIVER_STARTUP_TIMEOUT="${MAESTRO_DRIVER_STARTUP_TIMEOUT:-240000}"
 if [ "$platform" = ios ]; then app_id=host.exp.Exponent; else app_id=host.exp.exponent; fi
 # On iOS every Maestro command otherwise uninstalls and reinstalls its XCUITest runner, about a minute each time.
 # With --no-reinstall-driver the runner stays up between commands and the next command reuses it.
 mflags=(); [ "$platform" = ios ] && mflags=(--no-reinstall-driver)
+# Seconds one flow may run. A slow iPhone screen took over seven minutes.
+flow_limit=300; [ "$platform" = ios ] && flow_limit=600
 log() { echo "[phone-qa $(date +%H:%M:%S)] $*"; }
 
 # ---- Device helpers -------------------------------------------------------------------------------------------------
@@ -96,7 +100,7 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   return $code
