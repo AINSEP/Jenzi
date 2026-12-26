@@ -460,9 +460,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
-        if (!section || !hasReactWeb(app)) throw new BadRequest('Choose a React app Admin section.');
+        if (!section) throw new BadRequest('Choose an app Admin section.');
         const entry = input.entry === undefined ? undefined : string(input.entry, 200);
         if (entry !== undefined && (section !== 'content' || !/^[\w-]*$/.test(entry))) throw new BadRequest('Choose a record slug in Content.');
+        if (section === 'media') return { href: appAdminPath(app.id, section) };
+        if (!hasReactWeb(app)) throw new BadRequest('Choose a React app Admin section.');
         const status = await appBackend.status(app.id);
         signal.throwIfAborted();
         if (status.state === 'disabled') throw new BadRequest('Enable local data before opening App Admin.');

@@ -7,7 +7,7 @@ const adminRows = (summary: AppSummary) => appSections(summary, '/workspace', ne
   .filter(section => section.admin).map(({ label, soon }) => [label, soon]);
 
 it.each(['react', 'expo', 'linked'] as const)('marks the unfinished app admin rows Soon for a %s app', platform => {
-  expect(adminRows(app(platform))).toEqual([['People', true], ['Content', true], ['Database', true], ['App settings', false]]);
+  expect(adminRows(app(platform))).toEqual([['People', true], ['Content', true], ['Media', false], ['Database', true], ['App settings', false]]);
 });
 
 it('keeps the non-admin rows free of the Soon tag', () => {

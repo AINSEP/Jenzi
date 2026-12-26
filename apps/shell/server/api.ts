@@ -39,6 +39,7 @@ import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/sl
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
+import { appMediaPrefix, handleAppMedia } from './composition/app-media.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { engineToolCatalog, BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
@@ -1076,6 +1077,19 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
     if (path.startsWith('/api/ship/')) {
       const task = projects.shipping.download(request, response, path);
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    if (path.startsWith(appMediaPrefix)) {
+      const allowed = request.method === 'GET'
+        ? request.headers['sec-fetch-site'] === 'same-origin' && request.headers.authorization === undefined
+        : browserAction;
+      const task = handleAppMedia({ request, response, path, allowed },
+        { dataDir, readApp: projects.readApp, readJson, sendJson: json }).catch(error => {
+        if (!response.destroyed) json(response, 500, incident(error, 'Manage app media', 'media.library',
+          'Could not complete the media action.', 'Try the action again.'));
+      });
       pending.add(task);
       void task.finally(() => pending.delete(task));
       return;

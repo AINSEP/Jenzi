@@ -19,7 +19,7 @@ export const shippingPath = (id: string) => pagePaths.secrets + '?app=' + encode
 /** The app's Expo page: its phone QR and how to open it with Expo Go. */
 export const expoPath = (id: string) => pagePaths.expo + '?app=' + encodeURIComponent(id);
 /** The app's own Admin, one page per section. */
-export const appAdminSections = ['people', 'content', 'database', 'settings'] as const;
+export const appAdminSections = ['people', 'content', 'media', 'database', 'settings'] as const;
 export type AppAdminSection = typeof appAdminSections[number];
 export const appAdminSection = (value: unknown) => appAdminSections.find(section => section === value);
 export const appAdminPath = (id: string, section: AppAdminSection, local = false, entry?: string) =>

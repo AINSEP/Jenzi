@@ -627,13 +627,13 @@ const capabilities = {
   },
   'workspace.backend_admin': {
     description:
-      'Open this React web app\'s trusted local Admin page in the calling Jenzi window.\n' +
-      'Use when: sending the owner to App Admin (for owner password setup/sign-in, people, or content records — never ask for their password in chat).\n' +
+      'Open this app\'s trusted local Admin page in the calling window.\n' +
+      'Use when: sending the owner to App Admin (for media on any app, or people and content records on a React web app — never ask for their password in chat).\n' +
       'Don\'t use when: enabling local data first — call workspace.backend_enable first; opening Jenzi\'s own top-level Settings — use shell.open_page instead; linking to Workspace Code/Preview — use apps.open instead.\n' +
       'Arguments: section (optional App Admin section enum, default "people"); entry (optional, valid only when section is "content": omit for records list, "" for new record, or saved record slug matching ^[\\w-]*$ to open that record).\n' +
       'Returns: { href, queued: boolean }.\n' +
       'Side effects: Queues window navigation to the app\'s local Admin route (unless the owner asked to stay or no window is attached); never creates credentials or edits records.\n' +
-      'Fails when: app lacks a React web face, local data is disabled (enable first), section is invalid, or entry is passed outside "content" or has invalid characters (ToolInputError).\n' +
+      'Fails when: the section is invalid, a non-media section requires an enabled React web backend, or entry is passed outside "content" or has invalid characters (ToolInputError).\n' +
       'Keywords: app admin, open admin panel, manage app records. Example requests: "Open this app\'s Admin panel so I can sign in"; "Take me to the Content records page in App Admin".',
     risk: 'write', properties: { section: { type: 'string', enum: appAdminSections }, entry: {
       type: 'string', description: 'Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it.',

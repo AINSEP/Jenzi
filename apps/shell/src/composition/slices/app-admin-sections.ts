@@ -5,7 +5,7 @@ import type { AppAdminSection } from '../../shared/shell-pages';
  * What each App admin section will hold, from the app-admin plan. None of it is built yet, so
  * these pages describe it rather than show controls that do nothing.
  */
-export const adminSectionCopy: Record<AppAdminSection, BeingBuiltCopy> = {
+export const adminSectionCopy: Record<Exclude<AppAdminSection, 'media'>, BeingBuiltCopy> = {
   people: {
     title: 'People',
     summary: 'Who can sign in to this app, and what each person is allowed to do.',
@@ -20,7 +20,6 @@ export const adminSectionCopy: Record<AppAdminSection, BeingBuiltCopy> = {
     summary: 'Change what the app shows without changing its code. The web and Expo apps read the same content.',
     parts: [
       { name: 'Pages', icon: 'pages-line', detail: 'Write a draft, preview it, then publish it.' },
-      { name: 'Media', icon: 'image-line', detail: 'Images and files, kept private until a published page uses them.' },
       { name: 'Forms', icon: 'survey-line', detail: 'Contact and signup forms, with every submission saved once.' },
     ],
   },
