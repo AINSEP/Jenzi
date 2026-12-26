@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { installOwnedJsonAgent } from '@jini-ai/mcp';
+import { isDeepStrictEqual } from 'node:util';
+import { installOwnedJsonAgent, verifyJsonAgentInstall } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 
@@ -40,9 +41,22 @@ export function createAgySetup({ stateDir, configHome, connectors, legacyConnect
     fileLock: createFileLockPort({ withFileLock }),
     writer: createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce }),
   };
+  /** The receipt says Jenzi wrote its entries once; the registry says whether they are still there. */
   const approved = async () => {
     const receipt = await readText(approval);
-    return receipt === signature || receipt === legacySignature;
+    if (receipt !== signature && receipt !== legacySignature) return false;
+    return Promise.all(Object.entries(connectors).map(([serverName, spec]) => verifyJsonAgentInstall({ agentId: 'antigravity',
+      spec, ctx: { home: configHome, platform: process.platform, serverName }, readFile: async ({ path }) => await readText(path) ?? '{}' })))
+      .then(() => true, () => false);
+  };
+  /** Jenzi's own entry, switched off by the owner: their choice, and not a foreign entry in the way. */
+  const switchedOff = async () => {
+    const raw = await readText(join(configHome, '.gemini', 'config', 'mcp_config.json'));
+    const servers = settingsObject(settingsObject(JSON.parse(raw ?? '{}')).mcpServers ?? {});
+    return Object.entries(connectors).every(([name, spec]) => {
+      const entry = servers[name] as { command?: unknown; args?: unknown; disabled?: unknown } | undefined;
+      return entry?.disabled === true && entry.command === spec.command && isDeepStrictEqual(entry.args, spec.args);
+    });
   };
   const install = async (signal: AbortSignal) => {
     await withFileLock({ lockPath: `${approval}.lock`, async run() {
@@ -83,8 +97,11 @@ export function createAgySetup({ stateDir, configHome, connectors, legacyConnect
         return { registered: true };
       } catch (error) {
         if (signal.aborted) throw error;
+        if (await switchedOff().catch(() => false)) return { registered: true };
         const reason = error instanceof Error ? error.message : String(error);
-        return { registered: false, notice: `Jenzi could not add its tools to Antigravity (${reason}). Check that ~/.gemini is writable, then send again.` };
+        // Jini's refusal to replace a foreign entry already says what to do.
+        const advice = reason.includes('already has an MCP server') ? '' : ' Check that ~/.gemini is writable, then send again.';
+        return { registered: false, notice: `Jenzi could not add its tools to Antigravity (${reason}).${advice}` };
       }
     },
   };
