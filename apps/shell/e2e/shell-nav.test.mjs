@@ -218,6 +218,28 @@ test('the page bar right-aligns the app controls on the history row, sits tight 
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'page-bar.png') });
 });
 
+test('the Glass top bar’s name field never runs under the arrows or the buttons', { timeout: 120_000 }, async t => {
+  const { page, call } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  await call('appearance.set', { theme: 'glass', mode: 'light' });
+  const tab = await page('/', startNavigation);
+  const pill = tab.locator('.jini-admin-topbar-title');
+  await pill.waitFor();
+  const edges = locator => locator.evaluate(el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right }; });
+  async function clear(state) {
+    const [name, history, controls] = await Promise.all([edges(pill),
+      edges(tab.getByRole('group', { name: 'Page history' })), edges(tab.getByRole('group', { name: 'App controls' }))]);
+    assert.ok(name.left >= history.right - 1 && name.right <= controls.left + 1, `${state}: the name field runs under the bar's buttons (${JSON.stringify({ history, name, controls })})`);
+  }
+  for (const open of [false, true]) {
+    await tab.setViewportSize({ width: 1440, height: 800 });
+    if (open) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+    for (const width of [1440, 901]) {
+      await tab.setViewportSize({ width, height: 800 });
+      await clear(`${width}px, assistant ${open ? 'open' : 'closed'}`);
+    }
+  }
+});
+
 test('Skills Add-ons links and bookmarks preserve the active project dock', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   const { page, call, url } = await actionFixture(t, { scratchRoot, sandbox: true });

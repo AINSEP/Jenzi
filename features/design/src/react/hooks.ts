@@ -2,7 +2,7 @@ import { FONT_FAMILY, convertToExcalidrawElements, restoreElements } from '@exca
 import type { CanvasSnapshot } from '@jini-ai/canvas';
 import { excalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
 import { projectBoard, type BoardSceneController, type BoardSceneElement, type BoardScenePort, type BoardStorePort } from '@jini-ai/canvas/board';
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ToggleEvent } from 'react';
 import { useBoardRenderer } from './board-renderer.hooks';
 import type { DesignHost } from './ports';
 import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type DesignBoard, type DrawingElement, type Frame, type Screen,
@@ -110,12 +110,6 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     });
   }
 
-  function chooseBoard(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      event.currentTarget.closest<HTMLElement>(':popover-open')?.hidePopover();
-    }
-  }
-
   function focusBoardName(event: ToggleEvent<HTMLDivElement>) {
     if (event.newState === 'open') event.currentTarget.querySelector('input')?.focus({ preventScroll: true });
   }
@@ -204,7 +198,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   }, [refresh]);
   const canvas: DesignCanvasHost | undefined = id ? { appId: id, invoke, reload, select: setSelection, upload, warn: setNotice } : undefined;
 
-  return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, chooseBoard, focusBoardName,
+  return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, focusBoardName,
     addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
 }
 

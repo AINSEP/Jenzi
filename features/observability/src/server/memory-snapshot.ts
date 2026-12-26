@@ -5,10 +5,10 @@ import type { ProcessUsage } from '@jini-ai/core/contracts/site/platform-process
 type OwnedPreview = { appId: string; pid: number; identity: object; kind: 'metro' | 'server' };
 export type MemoryPreviews = { sharedAppIds: readonly string[]; owned: readonly OwnedPreview[] };
 
-type NativeProcess = { pid: number; type: string; creationTime: number;
+type NativeProcess = { pid: number; type: string; serviceName?: string; creationTime: number;
   memory?: { workingSetSize: number; privateBytes?: number } };
 type MemoryUsage = ProcessUsage & { memoryMetric: MemoryMetric; rawRssBytes: number };
-type ProcessRole = 'main' | 'renderer' | 'gpu' | 'metro' | 'preview-server' | 'process';
+type ProcessRole = 'main' | 'renderer' | 'gpu' | 'metro' | 'preview-server' | 'compiler' | 'network' | 'process';
 type MemoryProcess = {
   pid: number; ppid: number; role: ProcessRole; memoryBytes: number | null; memoryMetric: MemoryMetric | null;
   cpuPercent: number | null; cpuWarning: boolean;
@@ -147,10 +147,13 @@ export function createMemorySnapshotReader(ports: Ports): ReadMemorySnapshot {
       if (!samePreviews(previews, ports.previews())) throw new Error('Preview lifecycle changed during memory sampling');
       rows = measurements.map(row => {
         const preview = membership.claims.get(row.pid);
-        const type = native.get(row.pid)?.type;
+        const electron = native.get(row.pid);
         const role = row.pid === ports.desktopPid ? 'main' : row.pid === preview?.pid
           ? preview.kind === 'metro' ? 'metro' : 'preview-server'
-          : type === 'Tab' ? 'renderer' : type === 'GPU' ? 'gpu' : 'process';
+          : electron?.type === 'Tab' ? 'renderer' : electron?.type === 'GPU' ? 'gpu'
+          : electron?.serviceName === 'network.mojom.NetworkService' ? 'network'
+          // Vite runs inside the desktop process; its compiler is a separate native child.
+          : /^esbuild(\.exe)?$/i.test(row.name) ? 'compiler' : 'process';
         const memoryBytes = privateBytesValid(row.rssBytes) ? row.rssBytes : null;
         return { pid: row.pid, ppid: row.ppid, role, memoryBytes, memoryMetric: memoryBytes === null ? null : row.memoryMetric,
           ...cpu.get(row.pid)! };

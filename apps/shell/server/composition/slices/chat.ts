@@ -22,7 +22,7 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { isOpenCodeEvalProfile };
-export { maxChatMessageChars } from '@jenzi/chat';
+export { agentPermissions, maxChatMessageChars } from '@jenzi/chat';
 export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };
@@ -148,7 +148,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     if (tool === 'chat.behavior.get') return chatBehavior.get();
     if (tool === 'chat.behavior.set') {
       const { key, value } = input;
-      if (!(key === 'alwaysOn' || key === 'historyCompaction' || key === 'stopOnExit') || typeof value !== 'boolean') {
+      if (!chatBehavior.isKey(key) || typeof value !== 'boolean') {
         throw invalidInput('Choose a chat behavior setting and a boolean value.');
       }
       return chatBehavior.set(key, value);

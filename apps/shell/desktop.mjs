@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, session, shell as systemShell } from 'electron';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { bindMemoryHost } from './composition/desktop/memory-host.ts';
@@ -16,6 +16,7 @@ import { createShutdownTracker, decideBeforeQuit, routeQuitSignals } from '@jini
 import { isSessionPath } from './server/browser-session.mjs';
 import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
+import { isMcpSignInPath } from './server/mcp-sign-in-paths.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
 import { pagePaths } from './src/shared/shell-pages.ts';
@@ -103,7 +104,9 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
       return new BrowserWindow({ ...options, icon: desktopIconPath, width, height, minWidth, minHeight, useContentSize: true, webPreferences });
     },
     installNavigationPolicy({ contents, appOrigin }) {
-      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal: openInBrowser });
+      // An MCP sign-in opens in the owner's default browser, where their accounts are.
+      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal: openInBrowser,
+        isExternalSignInUrl: ({ url }) => URL.canParse(url) && isMcpSignInPath(new URL(url).pathname) });
     },
   } });
 }
@@ -291,32 +294,10 @@ export async function startDesktop({ speechPort } = {}) {
 async function launchDesktop() {
   if (process.platform === 'darwin' && !app.isPackaged) {
     const executable = prepareDesktopBundle({ executable: process.execPath, version: process.versions.electron });
-    if (executable !== process.execPath) {
-      // Keep the original command's lifecycle and signal handling when handing off to Jenzi.app.
-      const child = spawn(executable, process.argv.slice(1), { stdio: 'inherit' });
-      let stopping = false;
-      app.on('before-quit', (event) => {
-        event.preventDefault();
-        if (!stopping) {
-          stopping = true;
-          child.kill('SIGTERM');
-        }
-      });
-      void app.whenReady().then(() => {
-        app.dock?.hide();
-        // Chromium can replace signal handlers registered before Electron is ready.
-        routeQuitSignals({
-          processLike: { on: ({ signal, listener }) => process.on(signal, listener) },
-          quit: () => app.quit(),
-          forceExit: () => child.kill('SIGKILL'),
-          deadlineMs: 15_000,
-        });
-      });
-      return await new Promise((_, reject) => {
-        child.once('error', reject);
-        child.once('exit', (code, signal) => app.exit(code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1)));
-      });
-    }
+    // Become Jenzi.app in this same process, so no second Electron waits for it. The command keeps its
+    // PID, terminal output, signals and exit code. This must stay before any await or child process.
+    // Node types execve as optional; without it Jenzi still starts, under the stock Electron name.
+    if (executable !== process.execPath) process.execve?.(executable, [executable, ...process.argv.slice(1)], process.env);
   }
   await startDesktop();
 }

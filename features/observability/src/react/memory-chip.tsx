@@ -16,7 +16,8 @@ const labels: ResourceTableLabels = {
   unavailable: 'Unavailable',
 };
 const roleNames: Record<MemorySnapshot['groups'][number]['processes'][number]['role'], string> = {
-  main: 'Main process', renderer: 'Renderer', gpu: 'GPU', metro: 'Metro', 'preview-server': 'Preview server', process: 'Process',
+  main: 'Main process', renderer: 'Renderer', gpu: 'GPU', metro: 'Metro', 'preview-server': 'Preview server',
+  compiler: 'Code compiler', network: 'Network service', process: 'Process',
 };
 
 const decimalGB = (bytes: number) => `${(bytes / 1_000_000_000).toFixed(1)} GB`;

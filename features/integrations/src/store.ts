@@ -2,6 +2,7 @@ import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
+import { McpAuthFailedError } from '@jini-ai/mcp/federation';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 import type { ExternalMcpServerRepoPort, SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
@@ -19,9 +20,10 @@ import {
   assertCredentialFreeField, assertCredentialToken, CREDENTIAL_MESSAGES, CREDENTIAL_TOKEN_LIMIT,
   CredentialInputError, credentialTokenHint, normalizeCredentialToken,
 } from '@jini-ai/platform/secrets/credential-token';
-import { integrationsSchema } from './schema.ts';
+import { integrationsSchema, migrateIntegrationsSchema } from './schema.ts';
 import { isLanHttpUrl, lanHttpUrlProblem } from './lan-http.ts';
 import { mcpHttpSession } from './mcp-http-session.ts';
+import { createMcpSignIn, mcpSignInPath, type McpSignInLink } from './sign-in.ts';
 import { integrationsWorkspaceId } from './scope.ts';
 
 export { integrationsWorkspaceId } from './scope.ts';
@@ -44,8 +46,10 @@ const ports: HostedMcpStorePorts = {
 };
 
 export class McpEndpointUnavailable extends ToolInputError {
-  constructor() { super({ message: 'Could not reach the MCP server. Check the URL and that the server accepts anonymous connections.' }); }
+  constructor() { super({ message: 'Could not reach the MCP server. Check the URL and that the server is running.' }); }
 }
+/** The server answered 401, so the connection is saved as one that signs in. */
+class McpSignInRequired extends Error {}
 
 function openRepository(dataDir: string, testOrigin: string | undefined,
   trackClient: (client: HttpClientPort) => HttpClientPort): { repo: ExternalMcpServerRepoPort; close: () => void } {
@@ -57,20 +61,25 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
       // Use Jini's guarded session with no forwarded headers, tokens or tool calls.
       const session = await (pluginId ? pluginConnect : connect)({ spec: { url, headers: {} }, requestTimeoutMs: 5000 });
       try { await session.listTools(); } finally { await session.close({}); }
-    } catch { throw new McpEndpointUnavailable(); }
+    } catch (error) { throw error instanceof McpAuthFailedError ? new McpSignInRequired() : new McpEndpointUnavailable(); }
   }
   // These are the last ports before Jini's conditional write. By here Jini
   // has checked the ID, URL, credentials, grants and expected record version.
   class CheckedRoster extends SqlExternalMcpServerRepo {
     override async insert(input: Parameters<SqlExternalMcpServerRepo['insert']>[0]) {
-      if (!input.record.provisionedByPluginId || input.record.enabled) await verify(input.record.url, input.record.provisionedByPluginId);
+      // A sign-in server cannot be checked before the owner has signed in.
+      if (input.record.authMode !== 'oauth' && (!input.record.provisionedByPluginId || input.record.enabled)) {
+        await verify(input.record.url, input.record.provisionedByPluginId);
+      }
       return super.insert(input);
     }
     override async updateIfVersion(input: Parameters<SqlExternalMcpServerRepo['updateIfVersion']>[0]) {
       const current = await this.findByServerId(input.record);
       if (current?.version !== input.expectedVersion) return false;
       // Revocation, especially switching off a broken server, must still work offline.
-      if (current.url !== input.record.url || (!current.enabled && input.record.enabled)) await verify(input.record.url, input.record.provisionedByPluginId);
+      if (input.record.authMode !== 'oauth' && (current.url !== input.record.url || (!current.enabled && input.record.enabled))) {
+        await verify(input.record.url, input.record.provisionedByPluginId);
+      }
       return super.updateIfVersion(input);
     }
   }
@@ -81,6 +90,7 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
     chmodSync(name, 0o600);
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
     db.exec(integrationsSchema);
+    migrateIntegrationsSchema(db);
   } catch (error) {
     db.close();
     throw error;
@@ -110,25 +120,37 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
 }
 
 export function openIntegrationsStore(dataDir: string, testOrigin?: string,
-  trackClient: (client: HttpClientPort) => HttpClientPort = client => client) {
+  trackClient: (client: HttpClientPort) => HttpClientPort = client => client,
+  { signInLink = ({ callbackUrl, workspaceId, serverId }) => new URL(mcpSignInPath({ workspaceId, serverId }), callbackUrl).href,
+    onConnected = () => {} }: { signInLink?: McpSignInLink; onConnected?: () => void | Promise<void> } = {}) {
   const { repo, close } = openRepository(dataDir, testOrigin, trackClient);
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_INTEGRATIONS_KEY',
     keyFilePath: join(dataDir, '.jenzi-integrations-key'), hkdfSalt: 'jenzi-integrations-v1',
     allowFileFallback: true, allowFileAutoGenerate: true });
   const sealer = new AesGcmSecretSealer({ keyring });
   const deps = { ...ports, repo, keyring, sealer, clock: integrationsClock };
+  const signIn = createMcpSignIn({ repo, sealer, keyring, storePorts: ports, clock: integrationsClock, testOrigin, trackClient, signInLink, onConnected });
   return {
-    repo, close, keyring, sealer, trackClient, assertFreeField: ports.assertFreeField,
+    repo, close, keyring, sealer, trackClient, signIn, assertFreeField: ports.assertFreeField,
     list: ({ workspaceId }: { workspaceId: string }) => listExternalMcpServerViews({ workspaceId, deps }),
-    configs: () => readEnabledExternalMcpConfigs({ workspaceId: integrationsWorkspaceId, deps }),
+    configs: () => readEnabledExternalMcpConfigs({ workspaceId: integrationsWorkspaceId, deps: { ...deps, oauth: signIn.tokenResolver } }),
     delete: (input: { serverId: string; workspaceId: string }) => deleteExternalMcpServer({ repo }, input),
     async save(input: SaveExternalMcpServerInput) {
       if (input.transport !== 'streamable_http') throw new ExternalMcpValidationError('Enter a remote MCP server URL.', 'transport');
-      if ((input.authMode !== undefined && input.authMode !== 'none') || input.env !== undefined ||
-          input.accessToken !== undefined || input.accessTokenEnvName !== undefined || input.oauth !== undefined) {
-        throw new ExternalMcpValidationError('This version supports servers that do not require sign-in.', 'authMode');
+      if ((input.authMode !== undefined && input.authMode !== 'none' && input.authMode !== 'oauth') || input.env !== undefined ||
+          input.accessToken !== undefined || input.accessTokenEnvName !== undefined) {
+        throw new ExternalMcpValidationError('Connect without a key, or sign in with the server. Pasted keys are not supported.', 'authMode');
       }
-      try { return await saveExternalMcpServer(deps, { ...input, authMode: 'none' }); }
+      try {
+        // A new server starts without sign-in; an edit that names no mode keeps the saved one.
+        const existing = await repo.findByServerId({ workspaceId: input.workspaceId, serverId: input.serverId });
+        const next = input.authMode !== undefined || existing ? input : { ...input, authMode: 'none' };
+        try { return await saveExternalMcpServer(deps, next); }
+        catch (error) {
+          if (!(error instanceof McpSignInRequired)) throw error;
+          return await saveExternalMcpServer(deps, { ...input, authMode: 'oauth' });
+        }
+      }
       catch (error) {
         const lanProblem = error instanceof ExternalMcpValidationError && error.field === 'url'
           ? lanHttpUrlProblem({ url: input.url ?? '' }) : undefined;

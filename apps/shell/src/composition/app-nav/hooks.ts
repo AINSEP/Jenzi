@@ -25,7 +25,7 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
   const ref = app.slug ?? app.id;
   const sections: AppSection[] = [
     { id: 'app-build', label: 'Build', href: workspacePath(ref), icon: 'hammer-line', active: workspace },
-    { id: 'app-design', label: 'Design', href: designPath(ref), icon: 'palette-line', active: pathname === pagePaths.design },
+    { id: 'app-design', label: 'Design canvas', href: designPath(ref), icon: 'palette-line', active: pathname === pagePaths.design },
   ];
   // The Expo page (the phone QR) exists only for apps with a mobile face: Mobile and Both.
   if (!app.facesError && (app.faces ?? platformFaces(app.platform)).mobile) {

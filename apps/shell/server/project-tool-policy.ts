@@ -205,9 +205,15 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       },
     };
     // AI agent settings change without a card (owner decision). The scope and value checks stay.
-    const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value }) => {
+    const settings = execution.toolRegistrations(async ({ ctx, namespace, key, scope: level, value }) => {
       const scope = scopeOf({ runId: ctx.run.id });
       if (!scope?.onConfirm) throw new ToolInputError({ message: 'AI agent settings can only be changed from an active chat.' });
+      if (namespace === 'core.chat') {
+        return await scope.onConfirm({ title: 'Change what the assistant can do?', toolSignal: ctx.signal,
+          description: 'This changes an Agent permissions switch for the assistant on this computer.',
+          details: [{ label: 'Permission', value: key }, { label: 'New setting', value: value === false ? 'Off' : 'On' }],
+        }) === 'confirm';
+      }
       if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
         typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
         throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
@@ -217,7 +223,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     }).map((registration): ToolRegistration => ({
       ...registration,
       descriptor: { ...registration.descriptor, description: registration.descriptor.description?.replace(
-        'Protected changes require human confirmation.', 'There is no approval card. Tell the owner what you changed.') },
+        'Protected changes require human confirmation.', 'There is no approval card, except for changing your own permissions. Tell the owner what you changed.') },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? registration.policy.authorize(input) : 'deny' },
       async handler(input, options) {

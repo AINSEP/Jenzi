@@ -1,6 +1,6 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
-import type { RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contracts/agents';
+import type { NativeCapabilities, RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contracts/agents';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
 export type EngineId = RuntimeAgentDef['id'];
@@ -35,7 +35,13 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
 export type CodeCitation = { path: string; start?: number; end?: number };
-export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean };
+/** The switches under Chat settings, plus the Agent permissions switches. */
+export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean } & NativeCapabilities;
+
+export function agentPermissions({ alwaysOn: _alwaysOn, historyCompaction: _historyCompaction, stopOnExit: _stopOnExit,
+  ...capabilities }: ChatBehavior): NativeCapabilities {
+  return capabilities;
+}
 export type ChatOperations = {
   'chat.behavior.get': { input: Record<string, never>; output: ChatBehavior };
   'chat.behavior.set': { input: { key: keyof ChatBehavior; value: boolean }; output: ChatBehavior };

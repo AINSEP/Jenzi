@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { META_TOOLS } from '@jini-ai/mcp';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
 import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
@@ -121,4 +122,75 @@ test('a small batch of disposable files the assistant created in this turn still
   assert.deepEqual([...approved.deleted].sort(), paths);
   assert.equal(approved.danger, undefined);
   assert.deepEqual((await read()).files, before.files);
+});
+
+
+test('retrying a failed delete starts a fresh turn and asks for approval again', timeout, async t => {
+  const path = 'web/src/old.css';
+  let attempts = 0;
+  const fx = await actionFixture(t, { sandbox: true, shellOptions: {
+    providerAdapters: {
+      async anthropic({ onEvent }, { executeTool }) {
+        const call = { id: 'delete-' + ++attempts, name: META_TOOLS.execute, input: { toolId, input: { paths: [path] } } };
+        onEvent({ type: 'tool_use', ...call });
+        const result = await executeTool(call);
+        const content = JSON.stringify(result.content);
+        assert.equal(result.isError, true);
+        assert.match(content, /did not confirm|denied|declined/i);
+        onEvent({ type: 'tool_result', toolUseId: call.id, content, isError: true });
+        onEvent({ type: 'text_delta', delta: 'The fixture received the decision.' });
+        return { stopReason: 'end_turn', toolTurns: 1 };
+      },
+    },
+  } });
+  const { id } = await fx.call('apps.create', { name: 'Retry approval fixture', platform: 'react' });
+  const read = () => fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    'web/src/main.jsx': 'export {};', [path]: '.old { color: teal; }',
+  } });
+  const before = await read();
+  const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
+  const headers = { ...fx.sessionHeaders(), origin: fx.url, 'content-type': 'application/json' };
+  const credential = await fetch(fx.url + '/api/ai-providers/credential', { method: 'PUT', headers,
+    body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-retry' }) });
+  assert.equal(credential.status, 200);
+  const url = fx.url + '/api/ai-providers/settings';
+  const previous = await (await fetch(url, { headers })).json();
+  const next = { ...previous, mode: 'byok', byok: { ...provider, model: 'fixture-retry', apiKey: '' } };
+  assert.equal((await fetch(url, { method: 'POST', headers, body: JSON.stringify({ next, previous }) })).status, 200);
+
+  const tab = await browserTab(fx, '/workspace?app=' + id);
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const composer = dock.locator('textarea.jini-composer-input');
+  const card = approvalCard(tab);
+  const completed = dock.getByText('The fixture received the decision.', { exact: true });
+  await composer.fill('Delete the old stylesheet.');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
+  await card.getByText(path, { exact: true }).waitFor({ timeout: 20_000 });
+  const firstCard = await card.getAttribute('data-card-id');
+  assert.ok(firstCard);
+  await answerApproval(tab, 'Deny');
+  await completed.first().waitFor();
+  assert.deepEqual(await read(), before);
+
+  const group = tab.locator('.jini-tool-group[data-failed="true"]').first();
+  if (await group.count()) await group.getByRole('button', { expanded: false }).click();
+  await composer.fill('An unrelated draft');
+  const started = tab.waitForRequest(request => request.method() === 'POST'
+    && request.url() === fx.url + '/api/tools/call' && request.postDataJSON()?.tool === 'agent.reply.start', { timeout: 15_000 });
+  void started.catch(() => {});
+  await dock.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 8_000 });
+  const { input } = (await started).postDataJSON();
+  assert.match(input.message, /Retry.*workspace\.delete_files/s);
+  assert.equal(input.id, id);
+  assert.equal(input.retryReplyId, undefined);
+  await card.getByText(path, { exact: true }).waitFor({ timeout: 20_000 });
+  assert.notEqual(await card.getAttribute('data-card-id'), firstCard);
+  assert.deepEqual(await read(), before, 'Retry must wait for approval before deleting any file');
+  assert.equal(await composer.inputValue(), 'An unrelated draft');
+  await answerApproval(tab, 'Deny');
+  await completed.nth(1).waitFor();
+  assert.equal(attempts, 2);
+  assert.deepEqual(await read(), before);
 });

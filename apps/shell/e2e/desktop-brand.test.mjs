@@ -56,7 +56,7 @@ test('Jenzi dev bundle names the macOS Dock item and uses the black ICNS', { ski
   assert.deepEqual([second.ino, second.mtimeMs], [first.ino, first.mtimeMs], 'An unchanged Electron and icon need no rebuild');
 });
 
-test('Stopping the Jenzi desktop command stops its branded child', {
+test('The Jenzi desktop command becomes the branded app and stops with it', {
   skip: process.platform !== 'darwin' || process.env.JENZI_TEST_LIVE_BRAND !== '1',
   timeout: 120_000,
 }, async t => {
@@ -74,15 +74,9 @@ test('Stopping the Jenzi desktop command stops its branded child', {
   let output = '';
   command.stdout.on('data', chunk => { output += chunk; });
   command.stderr.on('data', chunk => { output += chunk; });
-  let brandedPid;
-  const stillRunning = pid => {
-    try { process.kill(pid, 0); return true; } catch { return false; }
-  };
   const started = () => /Jenzi desktop is running at http:\/\/127\.0\.0\.1:5557 \(PID (\d+),/.exec(output);
   t.after(() => {
     command.kill();
-    const pid = brandedPid ?? Number(started()?.[1]);
-    if (pid && pid !== command.pid && stillRunning(pid)) process.kill(pid, 'SIGTERM');
     isolated.restore();
   });
   for (let attempt = 0; !started() && attempt < 320; attempt++) {
@@ -90,11 +84,12 @@ test('Stopping the Jenzi desktop command stops its branded child', {
     await sleep(250);
   }
   assert.ok(started(), 'Desktop did not start on the isolated ports: ' + output);
-  brandedPid = Number(started()[1]);
-  assert.notEqual(brandedPid, command.pid, 'The original command did not launch the branded copy');
-  assert.ok(command.kill('SIGTERM'), 'Could not stop the original desktop command');
-  for (let attempt = 0; stillRunning(brandedPid) && attempt < 40; attempt++) await sleep(250);
-  assert.ok(!stillRunning(brandedPid), 'Stopping the original desktop command left the branded child running');
+  assert.equal(Number(started()[1]), command.pid, 'A launcher process is still waiting beside the app');
+  assert.match(execFileSync('/bin/ps', ['-o', 'command=', '-p', String(command.pid)], { encoding: 'utf8' }),
+    /Jenzi\.app\/Contents\/MacOS\//, 'The desktop command did not become the branded copy');
+  assert.ok(command.kill('SIGTERM'), 'Could not stop the desktop command');
+  for (let attempt = 0; command.exitCode === null && command.signalCode === null && attempt < 40; attempt++) await sleep(250);
+  assert.equal(command.exitCode, 0, 'The stopped desktop did not quit cleanly');
 });
 
 test('a taken port is explained in a window, not only in the console', async () => {

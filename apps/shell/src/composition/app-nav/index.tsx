@@ -43,14 +43,13 @@ function AppSwitcher({ nav, header = false }: { nav: AppNav; header?: boolean })
     onValueChange={({ value }) => nav.switchApp(value)} />;
 }
 
-/** The app tab: who you are working on, where it runs, and that app's real sections. */
+/** The app tab: who you are working on, what kind of app it is, and that app's real sections. */
 function AppPanel({ nav }: { nav: AppNav }) {
   const t = useT();
   if (nav.status === 'ready') return <>
     <div className="jenzi-app-nav-head">
       <AppSwitcher nav={nav} header />
       {nav.kindLabel ? <Badge className="jenzi-app-nav-kind">{t(nav.kindLabel)}</Badge> : null}
-      <Badge tone="info" className="jenzi-app-nav-env">{t('Local')}</Badge>
     </div>
     {nav.facesError && <p className="page-error" role="alert">{nav.facesError}</p>}
     <AppSections nav={nav} />

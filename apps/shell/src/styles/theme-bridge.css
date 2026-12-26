@@ -73,6 +73,9 @@
   --jini-theme-chat-user-bubble: var(--chat-user-bubble);
   --jini-theme-chat-user-bubble-ink: var(--chat-user-bubble-ink);
 
+  /* Jini's sortable lists (the sidebar) mark a drop and a focused menu item in the system blue unless told. */
+  --jini-ui-sortable-accent: var(--primary);
+
   /* Jenzi canvases that show the owner's app, not the shell. They do not follow the theme. */
   --linked-preview-bg: #11111c;
 }

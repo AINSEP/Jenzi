@@ -19,7 +19,7 @@ export type UiOnlyControl =
   | 'skills.open' | 'skills.list' | 'skills.files' | 'skills.github_install' | 'skills.choose_files'
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
-  | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
+  | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.sign_in' | 'external_mcp.remove';
 type DelegatedOnlyOperation = 'apps.inspect' | 'chat.run_history' | 'workspace.add_package' | 'workspace.list_packages' | 'workspace.update_package'
   | 'workspace.remove_package' | 'workspace.delete_files' | 'apps.move_feature';
 
@@ -78,6 +78,7 @@ export const parity = {
   'external_mcp.probe': { tool: 'external_mcp_probe_connection' },
   'external_mcp.admissions': { tool: 'external_mcp_get_admissions' },
   'external_mcp.set_access': { tool: 'external_mcp_save' },
+  'external_mcp.sign_in': { tool: 'external_mcp_oauth_connect' },
   'external_mcp.remove': { tool: 'external_mcp_delete' },
   'plugins.surface_frame': { exempt: 'transport', reason: 'The iframe renders the enabled view discovered through plugins.list.' },
   'shell.open_page': { tool: 'shell.open_page' },

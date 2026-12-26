@@ -31,20 +31,12 @@
 .jenzi-app-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .jenzi-app-nav[data-app-tab] .jini-sortable { display: none; }
 
-/* The app tab opens on the app's name, which is also its switcher, with its kind and where it runs on
+/* The app tab opens on the app's name, which is also its switcher, with its kind on
    the line below. The name has the full width to itself, so a short name never ends in an ellipsis. */
 .jenzi-app-nav-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; padding: 2px 0 var(--space-2); }
 .jenzi-app-nav-head .jini-field { flex: 1 1 100%; min-width: 0; padding: 0; }
-.jenzi-app-nav-head .jenzi-app-nav-env { margin-inline-start: auto; }
 /* In line with the app name, which sits inside its switcher's padding. */
 .jenzi-app-nav-head .jenzi-app-nav-kind { margin-inline-start: 10px; }
-.jenzi-app-nav-env {
-  display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 8px 1px 7px;
-  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface);
-  font-size: var(--text-2xs); font-weight: var(--weight-strong); color: var(--fg-2);
-}
-.jenzi-app-nav-env::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-
 /* The switcher's visible context is the app name above it; its label stays for assistive tech. */
 .jenzi-app-nav-panel .jini-field { display: grid; padding: var(--space-1) 0 var(--space-2); }
 .jenzi-app-nav-panel .jini-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

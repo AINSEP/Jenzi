@@ -33,7 +33,7 @@ test('Design reopens the last viewed board for the app when entered from the sid
 
   await tab.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url => url.pathname === '/workspace', { timeout: 12_000 });
-  const designLink = tab.getByRole('link', { name: 'Design', exact: true });
+  const designLink = tab.getByRole('link', { name: 'Design canvas', exact: true });
   const target = new URL(await designLink.getAttribute('href'), tab.url());
   assert.equal(target.pathname, '/design');
   assert.equal(target.searchParams.has('board'), false);
@@ -53,9 +53,9 @@ test('Design reopens the last viewed board for the app when entered from the sid
   await capture(freshTab, 'design-toolbar');
   assert.equal(await freshTab.getByLabel('Board name', { exact: true }).isVisible(), false,
     'The board name field must stay hidden until New board is pressed');
-  const menu = freshTab.getByRole('list', { name: 'Design boards' });
-  assert.equal(await menu.isVisible(), false, 'Board cards must not duplicate the switcher below the toolbar');
-  const boardPicker = freshTab.getByRole('button', { name: 'Board: ' + sampleTitle, exact: true });
+  const menu = freshTab.getByRole('listbox');
+  assert.equal(await menu.isVisible(), false, 'The board menu stays closed until the switcher is used');
+  const boardPicker = freshTab.getByRole('combobox', { name: 'Board: ' + sampleTitle, exact: true });
   const newBoard = freshTab.getByRole('button', { name: 'New board', exact: true });
   const sampleButton = freshTab.getByRole('button', { name: 'Add sample designs', exact: true });
   assert.equal(await freshTab.getByRole('combobox', { name: 'App', exact: true }).count(), 0, 'The sidebar alone picks the app');
@@ -70,12 +70,13 @@ test('Design reopens the last viewed board for the app when entered from the sid
     element.scrollWidth <= element.clientWidth), true, 'The full sample board name fits in the closed switcher');
   await boardPicker.press('Enter');
   await menu.waitFor(visible);
-  const optionA = menu.getByRole('link', { name: /^Board A/ });
-  await optionA.getByText('2 screens', { exact: true }).waitFor(visible);
-  assert.ok(Number.isFinite(Date.parse(await optionA.locator('time').getAttribute('datetime'))));
-  const current = menu.getByRole('link', { name: new RegExp('^' + sampleTitle) });
-  assert.equal(await current.getAttribute('aria-current'), 'true');
-  assert.equal(await current.getByText('12 screens', { exact: true }).isVisible(), true);
+  const optionA = menu.getByRole('option', { name: /^Board A/ });
+  await optionA.getByText(/^2 screens · Updated /).waitFor(visible);
+  const current = menu.getByRole('option', { name: new RegExp('^' + sampleTitle) });
+  assert.equal(await current.getAttribute('aria-selected'), 'true');
+  assert.equal(await current.getByText(/^12 screens · Updated /).isVisible(), true);
+  const [control, panel] = await Promise.all([boardPicker.boundingBox(), freshTab.locator('.jini-ui-select-panel').boundingBox()]);
+  assert.ok(Math.abs(control.x - panel.x) <= 1 && Math.abs(control.width - panel.width) <= 1, 'The menu lines up with the switcher');
   await capture(freshTab, 'design-switcher');
   await optionA.click();
   assert.equal(await menu.isVisible(), false);

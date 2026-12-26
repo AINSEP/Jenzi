@@ -9,6 +9,7 @@ import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { unseal } from './action-fixture.mjs';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 import { chromium } from 'playwright';
@@ -423,14 +424,21 @@ test('a reloaded workspace dock shows the owner’s saved local CLI engine', { t
   assert.match(chosen, /Codex/, 'Workspace A must show the engine the owner saved in Workspace B');
 });
 
-test('attachment limits are only shown on refusal', async (t) => {
+test('attachment limits are available on the control and repeated on refusal', async (t) => {
   const { page } = await workspace(t);
-  await hidden(dock(page).getByText(hint));
+  const attach = dock(page).locator('button').and(page.getByRole('button', { name: 'Attach files', exact: true }));
+  await visible(attach);
+  assert.match(await attach.getAttribute('title'), hint);
+  const description = await attach.getAttribute('aria-describedby');
+  assert.ok(description);
+  assert.match(await page.locator('[id="' + description + '"]').textContent(), /Up to 6 files and 12 MB per message/);
+  const refusal = dock(page).getByRole('alert').getByText(hint);
+  await hidden(refusal);
   await page.getByTestId('composer-attachment-input').setInputFiles({
     // Owner 2026-12-16: text and PDFs pass; only binary files the engine cannot read are refused.
     name: 'archive.zip', mimeType: 'application/zip', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0xff, 0]),
   });
-  await visible(dock(page).getByText(hint));
+  await visible(refusal);
 });
 
 test('folder picker stages a directory and delivers it with the turn', async (t) => {
@@ -706,6 +714,10 @@ async function openAgentBehavior(page) {
 const closeChatSettings = page => page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
 
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
+  // The shell is shared by this file, so put the switches back afterwards.
+  const save = async (tool, input) => assert.ok((await call(tool, input)).ok);
+  await setPermissions(save, false);
+  t.after(() => setPermissions(save, true));
   const { page, id } = await workspace(t, { setupPage: async page => {
     await showMultipleAgentsForFixture(page);
     await page.addInitScript(() => {
