@@ -18,7 +18,8 @@ function sampler() {
     desktopPid: 1, platform: 'darwin', monotonicNow: () => now, wallNow: () => now + 1000,
     previews: () => ({ ...previews }),
     async listUsage() { listCalls++; return listed ?? rows; },
-    electronMetrics: () => [{ pid: 2, type: 'Tab', creationTime: 22 }],
+    electronMetrics: () => [{ pid: 2, type: 'Tab', creationTime: 22 },
+      { pid: 10, type: 'Utility', serviceName: 'network.mojom.NetworkService', creationTime: 23 }],
     async readMemory(usages) {
       sampled.push(usages.map(({ pid }) => pid));
       return usages.map(usage => ({ ...usage, memoryMetric: 'rss', rawRssBytes: usage.rssBytes }));
@@ -47,6 +48,14 @@ test('attributes owned PIDs once and excludes probes and foreign roots', async (
   assert.equal(snapshot.total.memoryBytes, 50);
   assert.equal(snapshot.approximate, true);
   assert.equal(JSON.stringify(snapshot).includes('node'), false, 'Raw executable names should not be returned');
+});
+
+test('names the compiler and network rows', async () => {
+  const s = sampler();
+  s.setRows([processRow(1, 0), processRow(10, 1), processRow(11, 1, 10, 0, 'esbuild'), processRow(12, 1)]);
+  const [app] = (await s.read()).groups;
+  assert.deepEqual(app.processes.map(p => [p.pid, p.role]),
+    [[1, 'main'], [10, 'network'], [11, 'compiler'], [12, 'process']]);
 });
 
 test('warns at decimal memory and two CPU intervals', async () => {
