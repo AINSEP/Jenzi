@@ -215,9 +215,10 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
           details: [{ label: 'Permission', value: key }, { label: 'New setting', value: value === false ? 'Off' : 'On' }],
         }) === 'confirm';
       }
-      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
-        typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
-        throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
+      const valid = key === 'byok.maxTokens' ? Number.isInteger(value) && Number(value) >= 0
+        : typeof value === 'string' && (key === 'localCli.model' ? isLocalModelSelection(value) : value.length <= 130);
+      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') || !valid) {
+        throw new ToolInputError({ message: 'Choose a valid value at its listed scope.' });
       }
       ctx.signal.throwIfAborted();
       return true;
