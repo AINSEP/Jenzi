@@ -451,6 +451,29 @@ test('polish 2: Records renders a styled title link and status badge', { timeout
     'Records should display a themed title link and a padded status badge');
 });
 
+test('a record saved with only a title can be reopened, even when the title repeats', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Unnamed records');
+  const admin = await newOwner(fx, id, 'content');
+  const recordsUrl = admin.url();
+  for (const quantity of ['1', '2']) {
+    await admin.goto(recordsUrl);
+    await admin.getByRole('link', { name: 'New entry', exact: true }).click();
+    await admin.getByLabel('Entry title', { exact: true }).fill('Blue Keyboard');
+    await admin.getByRole('spinbutton', { name: /quantity/i }).fill(quantity);
+    await admin.getByRole('button', { name: 'Save', exact: true }).click();
+    await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor({ timeout: 15_000 });
+  }
+  await admin.goto(recordsUrl);
+  const links = admin.getByRole('link', { name: 'Blue Keyboard', exact: true });
+  await links.nth(1).waitFor();
+  const slugs = await links.evaluateAll(all => all.map(link => link.closest('tr').cells[1].textContent.trim()));
+  assert.deepEqual(slugs.sort(), ['blue-keyboard', 'blue-keyboard-2']);
+  await links.first().click();
+  await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor({ timeout: 15_000 });
+  assert.equal(await admin.getByLabel('Entry title', { exact: true }).inputValue(), 'Blue Keyboard');
+});
+
 test('polish 2: Records refreshes in place after an agent creates a draft', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const id = await makeApp(fx.call, 'Live records');

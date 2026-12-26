@@ -3,6 +3,7 @@ import { adminFailure, type AdminRequest } from './hooks';
 import { createCollectionsApi } from '@jini-ai/admin/screens/collections/api/collections-api';
 import { createCollectionEntriesPort } from '@jini-ai/admin/screens/collections/hooks/collection-entries-dependencies.hooks';
 import { createCollectionEntryEditorPort } from '@jini-ai/admin/screens/collections/hooks/collection-entry-editor-dependencies.hooks';
+import { toSlug } from '@jini-ai/cms/html/site/slug';
 
 export class RecordRequestError extends Error {
   constructor(readonly status: number, readonly code: unknown, message: string) { super(message); }
@@ -49,5 +50,22 @@ export function useRecordPorts(request: AdminRequest): RecordPorts {
     }
     return json as T;
   } });
-  return { list: createCollectionEntriesPort({ api }), editor: createCollectionEntryEditorPort({ api }), question, answer };
+  return { list: createCollectionEntriesPort({ api }), editor: withTitleSlug(createCollectionEntryEditorPort({ api })), question, answer };
+}
+
+/** An empty slug would save a record the list cannot link to, so a blank one is taken from the title. */
+function withTitleSlug(editor: RecordPorts['editor']): RecordPorts['editor'] {
+  return { ...editor, async createEntry(args) {
+    if (args.input.slug) return editor.createEntry(args);
+    const base = toSlug({ text: args.input.title }) || 'entry';
+    for (let copy = 1; ; copy++) {
+      const slug = copy === 1 ? base : `${base}-${copy}`;
+      try {
+        return await editor.createEntry({ ...args, input: { ...args.input, slug } });
+      } catch (error) {
+        // Another record already has this slug: try the next number.
+        if (!(error instanceof RecordRequestError && error.status === 409 && error.message.includes('slug')) || copy >= 50) throw error;
+      }
+    }
+  } };
 }
