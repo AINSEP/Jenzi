@@ -10,7 +10,7 @@ import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { adminSurfaceActionResponse, adminSurfaceFrameAttributes, adminSurfaceInitMessage, adminSurfaceThemeMessage,
   createAdminSurfaceMount, openAdminSurfaceLink, readAdminSurfaceResize, readAdminSurfaceTheme,
   validateAdminSurfaceMessage } from '@jini-ai/agent-plugins/admin-surfaces';
-import { useSchemeHighlighter } from '../../shared/code-highlighter-hooks';
+import { useSchemeHighlighter } from '../../features/workspace/hooks';
 import '../../styles/plugin-files.css';
 
 function PackageTree(props: AdminFileTreeProps) {

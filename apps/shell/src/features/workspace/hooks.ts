@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactEventHandler } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
+import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
-import { useSchemeHighlighter } from '../../shared/code-highlighter-hooks';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, reactSources, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
@@ -66,6 +66,22 @@ const languages: Record<string, string> = {
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx', ts: 'typescript', mts: 'typescript', tsx: 'tsx',
   html: 'html', vue: 'html', css: 'css', json: 'json', md: 'markdown', yml: 'yaml', yaml: 'yaml', sh: 'shell', sql: 'sql', xml: 'xml', svg: 'xml',
 };
+
+const jiniHighlighter = createCodeHighlighter();
+const colorScheme = () => document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light';
+function watchColorScheme(changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });
+  return () => observer.disconnect();
+}
+
+// jini-first: glue — Jini picks syntax colours from `data-theme` or the computer's setting, Jenzi marks light or dark
+// with `data-color-scheme`, so the app's mode is passed to Jini's highlighter.
+/** Syntax colours for the app's mode. A new object per mode, so code on screen is coloured again after a switch. */
+export function useSchemeHighlighter(): CodeHighlighter {
+  const scheme = useSyncExternalStore(watchColorScheme, colorScheme);
+  return useMemo<CodeHighlighter>(() => ({ highlight: input => jiniHighlighter.highlight(input, { scheme }) }), [scheme]);
+}
 
 /** The highlighter and grammar for one file. */
 export function useCodeHighlighter(path: string) {
