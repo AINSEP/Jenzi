@@ -7,6 +7,7 @@ import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { startShell } from '../../apps/shell/server/start.mjs';
 import { evalProfilePrefix } from '../../features/chat/src/contract.ts';
+import { restrictAgentAccess } from './agent-access.mjs';
 import { bounded, watchApprovals } from './chat-check.mjs';
 import { report, suiteSummary } from './report.mjs';
 import { exercise } from './run-suite.mjs';
@@ -57,6 +58,7 @@ async function runCase({ profile, browser, item, result, run, seconds, engine })
     mark = trace.mark();
     await bindShellSession(page.context(), profile.shell);
     const agents = await profile.call('agent.inventory', {});
+    await restrictAgentAccess({ call: profile.call, agents, engine });
     await bounded(() => Promise.race([
       watchApprovals(page, result.approvals),
       exercise({ ...profile, page, item, result, engine, agents, seconds, trace }),

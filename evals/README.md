@@ -118,3 +118,5 @@ budget. It checks batched source review, undo, Preview interactions, saved
 chats, attachments and app scope. The driver answers only the fixture's
 file-deletion reviews. Print its plan with
 `node evals/run.mjs --suite evals/suites/everyday-work.json --headless --dry-run`.
+
+AI cases run with every Agent permissions switch off (an engine that requires full CLI access keeps it). Owners keep full access on by default.

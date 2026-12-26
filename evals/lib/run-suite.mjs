@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { homedir, loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { startShell } from '../../apps/shell/server/start.mjs';
+import { restrictAgentAccess } from './agent-access.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
 import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, waitForPersistedSelection, watchApprovals } from './chat-check.mjs';
@@ -256,6 +257,7 @@ async function executeCase({ state, run, item, options, scenario, result, trace 
   const shell = await launchCaseShell(state, { engineCredentials, scopedWorkspace: true, ...testApp?.options });
   const { call, request } = shellTools(shell);
   const agents = await call('agent.inventory', {});
+  await restrictAgentAccess({ call, agents, engine });
   const page = await state.check.page();
   await bindShellSession(page.context(), shell);
   const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };

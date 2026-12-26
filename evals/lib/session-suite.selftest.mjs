@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { restrictAgentAccess } from './agent-access.mjs';
 import { runSession } from './session-suite.mjs';
 
 test('serial cases share the profile and browser and a dirty reset skips only its case', async () => {
@@ -67,4 +68,16 @@ test('a saved case result names the failed check without the reply or form text 
   assert.match(results[1].error, /Saved entry differs/);
   assert.match(results[2].error, /Leftover state: .*app-1/);
   assert.match(results[3].error, /Timeout 5ms exceeded/);
+});
+
+test('AI cases run with full CLI access off, except on an engine that needs it to run at all', async () => {
+  const run = async engine => {
+    const switches = {};
+    await restrictAgentAccess({ engine, agents: [{ id: 'claude' }, { id: 'antigravity', fullCliAccessOnly: true }],
+      call: async (tool, { key, value }) => { assert.equal(tool, 'chat.behavior.set'); switches[key] = value; } });
+    return Object.values(switches);
+  };
+  const bounded = await run('claude');
+  assert.ok(bounded.length > 0 && bounded.every(value => value === false), 'every Agent permissions switch is off');
+  assert.deepEqual(await run('antigravity'), []);
 });
