@@ -3,12 +3,17 @@ import { ToolInputError, type ToolApprovalDecision, type ToolHandler, type ToolR
 import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
 import type { bindEntries } from './entries.ts';
 
-/** One approval-card row per record field. The person approving never sees the stored JSON wrapper. */
+/** One approval-card row per record field, so the person approving reads names and values, not the
+ * stored wrapper. Anything that is not just that wrapper is shown whole: the card never drops input. */
 function newFieldDetails(fieldsJson: unknown): { label: string; value: string }[] {
-  const site = (fieldsJson as { ext?: { site?: Record<string, unknown> } }).ext?.site;
-  if (!site) return [{ label: 'New fields', value: JSON.stringify(fieldsJson, null, 2) }];
-  return Object.entries(site).map(([name, value]) => ({ label: `New ${name}`,
-    value: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }));
+  const { ext, ...outside } = fieldsJson as { ext?: { site?: Record<string, unknown> } };
+  const { site, ...beside } = ext ?? {};
+  const fields = Object.entries(site ?? {});
+  if (!fields.length || Object.keys(outside).length || Object.keys(beside).length) {
+    return [{ label: 'New fields', value: JSON.stringify(fieldsJson) }];
+  }
+  return fields.map(([name, value]) => ({ label: `New ${name}`,
+    value: typeof value === 'string' ? value : JSON.stringify(value) }));
 }
 
 export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps']) => Promise<T>) => Promise<T>;
