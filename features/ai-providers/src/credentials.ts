@@ -121,8 +121,8 @@ export function bindCredentials(dataDir: string, kernel: KyselyKernel<SecretsVau
       const apiKey = opened?.payload?.apiKey;
       if (typeof apiKey !== 'string' || !apiKey || opened?.summary.meta.baseUrl !== baseUrl) return null;
       return { apiKey, baseUrl };
-    } catch {
-      reporter?.record({ error: new Error('A saved provider key could not be opened.'), step: 'Open a saved provider key', operation: 'jenzi.providers' });
+    } catch (error) {
+      reporter?.record({ error: new Error('A saved provider key could not be opened.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Open a saved provider key', operation: 'jenzi.providers' });
       return null;
     }
   }

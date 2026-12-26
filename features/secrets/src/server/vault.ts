@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { SealedSecret, VaultRecord } from '@jini-ai/core/contracts/vault';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { AesGcmSecretSealer, EnvOrFileKeyring } from '@jini-ai/platform/secrets';
@@ -37,7 +38,20 @@ function identity({ id, name, appId, shipping, secretId }: Entry) {
 }
 
 /** Keep all scopes under the same file lock, including when two shell bindings race to upgrade v1. */
-export function credentialFile(dataDir: string, isId: (value: unknown) => value is string) {
+export function credentialFile(dataDir: string, isId: (value: unknown) => value is string,
+  reporter?: Pick<ErrorReporter, 'record'>) {
+  // The owner sees one fixed message for every cause. Keep the reason, once each: the list is polled.
+  const reported = new Set<string>();
+  function unreadable(error: unknown): never {
+    const { name, code } = error as NodeJS.ErrnoException;
+    if (!reported.has(name + code)) {
+      reported.add(name + code);
+      // Facts only. A parser or cipher message could quote the stored file.
+      reporter?.record({ error: new Error('The secret store could not be opened.', { cause: { name, code } }),
+        step: 'Open the secret store', operation: 'jenzi.secrets' });
+    }
+    return damaged();
+  }
   const filePath = join(dataDir, 'secrets.json');
   const keyFilePath = join(dataDir, '.jenzi-secrets-key');
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_SECRETS_KEY',
@@ -80,7 +94,7 @@ export function credentialFile(dataDir: string, isId: (value: unknown) => value 
       const payload = result?.payload;
       if (!payload || typeof payload.value !== 'string' || !Array.isArray(payload.fields)) return damaged();
       return { value: payload.value, fields: payload.fields as SecretField[] };
-    } catch { return damaged(); }
+    } catch (error) { return unreadable(error); }
   }
 
   async function migrate(input: Legacy[]) {
@@ -126,7 +140,7 @@ export function credentialFile(dataDir: string, isId: (value: unknown) => value 
       }
       if (legacy) await checkFile(keyFilePath);
       return { rows: legacy ? await migrate(rows) : rows as Row[], legacy };
-    } catch { return damaged(); }
+    } catch (error) { return unreadable(error); }
   }
 
   async function transaction<T>(change: (rows: Row[]) => Promise<T> | T, signal?: AbortSignal) {

@@ -379,11 +379,11 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
   }
 
   return { directory, reserve, openView, removeApp, completeLinkedExport,
-    restoreReact(isLiveReact: (id: string) => Promise<boolean>) {
+    restoreReact(isLiveReact: (id: string) => Promise<boolean>, onFailure?: (error: unknown) => void) {
       return lock(cleanupSignal, async () => {
         const pins = await read();
         const rows = pins.activeReact ?? {};
-        const seeds = await react.restore(rows, isLiveReact);
+        const seeds = await react.restore(rows, isLiveReact, onFailure);
         // Keep unavailable rows for live apps so they still report a failed restore, but release dead apps' disk budget.
         const ids = Object.keys(rows);
         if (ids.some(id => !seeds.has(id))) {

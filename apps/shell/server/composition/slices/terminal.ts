@@ -16,7 +16,10 @@ export function bindWorkspaceTerminal({ origin, projectRoot, reporter }: { origi
   const routes = terminalRoutes({ host, deps: {
     manager, toolExecutor, principal: operator,
     async resolveRoot({ request }) {
-      try { return await projectRoot(request.resourceRef); } catch { return null; }
+      try { return await projectRoot(request.resourceRef); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') reporter.record({ error, step: 'Open a terminal', operation: 'jenzi.terminal' });
+        return null;
+      }
     },
   } });
   for (const route of routes) dispatcher.server.route(route);

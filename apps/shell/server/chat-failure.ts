@@ -22,12 +22,19 @@ export function describeChatFailure(reporter: ErrorReporter, error: unknown, tra
 
 /** Structured fields only: no vendor message, stderr or other free text reaches the log. */
 export function loggedFailureFields(error: unknown) {
-  const { code, status, exitCode, signal } = fromThrown({ error });
   const name = /^[A-Za-z0-9_.-]{1,64}$/;
-  return {
-    ...(code !== 'UNKNOWN_ERROR' && name.test(code) ? { errorCode: code } : {}),
-    ...(status === undefined ? {} : { httpStatus: status }),
-    ...(exitCode === undefined ? {} : { exitCode }),
-    ...(signal && name.test(signal) ? { signal } : {}),
-  };
+  const fields: { errorType?: string; errorCode?: string; httpStatus?: number; exitCode?: number; signal?: string } = {};
+  let link = error;
+  // A fixed-message incident keeps its reason on `cause`. The nearest link that states a fact wins.
+  for (let depth = 0; depth < 4 && link !== undefined && link !== null; depth++) {
+    const { code, status, exitCode, signal } = fromThrown({ error: link });
+    const type = (link as { name?: unknown }).name;
+    if (depth && typeof type === 'string' && type !== 'Error' && name.test(type)) fields.errorType ??= type;
+    if (code !== 'UNKNOWN_ERROR' && name.test(code)) fields.errorCode ??= code;
+    if (status !== undefined) fields.httpStatus ??= status;
+    if (exitCode !== undefined) fields.exitCode ??= exitCode;
+    if (signal && name.test(signal)) fields.signal ??= signal;
+    link = (link as { cause?: unknown }).cause;
+  }
+  return fields;
 }

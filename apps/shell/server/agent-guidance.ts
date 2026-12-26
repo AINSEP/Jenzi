@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -182,7 +183,8 @@ export type GuideDirectory = (pluginId: keyof typeof guideExports) => string;
 const packagedGuide: GuideDirectory = pluginId => dirname(guideExports[pluginId]());
 
 /** Seed reviewed skills before the management screen or assistant can read this store. */
-export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuide }: {
+export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuide, reporter }: {
+  reporter?: Pick<ErrorReporter, 'record'>;
   dataDir: string; guideDirectory?: GuideDirectory;
 }): Promise<GuidanceSeed> {
   const layout = createAgentPluginLayout({ root: guidanceRoot(dataDir) });
@@ -236,7 +238,10 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
   }
   await lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: workspaceLayout.root,
     seeded: [...pinned].map(([pluginId, { digest }]) => ({ pluginId, archiveDigest: digest })),
-  }).catch(() => console.warn('[Jenzi] Could not save guidance digests. Only this boot’s explicitly pinned tools can be used.'));
+  }).catch((error: unknown) => {
+    console.warn('[Jenzi] Could not save guidance digests. Only this boot’s explicitly pinned tools can be used.');
+    reporter?.record({ error: new Error('Guidance digests could not be saved.', { cause: error }), step: 'Save guidance digests', operation: 'jenzi.plugins' });
+  });
 
   return { layout, workspaceLayout, lifecycle, pinned };
 }

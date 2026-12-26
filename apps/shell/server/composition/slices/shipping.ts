@@ -80,7 +80,11 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
         await new Promise<void>((resolve, reject) => response.write(value, error => error ? reject(error) : resolve()));
       }
       response.end();
-    } catch { response.destroy(); }
+    } catch (error) {
+      // A browser that left already destroyed the response; that is not a failure.
+      if (!response.destroyed) reporter?.record({ error: new Error('A source download stopped early.', { cause: error }), step: 'Send a source download', operation: 'jenzi.shipping' });
+      response.destroy();
+    }
     finally {
       try { await reader.cancel(); }
       finally { reader.releaseLock(); }

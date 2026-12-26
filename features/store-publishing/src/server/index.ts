@@ -77,9 +77,9 @@ export function createStorePublishing({ host, vault, ownerId, resolve, reporter 
             throw new Error('Store action declined.');
           }
           const approved = approval.claim(await plan(await refresh(current, save)), decision);
-          const result = await dispatch(approved, host, broker.open, save, () => {
+          const result = await dispatch(approved, host, broker.open, save, (error) => {
             // Record a fixed message: the thrown error can quote the store's response.
-            reporter?.record({ error: new Error('Store submission outcome is unknown.'), step: 'Submit to store', operation: 'jenzi.store-publishing' });
+            reporter?.record({ error: new Error('Store submission outcome is unknown.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code, status: (error as { status?: number }).status } }), step: 'Submit to store', operation: 'jenzi.store-publishing' });
           });
           return (await snapshot(result)).view;
         });

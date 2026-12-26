@@ -158,7 +158,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
-  const secrets = bindSecrets(dataDir, apps.list);
+  const secrets = bindSecrets(dataDir, apps.list, observability.reporter);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
     trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
@@ -174,7 +174,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       : { packages: { ...pins, ...shared } };
   };
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
-  const appearance = createAppearance(dataDir);
+  const appearance = createAppearance(dataDir, observability.reporter);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
       await managedServer.remove(target.id);
@@ -183,7 +183,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }),
   });
   const { phoneSnapshot, phoneWindow, controlPhone, phoneConflict, requestPhoneShare, openPhonePreview } =
-    bindProjectPhone({ apps, expo, projects, onChanged });
+    bindProjectPhone({ apps, expo, projects, onChanged, reporter: observability.reporter });
   const expoInstalled = (kind: ExpoKind) => kind === 'linked' ? expo.linked.installed() : expo.installed();
   /** Preview's view of the download phone_qr also uses. Only a retry repeats a failed one. */
   async function expoDownload(id: string, kind: ExpoKind, action: ExpoDownloadAction) {
@@ -632,7 +632,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
-      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns }, tool, args, () => scope.workspace?.id, signal);
+      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns, report: error =>
+        observability.reporter.record({ error, step: 'Search app code', operation: 'jenzi.workspace' }) }, tool, args, () => scope.workspace?.id, signal);
     }
     if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });

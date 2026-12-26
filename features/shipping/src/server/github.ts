@@ -119,7 +119,7 @@ export function createShippingGitHub(transport?: ShippingTransport, reporter?: P
     } catch (error) {
       if (error instanceof ToolInputError) throw error;
       // Record a fixed message: the thrown error can quote the request or GitHub's response.
-      reporter?.record({ error: new Error('GitHub credential verification failed.'), step: 'Verify GitHub access', operation: 'jenzi.shipping' });
+      reporter?.record({ error: new Error('GitHub credential verification failed.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code, status: (error as { status?: number }).status } }), step: 'Verify GitHub access', operation: 'jenzi.shipping' });
       return refuse('GitHub credential verification could not finish.');
     }
     return { token, repository: destination.owner + '/' + destination.repo, account, providerId, ...(warning ? { warning } : {}) };

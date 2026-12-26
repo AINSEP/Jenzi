@@ -716,7 +716,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
               preview.rememberBuildFailure(id, result.revision.revisionId, error);
               // The next open rebuilds, also over a preview restored at startup.
               preview.sourceChanged(id);
-              await projectPreview.reservation?.release().catch(() => {});
+              await projectPreview.reservation?.release().catch((failure: unknown) =>
+                reporter.record({ error: failure, step: 'Release Expo preview pin', operation: 'jenzi.preview' }));
             });
           }
           else preview.sourceChanged(id);
@@ -844,7 +845,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (!directory.isDirectory() || canonicalDir !== join(profile, id) || !metadata.isFile()) return false;
       const app = await summary(id);
       return app.id === id && hasReactWeb(app) && !removing.has(id);
-    } catch { return false; }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') reporter.record({ error, step: 'Check a saved React preview', operation: 'jenzi.preview' });
+      return false;
+    }
   }
 
   return { withAppRemoval, trackSourceWork, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,

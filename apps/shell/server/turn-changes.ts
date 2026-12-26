@@ -58,7 +58,12 @@ function fileAtReceipt(cwd: string, path: string, limit: number): string | undef
       if (length !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) return;
       return sourceDecoder.decode(bytes.subarray(0, length));
     } finally { closeSync(fd); }
-  } catch { return undefined; }
+  } catch (error) {
+    // Missing, linked and non-text files are ordinary; a permission or disk failure is not.
+    const { code } = error as NodeJS.ErrnoException;
+    if (code && !['ENOENT', 'ENOTDIR', 'ELOOP', 'ERR_ENCODING_INVALID_ENCODED_DATA'].includes(code)) throw error;
+    return undefined;
+  }
 }
 
 function nativeOperation({ name, input }: Extract<NativeToolEvent, { type: 'tool_use' }>): Pending | undefined {
@@ -130,8 +135,8 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
           remaining -= Buffer.byteLength(content);
           files[key] = content;
         }
-      } catch {
-        reporter?.record({ error: new Error('The source files could not be read after an edit.'), step: 'Capture edits from disk', operation: 'jenzi.workspace' });
+      } catch (error) {
+        reporter?.record({ error: new Error('The source files could not be read after an edit.', { cause: error }), step: 'Capture edits from disk', operation: 'jenzi.workspace' });
         return [{ kind: 'untracked' }];
       }
       return changedFiles(turn.observed, files).map(({ path, after }) => ({ kind: 'unverified', path, after }));

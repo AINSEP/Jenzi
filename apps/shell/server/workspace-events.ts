@@ -23,7 +23,8 @@ function valid(value: unknown): value is Subscription {
 }
 
 export async function watchWorkspaceEvents(raw: unknown, signal: AbortSignal, watch: Watch,
-  open: () => { send: (kind: string, data: Update) => void; close: () => Promise<void> }) {
+  open: () => { send: (kind: string, data: Update) => void; close: () => Promise<void> },
+  report?: (error: unknown) => void) {
   if (!Array.isArray(raw) || !raw.length || raw.length > 96 || !raw.every(valid) ||
       new Set(raw.map(item => item.key)).size !== raw.length) throw new BadRequest('Invalid workspace subscription.');
   signal.throwIfAborted();
@@ -37,7 +38,11 @@ export async function watchWorkspaceEvents(raw: unknown, signal: AbortSignal, wa
         if (!signal.aborted) stream.send('update', { key: item.key, value, cursor });
       };
       try { cleanup.push(await watch(item, publish)); }
-      catch { if (item.topic === 'approvals') publish([]); }
+      catch (error) {
+        // A removed app is expected. Anything else leaves this subscription silent, so it needs a reason.
+        if (!signal.aborted && (error as NodeJS.ErrnoException)?.code !== 'ENOENT') report?.(error);
+        if (item.topic === 'approvals') publish([]);
+      }
     }));
     if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
   } finally {
