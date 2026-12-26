@@ -23,7 +23,7 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 import { formatAad, type AesGcmSecretSealer, type EnvOrFileKeyring } from '@jini-ai/platform/secrets';
 import { integrationsWorkspaceId } from './scope.ts';
 
-export const signInRequiredMessage = 'This MCP server needs you to sign in. Open Add-ons → Integrations and choose Sign in.';
+export const signInRequiredMessage = 'This MCP server needs you to sign in. Open Add-ons → Integrations and choose Connect.';
 
 /** The one "sign in again" error, shared by the sign-in service, the chat tools and the settings routes. */
 export class McpSignInNeeded extends ToolInputError {
@@ -73,7 +73,7 @@ export function createMcpSignIn({ repo, sealer, keyring, storePorts, clock, test
   clock: { nowMs: () => number }; testOrigin: string | undefined; trackClient: (client: HttpClientPort) => HttpClientPort;
   signInLink: McpSignInLink; onConnected: () => void | Promise<void>;
 }) {
-  const action = (text: string) => `${text} Then choose Sign in again.`;
+  const action = (text: string) => `${text} Then choose Connect again.`;
   const ports: HostedMcpSignInPorts = {
     flow: oauthFlowOperations,
     errors: {
@@ -122,7 +122,7 @@ export function createMcpSignIn({ repo, sealer, keyring, storePorts, clock, test
 export const newMcpSignInBinding = () => generateOAuthState(
   { randomBytesFn: ({ byteLength }) => randomBytes(byteLength) }, { stateBytes: 32 });
 
-const retry = 'Close this window and choose Sign in again.';
+const retry = 'Close this window and choose Connect again.';
 /** The page the sign-in provider sends the browser back to. Fixed wording; nothing from the request. */
 export const renderMcpSignInPage: OAuthCallbackPageRenderer = input => renderOAuthCallbackPage({ ...input, copy: {
   successHeading: 'Signed in', successBody: 'You can close this window and go back to Jenzi.',

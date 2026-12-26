@@ -126,7 +126,7 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
           raw: { params, query: {}, body: undefined }, context: { id: ownerId }, authorize: async () => {},
           deps: { callbackUrl, makeBinding: newMcpSignInBinding, beginConnect: input => signIn.beginConnect(input),
             bindingCookie: ({ browserBinding }) => bindingCookie(browserBinding, 600),
-            deviceSignInRefusal: { error: 'This server signs in with a code. Choose Sign in in Jenzi.', code: 'MCP_DEVICE_SIGN_IN_REQUIRED' } },
+            deviceSignInRefusal: { error: 'This server signs in with a code. Choose Connect in Jenzi.', code: 'MCP_DEVICE_SIGN_IN_REQUIRED' } },
         });
       } catch (error) {
         reporter.record({ error, step: 'Start MCP sign-in', operation: 'jenzi.integrations' });
