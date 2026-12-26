@@ -1,4 +1,5 @@
 import { bindShellSession } from '../server/browser-session.mjs';
+import { watchBoundaryErrors } from './fixtures/boundary-errors.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -164,6 +165,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   async function contextPage(context, route, navigationOptions) {
     const tab = await context.newPage();
     await coverage.start(tab, shell.url);
+    await tab.addInitScript(watchBoundaryErrors);
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
       // still go through the real shell, native launcher and run-scoped MCP bridge.
