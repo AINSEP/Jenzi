@@ -261,7 +261,8 @@ stage_open() { # open the app's URL in Expo Go and answer iOS's "Open in Expo Go
 probe_ready() {
   local flow=$shots/.ready.yaml code=0
   printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow" || return 1
-  maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }
+  # A first-run sheet or the developer menu can show after the first dismiss: clear it and wait once more.
+  maestro_test "$flow" "$shots" || { dismiss || true; maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }; }
   dismiss || code=1
   return $code
 }
@@ -393,7 +394,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
   sleep 20
   local controls=()
   case "$app" in
-    starter) controls=(--control "Quiet mode") ;;
+    starter) controls=(--control "Quiet mode" --switch "Quiet mode") ;;
     fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac

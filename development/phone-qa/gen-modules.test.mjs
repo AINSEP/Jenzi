@@ -11,13 +11,14 @@ test('phone probe emits runtime modules and omits Expo MCP tooling', () => {
   try {
     const manifest = join(dir, 'package.json');
     const out = join(dir, 'modules.generated.ts');
-    writeFileSync(manifest, JSON.stringify({ dependencies: { expo: '*', 'expo-mcp': '*' } }));
+    writeFileSync(manifest, JSON.stringify({ dependencies: { expo: '*', 'expo-mcp': '*', '@react-native-community/viewpager': '*' } }));
     execFileSync(process.execPath, [
       fileURLToPath(new URL('./gen-modules.mts', import.meta.url)), '--package', manifest, '--out', out,
     ]);
     const generated = readFileSync(out, 'utf8');
     assert.match(generated, /require\("expo"\)/);
     assert.doesNotMatch(generated, /expo-mcp/);
+    assert.doesNotMatch(generated, /community\/viewpager/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

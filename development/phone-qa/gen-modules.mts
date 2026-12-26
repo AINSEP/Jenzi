@@ -18,7 +18,8 @@ if (args.sdk) {
   names = Object.keys(JSON.parse(await readFile(args.package!, 'utf8')).dependencies ?? {});
 }
 // Build tools and type-only packages have no phone entry; requiring them breaks the bundle, not the capability.
-const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash']);
+// @react-native-community/viewpager is deprecated and registers the same native view (RNCViewPager) as react-native-pager-view.
+const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash', '@react-native-community/viewpager']);
 // Android Expo Go does not provide ExpoBrownfieldModule.
 if (args.platform === 'android') skip.add('expo-brownfield');
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();

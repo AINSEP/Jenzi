@@ -313,7 +313,8 @@ jobs:
 
   publish:
     needs: [gate, ios, android]
-    if: ${{ success() }}
+    # Diagnostics, not a release: failed nights need their screenshots and logs. The failed jobs keep the run red.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -106,6 +106,12 @@ test('iOS static text is never treated as a dead control', t => {
   assert.deepEqual(report.taps.map(row => row.label), ['Quiet mode']);
 });
 
+test('an iPhone switch row is tapped on the switch, not in its blank middle', t => {
+  const row = { accessibilityText: 'Quiet mode', bounds: '[0,400][500,500]' };
+  const { report } = crawl(t, [title, row], ['--platform', 'ios', '--control', 'Quiet mode', '--switch', 'Quiet mode']);
+  assert.deepEqual(report.taps.map(tap => tap.point), [[450, 450]]);
+});
+
 test('the first-screen check requires readable app content without an error', t => {
   const extra = ['--check-screen'];
   const heading = { ...title, text: 'Settings' };

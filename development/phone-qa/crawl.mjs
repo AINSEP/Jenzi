@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 const { values: args } = parseArgs({ options: {
   device: { type: 'string' }, platform: { type: 'string' }, 'app-id': { type: 'string' }, shots: { type: 'string' },
   json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, minutes: { type: 'string', default: '10' }, 'read-status': { type: 'boolean', default: false },
-  'check-screen': { type: 'boolean', default: false }, control: { type: 'string', multiple: true, default: [] },
+  'check-screen': { type: 'boolean', default: false }, control: { type: 'string', multiple: true, default: [] }, switch: { type: 'string', multiple: true, default: [] },
 } });
 const android = args.platform === 'android';
 const namedControls = new Map(args.control.map((label, index) => [label, index]));
@@ -104,7 +104,9 @@ function tapTarget(screen, node, seen) {
   if (area > screen.width * screen.height * 0.5 || area < 40) return;
   const input = Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? ''));
   if (!tappable(node, text, input)) return;
-  return { text, input, center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] };
+  // An iPhone switch row only responds on the switch itself, at its right end.
+  const across = !android && args.switch.includes(text) ? 0.9 : 0.5;
+  return { text, input, center: [Math.round(box[0] + (box[2] - box[0]) * across), Math.round((box[1] + box[3]) / 2)] };
 }
 
 function candidates(screen) {
