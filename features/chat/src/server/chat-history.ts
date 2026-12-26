@@ -212,7 +212,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     const db = database();
     db.exec('BEGIN IMMEDIATE');
     try { const value = work(db); db.exec('COMMIT'); return value; }
-    catch (error) { db.exec('ROLLBACK'); throw error; }
+    catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
   }
   function lookup(key: { owner: string; scope: string; thread: string; replyId: string }) {
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')

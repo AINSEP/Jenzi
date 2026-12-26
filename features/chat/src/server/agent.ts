@@ -595,9 +595,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
     const output = collectNativeOutput({ timing, turn, onToolActivity }, { observeNativeTool });
+    let failed = false;
     try {
       return await streamAttempt(daemon, runId, onProgress, output, () =>
         concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId }));
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       signal.removeEventListener('abort', cancel);
       if (signal.aborted) {
@@ -607,7 +611,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       await closeAttempt({ ainsep, runId, timing });
       // A successful reply is not a successful shutdown. Join this exact
       // child (kept by handle, not reused PID) before returning.
-      await joinAttemptChild(timing);
+      await joinAttemptChild(timing).catch((error: unknown) => {
+        if (!failed) throw error;
+        // The turn already has its own reason. Record the leftover child beside it.
+        reporter.record({ error, step: 'Join the OpenCode child', operation: 'jenzi.chat' });
+      });
     }
   }
 

@@ -412,8 +412,10 @@ export function changePackages(app: string, change: PackageChange, registry: str
         // An editor can race npm even while the in-process writer is reserved.
         await savePins(Object.fromEntries(local.map(({ name }) => [name, remove ? undefined : direct[name]])));
       } catch (error) {
-        if (swapped) await rename(live, staging);
-        if (manifest !== undefined) await rename(previous, live);
+        try {
+          if (swapped) await rename(live, staging);
+          if (manifest !== undefined) await rename(previous, live);
+        } catch (restore) { console.error('Could not put the earlier packages back.', restore); }
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});

@@ -158,11 +158,13 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
           rebuild, revalidate }).catch(async error => {
           // Only the in-process simulator can prove the absence of an uncertain write. A request
           // that created its own project keeps the intent for exact-ID recovery, never an auto-retry.
-          const observed = fixture.inspect(accountId, project);
-          if (observed?.requestId === planId) await reconcile(id, store);
-          else if (!observed || observed.appId !== id || observed.requestId === remote?.requestId) {
-            await store.restore(planId, prior);
-          }
+          try {
+            const observed = fixture.inspect(accountId, project);
+            if (observed?.requestId === planId) await reconcile(id, store);
+            else if (!observed || observed.appId !== id || observed.requestId === remote?.requestId) {
+              await store.restore(planId, prior);
+            }
+          } catch (recovery) { console.error('Could not update the publish record after a failed publish.', recovery); }
           throw error;
         });
         const current = fixture.inspect(accountId, project);

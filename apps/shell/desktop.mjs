@@ -289,7 +289,7 @@ export async function startDesktop({ speechPort } = {}) {
     });
   } catch (error) {
     closeBindings();
-    await shell.close();
+    await shell.close().catch((closing) => console.error('Could not close Jenzi shell:', closing));
     throw error;
   }
 }

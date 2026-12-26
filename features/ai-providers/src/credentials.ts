@@ -44,7 +44,7 @@ export function ensureCredentialSchema(db: DatabaseSync) {
     db.exec('DROP TABLE previous_execution_credentials');
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* SQLite may have rolled back already. Report the first error. */ }
     throw error;
   }
 }
