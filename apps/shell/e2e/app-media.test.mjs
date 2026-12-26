@@ -60,3 +60,19 @@ test('an app can list, upload, replace and permanently delete Media in its own l
   const otherRows = await tab.evaluate(async url => (await fetch(url)).json(), url + '/api/app-media/' + other.id);
   assert.deepEqual(otherRows, []);
 });
+
+test('the Media filter tabs look like tabs and show which one is open', { timeout: 90_000 }, async t => {
+  const { call, page } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const app = await call('apps.create', { name: 'Media tabs', platform: 'react' });
+  const tab = await page('/media?app=' + app.slug);
+  const tabs = tab.getByRole('tablist', { name: 'Media' }).getByRole('tab');
+  await tabs.nth(2).waitFor({ timeout: 15_000 });
+  const styles = await tabs.evaluateAll(buttons => buttons.map(button => {
+    const { borderTopStyle, borderBottomColor, borderBottomWidth, backgroundColor } = getComputedStyle(button);
+    return { selected: button.getAttribute('aria-selected'), borderTopStyle, backgroundColor, underline: borderBottomWidth + ' ' + borderBottomColor };
+  }));
+  for (const style of styles) assert.notEqual(style.borderTopStyle, 'outset', 'A tab is still the raw browser button');
+  const open = styles.find(style => style.selected === 'true'), closed = styles.find(style => style.selected !== 'true');
+  assert.notEqual(open.underline, closed.underline, 'Nothing shows which tab is open');
+  if (process.env.JENZI_E2E_SCREENSHOTS) await tab.screenshot({ path: join(process.env.JENZI_E2E_SCREENSHOTS, 'media-tabs.png') });
+});

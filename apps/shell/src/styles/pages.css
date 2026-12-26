@@ -365,3 +365,16 @@
   margin-inline-end: var(--space-2); padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   background: var(--surface); color: var(--fg); font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui); cursor: pointer;
 }
+
+/* Media's filter tabs: Jini's media screen ships no tab-bar CSS, so without this they are raw buttons.
+   Same underlined row as the Settings tabs. */
+[data-jini-part="media.page"] .jini-tab-bar { display: flex; flex-wrap: wrap; gap: var(--space-1); border-bottom: 1px solid var(--border); }
+[data-jini-part="media.page"] .jini-tab-bar-item {
+  display: flex; align-items: center; gap: 6px; margin-bottom: -1px; padding: 10px var(--space-2);
+  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+  font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui); color: var(--muted); cursor: pointer;
+}
+[data-jini-part="media.page"] .jini-tab-bar-item:hover { color: var(--fg); }
+[data-jini-part="media.page"] .jini-tab-bar-item[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--selected-ring); }
+[data-jini-part="media.page"] .jini-tab-bar-item:focus-visible { outline-offset: -2px; }
+[data-jini-part="media.page"] .jini-tab-bar-icon { display: inline-flex; }
