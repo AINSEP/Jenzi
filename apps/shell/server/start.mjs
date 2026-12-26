@@ -14,6 +14,9 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
 
+const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
+  .filter(name => name.startsWith('@jini-ai/'));
+
 const startup = channel('jenzi.startup');
 
 /** @param {string} phase @param {'start'|'end'|'error'} state */
@@ -109,7 +112,10 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },
-    resolve: { dedupe: ['react', 'react-dom'] },
+    // One browser copy of React and of each Jini package. pnpm installs a second copy of a package
+    // when two workspace packages resolve its peers differently, and then the provider from one copy
+    // is invisible to the hook in the other (the assistant pane crashed with "need ChatSurfacesProvider").
+    resolve: { dedupe: ['react', 'react-dom', ...jiniPackages] },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
