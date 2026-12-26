@@ -8,13 +8,13 @@ export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/in
 
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', chat: '/chat', workspace: '/workspace',
-  design: '/design', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
+  design: '/design', media: '/media', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
   expo: '/expo', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
 } as const;
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';
 /** Pages whose ?app= names the app they show: the app pages plus an app's own Secrets and Admin. */
-export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'expo';
+export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'expo' || page === 'media';
 export const shippingPath = (id: string) => pagePaths.secrets + '?app=' + encodeURIComponent(id);
 /** The app's Expo page: its phone QR and how to open it with Expo Go. */
 export const expoPath = (id: string) => pagePaths.expo + '?app=' + encodeURIComponent(id);
@@ -74,7 +74,7 @@ export function shellPage(path: string): PageId {
 }
 
 /** Names for the pages that have no sidebar link of their own. */
-const unlistedPageNames: Partial<Record<PageId, string>> = { workspace: 'Workspace', design: 'Design', expo: 'Expo', 'app-admin': 'App admin' };
+const unlistedPageNames: Partial<Record<PageId, string>> = { workspace: 'Workspace', design: 'Design', expo: 'Expo', media: 'Media', 'app-admin': 'App admin' };
 /** The browser tab's title: the open app's name in its workspace, else the page's sidebar name. */
 export function pageTitle(path: string, { navNames, appName, translate }: {
   navNames: Readonly<Record<string, string | undefined>>; appName?: string | undefined; translate: (name: string) => string;

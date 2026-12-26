@@ -847,7 +847,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     } catch { return false; }
   }
 
-  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
+  return { withAppRemoval, trackSourceWork, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';
