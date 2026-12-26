@@ -24,7 +24,8 @@ function Vault() {
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
       <p>{t(token.lead)}</p>
-      <p role="status">{!s.scope ? token.saved ? t('Saved') : t('Not saved yet')
+      <p role="status">{!s.read ? t(s.readError ? 'Could not check whether it is saved.' : 'Loading…')
+        : !s.scope ? token.saved ? t('Saved') : t('Not saved yet')
         : token.own ? t('Saved for this app') : token.wide ? t('Saved for all apps') : t('Not saved yet')}</p>
       <details><summary>{t('How to get it')}</summary>
         <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>

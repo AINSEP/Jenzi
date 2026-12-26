@@ -217,7 +217,7 @@ export function useSecrets() {
   }
   const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
-  return { rows: shown, tokens, apps, scope, busy, error, readError, refresh, editing, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
+  return { rows: shown, read: roster !== undefined, tokens, apps, scope, busy, error, readError, refresh, editing, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove, typed, noteTyped, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }
