@@ -293,7 +293,8 @@ async function launchDesktop() {
     const executable = prepareDesktopBundle({ executable: process.execPath, version: process.versions.electron });
     // Become Jenzi.app in this same process, so no second Electron waits for it. The command keeps its
     // PID, terminal output, signals and exit code. This must stay before any await or child process.
-    if (executable !== process.execPath) process.execve(executable, [executable, ...process.argv.slice(1)], process.env);
+    // Node types execve as optional; without it Jenzi still starts, under the stock Electron name.
+    if (executable !== process.execPath) process.execve?.(executable, [executable, ...process.argv.slice(1)], process.env);
   }
   await startDesktop();
 }
