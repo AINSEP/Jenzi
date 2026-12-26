@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
-import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactEventHandler } from 'react';
 import { usePageDetails } from '../../app/page-context';
+import { useSchemeHighlighter } from '../../shared/code-highlighter-hooks';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, reactSources, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
@@ -67,32 +67,9 @@ const languages: Record<string, string> = {
   html: 'html', vue: 'html', css: 'css', json: 'json', md: 'markdown', yml: 'yaml', yaml: 'yaml', sh: 'shell', sql: 'sql', xml: 'xml', svg: 'xml',
 };
 
-const jiniHighlighter = createCodeHighlighter();
-const colorScheme = () => document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light';
-function watchColorScheme(changed: () => void) {
-  const observer = new MutationObserver(changed);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });
-  return () => observer.disconnect();
-}
-
-// jini-first: glue — Jini picks its syntax theme from `data-theme` or the system setting, Jenzi marks the mode with
-// `data-color-scheme`. The attribute is set only while Jini reads it (synchronously, before its first await).
-function highlighterFor(scheme: 'light' | 'dark'): CodeHighlighter {
-  return { highlight: (input, options) => {
-    const root = document.documentElement;
-    const before = root.getAttribute('data-theme');
-    root.setAttribute('data-theme', scheme);
-    const result = jiniHighlighter.highlight(input, options);
-    if (before === null) root.removeAttribute('data-theme');
-    else root.setAttribute('data-theme', before);
-    return result;
-  } };
-}
-
-/** Syntax colours for one file, redone when the app switches between light and dark. */
+/** The highlighter and grammar for one file. */
 export function useCodeHighlighter(path: string) {
-  const scheme = useSyncExternalStore(watchColorScheme, colorScheme);
-  const highlighter = useMemo(() => highlighterFor(scheme), [scheme]);
+  const highlighter = useSchemeHighlighter();
   return { highlighter, language: languages[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] };
 }
 
