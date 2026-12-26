@@ -9,6 +9,7 @@ import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { unseal } from './action-fixture.mjs';
+import { parseEvents } from './shell-tools.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 import { chromium } from 'playwright';
@@ -74,7 +75,7 @@ const newChat = async (page) => {
   await page.getByTestId('conversation-new').click();
 };
 async function workspace(t, { name = 'Dock workspace', messages, viewport = { width: 1440, height: 900 },
-  sharedContext, setupPage } = {}) {
+  sharedContext, setupPage, navigation } = {}) {
   const response = await call('apps.create', { name });
   assert.equal(response.status, 200);
   const { id } = await response.json();
@@ -84,7 +85,7 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   if (!sharedContext) t.after(() => context.close());
   if (messages) {
     const prep = await context.newPage();
-    await prep.goto(shell.url);
+    await prep.goto(shell.url, navigation);
     await prep.evaluate(({ app, id, items }) => {
       localStorage.setItem('jenzi-thread:' + app, JSON.stringify(id));
       localStorage.setItem('jenzi-chat:' + app, JSON.stringify({ open: true, messages: items }));
@@ -93,8 +94,8 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   }
   const page = await context.newPage();
   await setupPage?.(page);
-  await page.goto(shell.url + '/workspace?app=' + id);
-  await visible(page.getByRole('heading', { level: 1, name, exact: true }));
+  await page.goto(shell.url + '/workspace?app=' + id, navigation);
+  await page.getByRole('heading', { level: 1, name, exact: true }).waitFor({ timeout: navigation?.timeout ?? 3500 });
   // Open the dock from the top bar without leaving the workspace.
   if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await visible(dock(page).locator('textarea.jini-composer-input'));
@@ -209,6 +210,35 @@ test('a message sent while Stop is being confirmed goes out with the stopped req
   const { message, prompt } = (await next).postDataJSON().input;
   assert.equal(message, waiting);
   assert.ok(prompt.includes('Fixture watchdog idle'));
+});
+
+test('A near-limit chat message is sent whole and reports when prior chat did not fit', { timeout: 180_000 }, async t => {
+  const { page } = await workspace(t, {
+    messages: [user('Earlier question'), assistant('Earlier reply. '.repeat(600))],
+    setupPage: stubInventory,
+    navigation: { waitUntil: 'domcontentloaded', timeout: 90_000 },
+  });
+  await dock(page).locator('.jini-message-content').getByText('Earlier question', { exact: true }).waitFor();
+  const message = 'First line' + '\n'.repeat(63_000) + 'Last line';
+  // Set the native textarea value once, as a large paste does, without synthesizing thousands of key events.
+  await dock(page).locator('textarea.jini-composer-input').evaluate((field, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, value);
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+  }, message);
+  const started = page.waitForResponse(response => response.request().postDataJSON()?.tool === 'agent.reply.start');
+  await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
+  const response = await started;
+  const { id, prompt, threadId } = response.request().postDataJSON().input;
+  assert.equal(prompt.length, message.length, 'Keep the full length of the current message');
+  assert.ok(prompt === message, 'Keep the exact text of the current message');
+  assert.equal(response.status(), 202);
+  const { runId } = await response.json();
+  const stream = await call('agent.reply.follow', { id, runId, threadId }, { accept: 'text/event-stream' });
+  assert.equal(stream.status, 200);
+  const events = parseEvents(await stream.text());
+  assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.code === 'jenzi_history_omitted'),
+    'The reply must tell the owner that prior chat did not fit');
+  await dock(page).getByText('Earlier chat did not fit alongside this message.', { exact: true }).waitFor();
 });
 
 test('a failed dock reply offers queue recovery and continues with the queued prompt', { timeout: 60_000 }, async t => {

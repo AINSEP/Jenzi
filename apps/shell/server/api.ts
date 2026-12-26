@@ -1,3 +1,4 @@
+import { historyOmittedCode } from '@jenzi/chat';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -780,6 +781,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const turn = { workspaceId: id ?? retry?.appId, prompt: prompt + (continuation ? '\n\n' + continuation : '') + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
+      if (!repair && input.historyOmitted === true) {
+        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Earlier chat did not fit alongside this message.' });
+      }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
