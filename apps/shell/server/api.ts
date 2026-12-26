@@ -1,4 +1,3 @@
-import { historyOmittedCode } from '@jenzi/chat';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -35,7 +34,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';

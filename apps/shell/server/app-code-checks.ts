@@ -51,6 +51,7 @@ export function codeCheckPatch(files: Files): Files {
   if (Object.hasOwn(files, checkEntry)) throw new ToolInputError({ message: 'Review the existing ' + checkEntry + ' before adding code checks.' });
   const pkg = files['package.json'];
   if (!pkg) throw new ToolInputError({ message: 'Save the app before adding code checks.' });
+  // jini-first: glue — a saved lockfile only decides whether Jenzi may add its managed package.json; nothing reads or checks it.
   return { [checkEntry]: bundledChecker(), ...(!files['package-lock.json'] && { 'package.json': managedManifest(pkg) }) };
 }
 
