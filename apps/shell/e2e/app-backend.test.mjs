@@ -591,6 +591,11 @@ test('App Admin preserves a setup conflict and the original status incident', { 
   const failure = second.getByText(/The route could not complete this step/);
   await failure.waitFor();
   assert.equal((await failure.innerText()).split(reference).length, 2);
+  const again = second.getByRole('button', { name: 'Try again', exact: true });
+  await again.waitFor({ timeout: 5_000 });
+  await second.unroute('**/admin/status');
+  await again.click();
+  await second.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
 });
 
 test('backend controls recover after a status refresh failure', { timeout: 90_000 }, async t => {
@@ -648,4 +653,32 @@ test('backend controls preserve known status when the Admin link fails', { timeo
   await tab.getByRole('button', { name: 'Retry', exact: true }).click();
   await open.waitFor();
   assert.equal(await failure.count(), 0);
+});
+
+test('People recovers from a refused member list without leaving App Admin', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Member list recovery');
+  await fx.call('workspace.backend_enable', { id });
+  const tab = await openAdmin(fx, id);
+  const password = newPassword();
+  await setOwnerPassword(tab, password);
+  const members = '**/api/app-backend/' + id + '/admin/members';
+  await tab.route(members, route => route.fulfill({ status: 503, json: { error: 'Member list temporarily unavailable.' } }));
+  await signInOwner(tab, password);
+
+  const main = tab.getByRole('main');
+  await main.getByRole('heading', { name: 'People', exact: true }).waitFor();
+  await main.getByText(/Member list temporarily unavailable/).waitFor();
+  const again = main.getByRole('button', { name: 'Try again', exact: true });
+  await again.waitFor({ timeout: 5_000 });
+  await tab.unroute(members);
+  const loaded = tab.waitForResponse(response => response.url().endsWith('/admin/members') && response.ok());
+  await again.click();
+  await loaded;
+  await again.waitFor({ state: 'hidden' });
+  await main.getByRole('button', { name: 'Add member', exact: true }).click();
+  const dialog = tab.getByRole('dialog', { name: 'Add member' });
+  await dialog.getByRole('textbox', { name: 'Email', exact: true }).waitFor();
+  await tab.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
 });
