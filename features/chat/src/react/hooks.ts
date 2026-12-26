@@ -1,4 +1,4 @@
-import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
+import { type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -20,7 +20,6 @@ import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { newestIdleChat } from './thread-picker';
 import { displayCitations } from '../workspace-citations.ts';
 import { recordPendingSave } from './retry-turn';
-import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -868,8 +867,7 @@ function replyHistory({ history, continueAfterAssistantId }: StartRunInput, mess
     || (item.role !== 'user' && item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
   const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
   const withHistory = context ? `${context}\n\nCurrent request:\n${message}` : message;
-  const historyOmitted = withHistory.length > maxChatMessageChars && Boolean(context);
-  return { prompt: historyOmitted ? message : withHistory, previousReplyId, historyOmitted };
+  return { prompt: withHistory, previousReplyId };
 }
 
 function buildReplyInput({ ports, config, input, message }: {
@@ -884,12 +882,11 @@ function buildReplyInput({ ports, config, input, message }: {
     }
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-  const { prompt, previousReplyId, historyOmitted } = replyHistory(input, message);
+  const { prompt, previousReplyId } = replyHistory(input, message);
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair,
-    ...(!previewRepair && historyOmitted && { historyOmitted: true }),
     previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: previewRepair ? undefined : input.folders,
@@ -1008,7 +1005,6 @@ function bindStartRun({ config, transport, replyInput, follow }: {
         typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
       const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
       if (thread && user) {
-        if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
         const { inputPending: _pending, ...accepted } = user;
         await persistUserTurn({ conversationId: thread, message: accepted });
       }

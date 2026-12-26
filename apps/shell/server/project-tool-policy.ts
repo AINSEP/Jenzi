@@ -162,7 +162,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
     if (tool === 'workspace.terminal') {
       const action = string(object(args).action, 12);
-      return { title: 'Allow this terminal action?', description: 'This acts on the open Workbench only.',
+      return { title: 'Allow this terminal action?', description: 'This acts on the app Workbench terminal. An open from another page shows that Workbench when the reply ends.',
         details: [{ label: 'Action', value: action }] };
     }
     if (tool === 'expo.dev_build') {

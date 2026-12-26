@@ -176,13 +176,23 @@ export function useWorkspaceTerminal({ appId, port }: { appId: string; port: Ter
 }
 
 export type TerminalAction = 'open' | 'close' | 'interrupt';
-// As with the assistant-prompt bus, this is local to the window. Terminal actions are only
-// delivered to the current Workbench, and are not replayed to a later app or restored page.
+// As with the assistant-prompt bus, this is local to the window. An `open` for a Workbench that is
+// not showing waits for it; `close` and `interrupt` only reach a showing one and cancel that wait.
 const actionListeners = new Map<string, (action: TerminalAction) => void>();
+const pendingOpens = new Set<string>();
+/** False when that app's Workbench is not showing, so the caller can show it. */
 export function publishTerminalAction({ appId, action }: { appId: string; action: TerminalAction }) {
-  actionListeners.get(appId)?.(action);
+  const listener = actionListeners.get(appId);
+  if (listener) listener(action);
+  else if (action === 'open') pendingOpens.add(appId);
+  else pendingOpens.delete(appId);
+  return !!listener;
 }
 function subscribeTerminalAction({ appId, listener }: { appId: string; listener: (action: TerminalAction) => void }) {
   actionListeners.set(appId, listener);
+  // Deferred, so a subscription that is replaced at once does not consume the waiting open.
+  if (pendingOpens.has(appId)) queueMicrotask(() => {
+    if (actionListeners.get(appId) === listener && pendingOpens.delete(appId)) listener('open');
+  });
   return () => { if (actionListeners.get(appId) === listener) actionListeners.delete(appId); };
 }

@@ -1,12 +1,9 @@
 import { hasGifSignature, hasJpegSignature, hasPngSignature, hasWebpSignature } from '@jini-ai/core/primitives';
 import { detectUnicodeEncoding } from '@jini-ai/core/text';
 
-export const maxAttachmentBytes = 4_000_000;
-export const maxBatchBytes = 12_000_000;
-export const maxFiles = 6;
 /** Longer text and PDFs go through bounded extraction after the host claims the upload. */
 export const maxInlineTextBytes = 64_000;
-export const attachmentHint = 'PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each. Up to 6 files and 12 MB per message.';
+export const attachmentHint = 'PNG, JPEG, GIF, WebP, PDF or UTF-8 text.';
 
 const imageSignatures = [
   ['image/png', hasPngSignature], ['image/jpeg', hasJpegSignature],

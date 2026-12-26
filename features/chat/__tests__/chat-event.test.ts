@@ -1,6 +1,5 @@
 import { currentSlowRunNotice } from '@jini-ai/chat/core';
 import { expect, test } from 'vitest';
-import { maxChatMessageChars } from '../src/contract.ts';
 import { chatEvent } from '../src/server/chat-event.ts';
 import { createReplyText } from '../src/server/reply-text.ts';
 
@@ -10,12 +9,11 @@ test('the quiet-engine notice reaches the chat, and engine setup lines do not', 
   expect(chatEvent({ type: 'raw', line: 'engine banner' })).toBeNull();
 });
 
-test('a reply cut at the saved limit says so once', () => {
+test('a long reply is kept whole', () => {
   const events: { kind: string }[] = [];
   const reply = createReplyText(event => events.push(event));
-  reply.add('a'.repeat(maxChatMessageChars - 1));
+  reply.add('a'.repeat(100_000));
   reply.add('bc');
-  reply.add('d');
-  expect(reply.text()).toHaveLength(maxChatMessageChars);
-  expect(events.filter(event => event.kind === 'status')).toEqual([expect.objectContaining({ code: 'jenzi_reply_cut' })]);
+  expect(reply.text()).toHaveLength(100_002);
+  expect(events.filter(event => event.kind === 'status')).toEqual([]);
 });

@@ -40,7 +40,7 @@ const untrackedMessage = "Can't undo: edited outside Jenzi's tracking";
 function fileAtReceipt(cwd: string, path: string, limit: number): string | undefined {
   const target = join(cwd, path);
   try {
-    // Do not read symlink aliases or unbounded files. Capture synchronously in the
+    // Do not read symlink aliases. Capture synchronously in the
     // receipt callback, before other events or the turn-end scan can run.
     if (realpathSync(target) !== target) return;
     const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -91,7 +91,7 @@ function declaredEdit(edit: Extract<Pending, { kind: 'edit' }>, before: string |
   return text;
 }
 
-export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number,
+export function createTurnChanges(location: (id: string) => string,
   reporter?: Pick<ErrorReporter, 'record'>) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
@@ -121,13 +121,11 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     group.add(turn);
     function snapshotEvidence(): NativeEvidence[] {
       const files: Files = {};
-      let remaining = maxTreeBytes;
       try {
         for (const key of listSource()) {
           const limit = sourceLimit(key);
-          const content = limit ? fileAtReceipt(cwd, key, Math.min(limit, remaining)) : undefined;
+          const content = limit ? fileAtReceipt(cwd, key, limit) : undefined;
           if (content === undefined) return [{ kind: 'untracked' }];
-          remaining -= Buffer.byteLength(content);
           files[key] = content;
         }
       } catch {

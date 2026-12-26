@@ -199,7 +199,7 @@ test('write, face and delete calls have no file count limit', () => {
   assert.equal(catalog.get('workspace.delete_files').paths.maxItems, undefined);
 });
 
-test('owner batches take any file count in both shapes, while each file keeps its byte limit', { timeout: 75_000 }, async t => {
+test('owner batches take any file count in both shapes, and a file of any size', { timeout: 75_000 }, async t => {
   const f = await fixture(t);
   const { id } = await f.call('apps.create', { name: 'Owner batches', platform: 'react' });
   let { revision } = await f.call('workspace.read_source', { id });
@@ -212,12 +212,10 @@ test('owner batches take any file count in both shapes, while each file keeps it
     revision = saved.revision;
     for (const { path, content } of batch) assert.equal(saved.files[path], content, path);
   }
-  const content = '//'.padEnd(64_000, 'x');
+  // A source file has no size limit of its own.
+  const content = '//'.padEnd(200_000, 'x');
   const edited = await f.call('workspace.save_file', { id, revision: saved.revision, path: entry.path, content });
   assert.equal(edited.files[entry.path], content);
-  const tooBig = await f.request('workspace.save_file', { id, revision: edited.revision, path: entry.path, content: content + '!' });
-  assert.equal(tooBig.status, 400);
-  assert.match((await tooBig.json()).error, /64000 bytes/);
   assert.deepEqual((await f.call('workspace.read_source', { id })).revision, edited.revision);
 });
 
