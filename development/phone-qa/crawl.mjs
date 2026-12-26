@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 const { values: args } = parseArgs({ options: {
   device: { type: 'string' }, platform: { type: 'string' }, 'app-id': { type: 'string' }, shots: { type: 'string' },
   json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, minutes: { type: 'string', default: '10' }, 'read-status': { type: 'boolean', default: false },
+  'check-screen': { type: 'boolean', default: false },
 } });
 const android = args.platform === 'android';
 if (args.shots) await mkdir(args.shots, { recursive: true });
@@ -61,6 +62,7 @@ async function hierarchy(timeout) {
   const result = await maestro(['hierarchy'], timeout);
   const start = result.stdout.indexOf('{');
   unread = (result.stderr || result.stdout).trim().slice(-400);
+  if (!result.ok) return undefined;
   try { return start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
   catch { return undefined; }
 }
@@ -122,6 +124,14 @@ if (args['read-status']) {
   process.exit(0);
 }
 
+if (args['check-screen']) {
+  const tree = await hierarchy(90_000);
+  const screen = tree && screenOf(tree);
+  const failure = screen?.error ?? (!screen?.texts.length && 'No readable app screen');
+  console.log(JSON.stringify({ texts: screen?.texts ?? [], error: failure || undefined, diagnostic: tree ? undefined : unread }));
+  process.exit(failure ? 1 : 0);
+}
+
 const report = { platform: args.platform, startedAt: new Date().toISOString(), taps: [], notes: [] };
 let before = await hierarchy();
 if (!before) {
@@ -157,7 +167,7 @@ if (!before) {
 const scrollFlow = join(args.shots, '.scroll.yaml');
 await writeFile(scrollFlow, [`appId: ${args['app-id']}`, '---', '- scroll', '- waitForAnimationToEnd', `- takeScreenshot: ${yaml(args.prefix + '-99-scrolled')}`, ''].join('\n'));
 const scrolled = await maestro(['test', scrollFlow]);
-report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png' };
+report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png', log: scrolled.ok ? undefined : scrolled.stderr.slice(-1500) };
 report.finishedAt = new Date().toISOString();
 await writeFile(args.json, JSON.stringify(report, null, 2));
 console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${report.taps.filter((tap) => tap.changed === false).length} changed nothing`);
@@ -165,5 +175,10 @@ if (report.untried) console.log(`[phone-qa] crawl: ${args.minutes} minutes were 
 for (const note of report.notes) console.log(`[phone-qa] crawl: ${note}`);
 if (report.notes.length || report.initialError) console.log(`[phone-qa] crawl: on screen: ${JSON.stringify(report.initialTexts ?? []).slice(0, 1500)}`);
 for (const tap of report.taps.filter((tap) => tap.error)) console.log(`[phone-qa] crawl: ${JSON.stringify(tap.label)} led to: ${tap.error.slice(0, 300)}`);
-// The report is written either way. An unreadable screen, a screen with nothing to tap, or an error screen is a failed run, not a finding.
-if (report.notes.length || report.initialError || report.taps.some((tap) => tap.error)) process.exitCode = 1;
+// An unchanged hierarchy is a finding. Some controls have effects outside it.
+const failedTaps = report.taps.filter(tap => !tap.tapped || tap.changed === undefined);
+for (const tap of failedTaps) console.log(`[phone-qa] crawl: could not tap or read the result of ${JSON.stringify(tap.label)}`);
+if (!scrolled.ok) console.log('[phone-qa] crawl: scroll failed');
+if (report.notes.length || report.initialError || failedTaps.length || !scrolled.ok || report.taps.some(tap => tap.error)) {
+  process.exitCode = 1;
+}
