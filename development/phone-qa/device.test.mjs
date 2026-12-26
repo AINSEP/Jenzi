@@ -26,7 +26,7 @@ function fixture(t) {
   function stage(name) {
     return spawnSync('bash', [script, 'android', '--stage', name, 'sample'], {
       encoding: 'utf8', timeout: 10_000,
-      env: { ...process.env, HOME: root, PATH: root + delimiter + process.env.PATH,
+      env: { ...process.env, PATH: root + delimiter + process.env.PATH, QA_MAESTRO_BIN_DIR: root,
         QA_OUT: join(root, 'out'), QA_WORK: work, QA_CACHE: join(root, 'cache'),
         QA_DATA: join(root, 'data'), DEVICE: 'fixture' },
     });

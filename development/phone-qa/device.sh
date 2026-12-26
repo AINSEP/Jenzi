@@ -16,7 +16,7 @@ data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
 work=${QA_WORK:-$repo/.phone-qa/work}
 mkdir -p "$out_root" "$data" "$cache" "$work"
-export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
+export PATH="${QA_MAESTRO_BIN_DIR:-$HOME/.maestro/bin}:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 if [ "$platform" = ios ]; then app_id=host.exp.Exponent; else app_id=host.exp.exponent; fi
 # On iOS every Maestro command otherwise uninstalls and reinstalls its XCUITest runner, about a minute each time.
 # With --no-reinstall-driver the runner stays up between commands and the next command reuses it.
