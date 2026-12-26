@@ -156,6 +156,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
   const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
   // A deep link to an unknown or trashed app never falls back to another app.
+  const activeAppLabel = activeApp && appDisplayName(activeApp, apps.apps);
   const unavailable = appNav.status === 'unavailable';
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
@@ -184,14 +185,14 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
     { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
-      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} draft={text => void draftInChat(activeApp.id, text)} />
+      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} appLabel={activeAppLabel} draft={text => void draftInChat(activeApp.id, text)} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </section> },
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
-        apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
+        apps={apps.apps} id={activeApp?.id} appLabel={activeAppLabel} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, requestedTab: query.get('tab'), onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },

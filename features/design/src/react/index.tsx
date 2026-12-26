@@ -16,8 +16,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="jini-field"><span className="jini-field-label">{label}</span>{children}</label>;
 }
 
-export default function Design({ apps, id, route, boardId, screenId, navigate, replaceRoute, openDraft, host }: {
-  host: DesignHost; apps: readonly { id: string; name: string }[]; id?: string; route: string; boardId?: string; screenId?: string;
+export default function Design({ apps, id, appLabel, route, boardId, screenId, navigate, replaceRoute, openDraft, host }: {
+  host: DesignHost; apps: readonly { id: string; name: string }[]; id?: string; appLabel?: string; route: string; boardId?: string; screenId?: string;
   navigate: (path: string) => void; replaceRoute: (path: string) => void; openDraft: (id: string, text: string) => void;
 }) {
   const { Header, designPath, transport } = host;
@@ -39,7 +39,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
   </fieldset>;
 
   return <section className="jini-page new-app design-page">
-    <Header title="Design" description="Plan your app with editable screens, sketches, and your agent." />
+    <Header title="Design" kicker={appLabel ?? app?.name} description="Plan your app with editable screens, sketches, and your agent." />
     {!app ? <p>Choose or create an app in Apps to start designing.</p> : <div className="dash-panel design-toolbar" role="group" aria-label="Design actions">
       <label className="design-app-picker">
         <span className="design-control-label">App</span>
