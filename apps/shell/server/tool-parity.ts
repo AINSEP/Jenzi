@@ -35,6 +35,8 @@ export const parity = {
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
   'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'Jenzi Settings reads the owner’s cross-app chat permission.' },
   'settings.chat_edits.set': { exempt: 'owner-setting', reason: 'Only the owner can grant cross-app editing access.' },
+  'settings.storage_retention.get': { tool: 'settings.storage_retention.get' },
+  'settings.storage_retention.set': { tool: 'settings.storage_retention.set' },
   'settings.local_access.get': { tool: 'settings.local_access.get' },
   'settings.local_access.set': { tool: 'settings.local_access.set' },
   'settings.local_access.session': { exempt: 'owner-setting', reason: 'Jenzi Settings displays the MCP token for a signed-in session.' },

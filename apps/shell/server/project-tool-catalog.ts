@@ -74,6 +74,15 @@ const capabilities = {
   ...pluginsCapabilities,
   ...agentPluginCapabilities,
   ...skillsCapabilities,
+  'settings.storage_retention.get': {
+    description: 'Read automatic cleanup settings for old local diagnostic and cache data.',
+    risk: 'read', properties: {},
+  },
+  'settings.storage_retention.set': {
+    description: 'Set whether to clean old local diagnostics and cache data automatically, and how many days to keep it. Does not remove apps, project files, chats, keys or approvals. Use only when the user requests the change.',
+    risk: 'write', properties: { enabled: { type: 'boolean' }, days: { type: 'number', description: 'Whole days from 1 to 3650.' } },
+    required: ['enabled', 'days'], inputExample: { enabled: true, days: 60 },
+  },
   'settings.local_access.get': {
     description:
       'Check whether Jenzi\'s local API access is currently open or locked.\n' +
@@ -727,6 +736,7 @@ export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffe
   'workspace.phone_control': ['write'],
   'workspace.android_phone': ['write'],
   'workspace.check_code': ['read'],
+  'settings.storage_retention.get': ['read'], 'settings.storage_retention.set': ['write'],
   'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
   'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.web_logs': ['read'],

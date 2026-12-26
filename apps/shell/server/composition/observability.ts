@@ -4,7 +4,10 @@ import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-s
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { createNodeAtomicFilesystem, writeFileAtomic } from '@jini-ai/platform/fs';
+import { bindStorageRetention } from './retention.ts';
 import type { OperationTracker, TraceIds } from '@jini-ai/core/contracts/observability';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
@@ -29,12 +32,12 @@ export const versions = {
 type AppIncidentScope = { appId: string; revision?: string };
 
 /** One incident sink per private shell profile. Nothing is exported or captured from stdout. */
-export async function createObservability(dataDir: string) {
+export async function createObservability(dataDir: string, crashDumps?: string) {
   const filePath = join(dataDir, 'observability', 'incidents.jsonl');
   const buffer = createLogBuffer({ redact: ({ text }) => redactSecretShapes({ text, policy: {} }).text }, {
     metadata: () => ({ release: 'jenzi@' + versions.app, environment: process.versions.electron ? 'desktop' : 'local' }),
   });
-  const file = createRotatingLogFileSink({ filePath });
+  let file = createRotatingLogFileSink({ filePath });
   buffer.subscribe({ listener: entry => file.write({ entry }) });
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
@@ -79,12 +82,17 @@ export async function createObservability(dataDir: string) {
   const host = createPluginProviderHost({ contributions: createPluginContributionRegistry({}),
     contracts: defaultObservabilityProviderContracts });
   let enabled = false;
+  let pruneTrace = async (_before: number) => 0;
   const bound = await bindDefaultObservabilityProviders({ appName: 'jenzi', dataDir, host,
     openLocalTrace(required, options) {
       if (override && (!path || (process.env.JENZI_TRACE_SCENARIO && !tagged))) return;
       const local = tagged
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
-        : openDefaultLocalTrace(required, options);
+        : openDefaultLocalTrace(required, override ? options : { ...options, retention: false });
+      if (!override && local && 'clear' in local) {
+        const clear = local.clear;
+        pruneTrace = async before => (await clear({ before })).removed;
+      }
       enabled = local !== undefined;
       return local;
     },
@@ -144,8 +152,24 @@ correlationId: ${errorId}`,
       metadata: { errorId, appVersion: versions.app, jiniVersion: versions.jini, exitCode },
     });
   }
+  let retainedSince = Number.NEGATIVE_INFINITY;
+  function pruneIncidents(before: number) {
+    if (!lstatSync(dirname(filePath), { throwIfNoEntry: false })?.isDirectory()) return 0;
+    let removed = 0;
+    try {
+      for (const path of [filePath, filePath + '.1']) removed += pruneIncidentFile(path, before);
+    } finally {
+      // Reopen the sink after rewriting so rotation uses the current file size.
+      file = createRotatingLogFileSink({ filePath });
+      retainedSince = Math.max(retainedSince, before);
+    }
+    return removed;
+  }
+  const retention = bindStorageRetention(dataDir, { crashDumps, pruneIncidents, pruneTrace,
+    reportError: error => localReporter.record({ error, step: 'Clear expired local diagnostics', operation: 'storage.retention' }),
+  });
   function read(): readonly IncidentLogEntry[] | null {
-    const memory = buffer.entries();
+    const memory = buffer.entries().filter(row => Date.parse(row.at) >= retainedSince);
     try {
       const disk = readLogFileTail({ filePath }, { maxEntries: DEFAULT_MAX_ENTRIES });
       if (file.isHealthy()) return disk ?? memory;
@@ -167,9 +191,28 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, retention,
+    async close() {
+      await retention.runner.stop();
+      await (sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})));
+    },
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }
 
 export type ShellObservability = Awaited<ReturnType<typeof createObservability>>;
+
+/** Preserve recent entries and their exact JSONL format for the existing incident reader. */
+function pruneIncidentFile(filePath: string, before: number) {
+  const stat = lstatSync(filePath, { throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.nlink !== 1) return 0;
+  const lines = readFileSync(filePath, 'utf8').trimEnd().split('\n');
+  const kept = lines.filter(line => {
+    try { return !(Date.parse(JSON.parse(line)?.at) < before); }
+    catch { return true; } // Keep a damaged line for diagnosis whenever its age is unknown.
+  });
+  if (kept.length === lines.length) return 0;
+  writeFileAtomic({ filePath, fs: createNodeAtomicFilesystem({}), content: kept.length ? kept.join('\n') + '\n' : '' },
+    { mode: 0o600, refuseSymlink: true });
+  return lines.length - kept.length;
+}

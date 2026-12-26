@@ -128,3 +128,5 @@ Use approval cards before posting, sending, spending or deleting, including with
 ### Mobile store fixtures
 
 Only an isolated store fixture host offers Google Play and Apple App Store in app Secrets for an app with a mobile face. The owner selects a pinned skill version and enters a synthetic key in the protected Secrets form. Never ask for a key in chat. Each action needs its own owner card. Play starts with a manual draft upload before a repeat EAS draft. Apple processing must finish before an internal TestFlight group can be assigned. Refresh an unknown result and verify the exact build before any retry. These fixtures have no rollout, public release, or delegated browser write tool.
+
+Use `settings.storage_retention.get` to check automatic cleanup in Settings → Storage. To change it at the owner's request, call `settings.storage_retention.set` with `enabled` and the number of days to keep old local diagnostics and cache data.

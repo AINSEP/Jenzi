@@ -374,6 +374,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'design.preview.capture') return captureDesignPreview(designId(input.id, 'app'), input, signal);
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
+      case 'settings.storage_retention.get': return observability.retention.get();
+      case 'settings.storage_retention.set': return observability.retention.set(input);
       case 'observability.status': return observability.status();
       case 'apps.list': return apps.list();
       case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
@@ -619,6 +621,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (error) throw new BadRequest(error);
     if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input, scope);
     if (isPluginsTool(tool)) return dispatch(tool, input, signal);
+    if (tool === 'settings.storage_retention.get' || tool === 'settings.storage_retention.set') return dispatch(tool, input, signal);
     if (tool === 'settings.local_access.get') return access.get();
     if (tool === 'settings.local_access.set') {
       const result = await access.set(input.mode, signal, scope.onConfirm);

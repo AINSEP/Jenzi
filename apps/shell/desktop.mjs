@@ -226,6 +226,7 @@ export async function startDesktop({ speechPort } = {}) {
   const shell = await startShell({
     renderBrowserPreview, speechPort,
     portPlan, readMemorySnapshot, warmCliInventory: true,
+    crashDumps: app.getPath('crashDumps'),
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);

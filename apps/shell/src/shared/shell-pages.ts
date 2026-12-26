@@ -26,7 +26,7 @@ export const appAdminPath = (id: string, section: AppAdminSection, local = false
   `${pagePaths['app-admin']}?app=${encodeURIComponent(id)}&section=${section}${local ? '&local=1' : ''}` +
   (section === 'content' && entry !== undefined ? `&entry=${encodeURIComponent(entry)}` : '');
 /** Settings tabs, in page order. `?tab=` deep-links one; anything else opens Language. */
-export const settingsTabs = ['language', 'interface', 'agents', 'about'] as const;
+export const settingsTabs = ['language', 'interface', 'agents', 'storage', 'about'] as const;
 export type SettingsTab = typeof settingsTabs[number];
 export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
 /** The `?tab=` ids each Jenzi page reads, in page order. shell.open_page offers these, so keep them the same as the page's own tabs. */

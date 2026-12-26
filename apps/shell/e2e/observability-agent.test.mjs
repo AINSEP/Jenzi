@@ -122,3 +122,27 @@ test('agent opens Observability in the calling window', { timeout: 45_000 }, asy
   assert.match(text, /event: window\ndata: {"type":"navigate","route":"\/observability","actor":"agent"}/);
   assert.doesNotMatch(text, /approval_request|event: error/);
 });
+
+test('the assistant changes the same storage setting the shell reads', { timeout: 45_000 }, async t => {
+  const { request, call, launches } = await fixture(t);
+  const setting = { enabled: false, days: 40 };
+  assert.deepEqual(await call('settings.storage_retention.get', {}), { enabled: true, days: 60 });
+  const target = randomUUID();
+  const steps = [
+    { toolId: 'settings.storage_retention.set', input: setting, target },
+    { toolId: 'settings.storage_retention.get', input: {}, read: true, target },
+  ];
+  const response = await request('agent.reply', {
+    prompt: 'Set the automatic cleanup preference.\nFixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'),
+    selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false,
+  }, 'text/event-stream');
+  assert.equal(response.status, 200);
+  const stream = await response.text();
+  const calls = (await readFile(launches, 'utf8')).trim().split('\n').map(JSON.parse).filter(row => row.target === target);
+  assert.equal(calls.length, 2, stream);
+  for (const { result, toolId } of calls) {
+    assert.deepEqual(toolOutput(result, toolId), setting);
+    proveTool(t, toolId, 'lobby');
+  }
+  assert.deepEqual(await call('settings.storage_retention.get', {}), setting);
+});
