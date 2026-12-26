@@ -60,3 +60,14 @@ test('one long name leaves row actions, headings and columns usable', { timeout:
   if (await kind.evaluate(el => el.getBoundingClientRect().width) < 40) broken.push('the Trash columns collapse to a letter a line');
   assert.deepEqual(broken, []);
 });
+
+test('Settings cards are evenly spaced', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const tab = await fx.page('/settings?tab=agents');
+  await tab.getByRole('button', { name: 'Lock local access', exact: true }).waitFor();
+  await tab.getByRole('tabpanel').locator('.jini-settings-execution').waitFor();
+  const gaps = await tab.locator('.jenzi-settings-body > *').evaluateAll(cards => cards.slice(1).map((card, index) =>
+    Math.round(card.getBoundingClientRect().top - cards[index].getBoundingClientRect().bottom)));
+  assert.equal(new Set(gaps).size, 1, 'Gaps between cards: ' + gaps.join(', '));
+  assert.ok(gaps[0] > 0);
+});
