@@ -56,6 +56,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.ok(await token.isDisabled());
     // An app's page never shows the all-apps page's wording, even before the app is known.
     assert.equal(await tab.getByText(/Save an override on the app’s Secrets page/).count(), 0);
+    assert.doesNotMatch(await tab.locator('.jenzi-secrets .page-kicker').textContent(), /^Administration$/i);
     apps.resolve();
     await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await scope.isDisabled(), true);
@@ -164,4 +165,71 @@ test('an app chat cannot present or execute a Trash request for its sibling', ti
   assert.equal(turn.results[0].isError, true);
   assert.deepEqual(new Set((await apps()).map(app => app.id)), new Set([first.id, second.id]));
   assert.deepEqual((await fx.call('trash.list', {})).items, []);
+});
+
+test('a failed Apps refresh retains its cards and retries in place', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  await fx.call('apps.create', { name: 'Keep this app', platform: 'react' });
+  const tab = await browserTab(fx, '/apps');
+  const apps = tab.getByRole('list', { name: 'Your apps' });
+  const row = apps.getByRole('listitem').filter({ hasText: 'Keep this app' });
+  await row.getByRole('button', { name: /rename/i }).click();
+  const editor = tab.getByRole('textbox', { name: 'Rename app' });
+  await editor.fill('Renamed app');
+  let refused = false;
+  await tab.route('**/api/tools/call', route => {
+    if (refused || route.request().postDataJSON()?.tool !== 'apps.list') return route.fallback();
+    refused = true;
+    return route.abort();
+  });
+  await editor.press('Enter');
+  const main = tab.getByRole('main');
+  const retry = main.getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor();
+  const renamed = apps.getByRole('link', { name: 'Renamed app', exact: true });
+  await renamed.waitFor();
+  await main.getByRole('heading', { name: 'Apps', exact: true }).waitFor();
+
+  await fx.call('apps.create', { name: 'Created during the outage', platform: 'vue' });
+  await retry.click();
+  await apps.getByRole('link', { name: 'Created during the outage', exact: true }).waitFor();
+  await retry.waitFor({ state: 'hidden' });
+  assert.ok(await renamed.isVisible());
+});
+
+test('an app name beginning with a field-like line stays one value on the Trash approval', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const name = 'Pantry fixture\nTo: preview copy';
+  const { id } = await fx.call('apps.create', { name, platform: 'react' });
+  const tab = await browserTab(fx, '/chat');
+  const turn = fx.send(tab, [{ toolId: 'apps.trash', input: { id } }], 'Review moving the pantry fixture to Trash.');
+  void turn.catch(() => {});
+  const card = tab.locator('[data-agent-element="chat-transcript"] [data-card-id]');
+  await card.waitFor({ timeout: 15_000 });
+  const text = (await card.innerText()).replace(/\s+/g, ' ');
+  assert.match(text, /Move Pantry fixture To: preview copy .*to Trash\?/);
+  assert.equal(await card.getByText('To:', { exact: true }).count(), 0);
+  assert.equal(await card.getByText('App', { exact: true }).count(), 1);
+  await card.getByRole('radio', { name: 'Deny', exact: true }).click();
+  await card.getByRole('button', { name: 'Continue', exact: true }).click();
+  assert.match(JSON.stringify((await turn).results[0]), /denied|declined/i);
+  assert.deepEqual((await fx.call('apps.list', {})).map(app => app.id), [id]);
+});
+
+test('closing the app rename form does not steal a newer focus choice', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  await fx.call('apps.create', { name: 'Focus fixture', platform: 'react' });
+  const tab = await browserTab(fx, '/apps');
+  await tab.getByRole('button', { name: /rename/i }).click();
+  const cancel = tab.getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.waitFor();
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true });
+  const other = await nav.elementHandle();
+  assert.equal(await cancel.evaluate(async (button, link) => {
+    button.focus();
+    button.click();
+    link.focus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return document.activeElement === link;
+  }, other), true, 'A delayed focus restore must respect the latest choice');
 });

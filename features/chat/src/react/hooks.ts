@@ -815,7 +815,10 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   async function attach() {
     const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, live: !!windowId } }, { signal })).body;
     if (!body) throw new Error('The agent response was empty.');
-    for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) receiveFrame(frame);
+    for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
+      receiveFrame(frame);
+      if (terminal) break;
+    }
   }
   terminals.set(runId, settle);
   try {

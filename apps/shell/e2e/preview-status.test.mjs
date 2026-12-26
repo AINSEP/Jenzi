@@ -283,3 +283,15 @@ test('a startup error reaches the replacement lease once for the same revision',
   const status = await chatStatus(send, tab);
   assert.equal(status.runtimeErrors.filter(error => error.message === message).length, 1);
 });
+
+test('a preview diagnostic clipped beside an emoji never sends half a character', { timeout: 100_000 }, async t => {
+  const { url, call, page } = await actionFixture(t, { sandbox: true });
+  const prefix = 'Fixture boundary ' + 'a'.repeat(482);
+  assert.equal(prefix.length, 499);
+  const { route } = await reactPreview(call, 'void Promise.reject(' + JSON.stringify(prefix + '🚀') + ');');
+  const tab = await page();
+  const sent = waitForPreviewAction(tab, 'workspace.preview_errors', 'Fixture boundary');
+  await tab.goto(url + route + '&tab=preview');
+  const { input } = (await sent).request().postDataJSON();
+  assert.equal(input.report.message, prefix);
+});

@@ -306,13 +306,26 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   await tab.getByRole('heading', { name: 'Chore Board', exact: true }).waitFor(visible);
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
   const field = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
-  await field.fill('Chore Board draft');
+  await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await tab.evaluate(() => navigator.clipboard.writeText('Chore Board draft'));
+  await field.focus();
+  await field.press('Control+V');
+  await tab.waitForFunction(() => document.querySelector('.jini-composer-input')?.value === 'Chore Board draft');
   await switcher.selectOption({ label: 'Garden Log' });
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.slug);
   // The open dock titles itself with the app name too: wait for the page's own heading.
   await tab.getByRole('heading', { level: 1, name: 'Garden Log', exact: true }).waitFor(visible);
   assert.equal(await field.inputValue(), '', 'One app’s draft appeared in another app');
-  await field.fill('Garden Log draft');
+  const cdp = await tab.context().newCDPSession(tab);
+  try {
+    const box = await field.boundingBox();
+    const drop = { x: box.x + 12, y: box.y + 12,
+      data: { items: [{ mimeType: 'text/plain', data: 'Garden Log draft' }], dragOperationsMask: 1 } };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...drop });
+  } finally {
+    await cdp.detach();
+  }
+  await tab.waitForFunction(() => document.querySelector('.jini-composer-input')?.value === 'Garden Log draft');
   await switcher.selectOption({ label: 'Chore Board' });
   await tab.waitForURL(url + '/workspace?app=' + apps.react.slug);
   await tab.getByRole('heading', { level: 1, name: 'Chore Board', exact: true }).waitFor(visible);

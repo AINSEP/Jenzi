@@ -17,7 +17,8 @@ export function redactPreviewMessage(text, limit) {
     .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password|cookie|session)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
     // This function is serialized into the preview. Keep the ASCII-only check self-contained.
     .replace(/\p{Cc}/gu, char => char.charCodeAt(0) <= 0x7f ? ' ' : char)
-    .trim().slice(0, limit);
+    .trim().slice(0, limit)
+    .replace(/[\uD800-\uDBFF]$/u, '');
 }
 
 const blockedThings = {

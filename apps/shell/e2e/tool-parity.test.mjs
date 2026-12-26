@@ -184,3 +184,20 @@ test('desktop Memory maps to exactly one live read tool', { timeout: 45_000 }, a
   const hits = JSON.parse(result.content.find(block => block.type === 'text').text);
   assert.equal(hits.filter(hit => hit.id === tool).length, 1);
 });
+
+test('plain plugin and publishing questions surface the matching Jenzi tools', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const { id } = await fixture.call('apps.create', { name: 'Tool discovery fixture', platform: 'react' });
+  const queries = [
+    { query: 'turn off the plugin', expected: ['plugins.disable', 'agent_plugins.disable'] },
+    { query: "why isn't my site updating when I publish", expected: ['shipping.publish_status'] },
+  ];
+  const { results } = await fixture.turn(queries.map(({ query }) => ({ toolId: 'search_tools', input: { query } })), id);
+  for (const [index, { query, expected }] of queries.entries()) {
+    const result = results[index];
+    assert.ok(!result.isError, JSON.stringify(result));
+    const hits = JSON.parse(result.content.find(block => block.type === 'text').text);
+    const top = hits.slice(0, 3).map(hit => hit.id);
+    assert.ok(top.some(id => expected.includes(id)), query + ' returned ' + JSON.stringify(hits.map(hit => hit.id)));
+  }
+});

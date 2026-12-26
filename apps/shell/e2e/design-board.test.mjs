@@ -103,3 +103,15 @@ test('agent arranges a note, duplicates, removes and restores a screen, then tra
   assert.ok((await call('trash.list', {})).items.some(item => item.entityType === 'Design board' && item.entityId === boardId));
   proveTool(t, 'design.board.remove', 'workspace');
 });
+
+test('overlapping copies of a Design screen have distinct saved titles', { timeout: 75_000 }, async t => {
+  const { call } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Design copy titles', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Copy board' });
+  const source = await call('design.screen.add', { id, boardId, title: 'Hero', frame: 'phone', html: '<h1>Hero</h1>' });
+  const input = { id, boardId, screenId: source.id, revision: source.revision };
+  const copies = await Promise.all([call('design.screen.duplicate', input), call('design.screen.duplicate', input)]);
+  assert.deepEqual(copies.map(copy => copy.title).sort(), ['Hero (copy 2)', 'Hero (copy)']);
+  const saved = await call('design.board.open', { id, boardId });
+  assert.deepEqual(saved.screens.map(screen => screen.title).sort(), ['Hero', 'Hero (copy 2)', 'Hero (copy)']);
+});

@@ -311,7 +311,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       if (initialize) { await backup.seed(remote); remote = await backup.inspect(); }
       if (remote.empty || remote.branch !== plan.remote.branch || (!initialize && (remote.parentCommitSha !== plan.remote.parentCommitSha ||
           remote.baseTreeSha !== plan.remote.baseTreeSha))) {
-        return refuse('The GitHub branch changed since you reviewed this push. Review a new plan before pushing.');
+        return refuse('Nothing was pushed. The GitHub branch changed since you reviewed this push. Review a new plan before pushing.');
       }
       if (remote.folderExists !== plan.remote.folderExists) {
         return refuse('The GitHub target folder changed since you reviewed this push. Review a new plan before pushing.');
