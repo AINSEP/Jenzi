@@ -128,7 +128,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
         try { await (kind === 'linked' ? linked.installApproved(signal) : installApproved(signal)); }
         catch (error) {
           const kept = earlier && !(error instanceof ExpoSdkRollbackError);
-          hostPorts.reporter?.record({ error, step: 'Download Expo', operation: 'jenzi.preview' });
+          if (!shutdown.signal.aborted) hostPorts.reporter?.record({ error, step: 'Download Expo', operation: 'jenzi.preview' });
           started.error = (kept ? 'Expo could not be updated. The earlier copy was left as it was. ' : '') + (error as Error).message;
           return;
         }

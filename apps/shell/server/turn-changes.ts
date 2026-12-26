@@ -153,7 +153,11 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
         const key = path.split(sep).join('/');
         const inside = path !== '' && pathContains({ root, target }, { separator: sep, caseSensitive: process.platform !== 'win32' });
         const limit = inside ? sourceLimit(key) : undefined;
-        const content = limit ? fileAtReceipt(cwd, path, limit) : undefined;
+        let content: string | undefined;
+        try { content = limit ? fileAtReceipt(cwd, path, limit) : undefined; }
+        catch (error) {
+          reporter?.record({ error: new Error('An edited file could not be read.', { cause: error }), step: 'Capture edits from disk', operation: 'jenzi.workspace' });
+        }
         const expected = declaredEdit(edit, turn.observed[key]);
         if (content === undefined) return { kind: 'untracked' };
         return { kind: expected === content ? 'verified' : 'unverified', path: key, after: content };
