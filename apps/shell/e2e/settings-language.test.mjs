@@ -15,7 +15,7 @@ test('Settings switches the language and theme, persists them and shows agent in
   await main.locator('.jini-page-kicker', { hasText: 'Settings' }).waitFor();
   await main.getByRole('heading', { level: 1, name: 'Jenzi settings', exact: true }).waitFor();
   const tabs = main.getByRole('tablist', { name: 'Settings sections' });
-  assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(text => text.trim()), ['Language', 'User interface', 'AI agent', 'About']);
+  assert.deepEqual((await tabs.getByRole('tab').allInnerTexts()).map(text => text.trim()), ['Language', 'User interface', 'AI agent', 'Storage', 'About']);
   const language = tabs.getByRole('tab', { name: 'Language', exact: true });
   assert.equal(await language.getAttribute('aria-selected'), 'true', 'Settings opens on Language');
   assert.equal(await tab.locator('.jini-tabbed-dialog').count(), 0, 'The old side-list dialog is gone');
@@ -58,4 +58,31 @@ test('Settings switches the language and theme, persists them and shows agent in
   await tab.getByRole('tab', { name: 'Language', exact: true }).click();
   await tab.getByRole('radio', { name: /^English/ }).waitFor();
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'settings.png') });
+});
+
+test('Storage shows and persists the automatic cleanup controls', { timeout: 120_000 }, async t => {
+  const { call, page } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const tab = await page('/settings?tab=storage', { waitUntil: 'commit' });
+  await tab.getByRole('tab', { name: 'Storage', exact: true, selected: true }).waitFor();
+  const enabled = tab.getByRole('switch', { name: 'Automatically clear old diagnostic and cache data' });
+  const days = tab.getByRole('spinbutton', { name: 'Keep data for this many days' });
+  await enabled.waitFor();
+  assert.equal(await enabled.isChecked(), true);
+  assert.equal(await days.inputValue(), '60');
+
+  const saved = () => tab.waitForResponse(response => response.ok()
+    && response.url().endsWith('/api/tools/call')
+    && response.request().postDataJSON()?.tool === 'settings.storage_retention.set');
+  const daysSaved = saved();
+  await days.fill('45');
+  await tab.getByRole('button', { name: 'Save', exact: true }).click();
+  await daysSaved;
+  const disabled = saved();
+  await enabled.uncheck();
+  await disabled;
+  assert.deepEqual(await call('settings.storage_retention.get', {}), { enabled: false, days: 45 });
+  await tab.reload({ waitUntil: 'commit' });
+  await enabled.waitFor();
+  assert.equal(await enabled.isChecked(), false);
+  assert.equal(await days.inputValue(), '45');
 });
