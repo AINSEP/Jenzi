@@ -227,3 +227,29 @@ test('the preview gets most of a 1280x800 window, and a lost-connection message 
   await banner.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2_500 }).catch(() => {});
   await banner.waitFor({ state: 'detached', timeout: 12_000 });
 });
+
+test('admin pages and app admin headings fit and are readable in Classic light', { timeout: 150_000 }, async t => {
+  const { app, call, page, url } = await shell(t);
+  await call('appearance.set', { theme: 'classic', mode: 'light' });
+  const tab = await page('/settings');
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  const paths = [
+    '/settings', '/appearance', '/secrets', '/trash', '/plugins', '/agent-plugins', '/addons/skills', '/addons/integrations',
+    ...['database', 'people', 'content', 'settings'].map(section => '/app-admin?app=' + app.slug + '&section=' + section),
+  ];
+  for (const path of paths) {
+    await tab.goto(url + path, { waitUntil: 'domcontentloaded' });
+    await waitFor(tab, () => document.documentElement.dataset.jenziTheme === 'classic'
+      && document.documentElement.dataset.colorScheme === 'light');
+    const heading = tab.getByRole('main').getByRole('heading', { level: 1 }).first();
+    await heading.waitFor(visible);
+    const result = await measure(heading, element => {
+      const { contrast, backdrop, rgba } = window.__jenziColour;
+      const width = element.getBoundingClientRect();
+      const main = element.closest('main').getBoundingClientRect();
+      return { title: element.textContent, contrast: contrast(rgba(getComputedStyle(element).color), backdrop(element)),
+        inside: width.left >= main.left && width.right <= main.right };
+    });
+    assert.ok(result.inside && result.contrast >= 4.5, path + ' ' + JSON.stringify(result));
+  }
+});

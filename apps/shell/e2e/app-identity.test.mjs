@@ -148,3 +148,33 @@ test('an app chat cannot present or execute a Trash request for its sibling', ti
   assert.deepEqual(new Set((await apps()).map(app => app.id)), new Set([first.id, second.id]));
   assert.deepEqual((await fx.call('trash.list', {})).items, []);
 });
+
+test('a failed Apps refresh retains its cards and retries in place', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  await fx.call('apps.create', { name: 'Keep this app', platform: 'react' });
+  const tab = await browserTab(fx, '/apps');
+  const apps = tab.getByRole('list', { name: 'Your apps' });
+  const row = apps.getByRole('listitem').filter({ hasText: 'Keep this app' });
+  await row.getByRole('button', { name: /rename/i }).click();
+  const editor = tab.getByRole('textbox', { name: 'Rename app' });
+  await editor.fill('Renamed app');
+  let refused = false;
+  await tab.route('**/api/tools/call', route => {
+    if (refused || route.request().postDataJSON()?.tool !== 'apps.list') return route.fallback();
+    refused = true;
+    return route.abort();
+  });
+  await editor.press('Enter');
+  const main = tab.getByRole('main');
+  const retry = main.getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor();
+  const renamed = apps.getByRole('link', { name: 'Renamed app', exact: true });
+  await renamed.waitFor();
+  await main.getByRole('heading', { name: 'Apps', exact: true }).waitFor();
+
+  await fx.call('apps.create', { name: 'Created during the outage', platform: 'vue' });
+  await retry.click();
+  await apps.getByRole('link', { name: 'Created during the outage', exact: true }).waitFor();
+  await retry.waitFor({ state: 'hidden' });
+  assert.ok(await renamed.isVisible());
+});
