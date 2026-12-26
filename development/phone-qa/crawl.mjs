@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 const { values: args } = parseArgs({ options: {
   device: { type: 'string' }, platform: { type: 'string' }, 'app-id': { type: 'string' }, shots: { type: 'string' },
   json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, minutes: { type: 'string', default: '10' }, 'read-status': { type: 'boolean', default: false },
+  'check-screen': { type: 'boolean', default: false }, control: { type: 'string', multiple: true, default: [] },
 } });
 const android = args.platform === 'android';
 if (args.shots) await mkdir(args.shots, { recursive: true });
@@ -61,7 +62,7 @@ async function hierarchy(timeout) {
   const result = await maestro(['hierarchy'], timeout);
   const start = result.stdout.indexOf('{');
   unread = (result.stderr || result.stdout).trim().slice(-400);
-  try { return start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
+  try { return !result.ok || start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
   catch { return undefined; }
 }
 
@@ -76,7 +77,7 @@ function screenOf(tree) {
     return box && box[3] > height * 0.06 && box[1] < height * 0.97;
   });
   const texts = [...new Set(visible.map(label).filter((text) => text && !systemLabel.test(text)))];
-  const signature = visible.map((node) => [label(node), node.checked, node.selected, node.enabled, node.value].join('|')).filter((row) => !systemLabel.test(row.split('|')[0])).join('\n');
+  const signature = visible.map((node) => [label(node), node.checked, node.selected, node.enabled, node.focused, node.value].join('|')).filter((row) => !systemLabel.test(row.split('|')[0])).join('\n');
   return { nodes: visible, controlLabels, texts, signature, width, height, error: texts.find((text) => errorScreen.test(text)) };
 }
 
@@ -89,14 +90,19 @@ function candidates(screen) {
     if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text) || !box) continue;
     const area = (box[2] - box[0]) * (box[3] - box[1]);
     if (area > screen.width * screen.height * 0.5 || area < 40) continue;
-    // Android says which nodes take taps. iPhone's hierarchy does not, so every labeled element is tried there.
-    if (android && String(node.clickable) !== 'true') continue;
+    const input = Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? ''));
+    // iOS's Maestro hierarchy omits the native role. Use the fixture's known
+    // labels or an explicit test identifier or input hint, since static text also has a label.
+    const id = node['resource-id'];
+    if (android ? String(node.clickable) !== 'true' : !args.control.includes(text) && !(id && id !== text) && !input) continue;
+    if (String(node.enabled) === 'false' || String(node.selected) === 'true') continue;
     seen.add(text);
-    picked.push({ text, input: Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? node['class'] ?? '')),
+    picked.push({ text, input,
       center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] });
   }
   // Text fields open the keyboard, which covers later controls. Tap them last.
-  return picked.sort((a, b) => Number(a.input) - Number(b.input)).slice(0, Number(args.max));
+  const order = (target) => args.control.includes(target.text) ? args.control.indexOf(target.text) : -1;
+  return picked.sort((a, b) => Number(a.input) - Number(b.input) || order(a) - order(b)).slice(0, Number(args.max));
 }
 
 const yaml = (value) => JSON.stringify(value);
@@ -122,6 +128,13 @@ if (args['read-status']) {
   process.exit(0);
 }
 
+if (args['check-screen']) {
+  const tree = await hierarchy(90_000);
+  const screen = tree && screenOf(tree);
+  console.log(JSON.stringify({ texts: screen?.texts ?? [], error: screen?.error, hierarchy: Boolean(tree) }));
+  process.exit(screen?.texts.length && !screen.error ? 0 : 1);
+}
+
 const report = { platform: args.platform, startedAt: new Date().toISOString(), taps: [], notes: [] };
 let before = await hierarchy();
 if (!before) {
@@ -139,18 +152,24 @@ if (!before) {
   // A tap takes seconds on Android and minutes on a slow iPhone simulator, so the whole crawl has a time limit.
   const deadline = Date.now() + Number(args.minutes) * 60_000;
   let index = 1;
-  for (const target of targets) {
-    if (Date.now() > deadline) { report.untried = targets.slice(index - 1).map((left) => left.text); break; }
+  for (const [position, firstTarget] of targets.entries()) {
+    if (Date.now() > deadline) { report.untried = targets.slice(position).map((left) => left.text); break; }
+    const was = screenOf(before);
+    const target = candidates(was).find(item => item.text === firstTarget.text);
+    if (!target) {
+      (report.noLongerVisible ??= []).push(firstTarget.text);
+      continue;
+    }
     const tap = await tapFlow(index++, target);
     const after = await hierarchy();
-    const was = screenOf(before);
     const now = after ? screenOf(after) : undefined;
     report.taps.push({ label: target.text, input: target.input, point: target.center, tapped: tap.ok, screenshot: tap.shot,
       changed: now ? now.signature !== was.signature : undefined,
       appeared: now ? now.texts.filter((text) => !was.texts.includes(text)).slice(0, 12) : [],
       vanished: now ? was.texts.filter((text) => !now.texts.includes(text)).slice(0, 12) : [],
       error: now?.error, log: tap.ok ? undefined : tap.log });
-    if (after) before = after;
+    if (!after || now?.error) break;
+    before = after;
   }
 }
 // Scroll the screen once and capture it, so long lists show their lower half.
@@ -164,6 +183,10 @@ console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${re
 if (report.untried) console.log(`[phone-qa] crawl: ${args.minutes} minutes were up with ${report.untried.length} of ${report.targets.length} controls not tried`);
 for (const note of report.notes) console.log(`[phone-qa] crawl: ${note}`);
 if (report.notes.length || report.initialError) console.log(`[phone-qa] crawl: on screen: ${JSON.stringify(report.initialTexts ?? []).slice(0, 1500)}`);
-for (const tap of report.taps.filter((tap) => tap.error)) console.log(`[phone-qa] crawl: ${JSON.stringify(tap.label)} led to: ${tap.error.slice(0, 300)}`);
-// The report is written either way. An unreadable screen, a screen with nothing to tap, or an error screen is a failed run, not a finding.
-if (report.notes.length || report.initialError || report.taps.some((tap) => tap.error)) process.exitCode = 1;
+const failed = report.taps.filter(tap => !tap.tapped || tap.changed !== true || tap.error);
+for (const tap of failed) {
+  const reason = tap.error ?? (!tap.tapped ? 'Maestro tap failed' : tap.changed === false ? 'The control changed nothing' : 'Could not read the screen after tapping');
+  console.log(`[phone-qa] crawl: ${JSON.stringify(tap.label)}: ${reason.slice(0, 300)}`);
+}
+if (!scrolled.ok) console.log(`[phone-qa] crawl: scroll failed: ${(scrolled.stderr || scrolled.stdout).trim().slice(-400)}`);
+if (report.notes.length || report.initialError || failed.length || !scrolled.ok) process.exitCode = 1;
