@@ -15,6 +15,8 @@ const port = Number(process.env.JENZI_PORT ?? 5470);
 const cdpPort = Number(process.env.JENZI_E2E_CDP_PORT ?? 5479);
 const url = 'http://127.0.0.1:' + port;
 const visible = { timeout: 8_000 };
+// The mic only answers a real primary press, which a bare synthetic event is not.
+const primary = { isPrimary: true, button: 0 };
 
 async function desktop(t) {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
@@ -137,8 +139,8 @@ test('Holding the mic appends to an unsent draft', { timeout: 120_000 }, async t
   await page.keyboard.up('Space');
   assert.equal(await page.evaluate(() => window.voiceFixture.starts), 0, 'Holding Space started the mic');
   await draft.fill('Typed first');
-  const hold = () => mic.dispatchEvent('pointerdown');
-  const release = () => mic.dispatchEvent('pointerup');
+  const hold = () => mic.dispatchEvent('pointerdown', primary);
+  const release = () => mic.dispatchEvent('pointerup', primary);
   await hold();
   await page.waitForFunction(() => window.voiceFixture.graphs === 1, null, visible);
   await release();

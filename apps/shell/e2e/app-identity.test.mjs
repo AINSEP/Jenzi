@@ -84,7 +84,7 @@ test('app pages align their headings and use the sidebar app switcher', timeout,
   const { fx, first } = await duplicates(t);
   const tab = await browserTab(fx, '/apps');
   const positions = [];
-  for (const [route, title] of [['design', 'Design'], ['expo', 'Expo'], ['secrets', 'Secrets']]) {
+  for (const [route, title] of [['design', 'Design canvas'], ['expo', 'Expo'], ['secrets', 'Secrets']]) {
     await tab.goto(fx.url + '/' + route + '?app=' + first.id);
     await tab.getByRole('combobox', { name: 'Switch app' }).waitFor();
     const heading = tab.getByRole('heading', { name: title, exact: true, level: 1 });
