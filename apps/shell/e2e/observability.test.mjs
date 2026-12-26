@@ -4,7 +4,7 @@ import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,21 @@ async function fixture(t, options = {}) {
   async function restart() { await api.close(); await start(); }
   return { dataDir, origin, client, restart };
 }
+
+test('The alternate loopback hostname explains how to reach the local shell', async t => {
+  const { origin } = await fixture(t);
+  const { port } = new URL(origin);
+  const response = await new Promise((resolve, reject) => get(origin + '/settings', { headers: {
+    host: 'localhost:' + port, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
+  } }, resolve).on('error', reject));
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, 403);
+  const { error } = JSON.parse(Buffer.concat(chunks).toString());
+  assert.match(error, /different local hostname/i);
+  assert.ok(error.includes(origin), 'Give the owner the canonical address');
+  assert.equal(response.headers['set-cookie'], undefined);
+});
 
 test('recent errors retain the renderer route and the tool step', async t => {
   const { origin, client } = await fixture(t);

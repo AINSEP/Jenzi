@@ -105,7 +105,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   const { results: [moved, listed] } = await agent([
     { toolId: 'apps.delete', input: { id } },
     { toolId: 'trash.list', input: {}, read: true },
-  ]);
+  ], undefined, { onApproval: () => 'approve' });
   toolOutput(moved, 'apps.delete');
   assert.ok(!(await call('apps.list', {})).some(app => app.id === id));
   const listing = toolOutput(listed, 'trash.list');
@@ -323,6 +323,24 @@ test('moving or purging an app revokes its running phone session, exports, pins 
       } finally { stop.abort(); }
     });
   }
+});
+
+test('The Dashboard delete tool keeps the app until the owner approves moving it to Trash', { timeout: 90_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { id } = await call('apps.create', { name: 'Review this app', platform: 'react' });
+  const listed = async () => (await call('apps.list', {})).some(app => app.id === id);
+  const step = { toolId: 'apps.delete', input: { id } };
+  const denied = await turn([step], undefined, { onApproval: async card => {
+    assert.ok(await listed(), 'The app must stay in place while approval is pending');
+    assert.match(JSON.stringify(card), /Review this app/);
+    return 'deny';
+  } });
+  assert.equal(denied.approvals, 1, 'The assistant must request approval to move the app');
+  assert.ok(await listed(), 'Declining approval keeps the app');
+  const allowed = await turn([step], undefined, { onApproval: () => 'approve' });
+  assert.equal(allowed.approvals, 1);
+  assert.ok(!await listed());
+  assert.equal((await call('trash.list', {})).items.filter(item => item.entityId === id).length, 1);
 });
 
 // Owner 12-14: an app chat had no tool to move its app to Trash. apps.trash asks first, in both chats, and then moves it.

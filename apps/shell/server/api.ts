@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -789,6 +789,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const turn = { workspaceId: id ?? retry?.appId, prompt: prompt + (continuation ? '\n\n' + continuation : '') + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
+      if (!repair && input.historyOmitted === true) {
+        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Earlier chat did not fit alongside this message.' });
+      }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
@@ -1044,8 +1047,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status } = access.admit(request);
-    if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
+    const { status, message } = access.admit(request);
+    if (status !== 200) return json(response, status, { error: message ?? (status === 415 ? 'Expected application/json.' : 'Local access denied.') });
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
