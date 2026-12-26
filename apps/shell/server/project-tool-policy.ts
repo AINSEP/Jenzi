@@ -6,6 +6,7 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shared/contracts.ts';
+import type { OpenBoard } from '../src/shared/design.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
@@ -20,7 +21,7 @@ import { ExpoSetupRequired, type bindExpoPreview } from './composition/slices/pr
 import type { bindSecrets } from './composition/slices/secrets.ts';
 import { isSkillsTool, type SkillsManagementTools } from './composition/slices/skills.ts';
 import type { bindStorePublishing } from './composition/slices/store-publishing.ts';
-import { designCapabilities, type bindTrash } from './composition/slices/trash.ts';
+import { designCapabilities, type DesignTools, type bindTrash } from './composition/slices/trash.ts';
 import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
 import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
@@ -55,6 +56,7 @@ const isPackageChange = (tool: string): tool is PackageChange =>
 type ProjectToolPolicyContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'summary' | 'location'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
+  design: Pick<DesignTools, 'dispatch'>;
   trash: Pick<ReturnType<typeof bindTrash>, 'describe'>;
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'sharedPackages'>;
   expoBuild: Pick<ReturnType<typeof bindExpoBuild>, 'usage'>;
@@ -71,7 +73,9 @@ type ProjectToolPolicyContext = {
   callFromAgent: (tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) => Promise<unknown>;
 };
 
-export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
+const isDesignRemoval = (tool: string) => tool === 'design.board.remove' || tool === 'design.screen.remove';
+
+export function bindProjectToolPolicy({ apps, secrets, design, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
   integrations, observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts, callFromAgent }: ProjectToolPolicyContext) {
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
 
@@ -156,6 +160,17 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     if (!app) return;
     return { title: `Move ${app.name} · ${app.id.slice(0, 8)} to Trash?`, description: 'Trash keeps the app. You can restore it from Trash.',
       details: [{ label: 'App', value: app.name }] };
+  }
+
+  /** A design removal moves to Trash. The card names what the assistant is about to put there. */
+  async function designRemovalConfirmation(tool: string, appId: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+    const { boardId, screenId } = object(args);
+    const board = await design.dispatch('design.board.open', appId, { boardId }, signal) as OpenBoard;
+    const screen = tool === 'design.screen.remove' ? board.screens.find(row => row.id === screenId) : undefined;
+    if (tool === 'design.screen.remove' && !screen) return;
+    const what = screen ? 'screen' : 'board';
+    return { title: `Move the Design ${what} to Trash?`, description: `Trash keeps the ${what}. You can restore it from Trash.`,
+      details: [{ label: 'Board', value: board.title }, ...(screen ? [{ label: 'Screen', value: screen.title }] : [])] };
   }
 
   async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
@@ -263,7 +278,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
       // their catalog effects stay truthful and authorizePackages still checks them.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&
-        (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
+        (tool === 'workspace.terminal' || isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => scopeOf({ runId });
       return {
         descriptor: { id: tool, description: capability.description,
@@ -302,7 +317,8 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
             try {
               const danger = tool === 'workspace.delete_files' ? deletionDanger(app, deletionPaths(object(input).paths)) : undefined;
               if (review) {
-                await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => confirmation(id, args, reviewSignal, danger));
+                await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => isDesignRemoval(id) && app
+                  ? designRemovalConfirmation(id, app.id, args, reviewSignal) : confirmation(id, args, reviewSignal, danger));
                 signal.throwIfAborted();
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }

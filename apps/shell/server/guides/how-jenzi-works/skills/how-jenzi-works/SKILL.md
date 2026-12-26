@@ -51,7 +51,7 @@ Cite app files with app-relative Markdown links such as [Player.tsx](web/src/Pla
 
 For a local dev or fixture run, set `JENZI_TRACE_SQLITE=/tmp/jenzi-trace.sqlite` before starting the shell, then from `apps/shell` run `node node_modules/@jini-ai/provider-plugins/plugins/observability-sqlite-trace/*/trace-run.mjs /tmp/jenzi-trace.sqlite --incident ERR-0123-4567-89AB-CDEF` with the failure’s reference.
 
-**Administration.** `secrets.list` returns only names, IDs and scopes. The owner saves or replaces values in Secrets. `secrets.delete` requires the approval card. To delete an app, call `apps.trash` with its ID, in the Dashboard chat or in an app chat. It shows the owner an approval card first. Use `apps.delete` (Dashboard chat only), `design.board.remove` or `design.screen.remove` to move items to Trash, and `trash.list` and `trash.restore` to recover them. `trash.purge` requires the approval card and cannot be undone.
+**Administration.** `secrets.list` returns only names, IDs and scopes. The owner saves or replaces values in Secrets. `secrets.delete` requires the approval card. To delete an app, call `apps.trash` with its ID, in the Dashboard chat or in an app chat. It shows the owner an approval card first. Use `apps.delete` (Dashboard chat only), `design.board.remove` or `design.screen.remove` (both show the owner an approval card first) to move items to Trash, and `trash.list` and `trash.restore` to recover them. `trash.purge` requires the approval card and cannot be undone.
 
 **Chat behavior.** Read `core.chat` with `settings_get_effective`. Use `settings_set_value` at user scope for the boolean settings `alwaysOn`, `historyCompaction`, and `stopOnExit` when asked. These settings do not require a confirmation card.
 
