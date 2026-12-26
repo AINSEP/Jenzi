@@ -47,22 +47,43 @@ dialog.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
 }
 .jini-approval-card > p { margin: 0 0 8px; }
 .jini-approval-card dl { display: grid; gap: 6px; margin: 0 0 12px; }
-.jini-approval-card dt, .jini-approval-card .jini-qf-hint { font-size: 12px; color: var(--jini-chat-muted); }
+.jini-approval-card dt, :is(.jini-approval-card, .question-form) .jini-qf-hint { font-size: 12px; color: var(--jini-chat-muted); }
 .jini-approval-card dd { margin: 0; white-space: pre-wrap; }
-.jini-approval-card .jini-question-form-title { font-weight: 600; margin-bottom: 8px; }
-.jini-approval-card .jini-question-form-icon { display: none; }
-.jini-approval-card .qf-options, .jini-approval-card .jini-question-form-foot {
+:is(.jini-approval-card, .question-form) .jini-question-form-title { font-weight: 600; margin-bottom: 8px; }
+:is(.jini-approval-card, .question-form) .jini-question-form-icon { display: none; }
+:is(.jini-approval-card, .question-form) .qf-options, :is(.jini-approval-card, .question-form) .jini-question-form-foot {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
 }
-.jini-approval-card .qf-chip {
+:is(.jini-approval-card, .question-form) .qf-chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; cursor: pointer;
   border: 1px solid var(--jini-chat-border); border-radius: var(--jini-chat-radius);
 }
-.jini-approval-card .qf-chip-on { background: var(--jini-chat-accent-soft); border-color: var(--jini-chat-accent); }
-.jini-approval-card input[type="radio"] { width: auto; margin: 0; accent-color: var(--jini-chat-accent); }
-.jini-approval-card .jini-question-recommended { font-size: 11px; color: var(--jini-chat-muted); }
-.jini-approval-card .jini-question-form-foot { justify-content: space-between; }
-.jini-approval-card .jini-question-form-foot button {
+:is(.jini-approval-card, .question-form) .qf-chip-on { background: var(--jini-chat-accent-soft); border-color: var(--jini-chat-accent); }
+:is(.jini-approval-card, .question-form) input[type="radio"] { width: auto; margin: 0; accent-color: var(--jini-chat-accent); }
+:is(.jini-approval-card, .question-form) .jini-question-recommended { font-size: 11px; color: var(--jini-chat-muted); }
+:is(.jini-approval-card, .question-form) .jini-question-form-foot { justify-content: space-between; }
+:is(.jini-approval-card, .question-form) .jini-question-form-foot button {
   padding: 7px 12px; border-radius: var(--jini-chat-radius); background: var(--primary); color: var(--primary-ink);
 }
-.jini-approval-card .jini-question-form-foot button:disabled { opacity: .55; cursor: default; }
+:is(.jini-approval-card, .question-form) .jini-question-form-foot button:disabled { opacity: .55; cursor: default; }
+
+/* A question the assistant asks in its reply. The approval card above holds the same form, already boxed. */
+.jini-chat-pane .question-form:not(.jini-approval-card .question-form) {
+  box-sizing: border-box; min-width: 0; margin-block: .75rem; padding: 12px;
+  border: 1px solid var(--jini-chat-border-strong); border-radius: var(--jini-chat-radius-lg);
+  background: var(--jini-chat-panel); color: var(--jini-chat-text); overflow-wrap: anywhere;
+}
+.question-form .jini-question-form-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.question-form .jini-question-form-titles { flex: 1 1 0; min-width: 0; }
+.question-form .jini-question-form-desc, .question-form .jini-qf-locked-note, .question-form .jini-question-form-pill {
+  font-size: 12px; color: var(--jini-chat-muted);
+}
+.question-form .qf-field { margin-block-start: 12px; }
+.question-form .qf-label { display: block; }
+.question-form .qf-chip, .question-form .jini-qf-chip-copy { min-width: 0; max-width: 100%; }
+.question-form input[type="checkbox"] { flex: none; width: auto; margin: 0; accent-color: var(--jini-chat-accent); }
+.question-form .jini-qf-custom { display: grid; gap: 4px; margin-block-start: 8px; }
+.question-form :is(.qf-input, .qf-textarea, .qf-select) {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 10px; font: inherit; color: inherit;
+  border: 1px solid var(--jini-chat-border); border-radius: var(--jini-chat-radius); background: transparent;
+}
