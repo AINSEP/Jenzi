@@ -35,6 +35,15 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     await Promise.race([card.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 20_000 }),
       turn.then(() => assert.fail('The delete request completed before showing the owner its paths'))]);
     assert.equal(await card.count(), 1);
+    assert.ok(await card.evaluate(node => {
+      const sample = document.createElement('span');
+      sample.style.color = 'var(--danger)';
+      node.append(sample);
+      const danger = getComputedStyle(sample).color;
+      sample.remove();
+      const border = getComputedStyle(node);
+      return border.borderInlineStartColor === danger && Number.parseFloat(border.borderInlineStartWidth) >= 3;
+    }), 'Deletion approval must carry the theme’s dangerous border');
     for (const path of paths) assert.equal(await card.getByText(path, { exact: true }).count(), 1);
     await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
     assert.equal(await siblingCard.count(), 1);

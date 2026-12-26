@@ -57,7 +57,9 @@ function inlineChoice({ token, card }: Offer, transport: ConfirmationTransport,
   const windowId = transport.shellWindowId();
   // Jini's one-shot radio control stays locked even after a failed POST.
   // Remount just that control. The server still receives the original ticket.
-  const id = attempt ? token + '-' + attempt : token;
+  const key = attempt ? token + '-' + attempt : token;
+  // Jini's radio card exposes its instance id in the DOM, but has no tone slot.
+  const id = card.danger ? 'danger-' + key : key;
   const summary = attempt ? 'Answer not confirmed. Choose again to retry. ' + (card.description ?? '') : card.description;
   return {
     card: { kind: 'choice', id, target: card.title, summary, facts,
