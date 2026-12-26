@@ -1,6 +1,8 @@
 appId: ${APP_ID}
 name: Appearance buttons switch the theme
 ---
+# The task field keeps the keyboard up, which covers the theme buttons.
+- hideKeyboard
 - scrollUntilVisible:
     element: "Pastel"
     direction: DOWN

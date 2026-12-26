@@ -114,3 +114,11 @@ test('failure collecting either device log fails the stage', t => {
 test('Android boot requires a connected device', t => {
   assert.equal(stage(t, 'boot', { serial: '' }).status, 1);
 });
+
+test('Maestro is given four minutes to start its driver', t => {
+  const { dir, stage, stub } = fixture(t);
+  const seen = join(dir, 'driver-timeout.txt');
+  stub('maestro', `printf '%s' "$MAESTRO_DRIVER_STARTUP_TIMEOUT" > '${seen}'`);
+  stage('open');
+  assert.equal(readFileSync(seen, 'utf8'), '240000');
+});
