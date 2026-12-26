@@ -17,7 +17,8 @@ body {
 }
 .jini-admin-content, #root > .jini-kit-error {
   /* A short top so the page heading sits close under the page bar. */
-  padding: var(--space-5, 1.25rem) var(--space-8, 2rem) var(--space-7, 1.75rem);
+  --admin-content-base-pad-end: var(--space-7, 1.75rem);
+  padding: var(--space-5, 1.25rem) var(--space-8, 2rem) var(--admin-content-pad-end, var(--admin-content-base-pad-end));
 }
 #root > .jini-kit-error {
   /* The renderer boundary sits outside the shell and doesn't depend on the app theme. */
@@ -127,7 +128,10 @@ body {
     padding: 2px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
     font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
   }
-  .jini-admin-content, #root > .jini-kit-error { padding: var(--space-5, 1.25rem) var(--space-4, 1rem); }
+  .jini-admin-content, #root > .jini-kit-error {
+    --admin-content-base-pad-end: var(--space-5, 1.25rem);
+    padding: var(--space-5, 1.25rem) var(--space-4, 1rem) var(--admin-content-pad-end, var(--admin-content-base-pad-end));
+  }
 }
 
 /* DoItForMe ShellChrome page-bar arrangement on Tovu's existing AdminShell surface. */

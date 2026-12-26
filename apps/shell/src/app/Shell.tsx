@@ -241,7 +241,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}
         </aside>
-        {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
+        {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} reserveSpace={!chatOpen} />}
       </DockKit> }}
   /></PhoneReportProvider>;
 }
