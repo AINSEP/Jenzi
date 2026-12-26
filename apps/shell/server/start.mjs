@@ -237,6 +237,9 @@ function bindShellUpgrades(http, admitUpgrade) {
     const upgrades = http.rawListeners('upgrade');
     http.removeAllListeners('upgrade');
     http.on('upgrade', (request, socket, head) => {
+      // Node drops its own 'error' listener when it hands over an upgraded socket, so a client that
+      // resets the connection (a page reloading mid-handshake) would otherwise crash the shell.
+      socket.on('error', () => socket.destroy());
       const allowed = admitUpgrade(request);
       const protocol = request.headers['sec-websocket-protocol'];
       if (allowed && upgrades.length && request.url?.split('?', 1)[0] === '/' &&
