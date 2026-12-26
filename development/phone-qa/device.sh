@@ -297,12 +297,12 @@ probe_screen() { # probe_screen <id> : run one probe screen's flow, record what 
   rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
   probe_flow "$id" > "$flow"
   maestro_test "$flow" "$shots"; local code=$?
-  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
+  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --platform "$platform" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
   [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
   echo "$row" >> "$dir/probe.jsonl"
   local summary passed=1
   summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
-  [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  [ "$(node -p 'JSON.parse(process.argv[1]).accepted' "$row")" = true ] && passed=0
   log "probe $id: $summary"
   [ $passed = 0 ] || explain "$shots"
   write_result partial
