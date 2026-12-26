@@ -8,6 +8,7 @@ import { actionFixture } from './action-fixture.mjs';
 test('full-only Antigravity stays discoverable with an explicit reason in Settings and the dock', { timeout: 60_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
   const { call, page, isolated, request } = await actionFixture(t, { scratchRoot, sandbox: true });
+  await call('chat.behavior.set', { key: 'shell', value: false });
   const tab = await page();
   const picker = tab.getByRole('button', { name: 'Choose agent' });
   await picker.click();
@@ -20,7 +21,7 @@ test('full-only Antigravity stays discoverable with an explicit reason in Settin
   const inventory = await call('agent.inventory', { rescan: true });
   const detected = inventory.find(agent => agent.id === 'antigravity');
   assert.equal(detected?.available, true);
-  assert.match(detected.unsupportedReason, /full CLI access/);
+  assert.match(detected.unsupportedReason, /full CLI access.*turn on Shell\./);
   const response = await request('agent.inventory', {}, 'text/event-stream');
   assert.equal(response.status, 200);
   const completed = [];

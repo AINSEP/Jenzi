@@ -1,3 +1,4 @@
+import { permissionLabels } from '../agent-permissions.ts';
 import { replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
@@ -13,6 +14,7 @@ import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHe
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import { interpolate } from '@jini-ai/core/text';
+import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
 import { citationLabel } from '../workspace-citations.ts';
 import { useCitationChips } from './citation-hooks';
@@ -30,7 +32,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, usePermissionAwareRuntimeAccess, ToolRetrySlot, useToolRetryControl, useToolRetrySender, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -64,12 +66,6 @@ const surfaces = {
   page: { getModelContext: () => undefined },
 } satisfies ChatSurfaces;
 
-const permissionLabels = {
-  shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
-  userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
-  userSettings: ['Personal settings', 'Load the CLI’s own settings.'], web: ['Web tools', 'Use the engine’s native web tools.'],
-  workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
-} satisfies Record<keyof ChatDockPorts['execution']['nativeLaunchOptions']['nativeCapabilities'], [string, string]>;
 const DockHost = createContext<{
   ports: ChatDockPorts;
   title: string; appId?: string; open: boolean; close: () => void; page: boolean;
@@ -96,8 +92,10 @@ function useDockChatPane(options: UseChatPaneOptions) {
   useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
-  return engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
+  const currentPane = engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
     setSelection: engine.handleLocalCliSelectionChange, canSend: false, sendBlocker: 'agent-unavailable' as const } : pane;
+  useToolRetrySender(currentPane, options.runContext, engine.waitForSave);
+  return currentPane;
 }
 
 /** New chat lives beside the title, which Jini renders from its own slot; the failure alert sits below the header. */
@@ -198,6 +196,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   Pick<KitChatPaneProps, 'composerHandle'>) {
   const { appId, chats, engine, ports, approvals } = useDockHost();
   const queue = useDockQueueRecovery();
+  const toolRetry = useToolRetryControl();
   const t = useT();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const [overLimit, show] = useState(false);
@@ -225,19 +224,20 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
       transport={ports} onClose={() => approvals.close(offer.token)} />)}
-    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
+    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} </div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
+    {toolRetry.error && <div role="alert">{toolRetry.error}</div>}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
-    <DraftLimitSlot.Provider value={{ notice, show }}>
+    <ToolRetrySlot.Provider value={toolRetry.sender}><DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
-        approvalCardsByMessageId={approvals.cards}
+        approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
-    </DraftLimitSlot.Provider>
+    </DraftLimitSlot.Provider></ToolRetrySlot.Provider>
   </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }
 
@@ -280,12 +280,10 @@ export function bindChatDock(ports: ChatDockPorts) {
     return uploadToDaemon(files, options);
   };
 
-  const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativeLaunchOptions, onChange: noop,
-    unavailableReason: 'Jenzi keeps app tools scoped to this chat. Personal connectors, shell commands and native subagents stay off.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
-      .map(([key, enabled]) => {
-        const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
-        return { key, enabled, label, description };
-      }) };
+  const permissionRows = (granted: NativeCapabilities) => Object.entries(granted).map(([key, enabled]) => {
+    const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
+    return { key, enabled, label, description };
+  });
 
   // Jini supplies the dock, state lifecycle and pane. Jenzi binds local CLI and workspace effects.
   const binding: AssistantDockBinding = {
@@ -306,15 +304,16 @@ export function bindChatDock(ports: ChatDockPorts) {
         useAssistantRuntimePreferences: () => useDockHost().preferences.runtime,
         useChatSettingsDialog,
         useDockAgentPermissions: ({ openSettings }) => {
-          const { engine, preferences } = useDockHost();
+          const { engine, preferences, behavior } = useDockHost();
           if (engine.executionConfig.mode === 'byok') {
-            return { ...fullPermissions, enabled: false, nativeToolPolicy: undefined,
-              unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', capabilities: [], onMoreSettings: openSettings };
+            return { enabled: false, canEdit: false, onChange: noop, nativeToolPolicy: undefined, capabilities: [],
+              unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', onMoreSettings: openSettings };
           }
-          const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected);
-          return { ...fullPermissions, nativeToolPolicy, onMoreSettings: openSettings,
-            enabled: Object.values(nativeToolPolicy.nativeCapabilities).every(Boolean),
-            capabilities: fullPermissions.capabilities.map((row) => ({ ...row, enabled: nativeToolPolicy.nativeCapabilities[row.key as keyof typeof nativeToolPolicy.nativeCapabilities] })) };
+          const { value, busy, error, onChange } = behavior.permissions;
+          const granted = value ?? nativeLaunchOptions.nativeCapabilities;
+          return { enabled: Object.values(granted).every(Boolean), canEdit: true, busy, error, onChange,
+            nativeToolPolicy: launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected, granted),
+            capabilities: permissionRows(granted), onMoreSettings: openSettings };
         },
         useExecutionConfig: () => {
           const { engine: { executionConfig, setExecutionConfig, configLoaded }, byokConnected } = useDockHost();
@@ -346,7 +345,7 @@ export function bindChatDock(ports: ChatDockPorts) {
         useAttachmentUploaderSeam: () => upload,
         useAttachmentValidatorSeam: () => async () => [],
         useSkillInstall: () => ({ pending: null, busy: false, error: null, cancel: noop, confirm: noop, proposeFiles: async () => {}, fail: noop }),
-        useRuntimeAccess: () => runtimeAccess,
+        useRuntimeAccess: () => usePermissionAwareRuntimeAccess(runtimeAccess),
         useAgentsPlaceholder: () => undefined,
         useComposerCapabilitiesSeam: () => capabilities,
         useDiscoverySelect: () => async () => {},
@@ -392,7 +391,9 @@ export function bindChatDock(ports: ChatDockPorts) {
         JiniChatProvider, ConversationTitle: DockTitle,
         ChatSettingsDialog: props => {
           const { behavior, preferences } = useDockHost();
-          return <ChatSettingsDialog {...props} {...behavior}
+          // `permissions` already reaches the dialog through the dock's port; the saved switches must not replace it.
+          const { permissions: _saved, ...switches } = behavior;
+          return <ChatSettingsDialog {...props} {...switches}
             multipleAgents={hasNativeSubagents ? preferences.multipleAgents : undefined} />;
         },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {

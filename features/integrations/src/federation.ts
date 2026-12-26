@@ -10,12 +10,13 @@ import { createServerAdmissionsReader } from '@jini-ai/mcp/federation/external-m
 import { createExternalMcpProbe } from '@jini-ai/mcp/federation/external-mcp-probe';
 import { createHostedMcpConnectionGate, toResolvedFederatedConnections } from '@jini-ai/mcp/federation/hosted';
 import { mcpHttpSession } from './mcp-http-session.ts';
+import { McpSignInNeeded } from './sign-in.ts';
 import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore } from './store.ts';
 
 type Store = ReturnType<typeof openIntegrationsStore>;
 const settings = '/addons/integrations';
 const messages = defaultFederationMessages;
-const authError = () => new ToolInputError({ message: 'This integration requires sign-in and cannot run in this version.' });
+const authError = () => new McpSignInNeeded();
 
 type PluginGate = Parameters<typeof createHostedMcpConnectionGate>[0];
 
@@ -53,6 +54,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
       if (context.principal.id !== ownerId) throw new ToolInputError({ message: 'Integration access not allowed.' });
     },
     assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
+    onAuthFailed: ({ connectionId, error }) => store.signIn.reportAuthFailure(connectionId, error),
     ...(confirmCall ? { confirmCall } : {}),
   };
   let configFailures: Array<{ connectionId: string; reason: string }> = [];

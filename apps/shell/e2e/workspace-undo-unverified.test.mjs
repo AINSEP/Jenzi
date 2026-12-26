@@ -13,7 +13,7 @@ async function lane(t) {
   await installNativeEdges(fx);
   const { url, call, profile } = fx;
 
-  async function create(engine, scenario, toolName, onToolUse) {
+  async function create(engine, scenario, toolName, onToolUse, { refused = false } = {}) {
     const { id } = await call('apps.create', { name: engine + ' ' + scenario, platform: 'react' });
     const read = () => call('workspace.read_source', { id });
     const history = () => call('workspace.turns', { id });
@@ -25,7 +25,7 @@ async function lane(t) {
       body: JSON.stringify({ tool, input: { id, ...input } }),
     });
     const prompt = 'Native edge ' + scenario;
-    const before = engine === 'antigravity' ? await read() : undefined;
+    const before = refused ? await read() : undefined;
     const model = { claude: 'claude-sonnet-fixture', codex: 'gpt-6.1-sol' }[engine];
     const response = await raw('agent.reply', { prompt, message: prompt,
       selection: { agentId: engine, ...(model && { model }) }, preferSubagents: false }, 'text/event-stream');
@@ -44,11 +44,11 @@ async function lane(t) {
       stream += decoder.decode();
     } else stream = await response.text();
     assert.equal(response.status, 200, stream);
-    if (engine === 'antigravity') {
+    if (refused) {
       // A full-CLI-only adapter must stop before either a path receipt or Bash can touch this workspace.
       const events = parseEvents(stream);
       assert.equal(events.at(-1)?.kind, 'error', stream);
-      assert.match(events.at(-1).data.message, /full CLI access.*cannot enforce Jenzi’s app permissions/);
+      assert.match(events.at(-1).data.message, /full CLI access.*turn on Shell\./);
       assert.ok(events.every(event => event.data.kind !== 'tool_use' && event.kind !== 'end'), stream);
       assert.equal(await readFile(saved, 'utf8'), initial);
       assert.deepEqual(await read(), before);
@@ -84,7 +84,6 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
   for (const [engine, toolName] of [['codex', 'apply_patch'], ['antigravity', 'Edit'], ['claude', 'Write']]) {
     await t.test(engine, async () => {
       const app = await create(engine, 'owner-before', toolName);
-      if (engine === 'antigravity') return assert.equal(app, undefined);
       assert.equal(await readFile(app.saved, 'utf8'), owner);
       const [entry] = await app.history();
       assert.ok(entry);
@@ -246,7 +245,6 @@ test('native Bash source changes stay in Recent AI turns as unverified', { timeo
   for (const engine of ['codex', 'antigravity', 'claude']) {
     await t.test(engine, async () => {
       const deletion = await create(engine, 'shell-delete', 'Bash');
-      if (engine === 'antigravity') return assert.equal(deletion, undefined);
       await assert.rejects(stat(deletion.saved), { code: 'ENOENT' });
       const [entry] = await deletion.history();
       assert.ok(entry, 'Native Bash deletion changed source but no journal entry or cannot-undo marker was recorded');
@@ -290,4 +288,8 @@ test('native Bash source changes stay in Recent AI turns as unverified', { timeo
       assert.deepEqual(overlapped.changes, [{ path: file, before: initial, after: null, unverified: true }]);
     });
   }
+  await t.test('antigravity is refused while Shell is off', async () => {
+    await call('chat.behavior.set', { key: 'shell', value: false });
+    await create('antigravity', 'shell-delete', 'Bash', undefined, { refused: true });
+  });
 });

@@ -10,7 +10,7 @@ import * as filePorts from '@jini-ai/node-adapters/fs';
 import { chromium } from 'playwright';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('a stale Antigravity selection cannot launch a full-access turn or register a personal connector', { timeout: 90_000 }, async (t) => {
+test('an Antigravity turn is refused while a switch is off and runs Jenzi tools once every switch is on', { timeout: 120_000 }, async (t) => {
   const base = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/agy-approval/', import.meta.url));
   await mkdir(base, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(base, 'run-'));
@@ -78,6 +78,8 @@ test('a stale Antigravity selection cannot launch a full-access turn or register
   const created = await call('apps.create', { name: 'Scratch app for the first turn' });
   assert.equal(created.status, 200);
   const app = await created.json();
+  const setShell = async value => assert.equal((await call('chat.behavior.set', { key: 'shell', value })).status, 200);
+  await setShell(false);
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
@@ -86,7 +88,7 @@ test('a stale Antigravity selection cannot launch a full-access turn or register
   await page.addInitScript(() => localStorage.setItem('jenzi-engine-selection:lobby', JSON.stringify({ agentId: 'antigravity' })));
   await page.route('**/api/tools/call', async (route) => {
     if (route.request().postDataJSON()?.tool !== 'agent.inventory') return route.fallback();
-    // Simulate a stale picker without the restriction. The API must independently refuse the turn.
+    // Simulate a stale picker without the restriction. The API must independently apply the switches.
     await route.fulfill({ json: [{ id: 'antigravity', name: 'Antigravity', available: true, authStatus: 'ok', models: [] }] });
   });
   await page.goto(shell.url + '/agent-chat');
@@ -103,13 +105,34 @@ test('a stale Antigravity selection cannot launch a full-access turn or register
   assert.equal(request.postDataJSON().input.selection.agentId, 'antigravity');
   const refusal = await request.response();
   assert.equal(refusal.status(), 400);
-  assert.match(await refusal.text(), /full CLI access/);
+  assert.match(await refusal.text(), /full CLI access.*turn on Shell\./);
   assert.equal(await page.getByTestId('agy-setup-approval').count(), 0, 'No approval card appears');
   assert.equal(await page.getByRole('button', { name: 'Allow once' }).count(), 0);
   await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
   assert.equal(await readFile(registry, 'utf8'), registryBefore, 'No global Jenzi connector or removal of unrelated connectors');
   assert.equal(await readFile(settings, 'utf8'), settingsBefore, 'No new native tool grants');
-  const list = await call('apps.list', {});
-  assert.equal(list.status, 200);
-  assert.ok((await list.text()).includes(app.id), 'The scratch app is still available to Jenzi');
+
+  // Every switch on again: the same selection registers Jenzi's tools by itself and calls them.
+  await setShell(true);
+  await page.reload();
+  await send();
+  await chat.locator('[data-run-status="succeeded"]').waitFor({ timeout: 25_000 });
+  assert.equal(await page.getByTestId('agy-setup-approval').count(), 0, 'No approval card appears');
+  assert.equal(await page.getByRole('button', { name: 'Allow once' }).count(), 0);
+
+  const launches = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(launches.length, 1, 'Only the permitted turn can launch agy');
+  assert.equal(launches[0].home, savedEnv.HOME);
+  assert.equal(launches[0].tool, 'apps.list');
+  assert.equal(launches[0].error, false);
+  assert.ok(JSON.stringify(launches[0].result).includes(app.id), 'The MCP response contains the real scratch app ID');
+
+  const { mcpServers, untouched } = JSON.parse(await readFile(registry, 'utf8'));
+  assert.equal(untouched, 'keep');
+  assert.deepEqual(mcpServers.jini, unrelated);
+  assert.deepEqual(mcpServers.other, unrelated);
+  assert.deepEqual(Object.keys(mcpServers).sort(), ['jenzi', 'jini', 'other']);
+  assert.deepEqual(Object.keys(mcpServers.jenzi.env ?? {}), [], 'Per-run bridge secrets are never saved to the registry');
+  const { permissions } = JSON.parse(await readFile(settings, 'utf8'));
+  assert.deepEqual(permissions.allow, ['mcp(jini/*)', 'command(git)', 'mcp(jenzi/*)']);
 });

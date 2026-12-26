@@ -25,7 +25,27 @@ const descriptor = (name, readOnlyHint) => ({
   annotations: { readOnlyHint },
 });
 
-async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = false, agyConfigHome } = {}) {
+const accessToken = 'fixture-access';
+/** The sign-in half of a protected MCP server: discovery, registration, device code and token. */
+function signInProvider(req, res, grant) {
+  const origin = new URL(remoteUrl).origin;
+  const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); return true; };
+  const { pathname } = new URL(req.url, origin);
+  if (pathname.startsWith('/.well-known/oauth-protected-resource')) return send(200, { resource: remoteUrl, authorization_servers: [origin] });
+  if (pathname === '/.well-known/oauth-authorization-server') return send(200, { issuer: origin,
+    authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token', registration_endpoint: origin + '/register',
+    device_authorization_endpoint: origin + '/device', code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+    grant_types_supported: [grant === 'device' ? 'urn:ietf:params:oauth:grant-type:device_code' : 'authorization_code'] });
+  if (pathname === '/register') return send(201, { client_id: 'fixture-client', token_endpoint_auth_method: 'none' });
+  if (pathname === '/device') return send(200, { device_code: 'fixture-device', user_code: 'FIXT-CODE',
+    verification_uri: origin + '/verify', expires_in: 600, interval: 1 });
+  if (pathname === '/token') return send(200, { access_token: accessToken, token_type: 'Bearer', expires_in: 3600 });
+  if (req.headers.authorization === 'Bearer ' + accessToken) return false;
+  res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` }).end();
+  return true;
+}
+
+async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = false, agyConfigHome, signIn } = {}) {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to the MCP scratch directory');
   const repoRoot = join(scratchRoot, 'fixture-checkout');
   await mkdir(repoRoot, { recursive: true });
@@ -35,6 +55,7 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   if (withRemote) {
     const remote = createServer(async (req, res) => {
       requests.push(req.method);
+      if (signIn && signInProvider(req, res, signIn)) return;
       if (req.method === 'DELETE' || req.method === 'GET') return res.writeHead(405).end();
       let raw = '';
       for await (const chunk of req) raw += chunk;
@@ -127,7 +148,7 @@ test('MCP HTTP refuses unsupported transports and sign-in inputs', timeout, asyn
   const { json, list, messages } = await fixture(t);
   for (const fields of [{ transport: 'stdio', command: 'no-process' }, { url: 'file:///no-file' },
     { url: 'http://example.invalid/mcp' },
-    { authMode: 'oauth' }, { authMode: 'static_env' }, { accessToken: 'not-a-real-token' },
+    { authMode: 'static_env' }, { accessToken: 'not-a-real-token' },
     { url: 'https://user:pass@example.invalid/mcp' }]) {
     await json(400, 'PUT', id, { ...serverFields, ...fields });
   }
@@ -221,9 +242,9 @@ test('MCP AI routes a granted tool through the Codex bridge', timeout, async t =
   assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'codex' } }]);
 });
 
-test('a granted MCP tool cannot authorize a full-access-only Antigravity launch', timeout, async t => {
+test('MCP AI routes a granted tool through the Antigravity bridge only when every switch is on', timeout, async t => {
   const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
-  const { save, request, calls, profile } = await fixture(t, { agyConfigHome });
+  const { save, request, call, calls, profile } = await fixture(t, { agyConfigHome });
   const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
   const launchLog = join(dirname(profile), 'agy-launch.jsonl');
   await writeFile(join(dirname(profile), 'bin', 'agy'), source
@@ -234,15 +255,26 @@ test('a granted MCP tool cannot authorize a full-access-only Antigravity launch'
     .replace("'execute_readonly_delegated_tool'", "'execute_delegated_tool'")
     .replace("toolId: 'apps.list', input: {}", `toolId: '${toolId(lookup)}', input: { item: 'agy' }`), { mode: 0o700 });
   await save({ allowedToolNames: lookup });
-  const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
-    prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
-  assert.equal(response.status, 200);
-  const body = await response.text();
-  assert.match(body, /^event: error$/m);
-  assert.match(body, /full CLI access/);
-  assert.doesNotMatch(body, /^event: end$/m);
+  async function reply() {
+    const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
+      prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
+    assert.equal(response.status, 200);
+    return response.text();
+  }
+  // A granted tool alone does not authorize the launch.
+  await call('chat.behavior.set', { key: 'shell', value: false });
+  const refused = await reply();
+  assert.match(refused, /^event: error$/m);
+  assert.match(refused, /full CLI access.*turn on Shell\./);
+  assert.doesNotMatch(refused, /^event: end$/m);
   await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
   assert.deepEqual(calls, []);
+
+  await call('chat.behavior.set', { key: 'shell', value: true });
+  assert.match(await reply(), /^event: end$/m);
+  const launch = JSON.parse((await readFile(launchLog, 'utf8')).trim());
+  assert.match(JSON.stringify(launch.result), /fixture:agy/, 'Antigravity did not reach the granted external tool');
+  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
 });
 
 test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {
@@ -489,4 +521,44 @@ test('MCP AI removes an integration only after the owner confirms', timeout, asy
     if (decision === 'approve') assert.equal(toolOutput(outcome.results[0], toolId).removed, true);
   }
   proveTool(t, toolId, 'lobby');
+});
+
+test('MCP AI signs in to a protected server through the browser and then reads its tools', timeout, async t => {
+  const { save, turn, json, list, url, restartShell } = await fixture(t, { signIn: 'code' });
+  const { server } = await save();
+  assert.equal(server.authMode, 'oauth', 'A server that answers 401 is saved as needing sign-in');
+  const toolId = 'external_mcp_oauth_connect';
+  const { results } = await turn([{ toolId, input: { id: serverId } }], undefined, {
+    message: 'Sign me in to the Round B integration.', onApproval: async () => 'approve' });
+  const { authorizationUrl } = toolOutput(results[0], toolId);
+  assert.equal(new URL(authorizationUrl).origin, url);
+  // The owner's browser: Jenzi's link, then the provider, then back to Jenzi with the same cookie.
+  const start = await fetch(authorizationUrl, { redirect: 'manual' });
+  assert.equal(start.status, 302);
+  const provider = new URL(start.headers.get('location'));
+  assert.equal(provider.pathname, '/authorize');
+  const callback = new URL(provider.searchParams.get('redirect_uri'));
+  callback.search = new URLSearchParams({ code: 'fixture-code', state: provider.searchParams.get('state') });
+  const done = await fetch(callback, { headers: { cookie: start.headers.getSetCookie().map(row => row.split(';')[0]).join('; ') } });
+  assert.equal(done.status, 200);
+  assert.match(await done.text(), /Signed in/);
+  await restartShell();
+  assert.equal((await list())[0].oauth.status, 'connected');
+  assert.ok(!JSON.stringify(await list()).includes(accessToken));
+  const probe = await json(200, 'POST', id + '/probe', {});
+  assert.deepEqual(probe.tools.map(tool => tool.remoteName), [lookup, remove]);
+  proveTool(t, toolId, 'lobby');
+});
+
+test('MCP AI finishes a code sign-in by polling', timeout, async t => {
+  const { save, turn, list } = await fixture(t, { signIn: 'device' });
+  await save();
+  const steps = [{ toolId: 'external_mcp_oauth_connect', input: { id: serverId } },
+    { toolId: 'external_mcp_oauth_poll_device', input: { id: serverId } }];
+  const { results } = await turn(steps, undefined, {
+    message: 'Sign me in to the Round B integration with a code.', onApproval: async () => 'approve' });
+  assert.equal(toolOutput(results[0], steps[0].toolId).userCode, 'FIXT-CODE');
+  assert.equal(toolOutput(results[1], steps[1].toolId).status, 'connected');
+  assert.equal((await list())[0].oauth.status, 'connected');
+  proveTool(t, 'external_mcp_oauth_poll_device', 'lobby');
 });

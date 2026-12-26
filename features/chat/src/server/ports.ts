@@ -1,3 +1,4 @@
+import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import type { ChatTracing, TurnTrace } from './turn-trace.ts';
 import type { RuntimeAgentDef, RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
@@ -32,6 +33,8 @@ export type RunScope<S extends Snapshot, B extends BrowserSession> = {
   pageContext?: unknown;
   replyLength?: 'short' | 'detailed';
   preferSubagents?: boolean;
+  /** The owner's saved Agent permissions switches. Absent means no native access. */
+  nativeCapabilities?: NativeCapabilities;
   appEntries?: boolean;
   folders?: string[];
   resumeSessionId?: string | null;
@@ -54,7 +57,7 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
   launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean,
-    def?: RuntimeAgentDef | null) => RuntimeBuildOptions & { multipleAgentsGuidance?: string };
+    def?: RuntimeAgentDef | null, capabilities?: NativeCapabilities) => RuntimeBuildOptions & { multipleAgentsGuidance?: string };
   /** Prompt lines every turn keeps: owner approval, and the pointer to the host guide that holds landing and Preview rules. */
   guidance: { ownerApprovalInstruction: string; guideInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };
