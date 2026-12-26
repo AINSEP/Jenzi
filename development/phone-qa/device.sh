@@ -141,7 +141,7 @@ stage_vanilla() { # stage_vanilla <out dir> : the plain Expo control app with it
   cp -R "$qa/apps/capability-probe/mobile/src/probe" "$app/probe"
   if [ -d "$cache/vanilla-node_modules" ]; then mv "$cache/vanilla-node_modules" "$app/node_modules"; fi
   (cd "$app" && npm install --no-audit --no-fund --ignore-scripts --registry https://registry.npmjs.org/ > "$dir/npm-install.log" 2>&1) || { log "vanilla npm install failed"; tail -20 "$dir/npm-install.log"; return 1; }
-  node "$qa/gen-modules.mts" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
+  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
 }
 
 start_vanilla() { # start_vanilla <out dir> ; sets url
@@ -216,7 +216,7 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
       node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
-      node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
+      node "$qa/gen-modules.mts" --platform "$platform" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
   save_state
