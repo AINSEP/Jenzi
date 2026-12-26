@@ -328,3 +328,21 @@ test('entering full-page chat leaves the running side-panel reply active with St
   await settled.text();
   assert.equal((await fx.call('agent.reply.status', { threadId, runId })).status, 'succeeded');
 });
+
+test('the first Enter in a newly opened Chat admits and finishes a scripted reply', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const tab = await fx.page('/chat');
+  const composer = tab.getByRole('region', { name: 'Chat', exact: true }).locator('textarea.jini-composer-input');
+  await composer.fill('Show my apps.');
+  const [accepted] = await Promise.all([
+    tab.waitForResponse(response => posted('agent.reply.start')(response.request()), { timeout: 15_000 }),
+    composer.press('Enter'),
+  ]);
+  assert.equal(accepted.status(), 202);
+  const { runId } = await accepted.json();
+  const { threadId } = accepted.request().postDataJSON().input;
+  const settled = await fx.request('agent.reply.follow', { threadId, runId }, 'text/event-stream', AbortSignal.timeout(20_000));
+  assert.equal(settled.status, 200);
+  await settled.text();
+  assert.equal((await fx.call('agent.reply.status', { threadId, runId })).status, 'succeeded');
+});

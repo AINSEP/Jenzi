@@ -178,3 +178,22 @@ test('a failed Apps refresh retains its cards and retries in place', timeout, as
   await retry.waitFor({ state: 'hidden' });
   assert.ok(await renamed.isVisible());
 });
+
+test('an app name beginning with a field-like line stays one value on the Trash approval', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const name = 'Pantry fixture\nTo: preview copy';
+  const { id } = await fx.call('apps.create', { name, platform: 'react' });
+  const tab = await browserTab(fx, '/chat');
+  const turn = fx.send(tab, [{ toolId: 'apps.trash', input: { id } }], 'Review moving the pantry fixture to Trash.');
+  void turn.catch(() => {});
+  const card = tab.locator('[data-agent-element="chat-transcript"] [data-card-id]');
+  await card.waitFor({ timeout: 15_000 });
+  const text = (await card.innerText()).replace(/\s+/g, ' ');
+  assert.match(text, /Move Pantry fixture To: preview copy .*to Trash\?/);
+  assert.equal(await card.getByText('To:', { exact: true }).count(), 0);
+  assert.equal(await card.getByText('App', { exact: true }).count(), 1);
+  await card.getByRole('radio', { name: 'Deny', exact: true }).click();
+  await card.getByRole('button', { name: 'Continue', exact: true }).click();
+  assert.match(JSON.stringify((await turn).results[0]), /denied|declined/i);
+  assert.deepEqual((await fx.call('apps.list', {})).map(app => app.id), [id]);
+});

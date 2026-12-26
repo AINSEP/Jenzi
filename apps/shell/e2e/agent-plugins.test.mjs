@@ -576,3 +576,25 @@ test('package preview leaves its file list clear and uses equally tall window co
     assert.ok(Math.abs(dismiss.height - fullscreen.height) <= 1, 'Close and Fullscreen heights differ at ' + width);
   }
 });
+
+test('a plugin ZIP completing after leaving its upload page is ignored', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const tab = await browserTab(fixture, '/agent-plugins?tab=add');
+  const zip = await pluginArchive('late-zip');
+  await tab.evaluate(() => {
+    const original = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'late.zip') await new Promise(resolve => { window.finishLateZip = resolve; });
+      return original.call(this);
+    };
+  });
+  await tab.locator('main input[type="file"]').setInputFiles({ name: 'late.zip', mimeType: 'application/zip', buffer: zip });
+  await tab.waitForFunction(() => typeof window.finishLateZip === 'function');
+  await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
+  await tab.getByRole('main').getByRole('heading', { name: 'Apps', exact: true }).waitFor();
+  const submitted = tab.waitForRequest(request => request.url().endsWith('/api/tools/call')
+    && request.postDataJSON()?.tool === 'agent_plugins.install', { timeout: 3_000 });
+  await tab.evaluate(() => window.finishLateZip());
+  await assert.rejects(submitted, { name: 'TimeoutError' }, 'A detached upload sent its ZIP to the server');
+  assert.ok(!(await fixture.call('agent_plugins.list', {})).some(plugin => plugin.id === 'late-zip'));
+});
