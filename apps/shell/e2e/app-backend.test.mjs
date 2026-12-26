@@ -682,3 +682,59 @@ test('People recovers from a refused member list without leaving App Admin', { t
   await tab.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
 });
+
+test('the Content record list holds Status and Updated in view and retries in its page', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Long record title fixture');
+  const tab = await newOwner(fx, id, 'content');
+  const title = 'W'.repeat(80);
+  await createDraft(tab, title, 1);
+  const path = fx.url + appAdmin(id, 'content') + '&local=1';
+  const checks = [];
+  await tab.setViewportSize({ width: 1024, height: 800 });
+  await tab.goto(path);
+  const table = tab.getByRole('table');
+  await table.getByRole('link', { name: title, exact: true }).waitFor();
+  for (const column of ['Status', 'Updated']) {
+    const box = await table.getByRole('columnheader', { name: column, exact: true }).boundingBox();
+    checks.push([column, box.x + box.width <= 1024]);
+  }
+
+  const entries = '**/api/app-backend/' + id + '/admin/entries?*';
+  await tab.route(entries, route => route.fulfill({ status: 503, json: { error: 'Record list temporarily unavailable.' } }));
+  await tab.reload();
+  const retry = tab.getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor();
+  checks.push(['Page title while retry is offered', await tab.getByRole('heading', { name: 'Records', exact: true }).isVisible()]);
+  checks.push(['Signed-in controls during failure', await tab.getByRole('button', { name: 'Sign out', exact: true }).isVisible()]);
+  await tab.unroute(entries);
+  await retry.click();
+  await table.getByRole('link', { name: title, exact: true }).waitFor();
+  const failures = checks.filter(([, ok]) => !ok);
+  assert.deepEqual(failures, []);
+});
+
+test('a large integer in stored record fields does not break listing or publishing', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Large quantity');
+  const tab = await newOwner(fx, id, 'content');
+  await createDraft(tab, 'Large quantity draft', 1);
+
+  // Simulate a draft written before a browser could validate the quantity.
+  const db = new DatabaseSync(join(fx.profile, 'private', 'app-backend', id, 'app.sqlite'));
+  try {
+    const updated = db.prepare("UPDATE entries SET fields_json = ? WHERE slug = ?")
+      .run(JSON.stringify({ ext: { site: { quantity: 2 ** 53 } } }), 'large-quantity-draft');
+    assert.equal(updated.changes, 1);
+  } finally {
+    db.close();
+  }
+  await tab.goto(fx.url + appAdmin(id, 'content') + '&local=1');
+  const row = tab.getByRole('row').filter({ hasText: 'Large quantity draft' });
+  await row.getByRole('link').click();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByRole('alertdialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await tab.getByRole('button', { name: 'Unpublish', exact: true }).waitFor();
+  await tab.goto(fx.url + appAdmin(id, 'content') + '&local=1');
+  await row.getByText('published', { exact: true }).waitFor();
+});
