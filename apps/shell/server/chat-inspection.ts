@@ -59,7 +59,7 @@ async function directManifest(rootPath: string) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw unavailable();
   }
-  const maxBytes = 64_000;
+  const maxBytes = Number.MAX_SAFE_INTEGER;
   const reader = createGuardedFileReader({ rootPath, filesystem: createNodeGuardedReaderFilesystem({}),
     denyRules: { segments: new Set(['node_modules']), filenamePatterns: [/^\./] },
     limits: { maxFileBytes: maxBytes, binarySniffBytes: 1024, maxListedFiles: 1, maxWalkDepth: 2, maxWalkEntries: 2 },

@@ -333,10 +333,10 @@ const capabilities = {
       'Add the missing web or mobile face to an existing faces-layout React or Expo app in a single revision.\n' +
       'Use when: expanding a saved React (Web) or Expo (Mobile) app that already keeps shared rules in core/ into a Both (web + mobile) app by supplying the new face\'s real screens.\n' +
       'Don\'t use when: creating a separate brand-new app from a feature — use apps.move_feature instead; editing files in an existing face — use workspace.write_files instead; starting a brand-new app — use apps.create instead.\n' +
-      'Arguments: id (optional string matching the active app ID); face (required: "web" or "mobile"); files (required array of { path, content } entries under the new face\'s src/ (a phone face may also send Expo Router routes under mobile/app/; mobile/src/App.tsx is still required), including mobile/src/App.tsx or web/src/App.tsx importing shared logic from ../../core/; never send placeholder screens). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
+      'Arguments: id (optional app ID from apps.list; defaults to the app this chat is working on); face (required: "web" or "mobile"); files (required array of { path, content } entries under the new face\'s src/ (a phone face may also send Expo Router routes under mobile/app/; mobile/src/App.tsx is still required), including mobile/src/App.tsx or web/src/App.tsx importing shared logic from ../../core/; never send placeholder screens). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
       'Returns: { platform, faces, changed: string[], guidance? }.\n' +
       'Side effects: Writes the new face\'s files and updates the app\'s faces manifest in one build-gated revision while keeping core/ and the existing face intact.\n' +
-      'Fails when: id does not match the active app, face is invalid or already present, the app has no core/ (older src/ layout — move logic into core/ first), a file exceeds the per-file byte limit (ToolInputError), or build/validation fails (ToolInputError / FacesManifestError).\n' +
+      'Fails when: no app is named or active, face is invalid or already present, the app has no core/ (older src/ layout — move logic into core/ first), or build/validation fails (ToolInputError / FacesManifestError).\n' +
       'Keywords: add mobile face, add web face, make cross-platform. Example requests: "Add a phone app face to my web app"; "Create a web version for my Expo mobile app".',
     risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] }, files: filesInput }, required: ['face', 'files'],
   },
@@ -391,13 +391,13 @@ const capabilities = {
   'workspace.local_server': localServerCapability,
   'workspace.terminal': {
     description:
-      'Request the owner to open, close, or interrupt the interactive terminal drawer in the visible Workbench.\n' +
+      'Request the owner to open, close, or interrupt the interactive terminal drawer in the app Workbench.\n' +
       'Use when: the user asks to show, hide, or send an interrupt to the app Workbench terminal panel.\n' +
       'Don\'t use when: running tests — use workspace.run_tests instead; checking code — use workspace.check_code instead; starting a local HTTP worker — use workspace.local_server instead.\n' +
       'Arguments: action (required: "open", "close", or "interrupt"). No shell command, cwd, stdin, or output is supported.\n' +
       'Returns: { requested: true, action }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, emits a terminal UI event to the open Workbench window; never executes arbitrary shell commands.\n' +
-      'Fails when: the app Workbench is not currently open in the calling window, action is invalid, or the owner declines confirmation (ToolInputError).\n' +
+      'Side effects: Shows an owner confirmation card and, if approved, emits a terminal UI event to the chat\'s window; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
+      'Fails when: the chat has no Jenzi window or no app, action is invalid, or the owner declines confirmation (ToolInputError).\n' +
       'Keywords: open terminal, close terminal, stop terminal. Example requests: "Open the terminal in my workbench"; "Interrupt whatever is running in the workbench terminal".',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'],
   },

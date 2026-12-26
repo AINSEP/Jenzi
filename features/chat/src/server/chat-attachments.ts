@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { detectUnicodeEncoding } from '@jini-ai/core/text';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
 import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore, type DaemonRouteHost } from '@jini-ai/daemon/http';
-import { attachmentHint, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles, maxInlineTextBytes,
-  type AttachmentKind } from '../attachment-policy.ts';
+import { attachmentHint, attachmentKind, maxInlineTextBytes, type AttachmentKind } from '../attachment-policy.ts';
 
 type PdfReader = (bytes: Uint8Array, maxCharacters: number, signal: AbortSignal) =>
   Promise<{ text: string; truncated: boolean }>;
@@ -36,10 +35,12 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
   reporter?: Pick<ErrorReporter, 'record'>) {
   let mounted: ReturnType<typeof mount> | undefined;
   async function mount() {
+    // The owner's own uploads: every Jini default for file count and size is lifted.
+    const unlimited = Number.MAX_SAFE_INTEGER;
     const store = await createDiskAttachmentStore({ uploadDirectory: join(dataDir, 'uploads') }, {
-      maxAttachments: maxFiles, maxBatchBytes,
+      maxAttachments: unlimited, maxBatchBytes: unlimited, maxStoredAttachments: unlimited, maxStoredBytes: unlimited,
     });
-    const deps = { store, maxAttachmentBytes };
+    const deps = { store, maxAttachmentBytes: unlimited, maxCleanupPaths: unlimited };
     const transport = mountRoutes(host => [...attachmentUploadRoutes({ deps, host }), ...attachmentCleanupRoutes({ deps, host })]);
     return { store, transport };
   }
@@ -49,16 +50,16 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
     transport: async () => (await ready()).transport,
     async claim(value: unknown, runId: string, signal: AbortSignal) {
       if (value === undefined || Array.isArray(value) && !value.length) return undefined;
-      if (!Array.isArray(value) || value.length > maxFiles ||
+      if (!Array.isArray(value) ||
         value.some((ref) => typeof ref !== 'string' || !/^attachment:[a-f0-9-]{36}$/.test(ref))) {
-        throw invalidInput('Choose up to six files through the composer.');
+        throw invalidInput('Choose files through the composer.');
       }
       const { store } = await ready();
       const claim = await store.claim({ runId, attachments: value.map((path: string) => ({ path, name: '', kind: 'file' })) });
       const images = new Map<string, { name: string; path: string; bytes: Uint8Array; mimeType: string }>();
       const textFiles: string[] = [];
       // Reserve the original small-text allowance for every remaining file.
-      let remaining = maxInlineTextBytes * maxFiles;
+      let remaining = maxInlineTextBytes * claim.attachments.length;
       for (const [index, { path, name }] of claim.attachments.entries()) {
         signal.throwIfAborted();
         const bytes = await readFile(path, { signal });

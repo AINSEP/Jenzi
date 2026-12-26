@@ -22,7 +22,7 @@ const launches = join(scratch, 'launches.jsonl');
 // The launcher appends rows while tests poll, so only parse lines that already end in a newline.
 const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).split('\n').slice(0, -1).filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
-const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
+const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text\./;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
 let shell, browser, isolated;
 before(async () => {
@@ -213,7 +213,7 @@ test('a message sent while Stop is being confirmed goes out with the stopped req
   assert.ok(prompt.includes('Fixture watchdog idle'));
 });
 
-test('A near-limit chat message is sent whole and reports when prior chat did not fit', { timeout: 180_000 }, async t => {
+test('A very long chat message is sent whole, with the prior chat', { timeout: 180_000 }, async t => {
   const { page } = await workspace(t, {
     messages: [user('Earlier question'), assistant('Earlier reply. '.repeat(600))],
     setupPage: stubInventory,
@@ -230,16 +230,14 @@ test('A near-limit chat message is sent whole and reports when prior chat did no
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click();
   const response = await started;
   const { id, prompt, threadId } = response.request().postDataJSON().input;
-  assert.equal(prompt.length, message.length, 'Keep the full length of the current message');
-  assert.ok(prompt === message, 'Keep the exact text of the current message');
+  assert.ok(prompt.endsWith(message), 'Keep the exact text of the current message');
+  assert.ok(prompt.includes('Earlier question'), 'Keep the prior chat alongside a long message');
   assert.equal(response.status(), 202);
   const { runId } = await response.json();
   const stream = await call('agent.reply.follow', { id, runId, threadId }, { accept: 'text/event-stream' });
   assert.equal(stream.status, 200);
   const events = parseEvents(await stream.text());
-  assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.code === 'jenzi_history_omitted'),
-    'The reply must tell the owner that prior chat did not fit');
-  await dock(page).getByText('Earlier chat did not fit alongside this message.', { exact: true }).waitFor();
+  assert.equal(events.some(({ kind, data }) => kind === 'agent' && data.code === 'jenzi_history_omitted'), false);
 });
 
 test('a failed dock reply offers queue recovery and continues with the queued prompt', { timeout: 60_000 }, async t => {
@@ -461,7 +459,7 @@ test('attachment limits are available on the control and repeated on refusal', a
   assert.match(await attach.getAttribute('title'), hint);
   const description = await attach.getAttribute('aria-describedby');
   assert.ok(description);
-  assert.match(await page.locator('[id="' + description + '"]').textContent(), /Up to 6 files and 12 MB per message/);
+  assert.match(await page.locator('[id="' + description + '"]').textContent(), hint);
   const refusal = dock(page).getByRole('alert').getByText(hint);
   await hidden(refusal);
   await page.getByTestId('composer-attachment-input').setInputFiles({
@@ -719,10 +717,9 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   const savedResponse = await savedReply;
   const stored = await call('chat.messages', { appId: id, id: turn.threadId }).then(r => r.json());
   const displayedReply = savedResponse.request().postDataJSON().input.message.content;
-  // The engine bridge has an existing live-output ceiling. History must preserve every
-  // character it actually displayed, while import must preserve the larger legacy snapshot above.
+  // History must preserve every character of a long reply.
   assert.equal(savedResponse.status(), 200);
-  assert.equal(displayedReply.length, 64_000);
+  assert.equal(displayedReply.length, 'Fixture long response: '.length + 70_000);
   assert.equal(stored.find(({ id }) => id === turn.replyId)?.content, displayedReply);
   assert.deepEqual(defects, []);
 });

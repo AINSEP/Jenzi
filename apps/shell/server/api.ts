@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, historyOmittedCode, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, engineUnsupportedReason, getAgentDef, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -660,14 +660,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function replyInput(input: Record<string, unknown>, repair?: AdmittedRepair) {
-    const prompt = repair ? repairPrompt : string(input.prompt, maxChatMessageChars).trim();
+    const prompt = repair ? repairPrompt : string(input.prompt, Number.MAX_SAFE_INTEGER).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
     const id = input.id === undefined ? undefined : string(input.id, 36);
     const windowId = input.windowId === undefined ? undefined : string(input.windowId, 36);
     if (windowId !== undefined && !appIdPattern.test(windowId)) throw new BadRequest('Invalid shell window.');
     const threadId = input.threadId === undefined ? undefined : string(input.threadId, 36);
     if (threadId !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(threadId)) throw new BadRequest('Invalid chat thread.');
-    const message = repair ? repairPrompt : input.message === undefined ? undefined : string(input.message, maxChatMessageChars);
+    const message = repair ? repairPrompt : input.message === undefined ? undefined : string(input.message, Number.MAX_SAFE_INTEGER);
     const previousReplyId = repair || input.previousReplyId === undefined ? undefined : string(input.previousReplyId, 128);
     const replyId = input.replyId === undefined ? undefined : string(input.replyId, 128);
     const replyLength: AgentToolScope['replyLength'] = input.replyLength === 'short' || input.replyLength === 'detailed' ? input.replyLength : undefined;
@@ -785,9 +785,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const turn = { workspaceId: id ?? retry?.appId, prompt: prompt + (continuation ? '\n\n' + continuation : '') + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
-      if (!repair && input.historyOmitted === true) {
-        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Earlier chat did not fit alongside this message.' });
-      }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {

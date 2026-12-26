@@ -4,8 +4,7 @@ import type { NativeCapabilities, RuntimeAgentDef, RuntimeModelOption } from '@j
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
 export type EngineId = RuntimeAgentDef['id'];
-export const maxChatMessageChars = 64_000;
-/** The status code a reply carries once text past that limit has been left out. */
+/** Status codes that saved replies may still carry from when replies and history had a length limit. */
 export const replyCutCode = 'jenzi_reply_cut';
 export const historyOmittedCode = 'jenzi_history_omitted';
 /** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */

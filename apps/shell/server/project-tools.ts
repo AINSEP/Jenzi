@@ -36,7 +36,7 @@ import type { PortPlan } from './port-plan.ts';
 import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
 import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
+import { createProjects, isSourcePath } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
@@ -107,9 +107,7 @@ function sourceFiles(files: unknown[]): Files {
     if (!isSourcePath(path)) throw new BadRequest(`Unsupported source path: ${path}`);
     if (paths.has(path)) throw new BadRequest(`Send each path only once: ${path}`);
     paths.add(path);
-    if (typeof content !== 'string' || Buffer.byteLength(content) > maxSourceBytes) {
-      throw new BadRequest(`Each source file can contain up to ${maxSourceBytes} bytes.`);
-    }
+    if (typeof content !== 'string') throw new BadRequest(`Send each file's content as text: ${path}`);
     return [path, content];
   }));
 }
@@ -606,6 +604,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
 
+  /** Adds a face to any app by id. The chat's bound app also keeps this turn's snapshot current. */
+  async function addFaceFromAgent(input: Record<string, unknown>, workspace: AgentToolScope['workspace'], signal: AbortSignal) {
+    const id = input.id === undefined ? workspace?.id : string(input.id, 36);
+    if (!id) throw new BadRequest('Name the app with its id from apps.list.');
+    const { face } = input;
+    if (face !== 'mobile' && face !== 'web') throw new BadRequest('Choose web or mobile.');
+    if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
+    const bound = workspace?.id === id ? workspace : undefined;
+    const revision = bound ? bound.snapshot.revision : (await projects.readSource(id, signal)).revision;
+    const guidance = face === 'mobile' ? await structureFor('mobile-ui', id) : '';
+    const output = await projects.changeFace(id, face, signal, revision, bound?.turnId, sourceFiles(input.files));
+    if (bound) bound.snapshot = bound.updated = output;
+    return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
+      ...(guidance ? { guidance } : {}), ...unpublished(id, output) };
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -654,6 +668,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return result;
     }
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
+    if (tool === 'apps.add_face') return addFaceFromAgent(input, workspace, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
@@ -800,11 +815,16 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
     if (tool === 'workspace.terminal') {
-      if (!scope.windowId || scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id || !scope.onTerminal) {
-        throw new BadRequest('Open the app Workbench in this window first.');
+      if (!scope.windowId || !scope.onTerminal) {
+        throw new BadRequest('The terminal drawer needs a Jenzi window, and this chat has none.');
       }
       const action = args.action as Extract<WindowEvent, { type: 'terminal' }>['action'];
       scope.onTerminal({ type: 'terminal', action, appId: workspace.id });
+      // Away from that Workbench, the open waits in the window and the turn lands there.
+      const away = scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id;
+      if (action === 'open' && away && !asksToStay(scope.userMessage ?? '')) {
+        scope.onLanding?.({ type: 'navigate', route: workspaceLandingPath(workspace.id), actor: 'agent' });
+      }
       return { requested: true, action };
     }
     if (tool === 'workspace.turns') {
@@ -873,16 +893,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return action === 'remove' ? { name: pin.name, removed: true } : pin;
     }
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
-    if (tool === 'apps.add_face') {
-      if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
-      if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
-      if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${args.face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
-      const guidance = args.face === 'mobile' ? await structureFor('mobile-ui', workspace.id) : '';
-      const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
-      workspace.snapshot = workspace.updated = output;
-      return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
-        ...(guidance ? { guidance } : {}), ...unpublished(workspace.id, output) };
-    }
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
       checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);

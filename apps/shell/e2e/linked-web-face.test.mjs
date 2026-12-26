@@ -148,78 +148,68 @@ test('a first save that cannot switch to Expo saves nothing, so it can be tried 
   assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], 'export const saved = true;');
 });
 
-test('only the generated root lock has a larger workspace read budget', async t => {
+test('large source files and lock files are read whole', async t => {
   const { files, projects, read } = await budgetFixture(t);
-  const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');
-  const path = join(files, 'package-lock.json');
-  await writeFile(path, lock);
+  const lock = '{}'.padEnd(416_001);
+  const source = '//'.padEnd(64_001);
+  await writeFile(join(files, 'package-lock.json'), lock);
+  await writeFile(join(files, 'core/logic.ts'), source);
   assert.equal((await read()).files['package-lock.json'], lock);
-  assert.equal((await projects.readSource('fixture')).files['package-lock.json'], lock);
-  await writeFile(path, ' '.repeat(416_001));
-  await assert.rejects(read(), { code: 'too_large', message: /package-lock\.json.*416000-byte/ });
-  await writeFile(path, lock);
-  await writeFile(join(files, 'core/logic.ts'), ' '.repeat(64_001));
-  await assert.rejects(read(), { code: 'too_large', message: /core\/logic\.ts.*64000-byte/ });
+  assert.equal((await read()).files['core/logic.ts'], source);
+  assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], source);
 });
 
-test('400 small source files survive a revisioned edit, while a 401st file is refused before preview', async t => {
+test('2,000 small source files survive a revisioned edit, while a 2,001st file is refused before preview', async t => {
   const { files, projects, read, update, builds } = await budgetFixture(t);
-  for (let index = 0; index < 400; index++) await writeFile(join(files, 'core', index + '.ts'), 'export {};');
-  assert.equal(Object.keys((await read()).files).length, 400);
+  for (let index = 0; index < 2000; index++) await writeFile(join(files, 'core', index + '.ts'), 'export {};');
+  assert.equal(Object.keys((await read()).files).length, 2000);
   const before = await projects.readSource('fixture');
-  assert.equal(Object.keys(before.files).length, 400);
-  const saved = await update(before.revision, { 'core/399.ts': 'export const last = true;' }, true);
-  assert.equal(Object.keys(saved.files).length, 400);
+  assert.equal(Object.keys(before.files).length, 2000);
+  const saved = await update(before.revision, { 'core/1999.ts': 'export const last = true;' }, true);
+  assert.equal(Object.keys(saved.files).length, 2000);
   assert.notEqual(saved.revision.revisionId, before.revision.revisionId);
-  await assert.rejects(update(before.revision, { 'core/399.ts': 'export {};' }, true), /project changed/i);
-  await assert.rejects(update(saved.revision, { 'core/400.ts': 'export {};' }), /400 files/);
+  await assert.rejects(update(before.revision, { 'core/1999.ts': 'export {};' }, true), /project changed/i);
+  await assert.rejects(update(saved.revision, { 'core/2000.ts': 'export {};' }), /2000 files/);
   assert.equal(builds(), 0);
   const reread = await projects.readSource('fixture');
   assert.deepEqual(reread.revision, saved.revision);
-  assert.equal(reread.files['core/399.ts'], 'export const last = true;');
-  assert.equal(Object.hasOwn(reread.files, 'core/400.ts'), false);
-  await writeFile(join(files, 'core/400.ts'), 'export {};');
+  assert.equal(reread.files['core/1999.ts'], 'export const last = true;');
+  assert.equal(Object.hasOwn(reread.files, 'core/2000.ts'), false);
+  await writeFile(join(files, 'core/2000.ts'), 'export {};');
   await assert.rejects(read(), /source tree limits/);
   await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
 });
 
-test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across raw reads, Jini and saves', async t => {
-  const { files, projects, read, update, builds, signal } = await budgetFixture(t);
-  await writeFile(join(files, 'package-lock.json'), '{}'.padEnd(416_000));
-  const full = '//' + 'é'.repeat(31_999);
-  assert.equal(Buffer.byteLength(full), 64_000);
-  for (let index = 0; index < 46; index++) await writeFile(join(files, 'core', index + '.ts'), full);
-  await writeFile(join(files, 'core/46.ts'), '//'.padEnd(63_997));
-  const tail = 'core/tail.ts';
-  await writeFile(join(files, tail), '//a');
+test('a large source tree is read, saved and captured whole', async t => {
+  const { files, projects, read, update, signal } = await budgetFixture(t);
+  await writeFile(join(files, 'package-lock.json'), '{}'.padEnd(416_001));
+  const full = '//' + 'é'.repeat(32_000);
+  for (let index = 0; index < 54; index++) await writeFile(join(files, 'core', index + '.ts'), full);
   const raw = await read();
-  assert.equal(Object.values(raw.files).reduce((total, text) => total + Buffer.byteLength(text), 0), 3_424_000);
+  assert.ok(Object.values(raw.files).reduce((total, text) => total + Buffer.byteLength(text), 0) > 3_800_000);
   const before = await projects.readSource('fixture');
   assert.deepEqual(before.files, raw.files);
-  await assert.rejects(update(before.revision, { [tail]: '//é' }), /3424000 bytes/);
-  await assert.rejects(update(before.revision, { [tail]: '//é' }, true), /3424000 bytes/);
-  // Same total, but a linked source path must never inherit the lockfile's allowance.
-  await assert.rejects(update(before.revision, { 'core/0.ts': full + 'x', [tail]: '//' }), /64000 bytes/);
-  assert.equal(builds(), 0);
-  assert.deepEqual((await projects.readSource('fixture')).revision, before.revision);
-  assert.equal(await readFile(join(files, tail), 'utf8'), '//a');
+  const saved = await update(before.revision, { 'core/0.ts': full + 'x' }, true);
+  assert.equal(saved.files['core/0.ts'], full + 'x');
   const cwd = await realpath(files);
-  const exact = projects.beginTurn('fixture', before, cwd);
-  exact.observeNativeTool({ type: 'tool_use', id: 'exact', name: 'Bash', input: {} });
-  exact.observeNativeTool({ type: 'tool_result', toolUseId: 'exact', isError: false });
-  assert.equal((await projects.finishTurn('fixture', exact.turnId, signal)).untrackedNativeEdit, undefined);
-  // A temporary overflow at receipt time must remain untracked even when the final read is back in budget.
-  const overflow = projects.beginTurn('fixture', before, cwd);
-  overflow.observeNativeTool({ type: 'tool_use', id: 'overflow', name: 'Bash', input: {} });
-  await writeFile(join(files, tail), '//é');
-  overflow.observeNativeTool({ type: 'tool_result', toolUseId: 'overflow', isError: false });
-  await assert.rejects(read(), /3424000 bytes/);
-  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
-  await writeFile(join(files, tail), '//a');
-  const finished = await projects.finishTurn('fixture', overflow.turnId, signal);
-  assert.equal(finished.untrackedNativeEdit, true);
-  assert.deepEqual(finished.changes, []);
-  await assert.rejects(projects.undoTurn('fixture', overflow.turnId, signal), /outside Jenzi's tracking/);
+  const captured = projects.beginTurn('fixture', await projects.readSource('fixture'), cwd);
+  captured.observeNativeTool({ type: 'tool_use', id: 'large', name: 'Bash', input: {} });
+  await writeFile(join(files, 'core/1.ts'), full + 'y');
+  captured.observeNativeTool({ type: 'tool_result', toolUseId: 'large', isError: false });
+  const finished = await projects.finishTurn('fixture', captured.turnId, signal);
+  assert.equal(finished.untrackedNativeEdit, undefined);
+  assert.deepEqual(finished.changes.map(change => [change.path, change.before, change.after]), [['core/1.ts', full, full + 'y']]);
+  // A temporarily unreadable file at receipt time stays untracked even when the final read is fine.
+  const current = await projects.readSource('fixture');
+  const broken = projects.beginTurn('fixture', current, cwd);
+  broken.observeNativeTool({ type: 'tool_use', id: 'broken', name: 'Bash', input: {} });
+  await writeFile(join(files, 'core/2.ts'), Buffer.from([0xff]));
+  broken.observeNativeTool({ type: 'tool_result', toolUseId: 'broken', isError: false });
+  await writeFile(join(files, 'core/2.ts'), full);
+  const untracked = await projects.finishTurn('fixture', broken.turnId, signal);
+  assert.equal(untracked.untrackedNativeEdit, true);
+  assert.deepEqual(untracked.changes, []);
+  await assert.rejects(projects.undoTurn('fixture', broken.turnId, signal), /outside Jenzi's tracking/);
 });
 
 test('an engine edit with no usable receipt still lands as a restorable history entry from the real file changes', async t => {
@@ -247,7 +237,7 @@ test('an undo that restored the files is not reported as failed when only its hi
   const changes = [{ path: 'a.ts', before: 'old', after: 'new' }];
   await writeFile(journal, JSON.stringify({ turnId: 'turn', at: '', version: 2, changes }) + '\n');
   const source = { files: { 'a.ts': 'new' }, revision: { generation: 1 } };
-  const turns = createTurnChanges(() => directory, 1000);
+  const turns = createTurnChanges(() => directory);
   const result = await turns.undo('app', 'turn', new AbortController().signal, async () => source, async () => {
     // A folder where the history file was makes only the history write fail.
     await rm(journal);
@@ -260,8 +250,8 @@ test('an undo that restored the files is not reported as failed when only its hi
 
 test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
   const { files, projects, signal, builds } = await budgetFixture(t);
-  const sources = Object.fromEntries(Array.from({ length: 54 }, (_, index) => ['core/' + index + '.ts', '//'.padEnd(64_000)]));
-  await assert.rejects(projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal), /3424000 bytes/);
+  const sources = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => ['core/' + index + '.ts', '//']));
+  await assert.rejects(projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal), /2000 files/);
   assert.equal(builds(), 0);
   assert.deepEqual(await readdir(join(files, 'core')), []);
 });
