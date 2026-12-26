@@ -15,7 +15,7 @@ const display = (details: readonly SurfaceDetail[]) => details.map(({ label, val
 const callDescription = (description: string | undefined, warning: string | undefined) =>
   [description, warning].filter(Boolean).join(' ');
 
-export function askIntegrationOwner(ctx: ToolExecutionContext, card: Confirmation, ownerId: string,
+export function askIntegrationOwner(ctx: Pick<ToolExecutionContext, 'principal' | 'signal'>, card: Confirmation, ownerId: string,
   confirm: AgentToolScope['onConfirm'], options?: ToolExecutionOptions) {
   if (!confirm || ctx.principal.id !== ownerId) throw new ToolInputError({ message: 'This action needs confirmation in the owning Jenzi window.' });
   return resolveApproval({ signal: ctx.signal, askHuman: async () =>
