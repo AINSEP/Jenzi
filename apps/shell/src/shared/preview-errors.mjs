@@ -1,23 +1,30 @@
+import { pageMessageRedactorSource, redactPageMessage } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { previewSnapshot } from './preview-snapshot.mjs';
 
 export const previewRuntimeEvent = 'jenzi:preview-runtime-error';
 export const maxPreviewErrorLength = 500;
 export const previewRenderFailureMessage = 'Preview could not render';
 
+// Preview diagnostics also use session as a token label. Keep value parsing
+// in the shared redactor so quoted values work the same in both contexts.
+/** @param {typeof redactPageMessage} redact */
+function previewCleaner(redact) {
+  /** @type {typeof redactPageMessage} */
+  const clean = ({ text, limit }) => {
+    const bounded = typeof text === 'string' ? text.slice(0, 4096) : '';
+    return redact({ text: bounded.replace(/(?<![a-z0-9])session(?=["'\x60]?\s*[:=])/gi, 'token'), limit });
+  };
+  return clean;
+}
+
+const cleanPreview = previewCleaner(redactPageMessage);
+
 /** Strip locations and common credential labels without serializing a stack or an arbitrary object.
  * @param {string} text
  * @param {number} limit
  */
 export function redactPreviewMessage(text, limit) {
-  return text.slice(0, 4096)
-    .replace(/\b(?:https?|wss?|exp|file|blob|data):[^\s"'<>]+/gi, '[URL]')
-    .replace(/(^|[\s(])(?:[a-z]:[\\/]|\/)[^\s"'<>]+/gi, '$1[path]')
-    .replace(/\b(authorization\s*:\s*)(?:bearer\s+)?[^\s,;]+/gi, '$1[redacted]')
-    .replace(/\b(?:bearer\s+\S+|gh[pousr]_\w+|github_pat_\w+|sk-[a-z0-9_-]{10,})/gi, '[redacted]')
-    .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password|cookie|session)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
-    // This function is serialized into the preview. Keep the ASCII-only check self-contained.
-    .replace(/\p{Cc}/gu, char => char.charCodeAt(0) <= 0x7f ? ' ' : char)
-    .trim().slice(0, limit);
+  return cleanPreview({ text, limit });
 }
 
 const blockedThings = {
@@ -59,7 +66,7 @@ export function previewStack(value) {
 
 /**
  * @param {string} type
- * @param {(value: string, limit: number) => string} clean
+ * @param {typeof redactPageMessage} clean
  * @param {number} limit
  * @param {string} renderMessage
  * @param {typeof previewSnapshot} snapshot
@@ -90,6 +97,11 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
   const recovered = new WeakSet();
   /** @param {unknown} value */
   const canTrack = value => (value !== null && typeof value === 'object') || typeof value === 'function';
+  /** @param {string} kind */
+  const fallbackMessage = kind => {
+    if (kind === 'render') return renderMessage;
+    return kind === 'error' ? 'Runtime error' : 'Unhandled rejection';
+  };
   /** @param {string} kind @param {unknown} value @param {string} [browserMessage] @param {string} [location] */
   const report = (kind, value, browserMessage, location) => {
     if (window.parent === window) return;
@@ -98,8 +110,7 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
     if (++count > 30) return;
     // ErrorEvent.message includes the exception type. Keep the original Error for its stack.
     const text = browserMessage || (typeof value === 'string' ? value : value instanceof Error ? value.message : '');
-    const message = clean(text || '', limit) || (kind === 'render' ? renderMessage
-      : kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
+    const message = clean({ text, limit }) || fallbackMessage(kind);
     const stack = (value instanceof Error && stackOf(value.stack)) || stackOf(location);
     // These previews are sandboxed on an opaque origin. The owner shell checks the posting frame.
     window.parent.postMessage({ type, kind, message, stack }, '*');
@@ -136,6 +147,7 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
   }
 }
 
+// The isolated preview needs a self-contained redactor with no shell imports.
 export const previewErrorScript = '(' + installReporter.toString() + ')(' +
-  JSON.stringify(previewRuntimeEvent) + ', ' + redactPreviewMessage.toString() + ', ' + maxPreviewErrorLength +
+  JSON.stringify(previewRuntimeEvent) + ', (' + previewCleaner.toString() + ')(' + pageMessageRedactorSource() + '), ' + maxPreviewErrorLength +
   ', ' + JSON.stringify(previewRenderFailureMessage) + ', ' + previewSnapshot.toString() + ', ' + previewStack.toString() + ');';
