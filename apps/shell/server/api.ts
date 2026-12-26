@@ -203,6 +203,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     logs: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
+    sourceChange?: { key: string; generation?: number };
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
     change: string; notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
@@ -212,9 +213,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   let shownOrder = 0;
 
   const previewObservation = (id: string, windowId?: string, limit?: number) => observePreview(previewViews.values(), id, windowId, limit);
-  const notifyWorkspace = (id: string) => {
+  const notifyWorkspace = (id: string, source?: { generation?: number }) => {
     for (const view of previewViews.values()) if (view.id === id) {
       view.change = randomUUID();
+      if (source) view.sourceChange = { key: view.change, ...source };
       view.notify?.();
     }
   };
@@ -1258,7 +1260,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             }
             if (item.topic === 'preview' && viewId) {
               const connection = previewConnection(id, viewId, windowId);
-              if (connection) return watchView(viewId, connection, () => send(connection.change));
+              if (connection) return watchView(viewId, connection, () => send({ key: connection.change, source: connection.sourceChange }));
             }
             throw new BadRequest('Invalid workspace subscription.');
           }, () => openToolStream(response, signal));

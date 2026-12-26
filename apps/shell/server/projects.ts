@@ -105,7 +105,7 @@ export type WorkspacePreviewHost = {
   hasMobile: (id: string) => Promise<boolean>;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
   readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
-  onChanged: (id: string) => void;
+  onChanged: (id: string, source?: { generation?: number }) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
   explainFailure: (failure: { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) => Promise<unknown>;
 };
@@ -169,7 +169,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   scaffold: WorkspaceScaffoldPort;
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
-}, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
+}, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string, source?: { generation?: number }) => void, reporter: ErrorReporter) {
   const { checkEntry, importedOmission, isAppTestPath, usedSharedPackages, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
@@ -505,11 +505,11 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
             if (!signal.aborted && generation !== undefined && next.generation !== generation) preview.sourceChanged(id);
             generation = next.generation;
             captureFailed = false;
-            if (changed && !signal.aborted) onChanged(id);
+            if (changed && !signal.aborted) onChanged(id, { generation: next.generation });
           }).catch((error: unknown) => {
             if (!captureFailed) {
               report(error);
-              if (!signal.aborted) onChanged(id);
+              if (!signal.aborted) onChanged(id, {});
             }
             captureFailed = true;
           }).finally(() => {

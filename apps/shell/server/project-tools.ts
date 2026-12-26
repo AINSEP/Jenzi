@@ -140,7 +140,7 @@ function platform(value: unknown): AppPlatform | undefined {
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
+export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string, source?: { generation?: number }) => void, portPlan: PortPlan,
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string, limit?: number) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
