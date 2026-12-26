@@ -1,3 +1,4 @@
+import { PageHeader } from '@jini-ai/admin/react/shell';
 import { memo, type ComponentProps, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { CodeWithLines, FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from '@jini-ai/ui/file-diff';
@@ -178,11 +179,15 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
 export function AppName({ app, renameApp, as: Name = 'h1' }: {
   app: AppSummary; renameApp: (id: string, name: string) => Promise<void>; as?: 'h1' | 'div';
 }) {
-  const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
+  const editor = useAppNameEditor(app, renameApp);
+  return editor.draft === null ? <Name>
+    <button className="workspace-app-name" type="button" ref={editor.trigger} title="Rename app" onClick={editor.start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
+  </Name> : <RenameForm editor={editor} />;
+}
 
-  return draft === null ? <Name>
-    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
-  </Name> : <form className="workspace-rename" onSubmit={(event) => {
+function RenameForm({ editor }: { editor: ReturnType<typeof useAppNameEditor> }) {
+  const { draft, error, saving, focusEditor, change, cancel, save } = editor;
+  return <form className="workspace-rename" onSubmit={(event) => {
     event.preventDefault();
     void save();
   }} onKeyDown={(event) => {
@@ -192,7 +197,7 @@ export function AppName({ app, renameApp, as: Name = 'h1' }: {
     cancel();
   }}>
     <TextField label="Rename app" ref={focusEditor}
-      value={draft} onValueChange={({ value }) => change(value)} disabled={saving} />
+      value={draft ?? ''} onValueChange={({ value }) => change(value)} disabled={saving} />
     <Button variant="secondary" type="submit" disabled={saving}>Save</Button>
     {error && <span className="page-error" role="alert">{error}</span>}
   </form>;
@@ -262,14 +267,21 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
       run: () => void model.runPreviewAction('workspace.refresh_preview') } });
   useAgentWorkspaceUpdate({ agentUpdate, onReply });
   const dialogs = useWorkspaceDialog();
+  const rename = useAppNameEditor(app, renameApp);
   return (
     <section className="workspace-page">
+      <div className="workspace-page-heading" onClick={event => {
+        if (rename.draft === null && event.target instanceof HTMLElement && event.target.matches('h1')) rename.start();
+      }}>
+        <PageHeader title={app.name} actions={rename.draft === null
+          ? <button type="button" className="workspace-app-name" ref={rename.trigger} onClick={rename.start}>
+            <RemixIcon name="edit-line" size={16} /> Rename app
+          </button>
+          : <RenameForm editor={rename} />} />
+      </div>
       <section className="workbench" aria-label="Workbench">
         <header className="workspace-heading">
-          <div className="workspace-title">
-            <a className="text-link" href="/apps">Apps</a>
-            <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
-          </div>
+          <a className="text-link workspace-apps-link" href="/apps">Apps</a>
           <TabBar tabs={workbenchTabs} activeId={model.landing ? '' : model.tab} ariaLabel="Workbench views"
             onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
           <HeaderActions model={model} updating={preview.updating} publication={publication}

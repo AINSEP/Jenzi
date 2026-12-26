@@ -1,7 +1,6 @@
 /* Source: Tovu/apps/admin/src/styles.css — tab bar, section labels and Classic control tokens.
    The workspace is one frame: a header row, the open view, and a status bar. */
-.jini-admin-content:has(> .workspace-page) { padding: var(--space-2); }
-.workspace-page { display: flex; flex-direction: column; height: 100%; min-height: 480px; }
+.workspace-page { display: flex; gap: var(--space-4); flex-direction: column; height: 100%; min-height: 480px; }
 .workbench {
   container: workbench / inline-size;
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
@@ -14,12 +13,9 @@
   align-items: center; gap: var(--space-2) var(--space-3);
   min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border);
 }
-.workspace-title { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--text-sm); }
-.workspace-title > :not(h1, .workspace-rename) { flex: none; }
-.workspace-title h1 {
-  margin: 0; min-width: 0;
-  color: var(--fg); font: var(--weight-heading) var(--text-md)/1.35 var(--font-display);
-}
+.workspace-page-heading { flex: none; }
+.workspace-page-heading h1 { cursor: pointer; overflow-wrap: anywhere; }
+.workspace-apps-link { justify-self: start; }
 .workspace-rename { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .workspace-rename .jini-field { flex: 1 1 6rem; min-width: 0; }
 .workspace-rename .jini-input { box-sizing: border-box; width: 100%; min-width: 0; }
@@ -77,7 +73,7 @@
 }
 @container workbench (max-width: 30rem) {
   .workspace-heading { grid-template-columns: minmax(0, 1fr) auto; }
-  .workspace-title { grid-column: 1 / -1; }
+  .workspace-apps-link { grid-column: 1 / -1; }
   .workspace-heading .jini-ui-tab-bar { justify-self: start; }
 }
 .workbench-body { flex: 1; min-width: 0; min-height: 0; }
