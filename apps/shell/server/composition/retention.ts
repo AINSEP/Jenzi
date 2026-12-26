@@ -34,21 +34,25 @@ async function directory(path: string) {
   }
 }
 
+async function removeExpiredFile(path: string, before: number) {
+  try {
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.mtimeMs >= before) return 0;
+    await unlink(path);
+    return 1;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return 0;
+  }
+}
+
 async function removeOldFiles(root: string, before: number, eligible: (name: string) => boolean, depth = 0): Promise<number> {
   if (!await directory(root)) return 0;
   let removed = 0;
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
     if (entry.isDirectory() && depth > 0) removed += await removeOldFiles(path, before, eligible, depth - 1);
-    if (!entry.isFile() || !eligible(entry.name)) continue;
-    try {
-      const stat = await lstat(path);
-      if (!stat.isFile() || stat.nlink !== 1 || stat.mtimeMs >= before) continue;
-      await unlink(path);
-      removed++;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    if (entry.isFile() && eligible(entry.name)) removed += await removeExpiredFile(path, before);
   }
   return removed;
 }
