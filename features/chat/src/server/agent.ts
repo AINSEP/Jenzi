@@ -513,7 +513,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       return { retry: true } as const;
     }
     const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr }, opencodeCredential);
-    const cause = detail || status.detail || noReplyCause(runFailure);
+    const cause = detail || (status.detail && redactSecrets({ input: status.detail })) || noReplyCause(runFailure);
     throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${cause || `No reply (${status.state}).`}`,
       runFailure, cause);
   }
