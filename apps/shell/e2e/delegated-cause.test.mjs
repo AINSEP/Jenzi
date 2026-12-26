@@ -187,3 +187,39 @@ test('an unavailable delegated phone design capture explains setup without displ
     const message = await safeFailure(fx, id, failure, /expo|phone|mobile/i);
     assert.match(message, /download|install|approval|setup|set up|dependencies/i);
   });
+
+test('an approved deletion that breaks an import records the delete tool and build cause', { timeout: 105_000 }, async t => {
+  useFixturePorts(t, '5790-5799');
+  const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true,
+    scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await fx.call('apps.create', { name: 'Source cleanup', platform: 'linked' });
+  const dependency = 'web/src/designs/label.ts';
+  const importer = 'web/src/App.tsx';
+  const read = () => fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    [dependency]: 'export const label = "Preview";',
+    [importer]: 'import { label } from "./designs/label"; export function App() { return <p>{label}</p>; }',
+  } });
+  const before = await read();
+  const toolId = 'workspace.delete_files';
+  const { results: [failure], approvals } = await fx.turn([{ toolId, input: { paths: [dependency] } }], id, {
+    onApproval: ({ html }) => {
+      assert.ok(html.includes(dependency));
+      return 'approve';
+    },
+  });
+
+  assert.equal(approvals, 1);
+  assert.deepEqual(await read(), before);
+  assert.equal(failure.isError, true);
+  const message = failureText(failure);
+  assertPrivate(fx, message);
+  assert.match(message, /\.\/designs\/label/);
+  const reference = message.match(/ERR-(?:[0-9A-F]{4}-){3}[0-9A-F]{4}/)?.[0];
+  assert.ok(reference, 'The failure should give the recorded incident reference');
+  const incident = (await incidentLog(fx)).find(row => row.errorId === reference);
+  assert.equal(incident?.appId, id);
+  assert.ok(incident.message.includes(toolId));
+  assert.ok(incident.message.includes('./designs/label'));
+  assert.ok(incident.message.includes(importer));
+});

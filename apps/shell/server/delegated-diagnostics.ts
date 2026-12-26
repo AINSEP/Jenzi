@@ -33,25 +33,44 @@ export function incidentFilters(input: Record<string, unknown>) {
 
 // Rollup diagnostics can include source, stack frames and absolute paths. Only
 // disclose a local import and an editable project path from its resolution error.
-function writeCause(error: unknown) {
+function workspaceImportCause(error: unknown) {
   if (!(error instanceof Error) || !error.message.startsWith('Web build failed.')) return;
   const match = /Could not resolve "(\.\.?\/[\w./-]{1,180})" from "([^"]{1,200})"/.exec(error.message.slice(0, 1000));
   if (!match || /ERR-[\da-f]{4}-/i.test(match[0])) return;
   const importer = match[2]!;
   if (!isEditableSourcePath(importer)) return;
-  return 'Could not resolve import "' + match[1] + '" from ' + importer + '. Check the relative path or save the missing module in the same batch.';
+  return 'Could not resolve import "' + match[1] + '" from ' + importer + '.';
 }
 
 /** Record while the authenticated app and revision are still in scope. An exception
  * escaping the handler otherwise gets a generic reference outside that app's log.
  */
 export function delegatedFailure(tool: string, error: unknown, reporter: ErrorReporter) {
-  const message = tool === 'workspace.write_files'
-    ? writeCause(error) ?? 'Could not save the batch. Check the build in Preview and reread the current workspace before retrying.'
-    : tool === 'design.preview.capture' ? 'Could not capture this preview. Open the selected face in Preview and check its build.'
-      : tool === 'workspace.phone_qr' ? 'Could not start the phone preview. Check workspace.phone_logs for the latest Metro output.'
-        : undefined;
-  if (!message) return error;
+  let message: string;
+  switch (tool) {
+    case 'workspace.write_files': {
+      const cause = workspaceImportCause(error);
+      message = cause
+        ? cause + ' Check the relative path or save the missing module in the same batch.'
+        : 'Could not save the batch. Check the build in Preview and reread the current workspace before retrying.';
+      break;
+    }
+    case 'workspace.delete_files': {
+      const cause = workspaceImportCause(error);
+      message = cause
+        ? cause + ' Keep the file or remove its import before retrying the deletion.'
+        : 'Could not delete the batch. Check the build in Preview and reread the current workspace before retrying.';
+      break;
+    }
+    case 'design.preview.capture':
+      message = 'Could not capture this preview. Open the selected face in Preview and check its build.';
+      break;
+    case 'workspace.phone_qr':
+      message = 'Could not start the phone preview. Check workspace.phone_logs for the latest Metro output.';
+      break;
+    default:
+      return error;
+  }
   // Jini writes the step to its bounded, redacted log header. Only the safe
   // explanation above belongs there, never the original exception or its stack.
   const step = `${tool} (${message})`;
