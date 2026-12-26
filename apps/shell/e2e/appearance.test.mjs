@@ -539,6 +539,7 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
       await tab.getByRole('menuitem', { name: /More settings/ }).click();
       const dialog = tab.getByRole('dialog', { name: 'Chat settings' });
       await record('chat settings dialog', dialog, { backgroundColor: '--surface', color: '--fg', fontFamily: '--font-ui' });
+      await record('chat settings open tab', dialog.getByRole('tab', { selected: true }), { borderBottomColor: '--selected-ring' });
       checks.chatHeadingWeight = await dialog.getByRole('heading', { name: 'Chat settings' }).evaluate(el => getComputedStyle(el).fontWeight);
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       await open('Settings');
@@ -565,6 +566,25 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
   }
   for (const row of rows) t.diagnostic(JSON.stringify(row));
   assert.deepEqual(mismatches, []);
+
+  const middle = async name => {
+    const box = await dock.getByRole('button', { name, exact: true }).boundingBox();
+    return box.y + box.height / 2;
+  };
+  assert.ok(Math.abs(await middle('Close assistant') - await middle('Settings')) < 1, 'The close button lines up with the header buttons');
+  // Glass blurs its dialogs; an info tip inside one must still open where it was placed.
+  await openTab(tab, 'Themes');
+  await choice(tab, 'Themes', 'Glass').check();
+  await waitFor(tab, () => document.documentElement.hasAttribute('data-backdrop'));
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+  await tab.getByRole('menuitem', { name: /More settings/ }).click();
+  const dialog = tab.getByRole('dialog', { name: 'Chat settings' });
+  await dialog.locator('.jini-ui-info-tip-icon').first().hover();
+  const drift = await dialog.locator('.jini-ui-info-tip-bubble').evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return Math.abs(box.left + box.width / 2 - parseFloat(el.style.left));
+  });
+  assert.ok(drift < 1, `The info tip opened ${drift}px from its place`);
 });
 
 test('Appearance audit validates agent inputs and keeps owner-only operations off the roster', { timeout: 90_000 }, async t => {
