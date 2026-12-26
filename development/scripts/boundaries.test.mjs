@@ -205,3 +205,14 @@ test('Shipping keeps Node providers isolated and shell guidance uses literal plu
   assert.doesNotMatch(result.stdout, /^apps\/shell\/server\/agent-guidance\.ts:.*\[nonliteral-module-import,/m,
     'Each packaged guide must be visible to the boundary checker as a literal module path');
 });
+
+test('the boundary gate fails when it cannot read the base commit instead of using an older baseline', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-base-commit-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL('../ci/check-source.sh', import.meta.url));
+  const repository = fileURLToPath(new URL('../../', import.meta.url));
+  const run = spawnSync('bash', [script, 'boundaries'], { cwd: repository, encoding: 'utf8',
+    env: { ...process.env, JENZI_CI_WORKSPACE: scratch, BASE_SHA: '1'.repeat(40) } });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /base commit 1{40} is not in this clone/);
+});
