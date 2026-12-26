@@ -14,7 +14,9 @@ import { appMediaPath } from '../../src/shared/paths.ts';
 import { appIdPattern } from '../../src/shared/contracts.ts';
 
 const maxBytes = DEFAULT_MAX_UPLOAD_BYTES;
-const maxBodyBytes = Math.ceil(maxBytes / 3) * 4 + 32_768;
+// JSON escaping can expand each of the allowed metadata code units to six bytes.
+const maxRecordBytes = 64 * 1024;
+const maxBodyBytes = Math.ceil(maxBytes / 3) * 4 + maxRecordBytes;
 export const appMediaPrefix = appMediaPath + '/';
 const formats = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4', 'video/webm']);
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -90,7 +92,7 @@ export function appMediaLibrary(appDirectory: string) {
     const path = assetPath(id);
     if (!await checkDirectory(path)) throw notFound();
     try {
-      const parsed = recordSchema.parse(JSON.parse(new TextDecoder().decode(await readFile(id + '/item.json', 32_768))));
+      const parsed = recordSchema.parse(JSON.parse(new TextDecoder().decode(await readFile(id + '/item.json', maxRecordBytes))));
       if (parsed.id !== id) throw notFound();
       return parsed;
     } catch (error) { if (missing(error)) throw notFound(); throw error; }
