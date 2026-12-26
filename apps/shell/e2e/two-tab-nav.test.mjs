@@ -236,6 +236,9 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
     await main.getByText('Local data off', { exact: true }).waitFor(visible);
     assert.equal(await main.getByRole('button', { name: 'Enable local data', exact: true }).count(), Number(id === 'database'));
     assert.equal(await main.getByRole('button', { name: 'Chore Board', exact: true }).count(), Number(id === 'settings'));
+    // People and Content are empty while local data is off, so they say where to turn it on.
+    assert.equal(await main.getByRole('link', { name: 'Turn on local data under Database', exact: true }).count(),
+      Number(id === 'people' || id === 'content'));
     assert.equal(await row.getAttribute('aria-current'), 'page');
     assert.equal(await selectedTab(tabs), 'Chore Board', 'App admin pages keep the app tab');
   }
