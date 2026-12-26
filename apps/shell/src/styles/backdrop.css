@@ -171,6 +171,14 @@
   .jini-runtime-popover, .design-popover, .jenzi-app-reviews) {
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
 }
+/* Jini's info tip puts its bubble inside the open dialog and places it from the window's corner. A filter
+   on the dialog makes the dialog that corner, so the bubble lands far off and is cut. These dialogs blur
+   on a layer behind their content instead, as the chat dock does. */
+[data-backdrop] dialog[open]:has(.jini-ui-info-tip) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-backdrop] dialog[open]:has(.jini-ui-info-tip)::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
+}
 /* Bars that stay put while content scrolls under them. */
 [data-backdrop] :is(.new-app-actions, .file-tree h2, .code-viewer .gutter, .jini-code-viewer__line-number) {
   -webkit-backdrop-filter: var(--float-filter); backdrop-filter: var(--float-filter);
