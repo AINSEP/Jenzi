@@ -33,7 +33,10 @@ async function fixture(t, options = {}) {
   const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
   const origin = 'http://127.0.0.1:' + portPlan.shellPort;
   let api;
+  let closing;
+  const close = () => closing ??= api.close();
   const start = async () => {
+    closing = undefined;
     api = await createApi({
       dataDir, repoRoot, origin, portPlan, agyConfigHome: dataDir,
       folderPicker: { available: true, pick: async () => { throw new Error(fault); } },
@@ -44,7 +47,7 @@ async function fixture(t, options = {}) {
   const server = createServer((req, res) => api.handle(req, res, () => res.writeHead(404).end()));
   t.after(async () => {
     server.closeAllConnections();
-    await Promise.all([new Promise(resolve => server.close(resolve)), api.close()]);
+    await Promise.all([new Promise(resolve => server.close(resolve)), close()]);
   });
   await listenTcp(server, portPlan.shellPort, '127.0.0.1');
   const url = origin + '/api/tools/call';
@@ -52,8 +55,9 @@ async function fixture(t, options = {}) {
     method: 'POST', headers: { ...api.sessionHeaders(), origin, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool, input }),
   });
-  async function restart() { await api.close(); await start(); }
-  return { dataDir, origin, client, restart };
+  async function restart() { await close(); await start(); }
+  const get = path => fetch(origin + path, { headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin' } });
+  return { dataDir, origin, client, restart, close, get };
 }
 
 const rawGet = async (url, headers) => {
@@ -99,6 +103,17 @@ test('a refused page load explains itself on a page, and a refused API call stay
   const data = await rawGet(origin + '/api/settings/personal-cli-tools', { ...crossSite, 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' });
   assert.equal(data.status, 403);
   assert.deepEqual(JSON.parse(data.body), { error: 'Local access denied.' });
+});
+
+test('a request that arrives after shutdown is told so instead of reading a closed store', async t => {
+  const { close, get, client } = await fixture(t);
+  assert.equal((await get('/api/ai-providers/settings')).status, 200);
+  await close();
+  for (const send of [() => get('/api/ai-providers/settings'), () => client('apps.list', {})]) {
+    const reply = await send();
+    assert.equal(reply.status, 503);
+    assert.deepEqual(await reply.json(), { error: 'Jenzi is shutting down.' });
+  }
 });
 
 test('recent errors retain the renderer route and the tool step', async t => {

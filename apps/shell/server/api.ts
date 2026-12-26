@@ -1062,6 +1062,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       && request.headers.authorization === undefined;
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
+    // close() shuts the stores while the listener can still deliver requests.
+    if (shutdown.signal.aborted && path.startsWith('/api/')) {
+      response.setHeader('Connection', 'close');
+      return json(response, 503, { error: 'Jenzi is shutting down.' });
+    }
     if (path === '/api/settings/personal-cli-tools') {
       response.setHeader('Cache-Control', 'no-store');
       if (request.method === 'GET') return json(response, 200, agents.personalCliTools.get());
