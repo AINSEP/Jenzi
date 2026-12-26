@@ -176,6 +176,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'), { timeout: executionReadyTimeoutMs });
     if (executionReady) void executionReady.catch(() => {});
     tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
+    // An error boundary catches a render crash, so it reaches only the console.
+    tab.on('console', message => { if (message.type() === 'error') t.diagnostic(message.text().slice(0, 1500)); });
     await tab.goto(shell.url + route, navigationOptions);
     if (executionReady) await executionReady;
     return tab;

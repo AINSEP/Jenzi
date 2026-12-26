@@ -549,7 +549,7 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
 });
 
 test('package preview leaves its file list clear and uses equally tall window controls', { timeout: 120_000 }, async t => {
-  const fixture = await actionFixture(t, { sandbox: true });
+  const fixture = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
   const zip = await pluginArchive('measure-window');
   await fixture.call('agent_plugins.install', { zipBase64: zip.toString('base64') });
   const tab = await browserTab(fixture, '/agent-plugins');
@@ -578,7 +578,7 @@ test('package preview leaves its file list clear and uses equally tall window co
 });
 
 test('a plugin ZIP completing after leaving its upload page is ignored', { timeout: 90_000 }, async t => {
-  const fixture = await actionFixture(t, { sandbox: true });
+  const fixture = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
   const tab = await browserTab(fixture, '/agent-plugins?tab=add');
   const zip = await pluginArchive('late-zip');
   await tab.evaluate(() => {

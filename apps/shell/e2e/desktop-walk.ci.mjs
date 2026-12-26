@@ -58,6 +58,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   page.setDefaultTimeout(20_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') t.diagnostic(message.text().slice(0, 1500)); });
   await context.route(/^https?:/, route => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(route.request().url()).hostname)
     ? route.continue() : route.abort('blockedbyclient'));
   await page.waitForURL(url => url.origin === origin);
@@ -131,7 +132,10 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   assert.equal(await scope.inputValue(), id);
   await visit('/chat');
   const chat = page.getByRole('region', { name: 'Chat', exact: true });
-  await chat.getByRole('button', { name: 'Chats', exact: true }).click();
+  await chat.getByRole('button', { name: 'Chats', exact: true }).click().catch(async error => {
+    t.diagnostic([...errors, (await chat.innerHTML()).slice(0, 3000)].join('\n'));
+    throw error;
+  });
   await chat.getByTestId('conversation-menu').waitFor();
   assert.deepEqual(errors, []);
   await browserCaptures(t, page, shots, { id, boardId }, phone);

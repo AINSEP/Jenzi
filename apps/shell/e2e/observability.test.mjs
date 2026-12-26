@@ -407,7 +407,8 @@ test('Errors and crashes groups delegated failures by app, tool and safe cause, 
   await page.getByText('Errors and crashes', { exact: true }).click();
   const groups = page.locator('.jini-observability-error');
   await groups.first().waitFor();
-  assert.equal(await groups.count(), 4);
+  // Name every group on failure: an extra one is a fault the page recorded.
+  assert.equal(await groups.count(), 4, (await groups.allInnerTexts()).join('\n---\n'));
   const repeated = groups.filter({ hasText: '×2' });
   assert.equal(await repeated.count(), 1);
   await repeated.locator('button[aria-expanded=false]').click();
@@ -429,7 +430,7 @@ test('recent errors loads on selection, groups, expands, copies and refreshes', 
   await tab.click();
   const rows = page.locator('.jini-observability-error');
   await rows.first().waitFor();
-  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.count(), 1, (await rows.allInnerTexts()).join('\n---\n'));
   assert.match(await rows.first().innerText(), /×2/);
   await rows.first().locator('button[aria-expanded=false]').click();
   assert.equal(await rows.first().locator('button[aria-expanded=true]').count(), 1);
