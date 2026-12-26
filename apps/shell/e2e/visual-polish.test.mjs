@@ -83,6 +83,33 @@ test('the floating assistant button never covers the terminal control, on deskto
   }
 });
 
+test('The mobile navigation drawer stays above the floating chat button after a drag', { timeout: 150_000 }, async t => {
+  const { page } = await shell(t);
+  const tab = await page('/', { waitUntil: 'commit', timeout: 90_000 });
+  await tab.setViewportSize({ width: 390, height: 844 });
+  const fab = tab.locator('.chat-fab');
+  await fab.waitFor({ timeout: 90_000 });
+  const start = await fab.boundingBox();
+  assert.ok(start);
+  await tab.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await tab.mouse.down();
+  await tab.mouse.move(70, start.y + start.height / 2, { steps: 8 });
+  await tab.mouse.up();
+  await tab.waitForFunction(() => document.querySelector('.chat-fab').getBoundingClientRect().right < 272);
+
+  await tab.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  const drawer = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  await drawer.waitFor(visible);
+  const point = await fab.boundingBox();
+  assert.ok(point, 'The floating chat button remains mounted');
+  const coversNavigation = await tab.evaluate(({ x, y, width, height }) =>
+    Boolean(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.chat-fab')), point);
+  assert.equal(coversNavigation, false, 'An open mobile drawer must receive clicks above the floating chat button');
+  await drawer.getByRole('button', { name: 'Close navigation', exact: true }).click();
+  await fab.click();
+  await tab.getByRole('button', { name: 'Close assistant', exact: true }).waitFor(visible);
+});
+
 test('the floating assistant button leaves every app card’s buttons clear', { timeout: 120_000 }, async t => {
   const { page, call } = await shell(t);
   for (const name of ['Two', 'Three']) await call('apps.create', { name, platform: 'react' });

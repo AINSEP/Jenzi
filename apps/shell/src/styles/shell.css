@@ -119,7 +119,7 @@ body {
   }
   .cms-nav {
     display: none; position: fixed; inset: 0 auto 0 0;
-    width: min(272px, 100%); z-index: 50; box-shadow: var(--shadow-md);
+    width: min(272px, 100%); z-index: calc(var(--admin-chat-fab-z) + 1); box-shadow: var(--shadow-md);
   }
   .cms-nav.is-open { display: flex; }
   .cms-nav-mobile-head {
