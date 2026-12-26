@@ -56,6 +56,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.ok(await token.isDisabled());
     // An app's page never shows the all-apps page's wording, even before the app is known.
     assert.equal(await tab.getByText(/Save an override on the app’s Secrets page/).count(), 0);
+    assert.doesNotMatch(await tab.locator('.jenzi-secrets .page-kicker').textContent(), /^Administration$/i);
     apps.resolve();
     await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await scope.isDisabled(), true);

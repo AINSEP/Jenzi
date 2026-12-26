@@ -79,3 +79,6 @@
 @media (min-width: 901px) {
   body:has(.jenzi-app-nav[data-app-tab] .jenzi-app-nav-head) .design-app-picker { display: none; }
 }
+@media (max-width: 900px) {
+  body:has(.cms-nav.is-open .jenzi-app-nav[data-app-tab] .jenzi-app-nav-head) .design-app-picker { display: none; }
+}
