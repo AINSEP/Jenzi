@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -68,7 +70,7 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
     return results.at(-1);
   }
-  return { read, before, paths, card, siblingCard, begin, decide };
+  return { fx, id, tab, read, before, paths, card, siblingCard, begin, decide };
 }
 
 for (const count of [7, 20]) {
@@ -112,4 +114,35 @@ test('a small batch of disposable files the assistant created in this turn still
   assert.deepEqual([...approved.deleted].sort(), paths);
   assert.equal(approved.danger, undefined);
   assert.deepEqual((await read()).files, before.files);
+});
+
+
+test('retrying a failed delete starts a fresh turn and asks for approval again', timeout, async t => {
+  const { fx, id, tab, read, before, paths, card, decide } = await deletion(t, 7);
+  const failed = await decide('Deny');
+  assert.match(JSON.stringify(failed), /denied|declined/i);
+  assert.deepEqual(await read(), before);
+
+  const group = tab.locator('.jini-tool-group[data-failed="true"]').first();
+  if (await group.count()) await group.getByRole('button', { expanded: false }).click();
+  const draft = tab.locator('textarea.jini-composer-input');
+  await draft.fill('An unrelated draft');
+  // Let the fixture execute the same MCP call again when the real Retry button sends its own text.
+  await writeFile(join(fx.scratch, 'repair-steps.json'), JSON.stringify({
+    cwd: join(fx.profile, id, 'files'),
+    steps: [{ toolId, input: { paths } }],
+  }));
+  const started = tab.waitForRequest(request => request.method() === 'POST'
+    && request.url() === fx.url + '/api/tools/call' && request.postDataJSON()?.tool === 'agent.reply.start', { timeout: 15_000 });
+  void started.catch(() => {});
+  await tab.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 8_000 });
+  const { input } = (await started).postDataJSON();
+  assert.match(input.message, /Retry.*workspace\.delete_files/s);
+  assert.equal(input.retryReplyId, undefined);
+  await card.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 20_000 });
+  assert.deepEqual(await read(), before, 'Retry must wait for approval before deleting any file');
+  assert.equal(await draft.inputValue(), 'An unrelated draft');
+  await answerApproval(tab, 'Deny');
+  await card.waitFor({ state: 'detached' });
+  assert.deepEqual(await read(), before);
 });
