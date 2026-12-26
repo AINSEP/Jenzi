@@ -12,7 +12,7 @@ import { BadRequest } from './bad-request.ts';
 const maxMediaBytes = 48 * 1024 * 1024;
 export const maxAppMediaRequestBytes = Math.ceil(maxMediaBytes / 3) * 4 + 32_768;
 const maxMetadataBytes = 16_384;
-const pathName = /^(?![. ])[^/\\\x00-\x1f\x7f<>:"|?*]{1,160}(?<![. ])$/u;
+const pathName = /^(?![. ])[^/\\\p{Cc}<>:"|?*]{1,160}(?<![. ])$/u;
 const digest = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const metadataFields = ['title', 'alt', 'caption', 'credit', 'description', 'width', 'height', 'cssClass', 'htmlAttributes', 'slug'] as const;

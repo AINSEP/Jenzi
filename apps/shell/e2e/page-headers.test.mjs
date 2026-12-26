@@ -10,7 +10,7 @@ test('admin and app page headings align at a desktop viewport', { timeout: 180_0
   const routes = [
     '/settings', '/appearance', '/secrets', '/trash', '/plugins', '/agent-plugins',
     '/addons/skills', '/addons/integrations', '/observability',
-    '/workspace' + appQuery, '/design' + appQuery, '/expo' + appQuery, '/secrets' + appQuery,
+    '/workspace' + appQuery, '/design' + appQuery, '/expo' + appQuery, '/secrets' + appQuery, '/media' + appQuery,
     ...['people', 'content', 'database', 'settings'].map(section => '/app-admin' + appQuery + '&section=' + section),
   ];
   const measurements = [];
