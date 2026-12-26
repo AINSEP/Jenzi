@@ -1,0 +1,157 @@
+{
+  "app": "probe",
+  "platform": "android",
+  "served": true,
+  "finished": true,
+  "url": "exp://10.0.142.237:5418",
+  "seconds": 922,
+  "status": {
+    "app": "dir:/home/runner/work/Jenzi/Jenzi/qa-work/probe",
+    "state": "ready",
+    "at": "2026-12-26T08:53:03.796Z",
+    "url": "exp://10.0.142.237:5418",
+    "linked": false,
+    "name": "Capability probe",
+    "installSeconds": 0,
+    "readySeconds": 52
+  },
+  "flows": [],
+  "probe": [
+    {
+      "id": "glass",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "the flow stopped before it read the screen",
+      "passed": false,
+      "summary": "no verdict read: the flow stopped before it read the screen (maestro exit 1)"
+    },
+    {
+      "id": "blur",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "the flow stopped before it read the screen",
+      "passed": false,
+      "summary": "no verdict read: the flow stopped before it read the screen (maestro exit 1)"
+    },
+    {
+      "id": "mesh-gradient",
+      "maestro": 0,
+      "outcome": "none",
+      "text": "the screen showed no OK or FAILED line in time",
+      "passed": false,
+      "summary": "no verdict read: the screen showed no OK or FAILED line in time (maestro exit 0)"
+    },
+    {
+      "id": "symbols",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: SymbolView rendered",
+      "passed": true,
+      "summary": "OK: SymbolView rendered"
+    },
+    {
+      "id": "image",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: remote image 384x240",
+      "passed": true,
+      "summary": "OK: remote image 384x240"
+    },
+    {
+      "id": "audio",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: play advanced to 1.11s, pause stopped it",
+      "passed": true,
+      "summary": "OK: play advanced to 1.11s, pause stopped it"
+    },
+    {
+      "id": "haptics",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: impact + notification haptics sent",
+      "passed": true,
+      "summary": "OK: impact + notification haptics sent"
+    },
+    {
+      "id": "notifications",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: permission undetermined; local notification scheduled (37febc88)",
+      "passed": true,
+      "summary": "OK: permission undetermined; local notification scheduled (37febc88)"
+    },
+    {
+      "id": "location",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: foreground permission undetermined; services on",
+      "passed": true,
+      "summary": "OK: foreground permission undetermined; services on"
+    },
+    {
+      "id": "storage",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: sqlite ok; secure ok; file ok",
+      "passed": true,
+      "summary": "OK: sqlite ok; secure ok; file ok"
+    },
+    {
+      "id": "device",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true",
+      "passed": true,
+      "summary": "OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true"
+    },
+    {
+      "id": "svg",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: react-native-svg rendered",
+      "passed": true,
+      "summary": "OK: react-native-svg rendered"
+    },
+    {
+      "id": "reanimated",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: worklet animation running",
+      "passed": true,
+      "summary": "OK: worklet animation running"
+    },
+    {
+      "id": "flash-list",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: FlashList with 500 rows",
+      "passed": true,
+      "summary": "OK: FlashList with 500 rows"
+    },
+    {
+      "id": "webview",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: WebView rendered inline HTML",
+      "passed": true,
+      "summary": "OK: WebView rendered inline HTML"
+    },
+    {
+      "id": "compose",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: Jetpack Compose Host rendered",
+      "passed": true,
+      "summary": "OK: Jetpack Compose Host rendered"
+    },
+    {
+      "id": "all-modules",
+      "maestro": 0,
+      "outcome": "none",
+      "text": "the screen showed no OK or FAILED line in time",
+      "passed": false,
+      "summary": "no verdict read: the screen showed no OK or FAILED line in time (maestro exit 0)"
+    }
+  ]
+}

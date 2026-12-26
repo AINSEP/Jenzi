@@ -1,0 +1,13 @@
+{
+  "platform": "android",
+  "startedAt": "2026-12-26T08:55:35.634Z",
+  "taps": [],
+  "notes": [
+    "Maestro could not read the view hierarchy, so no controls were tapped. estroDriverApp(AndroidDriver.kt:1295)\n\tat maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)\n\tat maestro.Maestro.close(Maestro.kt:606)\n\tat maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)\n\tat maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)\n\tat kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)"
+  ],
+  "scroll": {
+    "ok": false,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-26T08:55:51.995Z"
+}

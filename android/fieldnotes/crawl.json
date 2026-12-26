@@ -1,0 +1,107 @@
+{
+  "platform": "android",
+  "startedAt": "2026-12-26T09:05:33.974Z",
+  "taps": [
+    {
+      "label": "Learn more about using your account",
+      "input": false,
+      "point": [
+        160,
+        252
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Learn-more-about-using-your-ac.png",
+      "changed": true,
+      "appeared": [
+        "Your device works better with a Google Account:",
+        "Download apps, music, games, and other content from Google Play",
+        "Back up your apps to Google, and sync Google services like Calendar and Contacts with your device",
+        "Close"
+      ],
+      "vanished": [
+        "Sign in",
+        "Use your Google Account. The account will be added to this device and available to other Google apps.",
+        "Learn more about using your account",
+        "Forgot email?",
+        "Next",
+        "Create account"
+      ]
+    },
+    {
+      "label": "Forgot email?",
+      "input": false,
+      "point": [
+        69,
+        379
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Forgot-email.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Next",
+      "input": false,
+      "point": [
+        256,
+        572
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Next.png",
+      "changed": true,
+      "appeared": [
+        "Sign in",
+        "Use your Google Account. The account will be added to this device and available to other Google apps.",
+        "Learn more about using your account",
+        "Forgot email?",
+        "Next",
+        "Create account"
+      ],
+      "vanished": [
+        "Your device works better with a Google Account:",
+        "Download apps, music, games, and other content from Google Play",
+        "Back up your apps to Google, and sync Google services like Calendar and Contacts with your device",
+        "Close"
+      ]
+    },
+    {
+      "label": "Create account",
+      "input": false,
+      "point": [
+        75,
+        572
+      ],
+      "tapped": true,
+      "screenshot": "crawl-04-Create-account.png",
+      "changed": true,
+      "appeared": [
+        "For my personal use",
+        "For my child",
+        "For work or my business"
+      ],
+      "vanished": []
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Sign in - Google Accounts",
+    "Sign in",
+    "Use your Google Account. The account will be added to this device and available to other Google apps.",
+    "Learn more about using your account",
+    "Forgot email?",
+    "Next",
+    "Create account"
+  ],
+  "targets": [
+    "Learn more about using your account",
+    "Forgot email?",
+    "Next",
+    "Create account"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-26T09:06:56.045Z"
+}

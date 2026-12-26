@@ -1,0 +1,41 @@
+{
+  "app": "fieldnotes",
+  "platform": "ios",
+  "served": true,
+  "finished": true,
+  "url": "exp://192.168.64.16:5418",
+  "seconds": 1569,
+  "status": {
+    "app": "fieldnotes",
+    "state": "ready",
+    "at": "2026-12-26T09:33:18.936Z",
+    "url": "exp://192.168.64.16:5418",
+    "linked": true,
+    "name": "Fieldnotes",
+    "installSeconds": 21,
+    "readySeconds": 62
+  },
+  "flows": [
+    {
+      "flow": "01-open",
+      "exit": 0
+    },
+    {
+      "flow": "02-filters",
+      "exit": 1
+    },
+    {
+      "flow": "03-add-task",
+      "exit": 1
+    },
+    {
+      "flow": "04-complete-task",
+      "exit": 1
+    },
+    {
+      "flow": "05-appearance",
+      "exit": 0
+    }
+  ],
+  "probe": []
+}

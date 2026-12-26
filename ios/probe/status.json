@@ -1,0 +1,10 @@
+{
+  "app": "dir:/Users/runner/work/Jenzi/Jenzi/qa-work/probe",
+  "state": "ready",
+  "at": "2026-12-26T08:55:14.575Z",
+  "url": "exp://192.168.64.6:5418",
+  "linked": false,
+  "name": "Capability probe",
+  "installSeconds": 0,
+  "readySeconds": 53
+}

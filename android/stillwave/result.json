@@ -1,0 +1,20 @@
+{
+  "app": "stillwave",
+  "platform": "android",
+  "served": true,
+  "finished": true,
+  "url": "exp://10.1.0.220:5418",
+  "seconds": 181,
+  "status": {
+    "app": "dir:/home/runner/work/Jenzi/Jenzi/development/phone-qa/apps/stillwave",
+    "state": "ready",
+    "at": "2026-12-26T08:53:24.940Z",
+    "url": "exp://10.1.0.220:5418",
+    "linked": false,
+    "name": "Stillwave",
+    "installSeconds": 0,
+    "readySeconds": 31
+  },
+  "flows": [],
+  "probe": []
+}

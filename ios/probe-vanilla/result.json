@@ -1,0 +1,11 @@
+{
+  "app": "probe-vanilla",
+  "platform": "ios",
+  "served": true,
+  "finished": true,
+  "url": "exp://192.168.64.6:8090",
+  "seconds": 361,
+  "status": {},
+  "flows": [],
+  "probe": []
+}

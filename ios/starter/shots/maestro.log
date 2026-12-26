@@ -1,0 +1,44 @@
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Starter opens with its Quiet mode switch
+Run ../common/dismiss.yaml...
+  Tap on (Optional) "Open"... WARNED
+  Tap on (Optional) "Continue"... WARNED
+  Tap on (Optional) "Got it"... WARNED
+Run ../common/dismiss.yaml... COMPLETED
+Assert that "Quiet mode" is visible... COMPLETED
+Take screenshot starter-01-open... COMPLETED
+Assert that "Sounds on" is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Quiet mode switch flips the text and back
+Tap on "Quiet mode"... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot starter-02-quiet-on... COMPLETED
+Assert that "Sounds off" is visible... FAILED
+
+Assertion is false: "Sounds off" is visible
+
+Assertion '"Sounds off" is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/runner/.maestro/tests/2026-12-26_091725
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED

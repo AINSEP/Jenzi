@@ -1,0 +1,178 @@
+Starting project at /Users/runner/work/Jenzi/Jenzi/qa-data/expo/phone/session-IH2Zgq/mobile
+Starting Metro Bundler
+
+Skipping TypeScript setup: EXPO_NO_TYPESCRIPT_SETUP is enabled.
+Waiting on http://localhost:5418
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+Android Bundled 22928ms jenzi-phone-entry.js (4201 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+iOS Bundled 23610ms jenzi-phone-entry.js (4178 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+iOS Bundled 1240ms jenzi-phone-entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+iOS Bundled 412ms jenzi-phone-entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+iOS Bundled 7846ms jenzi-phone-entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+iOS Bundled 1068ms jenzi-phone-entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  Waiting for a DevTools connection to app='host.exp.Exponent' on device='iPhone 17 Pro'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+iOS Bundled 2033ms jenzi-phone-entry.js (1 module)

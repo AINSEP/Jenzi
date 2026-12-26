@@ -1,0 +1,41 @@
+{
+  "app": "fieldnotes",
+  "platform": "android",
+  "served": true,
+  "finished": true,
+  "url": "exp://10.1.0.220:5418",
+  "seconds": 325,
+  "status": {
+    "app": "fieldnotes",
+    "state": "ready",
+    "at": "2026-12-26T09:02:01.071Z",
+    "url": "exp://10.1.0.220:5418",
+    "linked": true,
+    "name": "Fieldnotes",
+    "installSeconds": 11,
+    "readySeconds": 27
+  },
+  "flows": [
+    {
+      "flow": "01-open",
+      "exit": 0
+    },
+    {
+      "flow": "02-filters",
+      "exit": 0
+    },
+    {
+      "flow": "03-add-task",
+      "exit": 0
+    },
+    {
+      "flow": "04-complete-task",
+      "exit": 0
+    },
+    {
+      "flow": "05-appearance",
+      "exit": 0
+    }
+  ],
+  "probe": []
+}

@@ -1,0 +1,62 @@
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow Starter opens with its Quiet mode switch
+Run ../common/dismiss.yaml...
+  Tap on (Optional) "Open"... WARNED
+  Tap on (Optional) "Continue"... WARNED
+  Tap on (Optional) "Got it"... WARNED
+Run ../common/dismiss.yaml... COMPLETED
+Assert that "Quiet mode" is visible... COMPLETED
+Take screenshot starter-01-open... COMPLETED
+Assert that "Sounds on" is visible... COMPLETED
+Running on test
+ > Flow Quiet mode switch flips the text and back
+Tap on "Quiet mode"... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot starter-02-quiet-on... COMPLETED
+Assert that "Sounds off" is visible... COMPLETED
+Tap on "Quiet mode"... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot starter-03-quiet-off... COMPLETED
+Assert that "Sounds on" is visible... COMPLETED
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it

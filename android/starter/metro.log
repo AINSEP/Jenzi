@@ -1,0 +1,20 @@
+Starting project at /home/runner/work/Jenzi/Jenzi/qa-data/expo/phone/session-MYtpU1/mobile
+Starting Metro Bundler
+
+Skipping TypeScript setup: EXPO_NO_TYPESCRIPT_SETUP is enabled.
+Waiting on http://localhost:5418
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 7571ms jenzi-phone-entry.js (931 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+iOS Bundled 5790ms jenzi-phone-entry.js (945 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 362ms jenzi-phone-entry.js (931 modules)
+ WARN  Waiting for a DevTools connection to app='host.exp.exponent' on device='sdk_gphone64_x86_64 - 15 - API 35'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.

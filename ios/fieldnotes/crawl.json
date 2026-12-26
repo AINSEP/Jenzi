@@ -1,0 +1,129 @@
+{
+  "platform": "ios",
+  "startedAt": "2026-12-26T09:50:10.582Z",
+  "taps": [
+    {
+      "label": "Fieldnotes",
+      "input": false,
+      "point": [
+        91,
+        87
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Fieldnotes.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Shared board",
+      "input": false,
+      "point": [
+        348,
+        87
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Shared-board.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Small steps.",
+      "input": false,
+      "point": [
+        115,
+        163
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Small-steps.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Fieldnotes",
+    "Shared board",
+    "Small steps.",
+    "A running list for the work in front of you.",
+    "Progress",
+    "1 of 4 complete",
+    "Tasks",
+    "All tasks",
+    "To do",
+    "Done",
+    "New task",
+    "Add task",
+    "Write the launch brief",
+    "Design",
+    "Review the mobile layout",
+    "Review",
+    "Connect the staging API",
+    "Build",
+    "Share kickoff notes",
+    "Inbox",
+    "Appearance",
+    "Dark",
+    "Light",
+    "Bold",
+    "Pastel",
+    "Vertical scroll bar, 1 page"
+  ],
+  "targets": [
+    "Fieldnotes",
+    "Shared board",
+    "Small steps.",
+    "A running list for the work in front of you.",
+    "Progress",
+    "1 of 4 complete",
+    "Tasks",
+    "All tasks",
+    "To do",
+    "Done",
+    "New task",
+    "Add task",
+    "Write the launch brief",
+    "Design",
+    "Review the mobile layout",
+    "Review",
+    "Connect the staging API",
+    "Build",
+    "Share kickoff notes",
+    "Inbox",
+    "Appearance",
+    "Dark",
+    "Light",
+    "Bold"
+  ],
+  "untried": [
+    "A running list for the work in front of you.",
+    "Progress",
+    "1 of 4 complete",
+    "Tasks",
+    "All tasks",
+    "To do",
+    "Done",
+    "New task",
+    "Add task",
+    "Write the launch brief",
+    "Design",
+    "Review the mobile layout",
+    "Review",
+    "Connect the staging API",
+    "Build",
+    "Share kickoff notes",
+    "Inbox",
+    "Appearance",
+    "Dark",
+    "Light",
+    "Bold"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-26T09:57:57.943Z"
+}

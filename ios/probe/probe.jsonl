@@ -1,0 +1,10 @@
+{"id":"glass","maestro":0,"outcome":"ok","text":"OK: Liquid Glass live (API true)","passed":true,"summary":"OK: Liquid Glass live (API true)"}
+{"id":"swiftui-glass","maestro":1,"outcome":"none","text":"Maestro saved no readable commands.json","passed":false,"summary":"no verdict read: Maestro saved no readable commands.json (maestro exit 1)"}
+{"id":"blur","maestro":1,"outcome":"none","text":"the flow stopped before it read the screen","passed":false,"summary":"no verdict read: the flow stopped before it read the screen (maestro exit 1)"}
+{"id":"mesh-gradient","maestro":0,"outcome":"ok","text":"OK: MeshGradientView rendered","passed":true,"summary":"OK: MeshGradientView rendered"}
+{"id":"symbols","maestro":0,"outcome":"none","text":"the screen showed no OK or FAILED line in time","passed":false,"summary":"no verdict read: the screen showed no OK or FAILED line in time (maestro exit 0)"}
+{"id":"image","maestro":0,"outcome":"ok","text":"OK: remote image 800x500","passed":true,"summary":"OK: remote image 800x500"}
+{"id":"audio","maestro":0,"outcome":"ok","text":"OK: play advanced to 0.49s, pause stopped it","passed":true,"summary":"OK: play advanced to 0.49s, pause stopped it"}
+{"id":"haptics","maestro":0,"outcome":"ok","text":"OK: impact + notification haptics sent","passed":true,"summary":"OK: impact + notification haptics sent"}
+{"id":"notifications","maestro":1,"outcome":"none","text":"Maestro saved no readable commands.json","passed":false,"summary":"no verdict read: Maestro saved no readable commands.json (maestro exit 1)"}
+{"id":"location","maestro":1,"outcome":"none","text":"Maestro saved no readable commands.json","passed":false,"summary":"no verdict read: Maestro saved no readable commands.json (maestro exit 1)"}

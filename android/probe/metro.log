@@ -1,0 +1,216 @@
+ilt and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  [expo-notifications] Push notifications (remote notifications) are unavailable in Expo Go on Android since SDK 53. Local notifications remain available. Use a development build for push notifications: https://docs.expo.dev/develop/development-builds/introduction/
+ WARN  `expo-notifications` functionality is not fully supported in Expo Go:
+We recommend you instead use a development build to avoid limitations. Learn more: https://expo.fyi/dev-client.
+ WARN  [Reanimated] Reduced motion setting is enabled on this device. This warning is visible only in the development mode. Some animations will be disabled by default. You can override the behavior for individual animations, see https://docs.swmansion.com/react-native-reanimated/docs/guides/troubleshooting#reduced-motion-setting-is-enabled-on-this-device.
+ ERROR  Text strings must be rendered within a <Text> component. 
+
+Code: jenzi-phone-dev.js
+[0m [90m 37 |[39m       console[level] [33m=[39m ([33m...[39margs) [33m=>[39m {
+ [90m 38 |[39m         report(level[33m,[39m args)[33m;[39m
+[31m[1m>[22m[39m[90m 39 |[39m         [36mreturn[39m original[33m.[39mapply(console[33m,[39m args)[33m;[39m
+ [90m    |[39m                              [31m[1m^[22m[39m
+ [90m 40 |[39m       }[33m;[39m
+ [90m 41 |[39m     }
+ [90m 42 |[39m     [36mconst[39m previous [33m=[39m globalThis[33m.[39m[33mErrorUtils[39m[33m?[39m[33m.[39mgetGlobalHandler[33m?[39m[33m.[39m()[33m;[39m[0m
+Call Stack
+  console.level (jenzi-phone-dev.js:39:30) 
+
+Code: NativeViewManagerAdapter.native.js
+[0m [90m 147 |[39m         }
+ [90m 148 |[39m         render() {
+[31m[1m>[22m[39m[90m 149 |[39m             [36mreturn[39m [90m/*#__PURE__*/[39m _jsx([33mReactNativeComponent[39m[33m,[39m {
+ [90m     |[39m                                      [31m[1m^[22m[39m
+ [90m 150 |[39m                 [33m...[39mmapAriaProps([36mthis[39m[33m.[39mprops)[33m,[39m
+ [90m 151 |[39m                 ref[33m:[39m [36mthis[39m[33m.[39mnativeRef
+ [90m 152 |[39m             })[33m;[39m[0m
+Call Stack
+  NativeComponent#render (../../../sdk-58.1.1/node_modules/expo-modules-core/build/NativeViewManagerAdapter.native.js:149:38)
+  Component (../../../sdk-58.1.1/node_modules/@expo/ui/build/jetpack-compose/Button/index.js:22:34)
+  Compose (src/probe/screens/Compose.tsx:13:56)
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Error: Cannot find native module 'ExpoAppMetrics'] 
+
+Code: requireNativeModule.js
+[0m [90m 14 |[39m     [36mconst[39m nativeModule [33m=[39m requireOptionalNativeModule(moduleName)[33m;[39m
+ [90m 15 |[39m     [36mif[39m ([33m![39mnativeModule) {
+[31m[1m>[22m[39m[90m 16 |[39m         [36mthrow[39m [36mnew[39m [33mError[39m([32m`Cannot find native module '${moduleName}'`[39m)[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 17 |[39m     }
+ [90m 18 |[39m     [36mreturn[39m nativeModule[33m;[39m
+ [90m 19 |[39m }[0m
+Call Stack
+  requireNativeModule (../../../sdk-58.1.1/node_modules/expo-modules-core/build/requireNativeModule.js:16:24)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/module.js:2:35)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/installErrorHandler.js:1)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/index.js:1)
+  <anonymous> (src/probe/screens/modules.generated.ts:24:37)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Error: Cannot find native module 'ExpoBrownfieldModule'] 
+
+Code: requireNativeModule.js
+[0m [90m 14 |[39m     [36mconst[39m nativeModule [33m=[39m requireOptionalNativeModule(moduleName)[33m;[39m
+ [90m 15 |[39m     [36mif[39m ([33m![39mnativeModule) {
+[31m[1m>[22m[39m[90m 16 |[39m         [36mthrow[39m [36mnew[39m [33mError[39m([32m`Cannot find native module '${moduleName}'`[39m)[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 17 |[39m     }
+ [90m 18 |[39m     [36mreturn[39m nativeModule[33m;[39m
+ [90m 19 |[39m }[0m
+Call Stack
+  requireNativeModule (../../../sdk-58.1.1/node_modules/expo-modules-core/build/requireNativeModule.js:16:24)
+  <global> (../../../sdk-58.1.1/node_modules/expo-brownfield/build/ExpoBrownfieldModule.js:2:49)
+  <global> (../../../sdk-58.1.1/node_modules/expo-brownfield/build/index.js:1)
+  <anonymous> (src/probe/screens/modules.generated.ts:35:36)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Error: Cannot find native module 'ExpoAppMetrics'] 
+
+Code: requireNativeModule.js
+[0m [90m 14 |[39m     [36mconst[39m nativeModule [33m=[39m requireOptionalNativeModule(moduleName)[33m;[39m
+ [90m 15 |[39m     [36mif[39m ([33m![39mnativeModule) {
+[31m[1m>[22m[39m[90m 16 |[39m         [36mthrow[39m [36mnew[39m [33mError[39m([32m`Cannot find native module '${moduleName}'`[39m)[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 17 |[39m     }
+ [90m 18 |[39m     [36mreturn[39m nativeModule[33m;[39m
+ [90m 19 |[39m }[0m
+Call Stack
+  requireNativeModule (../../../sdk-58.1.1/node_modules/expo-modules-core/build/requireNativeModule.js:16:24)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/module.js:2:35)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/installErrorHandler.js:1)
+  <global> (../../../sdk-58.1.1/node_modules/expo-app-metrics/build/index.js:1)
+  <anonymous> (src/probe/screens/modules.generated.ts:24:37)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Error: Cannot find native module 'ExpoWidgets'] 
+
+Code: requireNativeModule.js
+[0m [90m 14 |[39m     [36mconst[39m nativeModule [33m=[39m requireOptionalNativeModule(moduleName)[33m;[39m
+ [90m 15 |[39m     [36mif[39m ([33m![39mnativeModule) {
+[31m[1m>[22m[39m[90m 16 |[39m         [36mthrow[39m [36mnew[39m [33mError[39m([32m`Cannot find native module '${moduleName}'`[39m)[33m;[39m
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 17 |[39m     }
+ [90m 18 |[39m     [36mreturn[39m nativeModule[33m;[39m
+ [90m 19 |[39m }[0m
+Call Stack
+  requireNativeModule (../../../sdk-58.1.1/node_modules/expo-modules-core/build/requireNativeModule.js:16:24)
+  <global> (../../../sdk-58.1.1/node_modules/expo-widgets/build/ExpoWidgets.native.js:2:35)
+  <global> (../../../sdk-58.1.1/node_modules/expo-widgets/build/CustomNotifications.js:3)
+  <global> (../../../sdk-58.1.1/node_modules/expo-widgets/build/index.js:1)
+  <anonymous> (src/probe/screens/modules.generated.ts:100:33)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Invariant Violation: Tried to register two views with the same name RNCViewPager] 
+
+Code: ReactNativeViewConfigRegistry.js
+[0m [90m 74 |[39m [90m */[39m
+ [90m 75 |[39m [36mexport[39m [36mfunction[39m register(name[33m:[39m string[33m,[39m callback[33m:[39m () [33m=>[39m [33mViewConfig[39m)[33m:[39m string {
+[31m[1m>[22m[39m[90m 76 |[39m   invariant(
+ [90m    |[39m            [31m[1m^[22m[39m
+ [90m 77 |[39m     [33m![39mviewConfigCallbacks[33m.[39mhas(name)[33m,[39m
+ [90m 78 |[39m     [32m'Tried to register two views with the same name %s'[39m[33m,[39m
+ [90m 79 |[39m     name[33m,[39m[0m
+Call Stack
+  register (../../../sdk-58.1.1/node_modules/react-native/Libraries/Renderer/shims/ReactNativeViewConfigRegistry.js:76:12)
+  get (../../../sdk-58.1.1/node_modules/react-native/Libraries/NativeComponent/NativeComponentRegistry.js:55:41)
+  <global> (../../../sdk-58.1.1/node_modules/react-native-pager-view/src/PagerViewNativeComponent.ts:66:33)
+  <global> (../../../sdk-58.1.1/node_modules/react-native-pager-view/src/PagerView.tsx:8)
+  <global> (../../../sdk-58.1.1/node_modules/react-native-pager-view/src/index.tsx:2)
+  <anonymous> (src/probe/screens/modules.generated.ts:109:44)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+ ERROR  [Error: Use react-server-dom-webpack/client instead.] 
+
+Code: modules.generated.ts
+[0m [90m 116 |[39m   [[32m"react-native-webview"[39m[33m,[39m () [33m=>[39m require([32m"react-native-webview"[39m)][33m,[39m
+ [90m 117 |[39m   [[32m"react-native-worklets"[39m[33m,[39m () [33m=>[39m require([32m"react-native-worklets"[39m)][33m,[39m
+[31m[1m>[22m[39m[90m 118 |[39m   [[32m"react-server-dom-webpack"[39m[33m,[39m () [33m=>[39m require([32m"react-server-dom-webpack"[39m)][33m,[39m
+ [90m     |[39m                                             [31m[1m^[22m[39m
+ [90m 119 |[39m   [[32m"sentry-expo"[39m[33m,[39m () [33m=>[39m require([32m"sentry-expo"[39m)][33m,[39m
+ [90m 120 |[39m   [[32m"unimodules-image-loader-interface"[39m[33m,[39m () [33m=>[39m require([32m"unimodules-image-loader-interface"[39m)][33m,[39m
+ [90m 121 |[39m ][33m;[39m[0m
+Call Stack
+  <anonymous> (src/probe/screens/modules.generated.ts:118:45)
+  AllModules (src/probe/screens/AllModules.tsx:9:15) 
+
+Code: ProbeApp.tsx
+[0m [90m 22 |[39m           {loadError
+ [90m 23 |[39m             [33m?[39m [33m<[39m[33mView[39m testID[33m=[39m[32m"probe-error"[39m style[33m=[39m{styles[33m.[39mfailed}[33m>[39m[33m<[39m[33mText[39m[33m>[39m[33mFAILED[39m[33m:[39m [36mimport[39m {open[33m.[39mpkg}[33m:[39m {loadError[33m.[39mslice([35m0[39m[33m,[39m [35m300[39m)}[33m<[39m[33m/[39m[33mText[39m[33m>[39m[33m<[39m[33m/[39m[33mView[39m[33m>[39m
+[31m[1m>[22m[39m[90m 24 |[39m             [33m:[39m [33mScreen[39m [33m?[39m [33m<[39m[33mScreen[39m [33m/[39m[33m>[39m [33m:[39m [36mnull[39m}
+ [90m    |[39m                        [31m[1m^[22m[39m
+ [90m 25 |[39m         [33m<[39m[33m/[39m[33mBoundary[39m[33m>[39m
+ [90m 26 |[39m       [33m<[39m[33m/[39m[33mView[39m[33m>[39m
+ [90m 27 |[39m     )[33m;[39m[0m
+Call Stack
+  ProbeApp (src/probe/ProbeApp.tsx:24:24)
+  App (src/App.tsx:5:10)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 141ms jenzi-phone-entry.js (1 module)
+ WARN  Waiting for a DevTools connection to app='host.exp.exponent' on device='sdk_gphone64_x86_64 - 15 - API 35'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.

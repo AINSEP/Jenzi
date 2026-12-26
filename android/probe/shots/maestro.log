@@ -1,0 +1,551 @@
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... COMPLETED
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow .ready
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Assert that id: probe-list is visible... FAILED
+
+Assertion is false: id: probe-list is visible
+
+Assertion 'id: probe-list is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/.maestro/tests/2026-12-26_085337
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow .probe-glass
+Scrolling DOWN until id: open-glass is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+
+No visible element found: id: open-glass
+
+Could not find a visible element matching selector: id: open-glass
+Tip: Try adjusting the following settings to improve detection:
+- `timeout`: current = 20000ms → Increase if you need more time to find the element
+- `speed`: current = 40 (0-100 scale) → Increase for faster scrolling if element is far away
+- `waitToSettleTimeoutMs`: current = Not defined → Set this value (e.g., 500ms) if your UI updates frequently between scrolls
+- `visibilityPercentage`: current = 100% → Lower this value if you want to detect partially visible elements
+- `centerElement`: current = false → Enable if you want the element to be centered after finding it
+
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/work/Jenzi/Jenzi/qa-work/maestro-glass
+Running on test
+ > Flow back
+Tap on id: probe-back... FAILED
+
+Element not found: Id matching regex: probe-back
+
+Element with Id matching regex: probe-back not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/.maestro/tests/2026-12-26_085632
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow .probe-blur
+Scrolling DOWN until id: open-blur is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... FAILED
+
+No visible element found: id: open-blur
+
+Could not find a visible element matching selector: id: open-blur
+Tip: Try adjusting the following settings to improve detection:
+- `timeout`: current = 20000ms → Increase if you need more time to find the element
+- `speed`: current = 40 (0-100 scale) → Increase for faster scrolling if element is far away
+- `waitToSettleTimeoutMs`: current = Not defined → Set this value (e.g., 500ms) if your UI updates frequently between scrolls
+- `visibilityPercentage`: current = 100% → Lower this value if you want to detect partially visible elements
+- `centerElement`: current = false → Enable if you want the element to be centered after finding it
+
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/work/Jenzi/Jenzi/qa-work/maestro-blur
+Running on test
+ > Flow back
+Tap on id: probe-back... FAILED
+
+Element not found: Id matching regex: probe-back
+
+Element with Id matching regex: probe-back not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/.maestro/tests/2026-12-26_085803
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow .probe-mesh-gradient
+Scrolling DOWN until id: open-mesh-gradient is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-mesh-gradient... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... WARNED
+
+
+ Warning: Assertion is false: "(OK|FAILED): .*" is visible
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... WARNED
+
+
+ Warning: Element not found: Text matching regex: (OK|FAILED): .*
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-mesh-gradient... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... FAILED
+
+Element not found: Id matching regex: probe-back
+
+Element with Id matching regex: probe-back not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/.maestro/tests/2026-12-26_085933
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow .probe-symbols
+Scrolling DOWN until id: open-symbols is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-symbols... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-symbols... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-image
+Scrolling DOWN until id: open-image is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-image... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-image... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-audio
+Scrolling DOWN until id: open-audio is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-audio... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-audio... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-haptics
+Scrolling DOWN until id: open-haptics is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-haptics... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-haptics... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-notifications
+Scrolling DOWN until id: open-notifications is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-notifications... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-notifications... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-location
+Scrolling DOWN until id: open-location is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-location... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-location... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-storage
+Scrolling DOWN until id: open-storage is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-storage... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-storage... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-device
+Scrolling DOWN until id: open-device is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-device... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-device... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-svg
+Scrolling DOWN until id: open-svg is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-svg... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-svg... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-reanimated
+Scrolling DOWN until id: open-reanimated is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-reanimated... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-reanimated... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-flash-list
+Scrolling DOWN until id: open-flash-list is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-flash-list... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-flash-list... COMPLETED
+Scroll vertically... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot probe-flash-list-scrolled... COMPLETED
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-webview
+Scrolling DOWN until id: open-webview is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-webview... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-webview... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-compose
+Scrolling DOWN until id: open-compose is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-compose... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-compose... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on test
+ > Flow .probe-all-modules
+Scrolling DOWN until id: open-all-modules is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-all-modules... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... WARNED
+
+
+ Warning: Assertion is false: "(OK|FAILED): .*" is visible
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... WARNED
+
+
+ Warning: Element not found: Text matching regex: (OK|FAILED): .*
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-all-modules... COMPLETED
+Exception in thread "Thread-5" java.io.IOException: Command failed (host:transport:emulator-5554): device offline
+	at dadb.adbserver.AdbServer.send$dadb(AdbServer.kt:103)
+	at dadb.adbserver.AdbServerDadb.open(AdbServer.kt:148)
+	at dadb.Dadb$DefaultImpls.openShell(Dadb.kt:42)
+	at dadb.adbserver.AdbServerDadb.openShell(AdbServer.kt:122)
+	at dadb.Dadb$DefaultImpls.shell(Dadb.kt:35)
+	at dadb.adbserver.AdbServerDadb.shell(AdbServer.kt:122)
+	at maestro.android.AndroidDeviceConnection.shell(AndroidDeviceConnection.kt:153)
+	at maestro.drivers.AndroidDriver.shell(AndroidDriver.kt:1352)
+	at maestro.drivers.AndroidDriver.isPackageInstalled(AndroidDriver.kt:1335)
+	at maestro.drivers.AndroidDriver.bestEffortUninstall(AndroidDriver.kt:1310)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp$lambda$89(AndroidDriver.kt:1296)
+	at maestro.utils.Metrics.measured(Metrics.kt:48)
+	at maestro.drivers.AndroidDriver.uninstallMaestroDriverApp(AndroidDriver.kt:1295)
+	at maestro.drivers.AndroidDriver.close(AndroidDriver.kt:182)
+	at maestro.Maestro.close(Maestro.kt:606)
+	at maestro.cli.session.MaestroSessionManager$MaestroSession.close(MaestroSessionManager.kt:471)
+	at maestro.cli.session.MaestroSessionManager.newSession$lambda$2(MaestroSessionManager.kt:129)
+	at kotlin.concurrent.ThreadsKt$thread$thread$1.run(Thread.kt:30)
+Running on test
+ > Flow back
+Tap on id: probe-back... FAILED
+
+Element not found: Id matching regex: probe-back
+
+Element with Id matching regex: probe-back not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/home/runner/.maestro/tests/2026-12-26_090631
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it

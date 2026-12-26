@@ -1,0 +1,101 @@
+{
+  "app": "probe",
+  "platform": "ios",
+  "served": true,
+  "finished": false,
+  "url": "exp://192.168.64.6:5418",
+  "seconds": 2763,
+  "status": {
+    "app": "dir:/Users/runner/work/Jenzi/Jenzi/qa-work/probe",
+    "state": "ready",
+    "at": "2026-12-26T08:55:14.575Z",
+    "url": "exp://192.168.64.6:5418",
+    "linked": false,
+    "name": "Capability probe",
+    "installSeconds": 0,
+    "readySeconds": 53
+  },
+  "flows": [],
+  "probe": [
+    {
+      "id": "glass",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: Liquid Glass live (API true)",
+      "passed": true,
+      "summary": "OK: Liquid Glass live (API true)"
+    },
+    {
+      "id": "swiftui-glass",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "Maestro saved no readable commands.json",
+      "passed": false,
+      "summary": "no verdict read: Maestro saved no readable commands.json (maestro exit 1)"
+    },
+    {
+      "id": "blur",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "the flow stopped before it read the screen",
+      "passed": false,
+      "summary": "no verdict read: the flow stopped before it read the screen (maestro exit 1)"
+    },
+    {
+      "id": "mesh-gradient",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: MeshGradientView rendered",
+      "passed": true,
+      "summary": "OK: MeshGradientView rendered"
+    },
+    {
+      "id": "symbols",
+      "maestro": 0,
+      "outcome": "none",
+      "text": "the screen showed no OK or FAILED line in time",
+      "passed": false,
+      "summary": "no verdict read: the screen showed no OK or FAILED line in time (maestro exit 0)"
+    },
+    {
+      "id": "image",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: remote image 800x500",
+      "passed": true,
+      "summary": "OK: remote image 800x500"
+    },
+    {
+      "id": "audio",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: play advanced to 0.49s, pause stopped it",
+      "passed": true,
+      "summary": "OK: play advanced to 0.49s, pause stopped it"
+    },
+    {
+      "id": "haptics",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: impact + notification haptics sent",
+      "passed": true,
+      "summary": "OK: impact + notification haptics sent"
+    },
+    {
+      "id": "notifications",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "Maestro saved no readable commands.json",
+      "passed": false,
+      "summary": "no verdict read: Maestro saved no readable commands.json (maestro exit 1)"
+    },
+    {
+      "id": "location",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "Maestro saved no readable commands.json",
+      "passed": false,
+      "summary": "no verdict read: Maestro saved no readable commands.json (maestro exit 1)"
+    }
+  ]
+}

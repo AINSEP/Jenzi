@@ -1,0 +1,10 @@
+{
+  "app": "fieldnotes",
+  "state": "ready",
+  "at": "2026-12-26T09:02:01.071Z",
+  "url": "exp://10.1.0.220:5418",
+  "linked": true,
+  "name": "Fieldnotes",
+  "installSeconds": 11,
+  "readySeconds": 27
+}

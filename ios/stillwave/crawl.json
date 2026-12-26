@@ -1,0 +1,216 @@
+{
+  "platform": "ios",
+  "startedAt": "2026-12-26T09:01:41.407Z",
+  "taps": [
+    {
+      "label": "Open library",
+      "input": false,
+      "point": [
+        44,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Open-library.png",
+      "changed": true,
+      "appeared": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Library",
+        "Add music from your device",
+        "Close Library",
+        "Search songs and artists",
+        "All songs",
+        "Favorites",
+        "Imports",
+        "Still Water, Stillwave · 2:38",
+        "Still Water",
+        "Stillwave · 2:38"
+      ],
+      "vanished": [
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ]
+    },
+    {
+      "label": "Now Playing",
+      "input": false,
+      "point": [
+        205,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Now-Playing.png",
+      "changed": true,
+      "appeared": [
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ],
+      "vanished": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Library",
+        "Add music from your device",
+        "Close Library",
+        "Search songs and artists",
+        "All songs",
+        "Favorites",
+        "Imports",
+        "Still Water, Stillwave · 2:38",
+        "Still Water",
+        "Stillwave · 2:38"
+      ]
+    },
+    {
+      "label": "Sleep timer",
+      "input": false,
+      "point": [
+        366,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Sleep-timer.png",
+      "changed": true,
+      "appeared": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Close Sleep timer",
+        "Music fades out gently, then stops.",
+        "Off, ✓ Selected",
+        "Off",
+        "✓ Selected",
+        "5 minutes",
+        "15 minutes",
+        "30 minutes",
+        "45 minutes",
+        "1 hour"
+      ],
+      "vanished": [
+        "Open library",
+        "Now Playing",
+        "Lunar Tide",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ]
+    },
+    {
+      "label": "Lunar Tide",
+      "input": false,
+      "point": [
+        99,
+        541
+      ],
+      "tapped": true,
+      "screenshot": "crawl-04-Lunar-Tide.png",
+      "changed": true,
+      "appeared": [
+        "Open library",
+        "Now Playing",
+        "Lunar Tide",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ],
+      "vanished": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Close Sleep timer",
+        "Music fades out gently, then stops.",
+        "Off, ✓ Selected",
+        "Off",
+        "✓ Selected",
+        "5 minutes",
+        "15 minutes",
+        "30 minutes",
+        "45 minutes",
+        "1 hour"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "targets": [
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "untried": [
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-26T09:10:47.993Z"
+}
