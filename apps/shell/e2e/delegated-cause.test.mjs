@@ -189,16 +189,27 @@ test('an unavailable delegated phone design capture explains setup without displ
   });
 
 test('an approved deletion that breaks an import records the delete tool and build cause', { timeout: 105_000 }, async t => {
+  await verifyDeletion(t, 'linked', 'web/src/App.tsx');
+});
+
+for (const [platform, importer] of [['react', 'web/src/main.jsx'], ['vue', 'src/main.js']]) {
+  test('an approved deletion records a missing preview import for ' + platform, { timeout: 105_000 }, async t => {
+    await verifyDeletion(t, platform, importer);
+  });
+}
+
+async function verifyDeletion(t, platform, importer) {
   useFixturePorts(t, '5790-5799');
   const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true,
     scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
-  const { id } = await fx.call('apps.create', { name: 'Source cleanup', platform: 'linked' });
-  const dependency = 'web/src/designs/label.ts';
-  const importer = 'web/src/App.tsx';
+  const { id } = await fx.call('apps.create', { name: 'Source cleanup', platform });
+  const dependency = importer.slice(0, importer.lastIndexOf('/') + 1) + 'designs/label.ts';
   const read = () => fx.call('workspace.read_source', { id });
   await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
     [dependency]: 'export const label = "Preview";',
-    [importer]: 'import { label } from "./designs/label"; export function App() { return <p>{label}</p>; }',
+    [importer]: platform === 'linked'
+      ? 'import { label } from "./designs/label"; export function App() { return <p>{label}</p>; }'
+      : 'import { label } from "./designs/label"; document.title = label;',
   } });
   const before = await read();
   const toolId = 'workspace.delete_files';
@@ -219,7 +230,8 @@ test('an approved deletion that breaks an import records the delete tool and bui
   assert.ok(reference, 'The failure should give the recorded incident reference');
   const incident = (await incidentLog(fx)).find(row => row.errorId === reference);
   assert.equal(incident?.appId, id);
+  assert.equal(incident.revision, before.revision.revisionId);
   assert.ok(incident.message.includes(toolId));
   assert.ok(incident.message.includes('./designs/label'));
   assert.ok(incident.message.includes(importer));
-});
+}

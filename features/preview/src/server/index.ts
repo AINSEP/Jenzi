@@ -2,7 +2,7 @@ export { createPreviewBuildCache } from './build-cache.ts';
 export { expoWebCapture } from './expo-web-capture.ts';
 export { buildCheck } from '../build-check.ts';
 export { observePreview } from './observation.ts';
-export { compileReactAssets, renderReactPreview, renderVuePreview } from './render.ts';
+export { compileReactAssets, renderReactPreview, renderVuePreview, WorkspaceBuildError } from './render.ts';
 export { createExpoPreview, type ExpoPreviewRuntime } from './expo-preview.ts';
 export { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 export { ExpoSetupRequired, expoRegistry } from './expo-cache.ts';
