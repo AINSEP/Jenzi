@@ -130,7 +130,8 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     if (isSkillsTool(tool)) return skillsTools.confirmation(tool, object(args));
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
-    if (tool === 'secrets.delete' || tool === 'apps.trash') return removalConfirmation(tool, args);
+    if (tool === 'apps.delete' || tool === 'apps.trash') return removalConfirmation('apps.trash', args);
+    if (tool === 'secrets.delete') return removalConfirmation(tool, args);
     return workspaceConfirmation(tool, args, signal, danger);
   }
 
