@@ -346,3 +346,36 @@ test('the first Enter in a newly opened Chat admits and finishes a scripted repl
   await settled.text();
   assert.equal((await fx.call('agent.reply.status', { threadId, runId })).status, 'succeeded');
 });
+
+test('the terminal frame completes the chat follower even when its response stays open', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const tab = await fx.page('/chat');
+  await tab.evaluate(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await send(input, init);
+      if (input !== '/api/tools/call' || typeof init?.body !== 'string' || !response.body
+        || JSON.parse(init.body).tool !== 'agent.reply.follow') return response;
+      const upstream = response.body.getReader();
+      let release;
+      return new Response(new ReadableStream({
+        async pull(controller) {
+          const chunk = await upstream.read();
+          if (!chunk.done) controller.enqueue(chunk.value);
+          else await new Promise(resolve => { release = resolve; });
+        },
+        async cancel() {
+          window.followBodyCanceled = true;
+          release?.();
+          try { await upstream.cancel(); } finally { upstream.releaseLock(); }
+        },
+      }), { status: response.status, headers: response.headers });
+    };
+  });
+  const chat = tab.getByRole('region', { name: 'Chat', exact: true });
+  const composer = chat.locator('textarea.jini-composer-input');
+  await composer.fill('Show my apps.');
+  await composer.press('Enter');
+  await chat.locator('[data-run-status="succeeded"]').last().waitFor();
+  await tab.waitForFunction(() => window.followBodyCanceled === true, null, { timeout: 5_000 });
+});
