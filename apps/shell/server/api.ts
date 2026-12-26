@@ -44,7 +44,7 @@ import { createObservabilityRoutes } from './composition/observability-routes.ts
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { engineToolCatalog, BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
 import type { RecentRuns } from './chat-inspection.ts';
-import { ApprovalExpired } from './tool-approval.ts';
+import { reportingCard, ApprovalExpired } from './tool-approval.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -742,7 +742,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (threadId && replyId) scope.onAppLink = (route, label) =>
         onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
-      scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
+      scope.onConfirm = reportingCard(workspaceConfirmation(windowId, signal, emit, { scope, replyId }));
     }
     const page = scope.pageContext;
     const adminQuery = page?.page === 'app-admin' ? new URL(page.route, origin).searchParams : undefined;

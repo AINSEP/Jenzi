@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ToolInputError, type ToolApprovalDecision, type ToolExecutionContext, type ToolExecutionOptions } from '@jini-ai/core';
 import type { AgentToolScope } from './project-tools.ts';
 
@@ -44,4 +45,27 @@ export async function reviewTool(tool: string, context: ToolExecutionContext, op
   } finally {
     options?.onApprovalStateChange?.({ pending: false, decision });
   }
+}
+
+/** Where the running tool call reports an open card, so Jini refuses other writes until it is answered. */
+export const approvalReport = new AsyncLocalStorage<ToolExecutionOptions['onApprovalStateChange']>();
+
+/** Cards shown from inside a tool's own work report their wait here. `reviewTool` reports its own cards. */
+export function reportingCard(ask: NonNullable<AgentToolScope['onConfirm']>): NonNullable<AgentToolScope['onConfirm']> {
+  return async card => {
+    const report = approvalReport.getStore();
+    if (!report) return ask(card);
+    let decision: ToolApprovalDecision = 'abandoned';
+    report({ pending: true });
+    try {
+      const answer = await ask(card);
+      decision = answer === 'confirm' ? 'approved' : answer === 'deny' ? 'declined' : 'abandoned';
+      return answer;
+    } catch (error) {
+      if (error instanceof ApprovalExpired) decision = 'expired';
+      throw error;
+    } finally {
+      report({ pending: false, decision });
+    }
+  };
 }
