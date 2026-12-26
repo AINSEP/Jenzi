@@ -16,6 +16,7 @@ import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { parseTraceparent } from '@jini-ai/ui/browser';
 import { loggedFailureFields } from '../chat-failure.ts';
+import { maxPreviewErrorLength, redactPreviewMessage } from '../../src/shared/preview-errors.mjs';
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
@@ -39,17 +40,20 @@ export async function createObservability(dataDir: string) {
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
+  const phonePreviewFailure = new AsyncLocalStorage<true>();
   const activeFailure = new AsyncLocalStorage<ReturnType<typeof loggedFailureFields>>();
   const log = (level: 'warn' | 'error'): Logger['error'] => ({ message }, { meta } = {}) => {
-    // Only the reporter's own incident header is safe to keep. Its diagnostic can quote
-    // arbitrary provider payloads as well as messages, local paths and stack frames.
+    // Keep the incident header by default. For phone startup, take only the first line
+    // of Jini's redacted diagnostic and apply the preview's URL and path filtering too.
     if (!isIncidentId(meta?.errorId) || meta?.appVersion !== versions.app) return;
     // Jini groups the message, ignoring labeled correlation IDs. Put the app
     // in that key as well as the metadata used by the scoped log reader.
     const headline = message.replace(' (error ' + meta.errorId + ')', '');
     const app = activeApp.getStore();
     const identity = app ? '\nApp: ' + app.appId : '';
-    buffer.append({ level, source: 'server', message: headline + identity + '\ncorrelationId: ' + meta.errorId, metadata: {
+    const cause = phonePreviewFailure.getStore() && typeof meta.diagnostic === 'string'
+      ? redactPreviewMessage(meta.diagnostic.split('\n', 1)[0] ?? '', maxPreviewErrorLength) : '';
+    buffer.append({ level, source: 'server', message: headline + identity + (cause ? '\nCause: ' + cause : '') + '\ncorrelationId: ' + meta.errorId, metadata: {
       errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app, ...activeFailure.getStore(),
     } });
   };
@@ -158,6 +162,7 @@ export async function createObservability(dataDir: string) {
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
   return { reporter, outbound, ingress, withTraceparent, recordRendererFault, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+    withPhonePreviewFailure: <T>(work: () => T) => phonePreviewFailure.run(true, work),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

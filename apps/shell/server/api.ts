@@ -1549,8 +1549,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
           revision: snapshot.revision.revisionId } : undefined, () => {
           const { step, message } = toolFailureMessage(failedTool, engineToolCatalog(true, true, true));
-          return incident(error, failedTool === phonePreviewOperation ? phoneStartStep(error) : step,
-            'jenzi.tools', message, 'Try the action again.');
+          if (failedTool === phonePreviewOperation) {
+            return observability.withPhonePreviewFailure(() =>
+              incident(error, phoneStartStep(error), 'jenzi.tools', message, 'Try the action again.'));
+          }
+          return incident(error, step, 'jenzi.tools', message, 'Try the action again.');
         });
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
