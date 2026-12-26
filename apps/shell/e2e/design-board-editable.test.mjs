@@ -58,6 +58,11 @@ test('the Design board offers drawing tools and zoom controls', { timeout: 120_0
   await canvas.getByTestId('button-redo').waitFor();
   await canvas.getByRole('button', { name: 'Fit board', exact: true }).click();
 
+  const hint = await box(canvas.locator('.HintViewer > span'));
+  assert.ok(hint.y + hint.height <= (await box(canvas.locator('.App-toolbar').first())).y + 1, 'The canvas hint sits above the toolbar');
+  assert.equal(await canvas.getByRole('button', { name: 'Zoom in', exact: true }).evaluate(el => getComputedStyle(el).backgroundColor),
+    'rgb(255, 255, 255)', 'The zoom buttons are solid white');
+
   const fitted = (await box(card(tab, 'Welcome'))).width;
   const zoomIn = canvas.getByRole('button', { name: 'Zoom in', exact: true });
   await zoomIn.click();

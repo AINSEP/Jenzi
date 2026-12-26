@@ -76,6 +76,25 @@
   display: flex; gap: var(--space-1);
 }
 .design-canvas .design-zoom .jini-btn { min-width: 36px; }
+/* Solid, so the screens under the buttons do not show through: white, or the theme's surface laid on
+   its page colour in dark. */
+.design-canvas { --design-zoom-base: #fff; --design-zoom-lift: transparent; }
+:root[data-color-scheme="dark"] .design-canvas { --design-zoom-base: var(--bg); --design-zoom-lift: var(--surface); }
+.design-canvas .design-zoom .jini-btn.jini-btn-secondary {
+  color: var(--fg); background: linear-gradient(var(--design-zoom-lift), var(--design-zoom-lift)), var(--design-zoom-base);
+}
+.design-canvas .design-zoom .jini-btn.jini-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--design-zoom-base);
+}
+/* The editor's hint reads above its toolbar, in black: the editor stays light in both colour modes.
+   Wide editors hang it below the toolbar, narrow ones list it after; both are turned around here. */
+.dash-panel.design-canvas .excalidraw .HintViewer { top: auto; bottom: 100%; margin: 0 0 var(--space-2); color: #000; }
+.design-canvas .excalidraw .HintViewer > span { border-radius: var(--r-sm); background: #fff; }
+.design-canvas .excalidraw:not(.excalidraw--mobile) .shapes-section { margin-block-start: 1.75rem; }
+/* One line, wider than a short toolbar if need be, so it does not grow up out of the canvas. */
+.design-canvas .excalidraw:not(.excalidraw--mobile) .HintViewer { left: 50%; translate: -50%; width: max-content; max-width: 40rem; }
+.design-canvas .excalidraw--mobile .App-top-bar { display: flex; flex-direction: column; }
+.design-canvas .excalidraw--mobile .App-top-bar > .HintViewer { order: -1; }
 .design-canvas { overflow: clip; }
 .design-card { transform-origin: 0 0; }
 /* Reference images come in through the inspector, drop or paste, where Jenzi stores them. The editor's
