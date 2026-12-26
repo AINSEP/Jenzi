@@ -181,11 +181,13 @@ probe_screens() { # probe_screens <app dir> : the probe's screen ids, in list or
   grep -ho "id: '[a-z0-9-]*'" "$@" | sed "s/id: '\(.*\)'/\1/"
 }
 probe_ids() { # probe_ids : every probe screen id of $app that this platform can draw
-  local other=compose; [ "$platform" = ios ] || other=swiftui-glass
+  local -a excluded=(compose)
+  # Expo Go 58.0.7 on Android has no native mesh-gradient view.
+  [ "$platform" = ios ] || excluded=(swiftui-glass mesh-gradient)
   case "$app" in
     probe) probe_screens "$work/probe/mobile/src/probe/screens.ts" ;;
     probe-vanilla) probe_screens "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
-  esac | grep -vx "$other"
+  esac | grep -vxF -f <(printf '%s\n' "${excluded[@]}")
 }
 notice() { # notice <notice|error> <title> <message> : a GitHub annotation, also readable in a local run
   local title="$platform $app / $2"; title=${title//[:,]/ }
