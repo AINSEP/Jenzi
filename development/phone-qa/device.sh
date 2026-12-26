@@ -11,6 +11,7 @@ set -uo pipefail
 platform=$1; shift
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 qa=$repo/development/phone-qa
+. "$qa/probe-screens.sh"
 out_root=${QA_OUT:-$repo/.phone-qa/out}
 data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
@@ -177,15 +178,11 @@ stop_server() {
 # Each app runs in stages (prepare, serve, open, first-screen, screens, finish). The workflow runs each stage as its
 # own step with its own timeout, so a hang names its stage; `device.sh <platform> <app>...` runs them all in a row.
 # Stages share state through $work/state-<platform>-<app>.env.
-probe_screens() { # probe_screens <app dir> : the probe's screen ids, in list order
-  grep -ho "id: '[a-z0-9-]*'" "$@" | sed "s/id: '\(.*\)'/\1/"
-}
 probe_ids() { # probe_ids : every probe screen id of $app that this platform can draw
-  local other=compose; [ "$platform" = ios ] || other=swiftui-glass
   case "$app" in
-    probe) probe_screens "$work/probe/mobile/src/probe/screens.ts" ;;
-    probe-vanilla) probe_screens "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
-  esac | grep -vx "$other"
+    probe) probe_screen_ids "$platform" "$work/probe/mobile/src/probe/screens.ts" ;;
+    probe-vanilla) probe_screen_ids "$platform" "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
+  esac
 }
 notice() { # notice <notice|error> <title> <message> : a GitHub annotation, also readable in a local run
   local title="$platform $app / $2"; title=${title//[:,]/ }
