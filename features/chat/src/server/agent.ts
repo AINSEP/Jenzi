@@ -175,7 +175,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   try {
     if (JSON.parse(readFileSync(settingsPath, 'utf8')).cliIsolation === 'app') cliIsolation = 'app';
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      // The owner may have turned personal tools off, so a file that can't be read never turns them on.
+      // It stays on disk until the owner saves the setting again.
+      cliIsolation = 'app';
+      reporter.record({ error: error as Error, step: 'Read personal CLI settings', operation: 'jenzi.chat' });
+    }
   }
   let savedSettings = Promise.resolve();
   const personalCliTools: PersonalCliToolsSettings = {

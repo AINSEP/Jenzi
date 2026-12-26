@@ -68,14 +68,16 @@ async function importLegacy(root: string, repo: PluginActivationRepoPort, transa
 }
 
 /** Bind Jini activation rows to Jenzi's HTML-only package format. No site plugin code is loaded. */
-export async function createSqlitePluginRegistry({ dataDir, now = () => new Date() }: { dataDir: string; now?: () => Date }): Promise<PluginRegistry & { close(): void }> {
+export async function createSqlitePluginRegistry({ dataDir, now = () => new Date(), reportError = error => console.error(error) }:
+  { dataDir: string; now?: () => Date; reportError?: (error: unknown) => void }): Promise<PluginRegistry & { close(): void }> {
   const root = resolve(dataDir, 'plugins');
   await mkdir(root, { recursive: true });
   const mutate = <T>(run: () => Promise<T>) => withFileLock({ lockPath: join(root, '.registry.lock'), run });
   const { kernel, close } = openActivationDb(join(root, 'activations.sqlite'));
   const repo = pluginActivationRepoFor({ kernel, tables: { activations: 'plugin_activations' } });
-  try { await mutate(() => importLegacy(root, repo, work => kernel.transaction(work))); }
-  catch (error) { close(); throw error; }
+  // A damaged file from the old build must not stop Jenzi. The import is one transaction, so nothing is
+  // half-added, and the file stays for the next start.
+  await mutate(() => importLegacy(root, repo, work => kernel.transaction(work))).catch(reportError);
 
   const pluginDir = (id: string) => {
     if (!pluginIdSchema.safeParse(id).success) throw new PluginError('not-found', `No plugin '${id}'.`);
