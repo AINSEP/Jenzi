@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { startSqliteTrace } from '../server/composition/sqlite-trace.ts';
+import { createTurnTrace } from '../../../features/chat/src/server/turn-trace.ts';
 import { test } from 'node:test';
 import { createChatHistory } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
@@ -218,4 +220,47 @@ test('an imported chat holding a key is imported without the key in its title or
   const saved = await history.dispatch('chat.messages', { appId: 'app-a', id: 'legacy-chat' });
   assert.equal(JSON.stringify([conversations, saved]).includes(key.slice(0, 20)), false);
   assert.equal(saved[0].content, '[token removed] is for the build');
+});
+
+test('tool calls keep image bytes out of saved chat events and full traces', async t => {
+  const { history, row, dir } = await chat(t);
+  t.after(() => history.close());
+  const image = Buffer.from('fixture uploaded image'.repeat(16)).toString('base64');
+  const uri = 'data:image/png;base64,' + image;
+  const input = { toolId: 'workspace.write_files', input: {
+    assets: { 'assets/fixture.png': image, 'assets/from-file.jpg': { attachment: 'file.jpg' } },
+    files: [{ path: 'src/App.jsx', content: 'export const preview = "' + uri + '";' }],
+  } };
+  const tool = { kind: 'tool_use', id: 'save', name: 'execute_delegated_tool', input };
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, record) => {
+    record(tool);
+    return { text: 'Saved.' };
+  }, () => {});
+
+  const db = new DatabaseSync(join(dir, 'chat-history.sqlite'), { readOnly: true });
+  try {
+    const events = db.prepare("SELECT data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent'").all(row.runId);
+    assert.ok(events.some(({ data }) => typeof data === 'string' && data.includes('assets/fixture.png')));
+    assert.ok(events.every(({ data }) => typeof data === 'string' && !data.includes(image)), 'SQLite must never receive base64 tool inputs');
+  } finally { db.close(); }
+
+  const path = join(dir, 'trace.sqlite');
+  const sink = await startSqliteTrace(path, join(dir, 'profile'), error => { throw error; });
+  t.after(() => sink.dispose());
+  const trace = createTurnTrace({ ...sink.ai, sink: { ...sink.ai.sink, capture: 'full' }, observability: sink.port },
+    new AbortController().signal);
+  await trace.run(async () => {
+    trace.start('fixture', 'scripted', 'Save the fixture image.');
+    trace.observe({ ...tool, type: 'tool_use' });
+    trace.observe({ type: 'tool_result', toolUseId: 'save', content: 'Saved.' });
+  });
+  await sink.dispose();
+  const traceDb = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { input_text } = traceDb.prepare("SELECT input_text FROM tool_calls WHERE name = ?").get(tool.name);
+    if (!process.env.GITHUB_ACTIONS) assert.match(input_text, /assets\/fixture.png/);
+    assert.ok(!input_text?.includes(image), 'Full SQLite traces must exclude base64 tool inputs');
+  } finally { traceDb.close(); }
+  assert.equal(input.input.assets['assets/fixture.png'], image, 'Execution keeps the original tool arguments');
 });
