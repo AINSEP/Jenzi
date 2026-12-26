@@ -1,4 +1,5 @@
 // jini-first: glue — chooses the npm install root for the staged Expo workspace
+import { withoutOwnerDetails } from './phone-bridge.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -146,7 +147,8 @@ export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock 
     if (!result.ok) signal.throwIfAborted();
     if (result.missing) throw new EasBuildInputError(missingCli);
     if (!result.ok) {
-      const detail = (result.stderr || result.stdout).split(token).join('[token]').trim().slice(-400);
+      // Redact the whole text first: a cut could leave half a credential with nothing to recognise it by.
+      const detail = withoutOwnerDetails((result.stderr || result.stdout).split(token).join('[token]')).trim().slice(-400);
       if (signing && noSigning.test(result.stderr + result.stdout)) {
         throw new EasSigningError(`${signingStep(signing)}${detail ? ' Expo said: ' + detail : ''}`);
       }
