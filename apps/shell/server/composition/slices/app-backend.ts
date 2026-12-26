@@ -70,17 +70,16 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
     available: async (id: string) => (await service()).available(id),
     enable: async (id: string): Promise<AppBackendStatus> => (await service()).enable(id),
     stop: async (id: string): Promise<AppBackendStatus> => (await service()).stop(id),
-    ownerEntries(id: string, cookie: string): OwnerEntriesAccess {
-      const request = new Request(origin, { headers: { cookie } });
+    /** Chat tools act for the local owner, so they need no Admin session. The app owner's ID is used once one exists. */
+    ownerEntries(id: string, localOwnerId: string): OwnerEntriesAccess {
       return async run => {
+        if (!appIdPattern.test(id)) throw new ToolInputError({ message: 'Choose an app ID from apps.list.' });
         const result = await (await service()).use(id, async ({ kernel, outbox }) => {
-          const { ownerRoutes, bindEntries } = await import('@jenzi/app-backend/server');
-          const { currentOwner } = ownerRoutes({ workspaceId: id, kernel, host, limiter, clientAddress: 'local', writeHeader: () => {} });
-          const owner = await currentOwner(request);
-          if (!owner || owner.kind !== 'user') throw new ToolInputError({ message: 'Sign in to this app’s local Admin as owner.' });
-          const { deps, seed } = bindEntries({ workspaceId: id, kernel, outbox, ownerId: () => owner.id });
+          const { appOwnerId, bindEntries } = await import('@jenzi/app-backend/server');
+          const ownerId = await appOwnerId(kernel, id) ?? localOwnerId;
+          const { deps, seed } = bindEntries({ workspaceId: id, kernel, outbox, ownerId: () => ownerId });
           await seed();
-          return { value: await run(owner.id, deps) };
+          return { value: await run(ownerId, deps) };
         });
         if (!result) throw new ToolInputError({ message: 'Start this app’s local data before using its entry tools.' });
         return result.value;
