@@ -202,12 +202,16 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
       const tool = current.get(id);
       if (!tool) throw new ToolInputError({ message: 'This tool is not available in the selected browser.' });
       if (readOnly && !tool.readOnly) throw new ToolInputError({ message: 'This browser tool is not read-only.' });
-      session ??= (async () => {
+      const connecting = session ??= (async () => {
         const spec = await discoverAinsep();
         if (!spec) throw new ToolInputError({ message: ainsepInstall });
         return connect(spec, () => { void refresh(); });
       })();
-      const companion = await session;
+      // A failed connection is not kept: the owner may install or start AINSEP during this run.
+      const companion = await connecting.catch(error => {
+        if (session === connecting) session = undefined;
+        throw error;
+      });
       const name = id.slice(browserNamespace.length);
       const result = await companion.call(name, input, signal, tool.timeoutMs ?? toolTimeoutMs);
       if (!result.isError && (name === 'select_browser' || name === 'switch_browser')) await refresh();
