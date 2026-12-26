@@ -81,7 +81,10 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
       }
       response.end();
     } catch { response.destroy(); }
-    finally { await reader.cancel(); }
+    finally {
+      try { await reader.cancel(); }
+      finally { reader.releaseLock(); }
+    }
   }
   // Ship has its own pnpm installation. Translate its published validation marker to the
   // same Jini class as the shell's HTTP and delegated tool error mappings.
