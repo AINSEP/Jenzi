@@ -1,3 +1,4 @@
+import { actionFixture } from './action-fixture.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -196,4 +197,24 @@ test('a preview hidden before a server restart is confirmed again when shown', a
     return shown;
   });
   assert.deepEqual(confirmed, [5, 1]);
+});
+
+test('browser tool failures preserve upstream status and nested error details', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const tab = await fixture.page('/settings');
+  let body = { status: 403, json: { error: { code: 'TOOL_REFUSED', message: 'The host refused this action.' } } };
+  await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'apps.list'
+    ? route.fulfill(body) : route.fallback());
+  const request = () => tab.evaluate(async () => {
+    const { invoke } = await import('/src/shared/api.ts');
+    try { await invoke('apps.list', {}); return null; }
+    catch (error) { return { status: error.status, code: error.code, message: error.message }; }
+  });
+  const refused = await request();
+  body = { status: 503, contentType: 'text/plain', body: 'Temporary service failure' };
+  const malformed = await request();
+  assert.deepEqual([refused, malformed], [
+    { status: 403, code: 'TOOL_REFUSED', message: 'The host refused this action.' },
+    { status: 503, code: 'INVALID_RESPONSE', message: 'The action failed.' },
+  ]);
 });
