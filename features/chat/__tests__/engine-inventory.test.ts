@@ -7,8 +7,9 @@ import {
   AGENT_DEFS, createNativeAgentRuntime, getAgentDef, noopAmrProfileResolver,
   type AgentDetectionModelOptions, type DetectedAgent, type detectAgentsStream,
 } from '@jini-ai/agent-runtime';
+import { LOCAL_HOST_DEFAULT_PERMISSIONS } from '@jini-ai/agent-runtime/native-tool-policy';
 import { opencodeEngineId, type AgentInventory } from '../src/contract.ts';
-import { canRunBoundedChat, resolveEngineSelection, resolveLocalAgentId, scanEngineInventory } from '../src/server/engine-inventory.ts';
+import { canRunBoundedChat, resolveEngineSelection, resolveLocalAgentId, scanEngineInventory, unsupportedReason } from '../src/server/engine-inventory.ts';
 
 const row = (id: string, name: string): DetectedAgent => ({
   id, name, bin: id, versionArgs: ['--version'], streamFormat: 'plain', available: true,
@@ -101,6 +102,14 @@ test('the first supported registry entry wins a fresh pick regardless of complet
     rows[1]!.available = false;
     expect(await resolveLocalAgentId(null, inventory)).toBeUndefined();
   } finally { await runtime.dispose({}); }
+});
+
+test('full-access-only engines require exactly the missing owner permissions', () => {
+  const adapter = getAgentDef({ id: 'antigravity' });
+  const full = LOCAL_HOST_DEFAULT_PERMISSIONS.capabilities;
+  expect(unsupportedReason(adapter, full)).toBeUndefined();
+  expect(unsupportedReason(adapter, { ...full, shell: false, fileWrite: false }))
+    .toBe('This adapter requires full CLI access. In Agent permissions, turn on Shell and File edits.');
 });
 
 test('bounded repair and read-only chat require an enforceable scoped bridge, independent of subagent support', () => {

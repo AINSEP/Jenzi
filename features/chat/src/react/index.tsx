@@ -1,3 +1,4 @@
+import { permissionLabels } from '../agent-permissions.ts';
 import { replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
@@ -31,7 +32,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, usePermissionAwareRuntimeAccess, ToolRetrySlot, useToolRetryControl, useToolRetrySender, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -65,12 +66,6 @@ const surfaces = {
   page: { getModelContext: () => undefined },
 } satisfies ChatSurfaces;
 
-const permissionLabels = {
-  shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
-  userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
-  userSettings: ['Personal settings', 'Load the CLI’s own settings.'], web: ['Web tools', 'Use the engine’s native web tools.'],
-  workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
-} satisfies Record<keyof ChatDockPorts['execution']['nativeLaunchOptions']['nativeCapabilities'], [string, string]>;
 const DockHost = createContext<{
   ports: ChatDockPorts;
   title: string; appId?: string; open: boolean; close: () => void; page: boolean;
@@ -97,8 +92,10 @@ function useDockChatPane(options: UseChatPaneOptions) {
   useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
-  return engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
+  const currentPane = engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
     setSelection: engine.handleLocalCliSelectionChange, canSend: false, sendBlocker: 'agent-unavailable' as const } : pane;
+  useToolRetrySender(currentPane, options.runContext, engine.waitForSave);
+  return currentPane;
 }
 
 /** New chat lives beside the title, which Jini renders from its own slot; the failure alert sits below the header. */
@@ -199,6 +196,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   Pick<KitChatPaneProps, 'composerHandle'>) {
   const { appId, chats, engine, ports, approvals } = useDockHost();
   const queue = useDockQueueRecovery();
+  const toolRetry = useToolRetryControl();
   const t = useT();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const [overLimit, show] = useState(false);
@@ -226,19 +224,20 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
       transport={ports} onClose={() => approvals.close(offer.token)} />)}
-    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
+    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} </div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
+    {toolRetry.error && <div role="alert">{toolRetry.error}</div>}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
-    <DraftLimitSlot.Provider value={{ notice, show }}>
+    <ToolRetrySlot.Provider value={toolRetry.sender}><DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
-        approvalCardsByMessageId={approvals.cards}
+        approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
-    </DraftLimitSlot.Provider>
+    </DraftLimitSlot.Provider></ToolRetrySlot.Provider>
   </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }
 
@@ -346,7 +345,7 @@ export function bindChatDock(ports: ChatDockPorts) {
         useAttachmentUploaderSeam: () => upload,
         useAttachmentValidatorSeam: () => async () => [],
         useSkillInstall: () => ({ pending: null, busy: false, error: null, cancel: noop, confirm: noop, proposeFiles: async () => {}, fail: noop }),
-        useRuntimeAccess: () => runtimeAccess,
+        useRuntimeAccess: () => usePermissionAwareRuntimeAccess(runtimeAccess),
         useAgentsPlaceholder: () => undefined,
         useComposerCapabilitiesSeam: () => capabilities,
         useDiscoverySelect: () => async () => {},
