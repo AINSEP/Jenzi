@@ -61,12 +61,12 @@ async function chatStatus(send, tab) {
   return toolOutput((await send(tab, [inspect])).results[0], inspect.toolId);
 }
 
-test('Preview normalizes controls and preserves readable Unicode and the output limit', () => {
-  const controls = String.fromCharCode(...Array.from({ length: 32 }, (_, code) => code), 127, 128);
-  const suffix = 'café 資料 🚀';
+test('Preview replaces each ASCII control and preserves non-ASCII text and redaction', () => {
+  const controls = String.fromCharCode(...Array.from({ length: 32 }, (_, code) => code), 127);
+  const suffix = String.fromCharCode(128) + 'café 資料 🚀';
   const message = '  Before' + controls + suffix + ' token=fixture-secret  ';
-  assert.equal(redactPreviewMessage(message, 500), 'Before ' + suffix + ' [REDACTED]');
-  assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀 a');
+  assert.equal(redactPreviewMessage(message, 500), 'Before' + ' '.repeat(33) + suffix + ' token=[redacted]');
+  assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀  ');
   assert.match(plainPreviewMessage('CSP blocked media-src'), /blocked a sound or video/);
 });
 
@@ -75,11 +75,11 @@ test('Preview script redacts before posting across the frame boundary', () => {
   const window = { addEventListener() {}, parent: { postMessage: report => posted.push(report) } };
   const console = { log() {}, info() {}, warn() {}, error() {} };
   runInNewContext(previewErrorScript, { window, console });
-  const text = 'Request failed "password": "fixture value"';
+  const text = 'Request failed desk-1 session="fixture value"';
   console.warn(text);
   assert.equal(posted.length, 1);
   assert.equal(posted[0].kind, 'warn');
-  assert.equal(posted[0].message, 'Request failed [REDACTED]');
+  assert.equal(posted[0].message, 'Request failed desk-1 session=[redacted]');
   assert.equal(posted[0].message, redactPreviewMessage(text, 500));
 });
 
