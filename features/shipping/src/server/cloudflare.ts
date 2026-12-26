@@ -11,7 +11,7 @@ import type { CloudflareConnection, CloudflarePlan } from '../receipt.ts';
 import type { ShippingTransport } from './github.ts';
 
 export const cloudflareTarget = 'cloudflare-pages';
-export const unavailable = 'Publishing is disabled until Jini can verify Cloudflare project ownership at creation and upload.';
+export const unavailable = 'Publishing is disabled until Jenzi can verify Cloudflare project ownership at creation and upload.';
 export function refusePages(message: string): never { throw new ToolInputError({ message }); }
 export const staleCode = 'SHIP_PLAN_STALE';
 export const stale = (): never => refusePages(staleCode + ': The Pages review changed or expired. Plan again in the original window.');

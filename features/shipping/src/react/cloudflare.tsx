@@ -16,7 +16,7 @@ export function CloudflarePages({ port, receipt, describeFailure }: { port: Clou
   return <section aria-labelledby="ship-cloudflare" className="site-transfer">
     <h2 id="ship-cloudflare" className="site-transfer-subtitle">Cloudflare Pages</h2>
     {metadata && <>
-      {!metadata.writable && <p>Review only. Publishing is disabled until Jini can verify project ownership at creation and upload.</p>}
+      {!metadata.writable && <p>Review only. Publishing is disabled until Jenzi can verify project ownership at creation and upload.</p>}
       <p className="site-transfer-lead">Save your Cloudflare API token above. Saving a connection checks token activity and read access to Pages in this account. Publishing requires Pages Edit permission.</p>
       <form key={saved?.revision ?? 0} onSubmit={event => { event.preventDefault(); void save(event.currentTarget); }}>
         <fieldset disabled={busy} className="source-control-credential-fields jenzi-pages-connection">
