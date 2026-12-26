@@ -19,6 +19,9 @@ const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json
 
 const startup = channel('jenzi.startup');
 
+const emptySourceMap = '//# sourceMappingURL=data:application/json;base64,' +
+  Buffer.from('{"version":3,"sources":[],"mappings":""}').toString('base64');
+
 /** @param {string} phase @param {'start'|'end'|'error'} state */
 function markStartup(phase, state) {
   if (startup.hasSubscribers) startup.publish({ phase, state, at: performance.now() });
@@ -122,7 +125,9 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     // built) is bundled in a new generation with its own React -> black window.
     // No dependency source maps: they were 48 MB of the bundle's 76 MB, and esbuild holds them while it builds
     // (about 1 GB at launch after a dependency change). Stack traces inside a package name the bundle instead.
-    optimizeDeps: { esbuildOptions: { sourcemap: false }, include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@jini-ai/canvas/adapters/parse5', '@jini-ai/canvas/html-editor',
+    // Each file carries an empty map: Vite gives a file with none a generated inline one, which served
+    // 173 MB of dependency code instead of 33 MB and raised the memory of every launch.
+    optimizeDeps: { esbuildOptions: { sourcemap: false, footer: { js: emptySourceMap } }, include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@jini-ai/canvas/adapters/parse5', '@jini-ai/canvas/html-editor',
       // The shell-root AdminKit imports these; list them with the rest of its deep paths.
       '@jini-ai/chat/browser/agent-inventory', '@jini-ai/chat/core', '@jini-ai/chat/transports/http', '@jini-ai/plugins/host',
       '@jini-ai/ui/mcp-ui/surfaces', '@jini-ai/ui/renderers', '@jini-ai/ui/theme', '@jini-ai/ui/visible-interval', '@jini-ai/ui-kit/react/native', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',

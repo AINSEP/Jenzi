@@ -6,7 +6,7 @@
   "main": "desktop.mjs",
   "scripts": {
     "browser": "node server/browser.mjs",
-    "desktop": "electron desktop.mjs",
+    "desktop": "electron desktop.mjs --js-flags=--max-semi-space-size=4",
     "e2e": "node --experimental-test-module-mocks --test --test-concurrency=1",
     "typecheck": "tsrs --noEmit"
   },
