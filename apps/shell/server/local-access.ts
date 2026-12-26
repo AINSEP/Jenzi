@@ -14,7 +14,7 @@ export interface LocalAccessPolicy {
   pluginAssets: Pick<ReturnType<typeof createPluginAssetMounts>, 'forPlugin' | 'revoke'>;
   get(): Access;
   set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
-  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean };
+  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean; message?: string };
   sessionHeaders(): Record<string, string>;
   ownerSession(response: ServerResponse): Access & { mcpToken?: string };
 }
@@ -125,7 +125,13 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       // site, so let the page load. Frames, subresources and every API call from another site stay refused.
       const openedFromLink = !upgrade && request.method === 'GET' && !path.startsWith('/api/') && headers.origin === undefined &&
         headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document';
-      if (headers.host !== host || (!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
+      if (headers.host !== host) {
+        const loopbackAlias = openedFromLink && [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(headers.host ?? '');
+        return { status: 403, launcher: false, ...(loopbackAlias && {
+          message: `Jenzi is listening on a different local hostname. Open ${origin}.`,
+        }) };
+      }
+      if ((!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
           (!opaqueAsset && !openedFromLink && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];

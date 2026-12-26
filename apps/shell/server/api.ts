@@ -1039,8 +1039,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status } = access.admit(request);
-    if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
+    const { status, message } = access.admit(request);
+    if (status !== 200) return json(response, status, { error: message ?? (status === 415 ? 'Expected application/json.' : 'Local access denied.') });
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
