@@ -39,19 +39,23 @@ jobs:
             .ci/chromium
           key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jenzi/pnpm-lock.yaml') }}
       - id: setup
+        if: ${{ !cancelled() }}
         run: bash development/ci/setup.sh
       - name: Engine-free eval harness and discovery
         if: ${{ !cancelled() && matrix.shard == 0 }}
         run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/everyday-work.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 }}
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: bash development/ci/check-source.sh
+      - name: Jini CI workflow guard
+        if: ${{ !cancelled() && matrix.shard == 0 }}
+        run: pnpm exec jini-host-checks ci-workflow
       - name: Jini-first placement check
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 && github.event_name == 'pull_request' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node development/ci/check-jini-first.mjs --base ${{ github.event.pull_request.base.sha }}
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
       # Keep the source check mandatory and still collect this shard's trace on a source failure.
-      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node development/ci/run-suite.mjs ${{ matrix.shard }} 5
         env:
           JENZI_TRACE_SQLITE: ${{ github.workspace }}/.ci/trace-${{ matrix.shard }}.sqlite
@@ -94,6 +98,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
       - run: bash development/ci/setup.sh
+        if: ${{ !cancelled() }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: ${{ !cancelled() }}
         working-directory: Jenzi/examples/linked-task-list
