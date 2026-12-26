@@ -34,7 +34,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -758,6 +758,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
       scope.preferSubagents = !repair && await execution.multiAgentPreference();
+      scope.nativeCapabilities = agentPermissions(await execution.chatBehavior.get());
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }

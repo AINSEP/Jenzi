@@ -1,7 +1,8 @@
+import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import type { AgentInventory } from './contracts.ts';
 
-// A workspace can be created midway through a lobby turn. Use the same policy from
-// the first token through every resume, independently of saved dock preferences.
+// The launch with every Agent permissions switch off. Also the launch for turns that must not
+// touch the computer (preview repair, and Jenzi-wide chat with edits off), whatever is switched on.
 export const nativeLaunchOptions = {
   permissionMode: 'restricted', nativeToolAccess: false, cliParity: false,
   nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false,
@@ -21,11 +22,16 @@ export function supportsLaunchSubagents(agentId: string | null | undefined, row?
     && row?.supportsNativeToolAccess === true && !row.fullCliAccessOnly;
 }
 
-export function baseLaunchOptions(agentId: string | null | undefined, row?: EngineHints | null, subagents = false) {
+/** `capabilities` are the owner's saved switches. A caller that has none gets no native access. */
+export function baseLaunchOptions(agentId: string | null | undefined, row?: EngineHints | null,
+  capabilities: NativeCapabilities = nativeLaunchOptions.nativeCapabilities) {
+  // Jini turns each switch into the selected engine's own CLI flags, and refuses what an engine cannot honour.
+  if (Object.values(capabilities).some(Boolean)) {
+    return { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true,
+      nativeCapabilities: { ...capabilities } } as const;
+  }
   if (row && (row.id !== agentId || row.fullCliAccessOnly || !row.supportsNativeToolAccess)) return nativeLaunchOptions;
-  const options = subagents
-    ? { ...nativeLaunchOptions, nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, subagents } }
-    : nativeLaunchOptions;
+  const options = nativeLaunchOptions;
   // Jini 0.7.20 requires Codex's existing MCP consent to start. Its native tool lock
   // separately strips personal MCP and settings from the staged home and disables
   // plugins, apps and skill installation in the CLI on both creation and resume.
@@ -42,8 +48,9 @@ export function baseLaunchOptions(agentId: string | null | undefined, row?: Engi
   return options;
 }
 
-/** The dock reports effective access. A staged Codex bridge exposes no personal connectors. */
-export function displayedLaunchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, row?: EngineHints | null) {
-  const options = baseLaunchOptions(agentId, row, preferSubagents === true && supportsLaunchSubagents(agentId, row));
-  return { ...options, nativeCapabilities: { ...options.nativeCapabilities, userMcp: false } };
+/** The dock reports effective access. With everything off, the staged Codex bridge exposes no personal connectors. */
+export function displayedLaunchOptions(_preferSubagents: boolean | undefined, agentId: string | null | undefined,
+  row?: EngineHints | null, capabilities?: NativeCapabilities) {
+  const options = baseLaunchOptions(agentId, row, capabilities);
+  return options.cliParity ? options : { ...options, nativeCapabilities: { ...options.nativeCapabilities, userMcp: false } };
 }

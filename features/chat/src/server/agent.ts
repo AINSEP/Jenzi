@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { delimiter, join, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { AGENT_DEFS, agentBinEnvKey, createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
@@ -23,6 +23,7 @@ import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-
 import { COMMAND_SURFACE_GUIDANCE } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
+import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
@@ -80,7 +81,8 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 }
 
 type AttemptTiming = { alwaysOn: boolean; mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
+  completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild;
+  loginEnv?: Record<string, string> };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
 // Jini's discovery probes run before the executor applies its own launch policy.
@@ -279,8 +281,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const childEnv = selectAgentExecutorHostEnv({ env: options?.env ?? runtime.hostEnv,
+            const baseEnv = selectAgentExecutorHostEnv({ env: options?.env ?? runtime.hostEnv,
               hostEnvNames: adapterNames(timing?.agentId) });
+            // The "Login environment" switch: the CLI sees what the owner's terminal would.
+            const childEnv = timing?.loginEnv ? { ...baseEnv, ...timing.loginEnv,
+              PATH: [timing.loginEnv.PATH, baseEnv.PATH].filter(Boolean).join(delimiter) } : baseEnv;
             // The SubQ key and the OpenCode permission config reach only the
             // selected OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
@@ -348,7 +353,16 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const { multipleAgentsGuidance, ...runOptions } = launchOptions(scope?.preferSubagents, input.agentId, false,
-            !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
+            !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }), scope?.nativeCapabilities);
+          // Jini leaves reading the login environment to the host. A broken shell profile must not stop the chat.
+          if (timing && runOptions.cliParity && runOptions.nativeCapabilities?.loginEnvironment) {
+            timing.loginEnv = await readLoginShellEnvironment({ baseEnv: process.env, excludedPrefixes: ['JENZI_', 'JINI_'],
+              excludedKeys: ['DATABASE_URL', 'SUBQ_API_KEY'], excludedSuffixes: ['_ROOT_KEY'] })
+              .catch((error: unknown) => {
+                reporter.record({ error: error as Error, step: 'Read login environment', operation: 'jenzi.chat' });
+                return undefined;
+              });
+          }
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
@@ -586,7 +600,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   function nativeLaunchOptions(turn: Turn) {
     const def = admittedNativeEngine(turn);
     const { scope } = turn;
-    const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def);
+    const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def,
+      scope.nativeCapabilities);
     const refusal = assessNativeToolPolicy({ def, policy: options });
     if (refusal) throw invalidInput(refusal);
     return options;

@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { useSettingsSlice } from '@jini-ai/ui/panel-kit';
-import type { ChatBehavior, ChatInvoke } from '../../contract.ts';
+import { agentPermissions, type ChatBehavior, type ChatInvoke } from '../../contract.ts';
 
 export function useChatBehavior(invoke: ChatInvoke) {
   const settings = useSettingsSlice<ChatBehavior | null>({
@@ -28,7 +28,18 @@ export function useChatBehavior(invoke: ChatInvoke) {
       if (settings.value) settings.onChange({ ...settings.value, [key]: on });
     },
   });
-  return { alwaysOn: port('alwaysOn'), historyCompaction: port('historyCompaction'), stopOnExit: port('stopOnExit') };
+  const permissions = {
+    value: settings.value ? agentPermissions(settings.value) : undefined,
+    busy: settings.saveState.status === 'saving' || settings.value === null,
+    error: settings.saveState.status === 'error' ? settings.saveState.message : settings.loadError,
+    /** One switch, or every switch when the master switch sends no key. */
+    onChange({ key, enabled }: { key?: string; enabled: boolean }) {
+      if (!settings.value) return;
+      const keys = key ? [key] : Object.keys(agentPermissions(settings.value));
+      settings.onChange({ ...settings.value, ...Object.fromEntries(keys.map(name => [name, enabled])) });
+    },
+  };
+  return { alwaysOn: port('alwaysOn'), historyCompaction: port('historyCompaction'), stopOnExit: port('stopOnExit'), permissions };
 }
 
 export function useStopChatOnExit({ open, on, composerHandle }: {

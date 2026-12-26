@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { permissionsOn, setPermissions } from './fixtures/agent-permissions.mjs';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
 import { privateKeys, seedPrivateEnv } from './fixtures/private-env.mjs';
 
@@ -45,6 +46,7 @@ async function fixture(t) {
     const ambientDeploy = ${JSON.stringify(ambientDeployKeys)}.filter(key => process.env[key]?.startsWith('fixture-native-policy-'));
     const hostKeys = ${JSON.stringify(privateKeys)}.filter(key => Object.hasOwn(process.env, key));
     record({ args, prompt, resume, session, inheritedGitHub, ambientDeploy, hostKeys });`));
+  await setPermissions(fx.call, false);
   return { fx, github };
 }
 
@@ -286,6 +288,14 @@ test('the allowed bridge cannot read a sibling app, staged transcript or arbitra
   assert.ok(!JSON.stringify([events, results]).includes(canary));
 });
 
+test('the saved switches grant full CLI access, except to a preview repair', () => {
+  const row = { id: 'claude', supportsNativeToolAccess: true, supportsSubagents: true };
+  const granted = launchOptions(false, 'claude', false, false, row, permissionsOn);
+  assert.equal(granted.permissionMode, 'bypass');
+  assert.deepEqual(granted.nativeCapabilities, permissionsOn);
+  assert.equal(launchOptions(false, 'claude', false, true, row, permissionsOn).nativeToolAccess, false);
+});
+
 test('the subagent preference cannot restore host command or personal connector access', () => {
   for (const id of ['claude', 'codex']) {
     for (const prefer of [true, false]) {
@@ -305,6 +315,7 @@ test('the subagent preference cannot restore host command or personal connector 
 test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s MCP servers or settings', timeout, async t => {
   seedPrivateEnv(t);
   const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
+  await setPermissions(fx.call, false);
   const home = join(fx.scratch, 'codex-home');
   const personal = 'model = "fixture-private-model"\n[mcp_servers.owner_fixture]\ncommand = "fixture-private-server"\n';
   await writeFile(join(home, 'config.toml'), personal);

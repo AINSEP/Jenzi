@@ -10,6 +10,7 @@ import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn
 import { META_TOOLS } from '@jini-ai/mcp';
 import * as providers from '@jenzi/ai-providers';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { permissionsOn } from './fixtures/agent-permissions.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const visible = { timeout: 8_000 };
@@ -668,7 +669,7 @@ test('assistant chat behavior writes need no card and use the same saved setting
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const namespace = 'core.chat';
   const read = () => fixture.call('chat.behavior.get', {});
-  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false });
+  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false, ...permissionsOn });
   const tab = await fixture.page();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.getByRole('button', { name: 'Settings', exact: true }).click(visible);
@@ -707,8 +708,9 @@ test('assistant chat behavior writes need no card and use the same saved setting
   });
   assert.equal(approvals, 0);
   const output = toolOutput(results.at(-1), 'settings_get_effective');
-  assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), expected);
-  assert.deepEqual(await read(), expected);
+  const all = { ...expected, ...permissionsOn };
+  assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), all);
+  assert.deepEqual(await read(), all);
   await fixture.restartShell();
-  assert.deepEqual(await read(), expected);
+  assert.deepEqual(await read(), all);
 });

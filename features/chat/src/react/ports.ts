@@ -31,7 +31,8 @@ export interface ChatDockPorts extends ConfirmationTransport {
     providerLabel: (id: string | null) => string | undefined;
     providerIconId: (id: string | null) => string | undefined;
     nativeLaunchOptions: LaunchPolicy;
-    launchOptions: (preferSubagents: boolean, agentId: string | null | undefined, row?: AgentInventory) => LaunchPolicy;
+    launchOptions: (preferSubagents: boolean, agentId: string | null | undefined, row?: AgentInventory,
+      capabilities?: NativeCapabilities) => LaunchPolicy;
     hasNativeSubagents: boolean;
   };
   voice: {
