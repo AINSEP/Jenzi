@@ -185,3 +185,45 @@ test('a long note edited on the board keeps all its text', { timeout: 60_000 }, 
     drawing: [{ id: mark.id, type: 'text', version: 1, x: 0, y: 0, text: long, originalText: long }] });
   assert.equal((await call('design.board.open', { id, boardId })).sketch[0].text, long);
 });
+
+test('what the person is typing survives a change made elsewhere', { timeout: 150_000 }, async t => {
+  const { call, tab, id, boardId, added } = await openBoard(t, [['Home', 0, 0]]);
+  const chat = tab.getByRole('complementary', { name: 'Assistant' });
+  if (await chat.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const inspector = tab.getByRole('complementary', { name: 'Design controls' });
+  await inspector.getByText('New screen', { exact: true }).click();
+  const draft = inspector.locator('details', { has: tab.getByText('New screen', { exact: true }) });
+  await draft.getByLabel('Title', { exact: true }).fill('Checkout draft');
+  const selected = inspector.locator('details', { has: tab.getByText('Screens') }).getByLabel('Title', { exact: true });
+  await selected.fill('My home');
+
+  await call('design.screen.add', { id, boardId, title: 'Elsewhere', frame: 'phone', x: 900, y: 0, html: '<p>x</p>' });
+  const current = (await call('design.board.open', { id, boardId })).screens.find(screen => screen.title === 'Home');
+  await call('design.screen.update', { id, boardId, screenId: current.id, revision: current.revision, title: 'Start' });
+  // The screen list is the proof that the page has read both changes.
+  await inspector.locator('option', { hasText: 'Elsewhere' }).waitFor({ state: 'attached' });
+  await inspector.locator('option', { hasText: 'Start' }).waitFor({ state: 'attached' });
+  assert.equal(await draft.getByLabel('Title', { exact: true }).inputValue(), 'Checkout draft', 'The new screen draft was reset');
+  assert.equal(await selected.inputValue(), 'My home', 'The unsaved title was replaced');
+  await inspector.getByText('This screen changed while you were editing it.', { exact: false }).waitFor();
+});
+
+test('a failed background read does not replace the reason an action failed, and clears on recovery', { timeout: 150_000 }, async t => {
+  const { tab } = await openBoard(t, [['Home', 0, 0]]);
+  let failing = false;
+  await tab.route('**/api/tools/call', route => {
+    const { tool } = route.request().postDataJSON();
+    if (tool === 'design.screen.duplicate') return route.fulfill({ status: 400, json: { error: 'This board already holds as many screens as it can.' } });
+    return failing && tool === 'design.board.list' ? route.abort() : route.fallback();
+  });
+  const reason = tab.getByText('This board already holds as many screens as it can.', { exact: false });
+  await tab.getByRole('button', { name: 'Duplicate', exact: true }).click();
+  await reason.waitFor();
+  failing = true;
+  const retry = tab.getByRole('main').getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor({ timeout: 10_000 });
+  assert.equal(await reason.isVisible(), true, 'The specific reason was overwritten');
+  failing = false;
+  await retry.waitFor({ state: 'hidden', timeout: 10_000 });
+  assert.equal(await reason.isVisible(), true);
+});

@@ -3,7 +3,9 @@ import { Select } from '@jini-ai/ui/admin-widgets';
 import type { DesignHost } from './ports';
 import { frames, referenceSize, type Screen } from '../contract';
 import { BoardCanvas } from './BoardCanvas';
-import { useDesign } from './hooks';
+import { useDesign, useDraftForm } from './hooks';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
+import '@jini-ai/ui/load-failure.css';
 import './design.css';
 
 export type { DesignHost } from './ports';
@@ -32,6 +34,8 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
   const app = apps.find(app => app.id === id) ?? apps[0];
   const design = useDesign({ id: app?.id, route, boardId, screenId, navigate, replaceRoute, openDraft, host });
   const { board, screen, list, empty, missingBoard, opening, busy, error, notice } = design;
+  const editing = useDraftForm(screen?.id ?? '', screen?.revision ?? 0);
+  const adding = useDraftForm(board?.id ?? '', board?.revision ?? 0);
   const activeBoardTitle = list.find(item => item.id === boardId)?.title;
   const screenFields = (previous?: Screen) => <fieldset disabled={busy}>
     <Field label="Title"><input className="jini-input" name="title" required maxLength={100} defaultValue={previous?.title ?? 'Untitled screen'} /></Field>
@@ -76,6 +80,8 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
     </div>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="page-error" role="alert">{error}</p>}
+    {design.readError && <LoadFailureNotice message="Could not read the design from Jenzi." detail={design.readError}
+      onRetry={design.retryRead} retryLabel="Try again" retryingLabel="Trying again…" />}
     {opening && <div className="dash-panel empty-state"><p role="status">Opening Design…</p></div>}
     {missingBoard && <p className="page-error" role="alert">This board is no longer available.{!empty && ' Select another board from the switcher.'}</p>}
     {empty && <div className="dash-panel empty-state design-empty">
@@ -107,7 +113,8 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
               <Field label="Selected screen"><select className="jini-input" value={screen.id} onChange={event => design.setSelection(event.target.value)}>
                 {board.screens.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
               </select></Field>
-              <form key={screen.id + ':' + screen.revision} onSubmit={event => design.saveScreen(event, screen)}>{screenFields(screen)}</form>
+              {editing.stale && <p role="status">This screen changed while you were editing it. Saving replaces that change with what you typed.</p>}
+              <form key={editing.key} onInput={editing.touch} onSubmit={event => design.saveScreen(event, screen, editing.saved)}>{screenFields(screen)}</form>
               <div className="design-actions">
                 <button className={secondary + ' design-build'} type="button" disabled={busy} onClick={() => design.buildInApp(screen)}>Build in app</button>
                 <button className={secondary} type="button" disabled={busy} onClick={() => design.editScreen('design.screen.duplicate')}>Duplicate</button>
@@ -116,7 +123,7 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
             </> : <p>Add a screen to begin, or ask the agent to lay out a flow.</p>}
           </details>
           <details><summary>New screen</summary>
-            <form key={board.revision} onSubmit={event => design.saveScreen(event)}>{screenFields()}</form>
+            <form key={adding.key} onInput={adding.touch} onSubmit={event => design.saveScreen(event, undefined, adding.saved)}>{screenFields()}</form>
           </details>
           <details><summary>History</summary>
             {board.turns.length ? <ol className="design-history">
