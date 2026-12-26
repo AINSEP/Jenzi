@@ -17,8 +17,10 @@
     "skills_install": "After owner approval, install a standalone skill from one public GitHub URL. The owner picks local files in the Skills page.",
     "skills.set_enabled": "Enable or disable a standalone skill by toolId.",
     "skills.remove": "Request owner approval to remove the installed standalone skill by toolId.",
-    "external_mcp_list": "Find anonymous hosted MCP connections and their saved grants.",
-    "external_mcp_save": "Propose one anonymous connection, edit its details or change verified tool access. The owner confirms every save. Start with zero grants and use the Integrations Tools picker for initial access.",
+    "external_mcp_list": "Find hosted MCP connections, their sign-in state and their saved grants.",
+    "external_mcp_save": "Propose one hosted connection (authMode oauth when the server needs sign-in), edit its details or change verified tool access. The owner confirms every save. Start with zero grants and use the Integrations Tools picker for initial access.",
+    "external_mcp_oauth_connect": "Start sign-in for a saved server that needs it. Give the owner the returned link or code; never ask them for a password or token.",
+    "external_mcp_oauth_poll_device": "After a code sign-in, check whether the owner finished.",
     "external_mcp_probe_connection": "Test the saved server live and list its tools without invoking any.",
     "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
     "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."

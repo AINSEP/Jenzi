@@ -591,9 +591,15 @@ importers:
       '@jini-ai/db':
         specifier: 0.7.54
         version: 0.7.54(better-sqlite3@13.2.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@jini-ai/integrations':
+        specifier: 0.7.54
+        version: 0.7.54(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.54
         version: 0.7.54(@jini-ai/daemon@0.7.54(better-sqlite3@13.2.0)(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.0)(zod@4.6.7)
+      '@jini-ai/oauth':
+        specifier: 0.7.54
+        version: 0.7.54
       '@jini-ai/platform':
         specifier: 0.7.54
         version: 0.7.54(kysely@0.29.9)

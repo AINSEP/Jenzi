@@ -26,7 +26,9 @@
     "@jini-ai/cms": "0.7.54",
     "@jini-ai/core": "0.7.54",
     "@jini-ai/db": "0.7.54",
+    "@jini-ai/integrations": "0.7.54",
     "@jini-ai/mcp": "0.7.54",
+    "@jini-ai/oauth": "0.7.54",
     "@jini-ai/platform": "0.7.54",
     "@jini-ai/ui": "0.7.54"
   }

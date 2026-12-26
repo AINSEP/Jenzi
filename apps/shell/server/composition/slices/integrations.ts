@@ -1,11 +1,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { integrationsClock, integrationsWorkspaceId, McpEndpointUnavailable, type openIntegrationsStore, type bindMcpFederation } from '@jenzi/integrations';
+import {
+  integrationsClock, integrationsWorkspaceId, McpEndpointUnavailable, mcpSignInErrorClasses, mcpSignInMessage, newMcpSignInBinding,
+  renderMcpSignInPage, type openIntegrationsStore, type bindMcpFederation,
+} from '@jenzi/integrations';
 import { integrationsToolRegistrations } from '@jenzi/integrations/tools';
 import { externalMcpListRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/list';
 import { externalMcpPutRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/put';
 import { externalMcpDeleteRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/delete';
 import { externalMcpProbeRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/probe';
 import { externalMcpAdmissionsRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/admissions';
+import { externalMcpBrowserSignInRoute, externalMcpOAuthConnectRoute, externalMcpOAuthPollRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/oauth';
+import { externalMcpErrorStatus } from '@jini-ai/cms/admin-http/routes/external-mcp/route-helpers';
+import { externalMcpOAuthCallbackRoute } from '@jini-ai/cms/public-http/routes/external-mcp/oauth-callback';
+import { EXTERNAL_MCP_OAUTH_CALLBACK_PATH, externalMcpOAuthCallbackUrl } from '@jini-ai/cms/public-http/routes/external-mcp/oauth-callback-url';
+import { JINI_REQUEST_FACTS } from '@jini-ai/core/contracts/site/request-facts';
 import { hostedJsonRoute, isRouteReply, jsonErrorResponse, jsonResponse, ok, recordRouteIncident, type JsonRouteSpec } from '@jini-ai/core/contracts/server';
 import { rejectRoute, RouteRefusalError } from '@jini-ai/core/errors/route-refusal';
 import { ToolAccessLoweringError } from '@jini-ai/core/tool-access-change';
@@ -16,6 +24,7 @@ import { ExternalMcpSecretStoreUnconfiguredError, ExternalMcpValidationError } f
 import type { ShellObservability } from '../observability.ts';
 import { integrationConfirmation } from '../integration-confirmation.ts';
 import { routeHost } from '../../daemon-http.ts';
+import { isMcpSignInPath, isMcpSignInReturnPath } from '../../mcp-sign-in-paths.ts';
 
 export { integrationToolCatalog } from '@jenzi/integrations/tools';
 
@@ -85,18 +94,76 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
     if (!limit.allowed) return { ok: false as const, status: 429, body: { error: 'Too many probe attempts.' } };
     return federation.probe(input);
   } });
+
+  // Jini's sign-in routes: the settings buttons, the link a browser opens, and the provider's return.
+  const { signIn } = store;
+  const callbackUrl = ({ serverId }: { serverId: string }) => externalMcpOAuthCallbackUrl({ origin, serverId });
+  async function answered<T>(work: () => Promise<T>): Promise<T> {
+    try { return await work(); }
+    catch (error) {
+      const reply = externalMcpErrorStatus({ error, deps: mcpSignInErrorClasses }, { reporter });
+      if (reply) throw new RouteRefusalError(reply);
+      throw error;
+    }
+  }
+  const noShared = () => new RouteRefusalError({ status: 400, body: { error: 'Shared sign-in is not available.' } });
+  mount(externalMcpOAuthConnectRoute, { callbackUrl, invalidDestination: noShared,
+    requireSharedSession() { throw noShared(); },
+    beginConnect: input => answered(() => signIn.beginConnect(input)) });
+  mount(externalMcpOAuthPollRoute, { pollDeviceAuthorization: input => answered(() => signIn.pollDeviceAuthorization(input)) });
+
+  const cookieName = 'jenzi_mcp_binding_' + new URL(origin).port;
+  const bindingCookie = (value: string, seconds: number) =>
+    `${cookieName}=${value}; Path=${EXTERNAL_MCP_OAUTH_CALLBACK_PATH}; HttpOnly; SameSite=Lax; Max-Age=${seconds}`;
+  const signInFailed = (status: number, reason: 'exchange_failed' | 'server_unknown') =>
+    new Response(renderMcpSignInPage({ ok: false, reason, messageType: mcpSignInMessage }),
+      { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+  dispatcher.server.route({ method: 'GET', path: '/api/admin/v1/workspaces/:workspaceId/mcp-servers/:serverId/oauth/sign-in',
+    handler: async ({ params }) => {
+      if (params.workspaceId !== workspaceId) return signInFailed(404, 'server_unknown');
+      try {
+        return await externalMcpBrowserSignInRoute.handle({
+          raw: { params, query: {}, body: undefined }, context: { id: ownerId }, authorize: async () => {},
+          deps: { callbackUrl, makeBinding: newMcpSignInBinding, beginConnect: input => signIn.beginConnect(input),
+            bindingCookie: ({ browserBinding }) => bindingCookie(browserBinding, 600),
+            deviceSignInRefusal: { error: 'This server signs in with a code. Choose Sign in in Jenzi.', code: 'MCP_DEVICE_SIGN_IN_REQUIRED' } },
+        });
+      } catch (error) {
+        reporter.record({ error, step: 'Start MCP sign-in', operation: 'jenzi.integrations' });
+        return signInFailed(400, 'exchange_failed');
+      }
+    } });
+  const returned = externalMcpOAuthCallbackRoute({
+    messageType: mcpSignInMessage, oauth: signIn, renderPage: renderMcpSignInPage, publicOrigin: () => origin,
+    callbackLimiter: createRateLimiter({ profile: { windowSeconds: 60, max: 30, burst: 5 },
+      clock: integrationsClock, store: createMemoryCounterStore({}) }),
+    readBrowserBinding: ({ cookieHeader }) =>
+      new RegExp(`(?:^|;\\s*)${cookieName}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(cookieHeader ?? '')?.[1] ?? '',
+    clearedBrowserBindingCookie: () => bindingCookie('', 0),
+    // The sign-in service reloads the server's tools itself once the token is saved.
+    notifyRosterChanged: async () => {},
+    isOAuthError: (error): error is InstanceType<typeof mcpSignInErrorClasses.oauth> => error instanceof mcpSignInErrorClasses.oauth,
+    isUnknownServerError: error => error instanceof ExternalMcpValidationError,
+    reportCallbackFailure: ({ error }) => reporter.record({ error, step: 'Finish MCP sign-in', operation: 'jenzi.integrations' }),
+  });
+  dispatcher.server.route({ ...returned, handler: context => returned.handler({ ...context, locals: { [JINI_REQUEST_FACTS]: {
+    clientAddress: 'local', servingProtocol: 'http', secure: false, query: Object.fromEntries(new URL(context.request.url).searchParams),
+  } } }) });
   return {
     registrations(scopeOf: Parameters<typeof integrationConfirmation>[1]) {
       const approvals = integrationConfirmation(ownerId, scopeOf);
-      return integrationsToolRegistrations({ store, federation, ownerId, approvals, surfaces: approvals.surfaces, deleteServer,
+      return integrationsToolRegistrations({ store, federation, origin, ownerId, approvals, surfaces: approvals.surfaces, deleteServer,
         createProbeLimiter: () => limiter });
     },
-    matches: (path: string) => /^\/api\/admin\/v1\/workspaces\/[^/]+\/mcp-servers(?:\/|$)/.test(path),
+    matches: (path: string) => /^\/api\/admin\/v1\/workspaces\/[^/]+\/mcp-servers(?:\/|$)/.test(path) || isMcpSignInReturnPath(path),
     handle(incoming: IncomingMessage, out: ServerResponse) {
       const headers = incoming.headers;
-      if (headers.host !== expectedHost || headers['sec-fetch-site'] !== 'same-origin'
+      const path = (incoming.url ?? '').split('?', 1)[0]!;
+      // The two sign-in pages are plain page loads from another browser or site; local access admitted them.
+      const signInVisit = incoming.method === 'GET' && (isMcpSignInPath(path) || isMcpSignInReturnPath(path));
+      if (headers.host !== expectedHost || headers.authorization !== undefined || (!signInVisit && (headers['sec-fetch-site'] !== 'same-origin'
         || (headers.origin !== undefined && headers.origin !== origin)
-        || (incoming.method !== 'GET' && headers.origin !== origin) || headers.authorization !== undefined) {
+        || (incoming.method !== 'GET' && headers.origin !== origin)))) {
         return sendWebResponse({ res: out, response: jsonResponse({ status: 403,
           body: { error: 'Integrations requires the local Jenzi shell.' } }) });
       }

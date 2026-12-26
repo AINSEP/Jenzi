@@ -133,7 +133,7 @@ test('Skills parity maps the owner controls and shell.open_page lands only in th
   }
 });
 
-test('MCP parity maps anonymous Integrations controls in both chat scopes', async () => {
+test('MCP parity maps Integrations controls in both chat scopes', async () => {
   const { parity, checkParity } = await import('../server/tool-parity.ts');
   const actions = {
     'external_mcp.open': { tool: 'shell.open_page' },
@@ -142,6 +142,7 @@ test('MCP parity maps anonymous Integrations controls in both chat scopes', asyn
     'external_mcp.probe': { tool: 'external_mcp_probe_connection' },
     'external_mcp.admissions': { tool: 'external_mcp_get_admissions' },
     'external_mcp.set_access': { tool: 'external_mcp_save' },
+    'external_mcp.sign_in': { tool: 'external_mcp_oauth_connect' },
     'external_mcp.remove': { tool: 'external_mcp_delete' },
   };
   for (const [operation, entry] of Object.entries(actions)) {

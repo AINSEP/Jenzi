@@ -229,6 +229,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   let readScopeDisabledPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>['readScopeDisabledPlugins'];
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
+    signInLink: access.signInLink,
     isPluginEnabled: (id, options) => checkPlugin(id, options),
     scopeActivations: { readScopeDisabledPlugins: ({ pluginScope }) => readScopeDisabledPlugins(pluginScope) } });
   const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter,
