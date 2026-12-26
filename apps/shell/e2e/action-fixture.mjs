@@ -61,7 +61,7 @@ function reportIfStillAlive() {
   idleReport.unref();
 }
 
-export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
+export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false, claudeFixture = 'claude.mjs' } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const fixtureModel = typeof selectFixtureModel === 'string' ? selectFixtureModel : 'claude-sonnet-fixture';
   const previewRange = repoLocal && previewListeners ? /^([0-9]+)-([0-9]+)$/.exec(process.env.JENZI_PORT_RANGE ?? '') : null;
@@ -113,7 +113,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     }
   });
   await mkdir(bin);
-  const fixture = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
+  const fixture = await readFile(new URL('./fixtures/' + claudeFixture, import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
   for (const name of ['mcp-tool-roster.mjs', ...(probeCodex ? ['codex'] : [])]) {
     const source = await readFile(new URL('./fixtures/' + name.replace(/^codex$/, 'codex.mjs'), import.meta.url), 'utf8');
