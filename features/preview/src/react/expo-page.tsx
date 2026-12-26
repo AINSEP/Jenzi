@@ -50,7 +50,7 @@ function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
   const { section, select } = useExpoSection();
   return <>
     <TabBar tabs={tabs} activeId={section} ariaLabel="Expo tools" onChange={select} />
-    <section className="expo-section" role="tabpanel" aria-label={tabs.find(tab => tab.id === section)?.label}>
+    <section className="expo-section" role="tabpanel" tabIndex={0} aria-label={tabs.find(tab => tab.id === section)?.label}>
       {section === 'account' && <ExpoPhoneBody app={app} host={host} />}
       {section !== 'account' && <AppChecks key={section} app={app} host={host} section={section} draft={draft} />}
       {section === 'development' && <>

@@ -94,3 +94,19 @@ test('focus stays with the person after a control closes or disables itself', { 
   await lock.press('Enter');
   await tab.waitForFunction(() => document.activeElement?.textContent === 'Unlock local access', undefined, { timeout: 8000 });
 });
+
+test('Tab reaches the panel under each tab strip, even an empty one', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t);
+  const app = await fx.call('apps.create', { name: 'Panels', platform: 'react' });
+  const phone = await fx.call('apps.create', { name: 'Phone panels', platform: 'expo' });
+  const tab = await fx.page('/settings');
+  const unreachable = [];
+  for (const route of ['/settings', '/plugins', '/agent-plugins', '/workspace?app=' + app.id, '/expo?app=' + phone.id]) {
+    await tab.goto(fx.url + route);
+    const panels = tab.locator('.jenzi-settings-body, .jenzi-plugins-body, .workbench-body[role="tabpanel"], .expo-section');
+    await panels.filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+    const found = await panels.evaluateAll(all => all.map(el => ({ name: el.getAttribute('aria-label'), tab: el.tabIndex })));
+    unreachable.push(...found.filter(panel => panel.tab !== 0).map(panel => route.split('?')[0] + ' ' + panel.name));
+  }
+  assert.deepEqual(unreachable, []);
+});

@@ -280,8 +280,8 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           {model.retry && <Button variant="secondary" onPress={model.retry}>Try again</Button>}
         </div>}
         {model.landing && <div className="workbench-body"><EmptyPane icon="file-code-line"><span role="status">Loading…</span></EmptyPane></div>}
-        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
-        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}>
+        <div className="workbench-body" role="tabpanel" tabIndex={0} aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
+        <div className="workbench-body" role="tabpanel" tabIndex={0} aria-label="Diff" hidden={model.tab !== 'Diff'}>
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
         {preview.pane}

@@ -33,7 +33,7 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Agent plugin sections')} activeId={view.tab} onChange={view.selectTab}
       tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
-    <div className="jenzi-plugins-body" role="tabpanel" aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
+    <div className="jenzi-plugins-body" role="tabpanel" tabIndex={0} aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
       {view.error && <p className="page-error" role="alert">{view.error}</p>}
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>
         <TextField label={t('Plugin folder or ZIP path')} value={view.folder} onValueChange={({ value }) => view.setFolder(value)}
