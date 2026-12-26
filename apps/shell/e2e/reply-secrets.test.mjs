@@ -98,6 +98,38 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
     { path: 'a.txt', edits: ['KEY [REDACTED:credential]'], limit: 5 });
 });
 
+test('inline asset bytes are omitted from tool inputs before replay is saved', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const inline = Buffer.from('Fixture image payload').toString('base64');
+  const attachment = { attachment: 'reference.png' };
+  const input = { assets: { 'assets/inline.png': inline, 'assets/reference.png': attachment } };
+  const gateway = { toolId: 'workspace.write_files', input };
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'tool_use', id: 'direct', name: 'workspace.write_files', input });
+    event({ kind: 'tool_use', id: 'provider', name: 'tool_workspace_write_files_4189b9e7', input });
+    event({ kind: 'tool_use', id: 'gateway', name: 'mcp__bridge__execute_delegated_tool', input: gateway,
+      bridgeCall: { name: 'workspace.write_files', input } });
+    event({ kind: 'tool_use', id: 'adapter', name: 'call_mcp_tool',
+      input: { ServerName: 'bridge', ToolName: 'execute_delegated_tool', Arguments: gateway } });
+    event({ kind: 'tool_use', id: 'unrelated', name: 'other.tool', input: { text: inline } });
+    const live = history.runs.events(row.runId);
+    assert.equal(JSON.stringify(live.slice(0, 4)).includes(inline), false);
+    assert.deepEqual(input.assets, { 'assets/inline.png': inline, 'assets/reference.png': attachment });
+    return { text: 'Saved the file.' };
+  }, () => {});
+
+  const projected = { assets: { 'assets/inline.png': '[inline asset omitted]', 'assets/reference.png': attachment } };
+  const gatewayProjection = { toolId: 'workspace.write_files', input: projected };
+  const [reply] = await messages(history);
+  assert.deepEqual(reply.events.filter(event => event.kind === 'tool_use').map(event => event.input), [
+    projected, projected, gatewayProjection,
+    { ServerName: 'bridge', ToolName: 'execute_delegated_tool', Arguments: gatewayProjection }, { text: inline },
+  ]);
+  assert.deepEqual(reply.events.find(event => event.id === 'gateway').bridgeCall.input, projected);
+});
+
 for (const outcome of ['succeeded', 'failed', 'canceled']) {
   test(`live text is cleaned and its tail is saved when a reply ends as ${outcome}`, async t => {
     const { history, row, messages } = await chat(t);

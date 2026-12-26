@@ -1,5 +1,7 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
-import type { AgentEvent } from '@jini-ai/chat/core';
+import { isDelegatedWrapperToolName, type AgentEvent } from '@jini-ai/chat/core';
+import { isNonArrayRecord } from '@jini-ai/core';
+import { createToolNameMap } from '@jini-ai/core/tool-exposure';
 import { createStreamingRedactor } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 
@@ -24,11 +26,46 @@ export function streamReplyText() {
   };
 }
 
+const assetWriter = 'workspace.write_files';
+const assetWriterNames = createToolNameMap({ toolIds: [assetWriter] });
+const assetWriterAlias = assetWriterNames.wireNameFor({ toolId: assetWriter });
+
+function withoutInlineAssets(name: string, input: unknown): unknown {
+  const tool = name.replace(/^mcp__.+?__/, '');
+  if (tool !== assetWriter && tool !== assetWriterAlias) return input;
+  const args = { value: input };
+  if (!isNonArrayRecord(args)) return input;
+  const sources = { value: args.value.assets };
+  if (!isNonArrayRecord(sources)) return input;
+  // Keep paths and file references so a saved tool card still explains what was written.
+  const assets = Object.fromEntries(Object.entries(sources.value).map(([path, source]) =>
+    [path, typeof source === 'string' ? '[inline asset omitted]' : source]));
+  return { ...args.value, assets };
+}
+
+function delegatedInputForHistory(name: string, input: unknown): unknown {
+  if (!isDelegatedWrapperToolName({ name })) return withoutInlineAssets(name, input);
+  const args = { value: input };
+  if (!isNonArrayRecord(args) || typeof args.value.toolId !== 'string') return input;
+  return { ...args.value, input: withoutInlineAssets(args.value.toolId, args.value.input) };
+}
+
+function toolInputForHistory(name: string, input: unknown): unknown {
+  if (name !== 'call_mcp_tool') return delegatedInputForHistory(name, input);
+  const args = { value: input };
+  if (!isNonArrayRecord(args) || typeof args.value.ToolName !== 'string') return input;
+  const { ToolName, Arguments } = args.value;
+  return { ...args.value, Arguments: delegatedInputForHistory(ToolName, Arguments) };
+}
+
 /** The tool has already received its real input; this event is only shown and saved. */
 export function withoutToolSecrets(event: AgentEvent): AgentEvent {
   if (event.kind === 'tool_result') return { ...event, content: clean(event.content) };
   if (event.kind !== 'tool_use') return event;
-  const shown = JSON.stringify({ input: event.input, bridgeCall: event.bridgeCall },
+  const input = toolInputForHistory(event.name, event.input);
+  const bridge = event.bridgeCall;
+  const bridgeCall = bridge && { ...bridge, input: toolInputForHistory(bridge.name, bridge.input) };
+  const shown = JSON.stringify({ input, bridgeCall },
     (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
   return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
 }
