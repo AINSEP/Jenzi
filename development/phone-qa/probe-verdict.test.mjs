@@ -2,7 +2,7 @@
 // They are written by hand: no run had saved a real commands.json yet. Runs now keep each one in <app>/commands/.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeProbe, probePassed, probeVerdict } from './probe-verdict.mjs';
+import { describeProbe, probeAccepted, probePassed, probeVerdict } from './probe-verdict.mjs';
 
 const LABEL = 'VERDICT ${maestro.copiedText}';
 const step = (command, evaluatedCommand, sequenceNumber, status = 'COMPLETED') =>
@@ -30,4 +30,20 @@ test('no verdict read is its own outcome and never passes', () => {
     assert.equal(probePassed(none), false);
     assert.match(describeProbe(none), /^no verdict read: /);
   }
+});
+
+test('only the missing Android Expo Go mesh gradient adapter is a known limit', () => {
+  const missing = commandsJson('VERDICT FAILED: ViewManagerAdapter_ExpoMeshGradient was not found in the UIManager');
+  const android = { platform: 'android', id: 'mesh-gradient' };
+  const knownLimit = { ...probeVerdict(missing, android), maestro: 0 };
+  assert.equal(knownLimit.outcome, 'known-limit');
+  const withAppIdentifier = commandsJson('VERDICT FAILED: ViewManagerAdapter_ExpoMeshGradient_fixture was not found in the UIManager');
+  assert.equal(probeVerdict(withAppIdentifier, android).outcome, 'known-limit');
+  assert.equal(probePassed(knownLimit), false);
+  assert.equal(probeAccepted(knownLimit), true);
+  assert.equal(probeAccepted({ ...knownLimit, maestro: 1 }), false);
+  assert.equal(probeVerdict(missing, { ...android, platform: 'ios' }).outcome, 'failed');
+  assert.equal(probeVerdict(missing, { ...android, id: 'all-modules' }).outcome, 'failed');
+  assert.equal(probeVerdict(commandsJson('VERDICT FAILED: invalid mesh colors'), android).outcome, 'failed');
+  assert.equal(probeVerdict('', android).outcome, 'none');
 });

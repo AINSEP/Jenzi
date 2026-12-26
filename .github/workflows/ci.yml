@@ -39,19 +39,23 @@ jobs:
             .ci/chromium
           key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jenzi/pnpm-lock.yaml') }}
       - id: setup
+        if: ${{ !cancelled() }}
         run: bash development/ci/setup.sh
       - name: Engine-free eval harness and discovery
-        if: matrix.shard == 0
+        if: ${{ !cancelled() && matrix.shard == 0 }}
         run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/everyday-work.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
-      - if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0"
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: bash development/ci/check-source.sh
+      - name: Jini CI workflow guard
+        if: ${{ !cancelled() && matrix.shard == 0 }}
+        run: pnpm exec jini-host-checks ci-workflow
       - name: Jini-first placement check
-        if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 && github.event_name == 'pull_request'"
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 && github.event_name == 'pull_request' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node development/ci/check-jini-first.mjs --base ${{ github.event.pull_request.base.sha }}
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
       # Keep the source check mandatory and still collect this shard's trace on a source failure.
-      - if: "!cancelled() && steps.setup.outcome == 'success'"
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node development/ci/run-suite.mjs ${{ matrix.shard }} 5
         env:
           JENZI_TRACE_SQLITE: ${{ github.workspace }}/.ci/trace-${{ matrix.shard }}.sqlite
@@ -94,15 +98,20 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
       - run: bash development/ci/setup.sh
+        if: ${{ !cancelled() }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        if: ${{ !cancelled() }}
         working-directory: Jenzi/examples/linked-task-list
       - name: Fetch the locked Electron binary with its packaged checksums
+        if: ${{ !cancelled() }}
         run: node apps/shell/node_modules/electron/install.js
       - name: Walk the Electron owner window and verify stored web and Expo web captures
+        if: ${{ !cancelled() }}
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs
       # Keep the locked starter and approve the shared Expo Go SDK in the test's
       # disposable profile before timing either QR start.
       - name: Check real Metro hot updates and record cold and reopened QR times
+        if: ${{ !cancelled() }}
         run: node --test apps/shell/e2e/phone-refresh.ci.mjs
       - if: always()
         uses: actions/upload-artifact@v4
@@ -134,21 +143,39 @@ jobs:
           cache-dependency-path: examples/linked-task-list/package-lock.json
       # Same flags Jenzi uses when it installs the starter's packages for a preview.
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        if: ${{ !cancelled() }}
       - name: Verify the offline Expo Go catalog against the installed shell SDK version
-        run: |
+        if: ${{ !cancelled() }}
+        run: >-
           node --input-type=module -e "import { expoDependencies } from '../../apps/shell/server/starter.ts'; import expo from './node_modules/expo/package.json' with { type: 'json' }; if (expoDependencies.expo !== expo.version) throw Error('Jenzi and linked starter Expo SDK versions differ')"
-          cmp node_modules/expo/bundledNativeModules.json ../../features/preview/src/server/assets/expo/bundledNativeModules.json
-          cmp node_modules/expo/LICENSE ../../features/preview/src/server/assets/expo/LICENSE
+      - name: Compare the Expo Go native module catalog
+        if: ${{ !cancelled() }}
+        run: cmp node_modules/expo/bundledNativeModules.json ../../features/preview/src/server/assets/expo/bundledNativeModules.json
+      - name: Compare the Expo Go catalog license
+        if: ${{ !cancelled() }}
+        run: cmp node_modules/expo/LICENSE ../../features/preview/src/server/assets/expo/LICENSE
       - name: Run the linked starter's code checks with its locked dev dependencies
+        if: ${{ !cancelled() }}
         run: npm run check
       - name: Type-check core, web and mobile (tsrs)
+        if: ${{ !cancelled() }}
         run: |
-          for project in . web mobile; do npx --yes --package=tsrs@7.1.0-rc.2 tsrs --noEmit -p "$project"; done
+          failed=0
+          for project in . web mobile; do
+            npx --yes --package=tsrs@7.1.0-rc.2 tsrs --noEmit -p "$project" || failed=1
+          done
+          exit "$failed"
       - name: Lint with the starter's oxlint.json
+        if: ${{ !cancelled() }}
         run: npx --yes oxlint@1.95.0 -c oxlint.json core web/src mobile/src
-      - name: Bundle the phone face for Android and iPhone
+      - name: Bundle the phone face for Android
+        if: ${{ !cancelled() }}
         working-directory: examples/linked-task-list/mobile
-        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/phone-export"
+        run: npx expo export --platform android --output-dir "$RUNNER_TEMP/phone-export/android"
+      - name: Bundle the phone face for iPhone
+        if: ${{ !cancelled() }}
+        working-directory: examples/linked-task-list/mobile
+        run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/phone-export/ios"
   tool-coverage:
     needs: test
     # A failed fixture can leave partial evidence. Run the checker so omissions are visible and fatal.
@@ -165,5 +192,7 @@ jobs:
       - name: Install the locked root tools
         run: corepack pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
         with: {pattern: 'fixture-tools-*', path: .ci}
       - run: node development/ci/check-tool-coverage.mjs .ci 5
+        if: ${{ !cancelled() }}

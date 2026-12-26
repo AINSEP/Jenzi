@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { startSqliteTrace } from '../server/composition/sqlite-trace.ts';
 import { test } from 'node:test';
-import { createChatHistory } from '@jenzi/chat/server';
+import { createChatHistory, createTurnTrace } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
-import { withoutReplySecrets } from '../server/reply-secrets.ts';
+import { withoutReplySecrets } from '../server/composition/reply-secrets.ts';
 
 async function chat(t) {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-reply-secrets-'));
@@ -96,6 +97,62 @@ test('a key repeated by the assistant is not kept in the saved reply', async t =
   assert.equal(reply.events.find(item => item.kind === 'tool_result').content, 'KEY [REDACTED:credential] ' + report);
   assert.deepEqual(reply.events.find(item => item.kind === 'tool_use').input,
     { path: 'a.txt', edits: ['KEY [REDACTED:credential]'], limit: 5 });
+});
+
+test('inline asset bytes are omitted from tool inputs before replay is saved', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const inline = Buffer.from('Fixture image payload').toString('base64');
+  const attachment = { attachment: 'reference.png' };
+  const input = { assets: { 'assets/inline.png': inline, 'assets/reference.png': attachment } };
+  const gateway = { toolId: 'workspace.write_files', input };
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    event({ kind: 'tool_use', id: 'direct', name: 'workspace.write_files', input });
+    event({ kind: 'tool_use', id: 'provider', name: 'tool_workspace_write_files_4189b9e7', input });
+    event({ kind: 'tool_use', id: 'gateway', name: 'mcp__bridge__execute_delegated_tool', input: gateway,
+      bridgeCall: { name: 'workspace.write_files', input } });
+    event({ kind: 'tool_use', id: 'adapter', name: 'call_mcp_tool',
+      input: { ServerName: 'bridge', ToolName: 'execute_delegated_tool', Arguments: gateway } });
+    event({ kind: 'tool_use', id: 'unrelated', name: 'other.tool', input: { text: inline } });
+    const live = history.runs.events(row.runId);
+    assert.equal(JSON.stringify(live.slice(0, 4)).includes(inline), false);
+    assert.deepEqual(input.assets, { 'assets/inline.png': inline, 'assets/reference.png': attachment });
+    return { text: 'Saved the file.' };
+  }, () => {});
+
+  const projected = { assets: { 'assets/inline.png': '[inline asset omitted]', 'assets/reference.png': attachment } };
+  const gatewayProjection = { toolId: 'workspace.write_files', input: projected };
+  const [reply] = await messages(history);
+  assert.deepEqual(reply.events.filter(event => event.kind === 'tool_use').map(event => event.input), [
+    projected, projected, gatewayProjection,
+    { ServerName: 'bridge', ToolName: 'execute_delegated_tool', Arguments: gatewayProjection }, { text: inline },
+  ]);
+  assert.deepEqual(reply.events.find(event => event.id === 'gateway').bridgeCall.input, projected);
+});
+
+test('replay omits inline bytes across accepted file-write argument envelopes', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const bytes = Buffer.from('Fixture payload').toString('base64');
+  const fields = { assets: { 'assets/tiny.png': bytes } };
+  const toolId = 'workspace.write_files';
+  const name = 'execute_delegated_tool';
+  const inputs = [
+    { toolId, args: fields },
+    { toolId, ...fields },
+    { toolId, input: JSON.stringify(fields) },
+    { arguments: JSON.stringify({ toolId, input: fields }) },
+    { toolId, input: { input: fields } },
+  ];
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    inputs.forEach((input, i) => event({ kind: 'tool_use', id: String(i), name, input }));
+    return { text: 'Saved.' };
+  }, () => {});
+  const [reply] = await messages(history);
+  const saved = reply.events.filter(event => event.kind === 'tool_use').map(event => event.input);
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(inputs).replaceAll(bytes, '[inline asset omitted]')));
 });
 
 for (const outcome of ['succeeded', 'failed', 'canceled']) {
@@ -218,4 +275,47 @@ test('an imported chat holding a key is imported without the key in its title or
   const saved = await history.dispatch('chat.messages', { appId: 'app-a', id: 'legacy-chat' });
   assert.equal(JSON.stringify([conversations, saved]).includes(key.slice(0, 20)), false);
   assert.equal(saved[0].content, '[token removed] is for the build');
+});
+
+test('tool calls keep image bytes out of saved chat events and full traces', async t => {
+  const { history, row, dir } = await chat(t);
+  t.after(() => history.close());
+  const image = Buffer.from('fixture uploaded image'.repeat(16)).toString('base64');
+  const uri = 'data:image/png;base64,' + image;
+  const input = { toolId: 'workspace.write_files', input: {
+    assets: { 'assets/fixture.png': image, 'assets/from-file.jpg': { attachment: 'file.jpg' } },
+    files: [{ path: 'src/App.jsx', content: 'export const preview = "' + uri + '";' }],
+  } };
+  const tool = { kind: 'tool_use', id: 'save', name: 'execute_delegated_tool', input };
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, record) => {
+    record(tool);
+    return { text: 'Saved.' };
+  }, () => {});
+
+  const db = new DatabaseSync(join(dir, 'chat-history.sqlite'), { readOnly: true });
+  try {
+    const events = db.prepare("SELECT data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent'").all(row.runId);
+    assert.ok(events.some(({ data }) => typeof data === 'string' && data.includes('assets/fixture.png')));
+    assert.ok(events.every(({ data }) => typeof data === 'string' && !data.includes(image)), 'SQLite must never receive base64 tool inputs');
+  } finally { db.close(); }
+
+  const path = join(dir, 'trace.sqlite');
+  const sink = await startSqliteTrace(path, join(dir, 'profile'), error => { throw error; });
+  t.after(() => sink.dispose());
+  const trace = createTurnTrace({ ...sink.ai, sink: { ...sink.ai.sink, capture: 'full' }, observability: sink.port },
+    new AbortController().signal);
+  await trace.run(async () => {
+    trace.start('fixture', 'scripted', 'Save the fixture image.');
+    trace.observe({ ...tool, type: 'tool_use' });
+    trace.observe({ type: 'tool_result', toolUseId: 'save', content: 'Saved.' });
+  });
+  await sink.dispose();
+  const traceDb = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { input_text } = traceDb.prepare("SELECT input_text FROM tool_calls WHERE name = ?").get(tool.name);
+    if (!process.env.GITHUB_ACTIONS) assert.match(input_text, /assets\/fixture.png/);
+    assert.ok(!input_text?.includes(image), 'Full SQLite traces must exclude base64 tool inputs');
+  } finally { traceDb.close(); }
+  assert.equal(input.input.assets['assets/fixture.png'], image, 'Execution keeps the original tool arguments');
 });

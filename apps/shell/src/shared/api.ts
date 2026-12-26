@@ -2,6 +2,7 @@ import { createBrowserObservabilityPort } from '@jini-ai/diagnostics/observabili
 import { browserObservabilityPath } from './paths';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { createHttpTransport } from '@jini-ai/admin/core';
+import { isNonArrayRecord } from '@jini-ai/core/records';
 import { createTracedFetch } from '@jini-ai/ui/browser';
 import type { Invoke } from './contracts';
 
@@ -20,9 +21,14 @@ export class ApiError extends Error {
 }
 
 export function toolResponseError(body: unknown, status: number, fallback = toolFailureFallback): ApiError {
-  const failure = body && typeof body === 'object' ? body as Record<string, unknown> : undefined;
-  return new ApiError(typeof failure?.error === 'string' ? failure.error : fallback, status,
-    typeof failure?.code === 'string' ? failure.code : undefined, isIncidentId(failure?.errorId) ? failure.errorId : undefined);
+  const input = { value: body };
+  const envelope = isNonArrayRecord(input) ? input.value : {};
+  const nested = { value: envelope.error };
+  const detail = isNonArrayRecord(nested) ? nested.value : envelope;
+  const message = typeof envelope.error === 'string' ? envelope.error : detail.message;
+  const reference = detail.errorId ?? detail.requestId;
+  return new ApiError(typeof message === 'string' ? message : fallback, status,
+    typeof detail.code === 'string' ? detail.code : undefined, isIncidentId(reference) ? reference : undefined);
 }
 
 // jini-first: glue — present Jenzi tool failures with the caller's action-specific copy.
@@ -51,7 +57,10 @@ export const invoke: Invoke = async (tool, input, signal) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
     });
     statusCode = response.status;
-    const result = await response.json();
+    const result = await response.json().catch(error => {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new ApiError(toolFailureFallback, response.status, 'INVALID_RESPONSE');
+    });
     if (!response.ok) throw toolResponseError(result, response.status);
     return result;
   } finally {

@@ -1,11 +1,12 @@
 appId: ${APP_ID}
 name: Quiet mode switch flips the text and back
 ---
-- tapOn: "Quiet mode"
+# An iPhone switch row only responds on the switch itself, at its right end.
+- tapOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-02-quiet-on
 - assertVisible: "Sounds off"
-- tapOn: "Quiet mode"
+- tapOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-03-quiet-off
 - assertVisible: "Sounds on"

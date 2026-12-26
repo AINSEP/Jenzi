@@ -173,6 +173,30 @@ test('cancelled Diff offer is no longer actionable', { timeout: 120_000 }, async
   assert.match(body.error, /no longer active|cancelled/i);
 });
 
+test('another Diff window can reopen an undo review after the original closes', { timeout: 120_000 }, async t => {
+  const { create, page, sibling } = await lane(t);
+  const app = await create('codex', 'shell-edit', 'Bash');
+  const route = app.route + '&tab=diff';
+  const turns = tab => tab.getByRole('region', { name: 'Recent AI turns' });
+  const review = async tab => {
+    await turns(tab).getByRole('button', { name: 'Undo', exact: true }).click();
+    const card = tab.getByRole('dialog', { name: 'Undo unverified changes?' });
+    await card.getByText(file, { exact: true }).waitFor({ timeout: 15_000 });
+    return card;
+  };
+  const first = await page(route);
+  const second = await sibling(first, route);
+  await review(first);
+  await first.close();
+  assert.equal((await app.read()).files[file], agent);
+  assert.equal((await app.history())[0].undone, undefined);
+
+  const card = await review(second);
+  await card.getByRole('button', { name: 'Undo these changes', exact: true }).click();
+  await turns(second).getByText('Undone', { exact: true }).waitFor({ timeout: 15_000 });
+  assert.equal((await app.read()).files[file], initial);
+});
+
 test('Diff answers are single-use even when undo finds a conflict', { timeout: 120_000 }, async t => {
   const { create } = await lane(t);
   async function offer() {

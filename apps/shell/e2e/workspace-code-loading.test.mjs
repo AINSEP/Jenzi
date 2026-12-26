@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
-import { unseal } from './action-fixture.mjs';
+import { actionFixture, unseal } from './action-fixture.mjs';
 
 /** Waits for keyboard focus on a row, and says which row holds focus and which holds the tab stop when it never arrives. */
 async function focused(tree, row) {
@@ -50,26 +50,54 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const held = Promise.withResolvers();
+  const releaseRefresh = Promise.withResolvers();
+  t.after(() => releaseRefresh.resolve());
   const entered = Promise.withResolvers();
+  let sourceReads = 0;
   await page.route('**/api/tools/call', async route => {
     if (route.request().postDataJSON()?.tool !== 'workspace.read_source') return route.fallback();
+    sourceReads++;
+    if (sourceReads > 1) {
+      await releaseRefresh.promise;
+      return route.fallback();
+    }
+    const response = await route.fetch();
     entered.resolve();
     await held.promise;
-    return route.fallback();
+    return route.fulfill({ response });
   });
+  const previewRequested = () => page.waitForRequest(request => request.url().endsWith('/api/tools/call') &&
+    request.method() === 'POST' && request.postDataJSON()?.tool === 'workspace.preview');
+  const openedPreview = previewRequested();
   await page.goto(`${shell.url}/workspace?app=${id}&tab=code`);
-  await entered.promise;
   const files = page.getByRole('region', { name: 'Project files' });
-  await files.getByText('Loading files…').waitFor();
-  assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
-  assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
-  held.resolve();
+  try {
+    await entered.promise;
+    await files.getByText('Loading files…').waitFor();
+    assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
+    assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
+    await openedPreview;
+    const refreshedPreview = previewRequested();
+    await writeFile(join(dirname(target), 'ZLast.js'), 'export {};\n');
+    await refreshedPreview;
+    assert.equal(sourceReads, 1, 'Preview updates let the first source read finish');
+  } finally {
+    held.resolve();
+  }
   const tree = files.getByRole('tree', { name: 'Project files', exact: true });
   const row = path => tree.getByRole('treeitem', { name: path.split('/').at(-1), exact: true })
     .and(tree.getByTitle(path, { exact: true }));
   const folder = row('src');
   const entry = row('src/App.jsx');
-  if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+  await folder.waitFor();
+  try {
+    if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
+    await entry.waitFor();
+    assert.equal(await row('src/ZLast.js').count(), 0, 'The first snapshot is visible while the refresh is held');
+  } finally {
+    releaseRefresh.resolve();
+  }
+  await row('src/ZLast.js').waitFor();
   await entry.click();
   assert.equal(await page.getByText('Loading files…').count(), 0);
   assert.equal(await entry.getAttribute('title'), 'src/App.jsx');
@@ -187,4 +215,37 @@ test('An arrow key moves focus even while the file list is refreshing', { timeou
   release.resolve();
   assert.equal(await pressed.evaluate(({ from }) => from), 'src');
   await focused(tree, entry);
+});
+
+test('Code colors keywords and strings in light and dark mode', { timeout: 90_000 }, async t => {
+  const { page, call, profile } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await call('apps.create', { name: 'Syntax colors fixture', platform: 'react' });
+  const folder = join(profile, id, 'files', 'src');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'App.jsx'), 'export default function App() { const text = "hello"; return text; }\n');
+  await call('appearance.set', { mode: 'system' });
+
+  const tab = await page('/workspace?app=' + id + '&tab=code');
+  tab.on('console', message => {
+    if (['warning', 'error'].includes(message.type())) t.diagnostic(message.text());
+  });
+  const colors = async (scheme, previous) => {
+    await tab.emulateMedia({ colorScheme: scheme });
+    const handle = await tab.waitForFunction(({ scheme, previous }) => {
+      if (document.documentElement.dataset.colorScheme !== scheme) return false;
+      const tokens = [...document.querySelectorAll('.source-backdrop .code-viewer .line span[style]')];
+      const colors = ['const', '"hello"'].map(text => tokens.find(node => node.textContent?.trim() === text))
+        .map(node => node && getComputedStyle(node).color);
+      return colors.every(Boolean) && colors[0] !== colors[1] && colors.every((color, i) => color !== previous[i]) && colors;
+    }, { scheme, previous }, { timeout: 10_000 }).catch(async error => {
+      t.diagnostic(await tab.locator('html').evaluate(node => JSON.stringify({
+        scheme: node.dataset.colorScheme, backdrop: node.querySelector('.source-backdrop')?.innerHTML,
+      })));
+      throw error;
+    });
+    return handle.jsonValue();
+  };
+  const light = await colors('light', []);
+  const dark = await colors('dark', light);
+  t.diagnostic('Keyword and string colors, light ' + light.join(' / ') + ', dark ' + dark.join(' / '));
 });

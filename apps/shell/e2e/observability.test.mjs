@@ -4,7 +4,7 @@ import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +56,21 @@ async function fixture(t, options = {}) {
   return { dataDir, origin, client, restart };
 }
 
+test('The alternate loopback hostname explains how to reach the local shell', async t => {
+  const { origin } = await fixture(t);
+  const { port } = new URL(origin);
+  const response = await new Promise((resolve, reject) => get(origin + '/settings', { headers: {
+    host: 'localhost:' + port, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
+  } }, resolve).on('error', reject));
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, 403);
+  const { error } = JSON.parse(Buffer.concat(chunks).toString());
+  assert.match(error, /different local hostname/i);
+  assert.ok(error.includes(origin), 'Give the owner the canonical address');
+  assert.equal(response.headers['set-cookie'], undefined);
+});
+
 test('recent errors retain the renderer route and the tool step', async t => {
   const { origin, client } = await fixture(t);
   const headers = { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
@@ -78,21 +93,24 @@ test('recent errors retain the renderer route and the tool step', async t => {
   assert.doesNotMatch(JSON.stringify(entries), /query=private|fixture-observability-token/);
 });
 
-test('phone start reference names the Metro startup failure', async t => {
+test('phone start reference records the Metro exit cause without CLI output', async t => {
   const { client, dataDir } = await fixture(t);
   const created = await client('apps.create', { name: 'Phone fixture', platform: 'expo', phoneStarter: true });
   assert.equal(created.status, 200);
   const { id } = await created.json();
   await fakeExpoInstall(join(dataDir, 'expo', 'sdk-' + expoDependencies.expo), {
-    cli: 'console.error("Failed: fixture startup detail"); process.exit(1);',
+    cli: 'console.error("Failed: fixture startup detail token=fixture-metro-token /synthetic/source"); process.exit(23);',
   });
   const reply = await client('workspace.phone_preview', { id });
   assert.equal(reply.status, 500);
-  const { errorId } = await reply.json();
+  const { errorId, error } = await reply.json();
   assert.match(errorId, incidentId);
+  assert.doesNotMatch(error, /fixture startup detail|fixture-metro-token/);
   const row = (await incidentRows(dataDir)).find(entry => entry.errorId === errorId);
   assert.match(row?.message ?? '', /Start Expo Metro.*PHONE_METRO_START_FAILED/);
+  assert.match(row.message, /Cause: Expo exited with code 23 while starting Metro\./);
   assert.doesNotMatch(row.message, /fixture startup detail/);
+  assert.doesNotMatch(row.message, /fixture-metro-token|synthetic\/source|at async/);
 });
 
 test('incident survives restart and rotation', async t => {

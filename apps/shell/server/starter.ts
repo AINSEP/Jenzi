@@ -26,7 +26,19 @@ export const appFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: {
     react: '19.3.0', 'react-dom': '19.3.0', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
   }, devDependencies: { vite: '7.3.8' } }, null, 2) + '\n',
-  'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
+  'index.html': `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>React app</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+`,
   'src/main.jsx': reactEntry,
 };
 
@@ -35,7 +47,19 @@ export const vueAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-vue-app', private: true, type: 'module',
     scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: { vue: '3.5.43' },
     devDependencies: { vite: shellManifest.dependencies.vite } }, null, 2) + '\n',
-  'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vue app</title><div id="root"></div><script type="module" src="/src/main.js"></script></html>\n',
+  'index.html': `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vue app</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
+`,
   'src/main.js': `import { createApp, h, ref } from 'vue';
 
 createApp({

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { META_TOOLS } from '@jini-ai/mcp';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
+import { parseEvents } from './shell-tools.mjs';
 import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 
 const toolId = 'workspace.delete_files';
@@ -36,6 +37,15 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     await Promise.race([card.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 20_000 }),
       turn.then(() => assert.fail('The delete request completed before showing the owner its paths'))]);
     assert.equal(await card.count(), 1);
+    assert.ok(await card.evaluate(node => {
+      const sample = document.createElement('span');
+      sample.style.color = 'var(--danger)';
+      node.append(sample);
+      const danger = getComputedStyle(sample).color;
+      sample.remove();
+      const border = getComputedStyle(node);
+      return border.borderInlineStartColor === danger && Number.parseFloat(border.borderInlineStartWidth) >= 3;
+    }), 'Deletion approval must carry the theme’s dangerous border');
     for (const path of paths) assert.equal(await card.getByText(path, { exact: true }).count(), 1);
     await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
     assert.equal(await siblingCard.count(), 1);
@@ -69,7 +79,7 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
     return results.at(-1);
   }
-  return { read, before, paths, card, siblingCard, begin, decide };
+  return { fx, read, before, paths, tab, sibling, card, siblingCard, begin, decide };
 }
 
 for (const count of [7, 20]) {
@@ -115,6 +125,36 @@ test('a small batch of disposable files the assistant created in this turn still
   assert.deepEqual((await read()).files, before.files);
 });
 
+test('a reloaded sibling window can approve deletion after the initiating window closes', timeout, async t => {
+  const { fx, read, before, paths, tab, sibling, siblingCard, begin } = await deletion(t, 7);
+  const requestFor = tool => request => request.method() === 'POST'
+    && request.url() === fx.url + '/api/tools/call' && request.postDataJSON()?.tool === tool;
+  const starting = tab.waitForRequest(requestFor('agent.reply.start'), { timeout: 20_000 });
+  const [{ turn }, start] = await Promise.all([begin(), starting]);
+  void turn.catch(() => {});
+  const { id, threadId, replyId, windowId } = start.postDataJSON().input;
+  const { runId } = await fx.call('agent.reply.status', { id, threadId, replyId });
+  await tab.close();
+  await sibling.reload();
+  await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
+  assert.deepEqual(await read(), before);
+  const received = sibling.waitForResponse(response => requestFor('workspace.confirmation_answer')(response.request()));
+  const [response] = await Promise.all([received, answerApproval(sibling, 'Allow once', siblingCard)]);
+  assert.equal(response.status(), 200);
+  await assertBrowserRequest(response.request());
+  const answeringWindow = response.request().postDataJSON().input.windowId;
+  assert.ok(answeringWindow && answeringWindow !== windowId);
+  await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
+
+  const follow = await fx.request('agent.reply.follow', { id, threadId, runId, after: 0, live: true, windowId: answeringWindow },
+    'text/event-stream', AbortSignal.timeout(25_000));
+  assert.equal(follow.status, 200);
+  const frames = parseEvents(await follow.text());
+  assert.equal(frames.find(frame => frame.kind === 'end')?.data.status, 'succeeded', JSON.stringify(frames.slice(-5)));
+  const after = await read();
+  assert.equal(after.revision.generation, before.revision.generation + 1);
+  assert.deepEqual(after.files, Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
+});
 
 test('retrying a failed delete starts a fresh turn and asks for approval again', timeout, async t => {
   const path = 'web/src/old.css';

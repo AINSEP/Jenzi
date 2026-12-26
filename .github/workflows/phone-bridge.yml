@@ -36,13 +36,17 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - run: bash development/ci/setup.sh
+        if: ${{ !cancelled() }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: Jenzi/examples/linked-task-list
       - name: Enable KVM
+        if: ${{ !cancelled() }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - name: Open the Jenzi QR in Expo Go and check assistant diagnostics and capture
+        if: ${{ !cancelled() }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -50,4 +54,11 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: cd Jenzi && bash development/phone-qa/device.sh android --stage boot && bash development/phone-qa/device.sh android --stage install-go && node --test apps/shell/e2e/phone-bridge.ci.mjs
+          # The runner uses a new shell for each line. Record each result in one shell.
+          script: >-
+            cd Jenzi || exit 1;
+            failed=0;
+            bash development/phone-qa/device.sh android --stage boot || failed=1;
+            bash development/phone-qa/device.sh android --stage install-go || failed=1;
+            node --test apps/shell/e2e/phone-bridge.ci.mjs || failed=1;
+            exit "$failed"

@@ -1,3 +1,4 @@
+import { FetchQueryCache } from '@jini-ai/core/fetch';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
 import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
@@ -142,9 +143,20 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
     start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
 }
 
-export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision }: {
+// The routed shell can remount the workspace while it is opening. Share only
+// the in-flight source request across those mounts; every later open reads fresh.
+const openingSources = new FetchQueryCache({
+  clock: { nowMs: Date.now },
+  scheduler: {
+    schedule: ({ callback, delayMs }) => window.setTimeout(callback, delayMs),
+    cancel: ({ handle }) => window.clearTimeout(handle as number),
+  },
+});
+
+export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision, sourceChange }: {
   tests: WorkspaceTestPort;
   id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource; previewRevision: number;
+  sourceChange?: { key: string; generation?: number };
 }) {
   const query = new URLSearchParams(route?.split('?')[1]);
   const landingFile = query.get('file') ?? undefined;
@@ -225,18 +237,49 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     });
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
-      if (controller.signal.aborted) return;
+  const initialRead = useRef<Promise<void> | undefined>(undefined);
+  const readGeneration = useRef<number | undefined>(undefined);
+  const readSource = useCallback(async (signal: AbortSignal, opening = false) => {
+    try {
+      const workspace = opening
+        ? await openingSources.load({ entry: openingSources.entry({ key: [id] }, { staleTime: 0 }),
+          fetch: () => invoke('workspace.read_source', { id }), staleTime: 0 })
+        : await invoke('workspace.read_source', { id }, signal);
+      if (signal.aborted) return;
+      readGeneration.current = workspace.revision.generation;
       applySnapshot(workspace);
       readSucceeded();
       if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
       readOnce.current = true;
       setTabKnown(true);
-    }).catch((failure: Error) => { if (!controller.signal.aborted) { setTabKnown(true); readFailed(failure.message); } });
+    } catch (failure) {
+      if (signal.aborted) return;
+      setTabKnown(true);
+      readFailed((failure as Error).message);
+    }
+  }, [applySnapshot, id, invoke, readSucceeded, readFailed]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // Let React finish setting up effects before the shared opening read starts.
+    initialRead.current = Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return readSource(controller.signal, attempt === 0);
+    });
     return () => controller.abort();
-  }, [applySnapshot, id, invoke, previewRevision, attempt, readSucceeded, readFailed]);
+  }, [readSource, attempt]);
+
+  useEffect(() => {
+    if (!sourceChange) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // A preview handshake or render fallback does not invalidate source. Compare the
+    // watcher's capture with our in-flight read before acquiring the project lock again.
+    void initialRead.current?.then(() => {
+      if (signal.aborted || (sourceChange.generation !== undefined && sourceChange.generation === readGeneration.current)) return;
+      return readSource(signal);
+    });
+    return () => controller.abort();
+  }, [readSource, sourceChange]);
 
   useEffect(() => {
     if (tab !== 'Diff') return;

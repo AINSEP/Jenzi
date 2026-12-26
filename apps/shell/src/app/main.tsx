@@ -21,6 +21,7 @@ import '../styles/workspace.css';
 import '../styles/backdrop.css';
 import '../styles/select.css';
 import { Shell } from './Shell';
+import { JenziAdminKit } from '../composition/admin-kit';
 import { dictionaries, initialLocale, localePersistence } from '../composition/slices/settings';
 import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../composition/slices/appearance';
@@ -56,11 +57,11 @@ mountRecoveringRenderer({
   title: 'Jenzi could not open. Try again, or reload the window.',
   renderIncident: { step: 'Render Jenzi', operation: 'jenzi.ui.root' },
   bootIncident: { step: 'Open Jenzi', operation: 'jenzi.ui.boot' },
-  app: <KitProvider kit={kit}><UiKitProvider kit={uiKit}>
+  app: <KitProvider kit={kit}><UiKitProvider kit={uiKit}><JenziAdminKit>
     {isPreview ? <LivePreview id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
       <Shell />
     </I18nProvider>}
     <PreviewShots />
     <TooltipLayer />
-  </UiKitProvider></KitProvider>,
+  </JenziAdminKit></UiKitProvider></KitProvider>,
 });

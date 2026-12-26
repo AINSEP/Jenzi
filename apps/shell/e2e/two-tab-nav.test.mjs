@@ -107,7 +107,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tab.waitForURL(url + '/workspace?app=' + apps.react.slug);
   await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
   await panel.locator('.jenzi-app-nav-name', { hasText: 'Chore Board' }).waitFor(visible);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Secrets', 'Media', 'People', 'Content', 'Database', 'App settings'],
     'A React app has Build, Design canvas and Secrets, then its App admin rows');
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
   assert.equal(await panel.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
@@ -148,7 +148,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).waitFor(visible);
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.slug);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Expo', 'Secrets', 'Media', 'People', 'Content', 'Database', 'App settings']);
   // Owner 12-10: the app's "Expo" row opens the Expo page for this app, and the app tab stays selected.
   await panel.getByRole('link', { name: 'Expo', exact: true }).click();
   await tab.waitForURL(url + '/expo?app=' + apps.linked.slug);
@@ -306,13 +306,26 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   await tab.getByRole('heading', { name: 'Chore Board', exact: true }).waitFor(visible);
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
   const field = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
-  await field.fill('Chore Board draft');
+  await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await tab.evaluate(() => navigator.clipboard.writeText('Chore Board draft'));
+  await field.focus();
+  await field.press('Control+V');
+  await tab.waitForFunction(() => document.querySelector('.jini-composer-input')?.value === 'Chore Board draft');
   await switcher.selectOption({ label: 'Garden Log' });
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.slug);
   // The open dock titles itself with the app name too: wait for the page's own heading.
   await tab.getByRole('heading', { level: 1, name: 'Garden Log', exact: true }).waitFor(visible);
   assert.equal(await field.inputValue(), '', 'One app’s draft appeared in another app');
-  await field.fill('Garden Log draft');
+  const cdp = await tab.context().newCDPSession(tab);
+  try {
+    const box = await field.boundingBox();
+    const drop = { x: box.x + 12, y: box.y + 12,
+      data: { items: [{ mimeType: 'text/plain', data: 'Garden Log draft' }], dragOperationsMask: 1 } };
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, ...drop });
+  } finally {
+    await cdp.detach();
+  }
+  await tab.waitForFunction(() => document.querySelector('.jini-composer-input')?.value === 'Garden Log draft');
   await switcher.selectOption({ label: 'Chore Board' });
   await tab.waitForURL(url + '/workspace?app=' + apps.react.slug);
   await tab.getByRole('heading', { level: 1, name: 'Chore Board', exact: true }).waitFor(visible);
@@ -401,4 +414,42 @@ test('two-tab sidebar: the foot is one compact row, Sidebar links on the left an
   assert.ok(blank.room > 24, `Expected blank sidebar space between the rows and the foot (${JSON.stringify(blank)})`);
   await tab.mouse.click(blank.x, blank.y);
   await collapse.waitFor(visible);
+});
+
+test('a pending assistant landing does not move the app the owner switched to', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, url, send } = await sidebarPage(t, ({ react }) => '/workspace?app=' + react.id + '&tab=code');
+  await tabs.getByRole('tab', { name: apps.react.name, exact: true, selected: true }).waitFor(visible);
+  const other = '/workspace?app=' + apps.linked.slug + '&tab=code';
+  await tab.evaluate(other => {
+    const fetcher = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await fetcher(...args);
+      if (typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow' ||
+          !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
+      const decoder = new TextDecoder();
+      let tail = '';
+      let switched = false;
+      const body = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          tail += decoder.decode(chunk, { stream: true });
+          if (!switched && tail.includes('event: end\n')) {
+            // The owner changed apps before the old dock consumes its terminal frame.
+            // Defer the route notification to exercise the interval before React unmounts it.
+            history.pushState(history.state, '', other);
+            switched = true;
+          }
+          tail = tail.slice(-32);
+          controller.enqueue(chunk);
+        },
+      }));
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+  }, other);
+  const { events, results } = await send(tab, [{ toolId: 'shell.open_page', input: { page: 'trash' } }]);
+  assert.equal(toolOutput(results[0], 'shell.open_page').queued, true);
+  assert.ok(events.some(event => event.kind === 'window' && event.data.route === '/trash'));
+  await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(tab.url(), url + other);
+  await tab.evaluate(() => dispatchEvent(new PopStateEvent('popstate')));
+  await tabs.getByRole('tab', { name: apps.linked.name, selected: true, exact: true }).waitFor(visible);
 });

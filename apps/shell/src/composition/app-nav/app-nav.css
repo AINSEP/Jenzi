@@ -29,6 +29,7 @@
 .jenzi-app-nav[data-app-status="unavailable"] .jini-ui-tab-bar-item { white-space: normal; overflow-wrap: anywhere; }
 .jenzi-app-nav .jini-ui-tab-bar-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .jenzi-app-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+:root[data-color-scheme="dark"] .jenzi-app-nav-panel .cms-item[aria-current="page"] { color: var(--fg); }
 .jenzi-app-nav[data-app-tab] .jini-sortable { display: none; }
 
 /* The app tab opens on the app's name, which is also its switcher, with its kind on
@@ -78,4 +79,7 @@
    that header is not on screen: the icon rail, the Jenzi tab and the closed mobile drawer. */
 @media (min-width: 901px) {
   body:has(.jenzi-app-nav[data-app-tab] .jenzi-app-nav-head) .design-app-picker { display: none; }
+}
+@media (max-width: 900px) {
+  body:has(.cms-nav.is-open .jenzi-app-nav[data-app-tab] .jenzi-app-nav-head) .design-app-picker { display: none; }
 }

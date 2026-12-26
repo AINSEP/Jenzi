@@ -11,12 +11,13 @@ set -uo pipefail
 platform=$1; shift
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 qa=$repo/development/phone-qa
+. "$qa/probe-screens.sh"
 out_root=${QA_OUT:-$repo/.phone-qa/out}
 data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
 work=${QA_WORK:-$repo/.phone-qa/work}
 mkdir -p "$out_root" "$data" "$cache" "$work"
-export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
+export PATH="${QA_MAESTRO_BIN_DIR:-$HOME/.maestro/bin}:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 if [ "$platform" = ios ]; then app_id=host.exp.Exponent; else app_id=host.exp.exponent; fi
 # On iOS every Maestro command otherwise uninstalls and reinstalls its XCUITest runner, about a minute each time.
 # With --no-reinstall-driver the runner stays up between commands and the next command reuses it.
@@ -48,11 +49,13 @@ stop_go() {
   if [ "$platform" = ios ]; then xcrun simctl terminate "$DEVICE" "$app_id" >/dev/null 2>&1 || true
   else adb -s "$DEVICE" shell am force-stop "$app_id" || true; fi
 }
-device_log() { # device_log <file> : the Expo Go part of the device log since this app started
+device_log() { # device_log <start file> <output file>
   if [ "$platform" = ios ]; then
-    xcrun simctl spawn "$DEVICE" log show --style compact --start "$(cat "$1_start")" --predicate 'process == "Expo Go" OR subsystem CONTAINS "host.exp"' > "$2" 2>&1 || true
+    local start
+    start=$(cat "$1") || return 1
+    xcrun simctl spawn "$DEVICE" log show --style compact --start "$start" --predicate 'process == "Expo Go" OR subsystem CONTAINS "host.exp"' > "$2" 2>&1
   else
-    adb -s "$DEVICE" logcat -d -v time ReactNativeJS:V ReactNative:V ExpoModulesCore:V Expo:V AndroidRuntime:E '*:S' > "$2" 2>&1 || true
+    adb -s "$DEVICE" logcat -d -v time ReactNativeJS:V ReactNative:V ExpoModulesCore:V Expo:V AndroidRuntime:E '*:S' > "$2" 2>&1
   fi
 }
 
@@ -99,7 +102,11 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   return $code
 }
 common() { # common <back|dismiss> <shots dir> : run a shared flow from flows/common
-  (cd "$2" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} -e "APP_ID=$app_id" "$qa/flows/common/$1.yaml" >> "$2/maestro.log" 2>&1)
+  local debug_dir=""
+  maestro_test "$qa/flows/common/$1.yaml" "$2"
+}
+dismiss() {
+  common dismiss "$shots" || { log "dismiss flow failed"; explain "$shots"; return 1; }
 }
 explain() { # explain <shots dir> : after a failed flow, put its reason in the job log. Call it before the next flow runs.
   # What Maestro said, what was on the screen, and on Android any crash since the app opened.
@@ -141,7 +148,7 @@ stage_vanilla() { # stage_vanilla <out dir> : the plain Expo control app with it
   cp -R "$qa/apps/capability-probe/mobile/src/probe" "$app/probe"
   if [ -d "$cache/vanilla-node_modules" ]; then mv "$cache/vanilla-node_modules" "$app/node_modules"; fi
   (cd "$app" && npm install --no-audit --no-fund --ignore-scripts --registry https://registry.npmjs.org/ > "$dir/npm-install.log" 2>&1) || { log "vanilla npm install failed"; tail -20 "$dir/npm-install.log"; return 1; }
-  node "$qa/gen-modules.mts" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
+  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
 }
 
 start_vanilla() { # start_vanilla <out dir> ; sets url
@@ -177,15 +184,11 @@ stop_server() {
 # Each app runs in stages (prepare, serve, open, first-screen, screens, finish). The workflow runs each stage as its
 # own step with its own timeout, so a hang names its stage; `device.sh <platform> <app>...` runs them all in a row.
 # Stages share state through $work/state-<platform>-<app>.env.
-probe_screens() { # probe_screens <app dir> : the probe's screen ids, in list order
-  grep -ho "id: '[a-z0-9-]*'" "$@" | sed "s/id: '\(.*\)'/\1/"
-}
 probe_ids() { # probe_ids : every probe screen id of $app that this platform can draw
-  local other=compose; [ "$platform" = ios ] || other=swiftui-glass
   case "$app" in
-    probe) probe_screens "$work/probe/mobile/src/probe/screens.ts" ;;
-    probe-vanilla) probe_screens "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
-  esac | grep -vx "$other"
+    probe) probe_screen_ids "$platform" "$work/probe/mobile/src/probe/screens.ts" ;;
+    probe-vanilla) probe_screen_ids "$platform" "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts" ;;
+  esac
 }
 notice() { # notice <notice|error> <title> <message> : a GitHub annotation, also readable in a local run
   local title="$platform $app / $2"; title=${title//[:,]/ }
@@ -216,7 +219,7 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
       node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
-      node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
+      node "$qa/gen-modules.mts" --platform "$platform" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
   save_state
@@ -242,27 +245,55 @@ stage_serve() { # start Jenzi's server (or plain Expo for probe-vanilla) and wai
 
 stage_open() { # open the app's URL in Expo Go and answer iOS's "Open in Expo Go?" prompt
   [ -n "$url" ] || { log "$app has no URL"; return 1; }
-  date '+%Y-%m-%d %H:%M:%S' > "$dir/log_start"
+  local failed=0
+  date '+%Y-%m-%d %H:%M:%S' > "$dir/log_start" || return 1
   stop_go
-  if [ "$platform" = android ]; then adb -s "$DEVICE" logcat -c || true; fi
+  if [ "$platform" = android ]; then adb -s "$DEVICE" logcat -c || { log "could not clear the device log"; return 1; }; fi
   open_url "$url" || { log "$app: the device did not open $url"; return 1; }
-  sleep 4; shot "$shots/00-open-prompt.png"
-  common dismiss "$shots"
-  shot "$shots/01-opened.png"
+  sleep 4
+  # Still answer the prompt and collect later evidence if the first capture fails.
+  shot "$shots/00-open-prompt.png" || failed=1
+  dismiss || return 1
+  shot "$shots/01-opened.png" || failed=1
+  return $failed
 }
 
-stage_first_screen() { # wait for the first screen; for the probe apps, fail unless the screen list shows
+probe_ready() {
+  local flow=$shots/.ready.yaml code=0
+  printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow" || return 1
+  # A first-run sheet or the developer menu can show after the first dismiss: clear it and wait once more.
+  maestro_test "$flow" "$shots" || { dismiss || true; maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }; }
+  dismiss || code=1
+  return $code
+}
+
+check_first_screen() {
+  local flow=$qa/flows/$app/01-open.yaml
   case "$app" in
-    probe|probe-vanilla)
-      local flow=$shots/.ready.yaml
-      printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow"
-      maestro_test "$flow" "$shots"; local code=$?
-      common dismiss "$shots"
-      shot "$shots/02-ready.png"
-      return $code ;;
-    *)
-      sleep 25; common dismiss "$shots"; sleep 5; shot "$shots/02-ready.png" ;;
+    probe|probe-vanilla) probe_ready; return ;;
+    stillwave)
+      local ready=$shots/.ready.yaml
+      printf 'appId: %s\n---\n- extendedWaitUntil:\n    visible: "Now Playing"\n    timeout: 120000\n' "$app_id" > "$ready" || return 1
+      maestro_test "$ready" "$shots" || { explain "$shots"; return 1; }
+      return ;;
   esac
+  if [ -f "$flow" ]; then
+    run_app_flow "$flow"
+    return
+  fi
+  sleep 25
+  dismiss || return 1
+  if ! node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --check-screen > "$dir/first-screen.json"; then
+    log "first screen failed: $(cut -c1-1500 "$dir/first-screen.json")"
+    return 1
+  fi
+}
+
+stage_first_screen() { # check app-specific opening flow, or inspect the first visible hierarchy
+  local code=0
+  check_first_screen || code=1
+  shot "$shots/02-ready.png" || code=1
+  return $code
 }
 
 probe_flow() { # probe_flow <id> : print the Maestro flow that opens one probe screen, reads its status line and screenshots it
@@ -297,19 +328,21 @@ probe_screen() { # probe_screen <id> : run one probe screen's flow, record what 
   rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
   probe_flow "$id" > "$flow"
   maestro_test "$flow" "$shots"; local code=$?
-  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
+  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --platform "$platform" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
   [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
-  echo "$row" >> "$dir/probe.jsonl"
   local summary passed=1
   summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
-  [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  [ "$(node -p 'JSON.parse(process.argv[1]).accepted' "$row")" = true ] && passed=0
+  echo "$row" >> "$dir/probe.jsonl" || passed=1
   log "probe $id: $summary"
   [ $passed = 0 ] || explain "$shots"
-  write_result partial
+  write_result partial || passed=1
   # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
   if ! common back "$shots"; then
-    stop_go; open_url "$url"; sleep 6
-    common dismiss "$shots"
+    stop_go
+    open_url "$url" || passed=1
+    sleep 6
+    dismiss || passed=1
     sleep 15
   fi
   local kind=notice; [ $passed = 0 ] || kind=error
@@ -332,40 +365,59 @@ stage_tabs() { # probe-vanilla: expo-router native tabs; open the Glass tab, whi
   local tabs=$shots/.tabs.yaml
   printf 'appId: %s\n---\n- tapOn: { text: "Glass" }\n- waitForAnimationToEnd: { timeout: 4000 }\n- takeScreenshot: vanilla-native-tabs-glass\n- tapOn: { text: "Probe" }\n' "$app_id" > "$tabs"
   maestro_test "$tabs" "$shots"; local code=$?
-  echo "{\"flow\":\"native-tabs\",\"exit\":$code}" >> "$dir/flows.jsonl"
+  echo "{\"flow\":\"native-tabs\",\"exit\":$code}" >> "$dir/flows.jsonl" || return 1
   return $code
+}
+
+run_app_flow() {
+  local flow=$1 name code
+  name=$(basename "$flow" .yaml)
+  maestro_test "$flow" "$shots"; code=$?
+  printf '{"flow":"%s","exit":%s}\n' "$name" "$code" >> "$dir/flows.jsonl" || return 1
+  log "flow $name: exit $code"
+  [ "$code" = 0 ] || explain "$shots"
+  return "$code"
 }
 
 stage_flows() { # the other apps: their own flows, then the generic crawler; runs them all, then fails if any failed
   local failed=0
-  if [ -d "$qa/flows/$app" ]; then
-    for flow in "$qa/flows/$app"/*.yaml; do
-      maestro_test "$flow" "$shots"; local code=$?
-      echo "{\"flow\":\"$(basename "$flow" .yaml)\",\"exit\":$code}" >> "$dir/flows.jsonl"
-      log "flow $(basename "$flow"): exit $code"
-      [ $code = 0 ] || { failed=1; explain "$shots"; }
-    done
-  fi
+  local flow
+  for flow in "$qa/flows/$app"/*.yaml; do
+    [ -f "$flow" ] && [ "${flow##*/}" != 01-open.yaml ] || continue
+    run_app_flow "$flow" || failed=1
+  done
   # Then the generic crawler: tap every labeled control and record which changed nothing.
-  stop_go; open_url "$url"; sleep 4
-  common dismiss "$shots"
+  stop_go
+  open_url "$url" || return 1
+  sleep 4
+  dismiss || return 1
   sleep 20
-  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 || failed=1
+  local controls=()
+  case "$app" in
+    starter) controls=(--control "Quiet mode" --switch "Quiet mode") ;;
+    fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
+    stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
+  esac
+  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
   return $failed
 }
 
 stage_finish() { # device log, stop the server, gather screenshots, write result.json; safe after any failed stage
+  local failed=0
   mkdir -p "$shots"
-  shot "$shots/99-final.png"
-  [ -f "$dir/log_start" ] && device_log "$dir/log" "$dir/device.log"
+  shot "$shots/99-final.png" || failed=1
+  if [ -f "$dir/log_start" ]; then
+    device_log "$dir/log_start" "$dir/device.log" || { log "could not collect the app device log"; failed=1; }
+  fi
   stop_go
   stop_server
   if [ "$app" = probe-vanilla ] && [ -d "$work/vanilla/node_modules" ]; then rm -rf "$cache/vanilla-node_modules"; mv "$work/vanilla/node_modules" "$cache/vanilla-node_modules"; fi
   # Maestro writes screenshots relative to where it runs; gather any it left next to the flows.
   [ -f "$dir/log_start" ] && find "$qa/flows" "$work" "$HOME/.maestro/tests" -maxdepth 4 -name '*.png' -newer "$dir/log_start" -exec mv {} "$shots/" \; 2>/dev/null
   rm -f "$shots"/.*.yaml "$shots/.last.log"
-  write_result done
+  write_result done || failed=1
   log "=== $platform $app done in $(( $(date +%s) - began ))s"
+  return $failed
 }
 
 stage() { # stage <name> <app> [args] : run one stage, then annotate it with its time and outcome
@@ -380,8 +432,16 @@ stage() { # stage <name> <app> [args] : run one stage, then annotate it with its
 
 run_app() { # every stage of one app, in a row; returns 1 if any stage failed
   local failed=0
-  stage prepare "$1" && stage serve "$1" || { [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"; return 1; }
-  stage open "$1" && stage first-screen "$1" || failed=1
+  local served=0
+  if stage prepare "$1"; then
+    if stage serve "$1"; then served=1; fi
+  fi
+  if [ "$served" = 0 ]; then
+    [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"
+    return 1
+  fi
+  stage open "$1" || failed=1
+  stage first-screen "$1" || failed=1
   case "$1" in
     probe) stage screens "$1" || failed=1 ;;
     probe-vanilla) stage screens "$1" || failed=1; stage tabs "$1" || failed=1 ;;
@@ -415,9 +475,9 @@ setup_device() { # boot the device and remember it in $work/device-<platform>.en
 }
 collect_device_logs() { # the simulator's whole system log for the last 15 minutes, for when a stage hangs (90 took over 3 to save)
   if [ "$platform" = ios ]; then
-    xcrun simctl spawn "$DEVICE" log show --style compact --last 15m > "$out_root/ios-simulator.log" 2>&1 || true
+    xcrun simctl spawn "$DEVICE" log show --style compact --last 15m > "$out_root/ios-simulator.log" 2>&1
   else
-    adb -s "$DEVICE" logcat -d -v time > "$out_root/android-logcat.log" 2>&1 || true
+    adb -s "$DEVICE" logcat -d -v time > "$out_root/android-logcat.log" 2>&1
   fi
 }
 

@@ -1,6 +1,9 @@
+import { reportSafely } from '@jini-ai/chat/core/durable-runs/run-finalizer';
 import { createAiTraceRecorder, type AiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation } from '@jini-ai/core/errors/reporter';
+
+import { projectChatPayload } from './chat-event-log.ts';
 
 export type ChatTracing = {
   sink: AiTraceSink;
@@ -14,8 +17,9 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
   const { sink, observability, exactSecrets, onFailure } = tracing;
   const tracker = startOperation({ observability, name: 'jenzi.chat' });
   let recorder: AiTraceRecorder | undefined;
+  const reportFailure = (error: unknown) => reportSafely({ report: () => onFailure(error) });
   function safely(work: () => void) {
-    try { work(); } catch (error) { onFailure(error); }
+    try { work(); } catch (error) { reportFailure(error); }
   }
   return {
     tracker,
@@ -26,13 +30,13 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
           traceId: tracker.traceIds?.()?.traceId, parentTrace: tracker.traceIds?.(), provider: agentId, model, sessionId,
           // CI artifacts retain event metadata and counts without fixture payloads.
           capture: process.env.GITHUB_ACTIONS ? 'metadata' : sink.capture,
-          exactSecrets: apiKey ? [...exactSecrets, apiKey] : exactSecrets, onSinkError: onFailure,
+          exactSecrets: apiKey ? [...exactSecrets, apiKey] : exactSecrets, onSinkError: reportFailure,
         });
         recorder.start({ input });
       });
     },
     observe(event: Record<string, unknown>) {
-      safely(() => recorder?.observe(event));
+      safely(() => recorder?.observe(projectChatPayload(event)));
     },
     async run<T>(work: () => Promise<T>, successful?: (result: T) => boolean) {
       let succeeded = false;

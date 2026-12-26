@@ -141,7 +141,7 @@ function platform(value: unknown): AppPlatform | undefined {
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
+export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string, source?: { generation?: number }) => void, portPlan: PortPlan,
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string, limit?: number) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
@@ -960,7 +960,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])],
     appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
     expoDownload,
-    watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
+    watchSource: projects.watchSource, trackSourceWork: projects.trackSourceWork, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
     async close() { await managedServer.close(); await projects.close(); },
     reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };
 }

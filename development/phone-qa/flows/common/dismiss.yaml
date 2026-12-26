@@ -10,3 +10,10 @@ appId: ${APP_ID}
 - tapOn:
     text: "Got it"
     optional: true
+# Expo Go on Android opens its developer menu over a project; suppressing it only works on iOS.
+- runFlow:
+    when:
+      platform: Android
+      visible: "Toggle Dev Menu"
+    commands:
+      - tapOn: "Close"

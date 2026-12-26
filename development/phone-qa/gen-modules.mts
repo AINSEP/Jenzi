@@ -1,5 +1,6 @@
 // Phone QA harness: write the probe's modules.generated.ts, which requires every package an app can import.
 //   --sdk <node_modules>  : the packages Jenzi's phone SDK stages (its own expoGoDependencies + core pins)
+//   --platform android|ios : the Expo Go runtime that will load the generated list
 //   --package <json>      : the dependencies of a plain Expo app (the vanilla control app)
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -8,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { expoGoDependencies, sdkConfigPlugins } from '../../features/preview/src/server/expo-go-modules.ts';
 import { expoDependencies } from '../../apps/shell/server/starter.ts';
 
-const { values: args } = parseArgs({ options: { sdk: { type: 'string' }, package: { type: 'string' }, out: { type: 'string' }, prune: { type: 'string' } } });
+const { values: args } = parseArgs({ options: { sdk: { type: 'string' }, package: { type: 'string' }, out: { type: 'string' }, prune: { type: 'string' }, platform: { type: 'string' } } });
 let names: string[];
 if (args.sdk) {
   const bundled = JSON.parse(await readFile(join(args.sdk, 'expo', 'bundledNativeModules.json'), 'utf8'));
@@ -17,7 +18,10 @@ if (args.sdk) {
   names = Object.keys(JSON.parse(await readFile(args.package!, 'utf8')).dependencies ?? {});
 }
 // Build tools and type-only packages have no phone entry; requiring them breaks the bundle, not the capability.
-const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash']);
+// @react-native-community/viewpager is deprecated and registers the same native view (RNCViewPager) as react-native-pager-view.
+const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash', '@react-native-community/viewpager']);
+// Android Expo Go does not provide ExpoBrownfieldModule.
+if (args.platform === 'android') skip.add('expo-brownfield');
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();
 const configPlugins = new Set(args.sdk ? await sdkConfigPlugins(args.sdk, names) : []);
 names = names.filter(name => !configPlugins.has(name));

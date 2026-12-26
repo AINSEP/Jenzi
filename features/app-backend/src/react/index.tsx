@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { KitErrorBoundary, useI18n } from '@jini-ai/ui';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { Login } from '@jini-ai/admin/screens/auth/Login';
 import { secretToggleLabels } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import type { AuthErrorNoticeProps, AuthSecretInputProps } from '@jini-ai/admin/screens/auth/auth-host-slots';
@@ -23,7 +24,8 @@ function People({ request }: { request: AdminRequest }) {
   const { locale } = useI18n();
   return <>
     <Button variant="primary" disabled={members.busy} onPress={members.show} agentHandle={false}>Add member</Button>
-    {!members.open && members.error && <Notice tone="danger">{members.error}</Notice>}
+    {members.readError && <LoadFailureNotice message={members.readError} onRetry={members.retry}
+      retrying={members.busy} retryLabel="Try again" retryingLabel="Trying again…" />}
     <ul>{members.emails.map(email => <li key={email}>{email}</li>)}</ul>
     {members.open && <Dialog open title="Add member" onClose={members.close} pending={members.busy}>
       <form onSubmit={members.add}>
@@ -44,7 +46,10 @@ function OwnerSession({ app, section, sectionTitle, settings, entry, records, re
   const owner = useOwnerAdmin(app.id, request);
   const { locale } = useI18n();
   if (owner.view === 'loading') return <p role="status">Loading App Admin…</p>;
-  if (owner.view === 'unavailable') return <Notice tone="danger">{owner.error}</Notice>;
+  if (owner.view === 'unavailable') return <section className="jini-page">
+    <Header kicker={app.name} title={sectionTitle} />
+    <LoadFailureNotice message={owner.error} onRetry={owner.retry} retryLabel="Try again" retryingLabel="Trying again…" />
+  </section>;
   if (owner.view === 'setup') return <div className="jini-login-screen"><form className="jini-login-card" onSubmit={owner.setup}>
     <h1>{app.name}</h1><p>Set a private password for the owner account.</p>
     <label htmlFor="app-owner-password">Owner password</label>

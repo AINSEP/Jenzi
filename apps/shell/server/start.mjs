@@ -63,7 +63,7 @@ export async function startShell({
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
   api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow,
+    closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
     async close() {
       const closing = api.close();
@@ -114,7 +114,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
-    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
       '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',

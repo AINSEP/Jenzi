@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
-import { plainPreviewMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { runInNewContext } from 'node:vm';
+import { plainPreviewMessage, previewErrorScript, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
@@ -67,6 +68,19 @@ test('Preview replaces each ASCII control and preserves non-ASCII text and redac
   assert.equal(redactPreviewMessage(message, 500), 'Before' + ' '.repeat(33) + suffix + ' token=[redacted]');
   assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀  ');
   assert.match(plainPreviewMessage('CSP blocked media-src'), /blocked a sound or video/);
+});
+
+test('Preview script redacts before posting across the frame boundary', () => {
+  const posted = [];
+  const window = { addEventListener() {}, parent: { postMessage: report => posted.push(report) } };
+  const console = { log() {}, info() {}, warn() {}, error() {} };
+  runInNewContext(previewErrorScript, { window, console });
+  const text = 'Request failed desk-1 session="fixture value"';
+  console.warn(text);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].kind, 'warn');
+  assert.equal(posted[0].message, 'Request failed desk-1 session=[redacted]');
+  assert.equal(posted[0].message, redactPreviewMessage(text, 500));
 });
 
 test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {
@@ -268,4 +282,16 @@ test('a startup error reaches the replacement lease once for the same revision',
   }, { id, viewId, leaseVersion: replacement.leaseVersion });
   const status = await chatStatus(send, tab);
   assert.equal(status.runtimeErrors.filter(error => error.message === message).length, 1);
+});
+
+test('a preview diagnostic clipped beside an emoji never sends half a character', { timeout: 100_000 }, async t => {
+  const { url, call, page } = await actionFixture(t, { sandbox: true });
+  const prefix = 'Fixture boundary ' + 'a'.repeat(482);
+  assert.equal(prefix.length, 499);
+  const { route } = await reactPreview(call, 'void Promise.reject(' + JSON.stringify(prefix + '🚀') + ');');
+  const tab = await page();
+  const sent = waitForPreviewAction(tab, 'workspace.preview_errors', 'Fixture boundary');
+  await tab.goto(url + route + '&tab=preview');
+  const { input } = (await sent).request().postDataJSON();
+  assert.equal(input.report.message, prefix);
 });

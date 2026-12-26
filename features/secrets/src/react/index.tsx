@@ -1,9 +1,10 @@
 import { Security } from '@jini-ai/admin/security/react/live/Security';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
-import { AdminKitProvider, type AdminKit, type TabBarProps } from '@jini-ai/admin/react/kit';
+import { type TabBarProps } from '@jini-ai/admin/react/kit';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, ConfirmDialog, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
+import { Button, ConfirmDialog } from '@jini-ai/ui-kit/react';
 import { globalScope, SecretScope, useAdminLocale, useSecretPermissions, useSecrets, type SecretsPort } from './hooks';
 
 export type { SecretsPort } from './hooks';
@@ -16,6 +17,8 @@ function Vault() {
   const s = useSecrets();
   const scopeName = (id?: string) => id ? s.apps.find(app => app.id === id)?.name ?? t('Unavailable app') : t('Jenzi (all projects)');
   return <>
+    {s.readError && <LoadFailureNotice message={t(s.readError)} onRetry={s.refresh}
+      retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
     {s.available && <p>{s.scope ? t('Tokens saved here apply to all apps unless you choose this app only. An app’s own token is used first.')
       : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>}
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
@@ -58,7 +61,7 @@ function Vault() {
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
           <select id="jenzi-secret-scope" name="appId" value={s.resolvingScope ? '' : s.selection} className="jini-input" disabled={s.busy || s.resolvingScope}
             aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
-            <option value="" disabled>{s.resolvingScope ? t(s.error ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
+            <option value="" disabled>{s.resolvingScope ? t(s.readError ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
             {!s.resolvingScope && s.selection && s.selection !== globalScope && !s.selected &&
               <option value={s.selection} disabled>{t('Unavailable app')}</option>}
             <option value={globalScope}>{scopeName()}</option>
@@ -134,17 +137,16 @@ const keyIcon = ({ size }: { size: number }) => <RemixIcon name="key-2-line" siz
 const absent = () => null;
 // Jini's screen always draws its tab bar; Jenzi shows one panel, and a single tab is nothing to switch.
 const tabs = (props: TabBarProps) => props.tabs.length > 1 ? <TabBar {...props} /> : null;
-const adminKit = { components: { SecretInput: KitSecretInput } } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
 const securityKit = { TabBar: tabs, AccessTokensIcon: keyIcon, SiteKeyIcon: keyIcon };
 const securityPanels = { AccessTokens: Vault, SiteKey: absent, Totp: absent, RecoveryCodes: absent, Passkeys: absent };
 // Use the bound screen's underlying layout without requiring unused CMS access-token and site-key controllers.
 export function Secrets({ appId, appName, translate, port }: { appId?: string; appName?: string; translate: (copy: { locale: string; key: string }) => string; port: SecretsPort }) {
   function securityCopy({ locale, key }: { locale: string; key: string }) {
-    if (key === 'Operations' && appName) return appName;
+    if (key === 'Operations' && appId) return appName ?? translate({ locale, key: 'App' });
     const copyKey = key === 'Operations' ? 'Administration' : key.startsWith('One place to see') ? description : key;
     return translate({ locale, key: copyKey });
   }
-  return <SecretScope.Provider key={appId ?? 'global'} value={{ appId, port }}><div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
+  return <SecretScope.Provider key={appId ?? 'global'} value={{ appId, port }}><div className="jenzi-secrets"><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
     kit={securityKit} panels={securityPanels} copy={{ t: securityCopy, headerHandleLabel: 'Secrets', accessTokensHandleLabel: 'Saved secrets' }}
-    onTabChange={() => {}} /></AdminKitProvider></div></SecretScope.Provider>;
+    onTabChange={() => {}} /></div></SecretScope.Provider>;
 }
