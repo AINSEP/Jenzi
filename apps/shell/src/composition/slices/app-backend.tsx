@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { AppAdminPage as BackendAdminPage } from '@jenzi/app-backend/react';
 import { AppAgentPluginSwitches } from '@jenzi/agent-plugins/react';
 import { AppName } from '../../features/workspace';
@@ -9,6 +10,8 @@ import { invoke } from '../../shared/api';
 import { hasReactWeb, type AppSummary } from '../../shared/contracts';
 import { appAdminPath, appAdminSections, type AppAdminSection } from '../../shared/shell-pages';
 import { adminSectionCopy } from './app-admin-sections';
+
+const AppMediaPage = lazy(() => import('./app-media').then(({ AppMediaPage }) => ({ default: AppMediaPage })));
 
 const appAgentPlugins = {
   subscribe: subscribePluginRefresh,
@@ -23,6 +26,9 @@ export function AppAdminPage({ app, section = appAdminSections[0], local, entry,
 }) {
   const t = useT();
   const pluginSwitches = <AppAgentPluginSwitches key={app.id} appId={app.id} port={appAgentPlugins} />;
+  if (section === 'media') return <Suspense fallback={<p role="status">{t('Loading media…')}</p>}>
+    <AppMediaPage key={app.id} appId={app.id} />
+  </Suspense>;
   if (!hasReactWeb(app)) {
     if (section === 'settings') return <section className="jini-page">
       <PageHeader title={t('App settings')} description={app.name} />{pluginSwitches}

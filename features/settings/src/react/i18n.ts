@@ -6,7 +6,7 @@ const spanish: Record<string, string> = {
   Design: 'Diseño', Templates: 'Plantillas',
   Main: 'Principal',
   Settings: 'Ajustes', Appearance: 'Apariencia', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
-  'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
+  'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', Storage: 'Almacenamiento', About: 'Acerca de',
   'Jenzi navigation': 'Navegación de Jenzi', 'Open navigation': 'Abrir navegación',
   'Close navigation': 'Cerrar navegación', 'Skip to content': 'Saltar al contenido',
   'Loading Jenzi…': 'Cargando Jenzi…', 'Jenzi could not open': 'No se pudo abrir Jenzi',
@@ -35,6 +35,11 @@ const spanish: Record<string, string> = {
     'Un archivo de tema (theme.css) contiene colores, fuentes y formas. Exporta o duplica el tema actual para tener un punto de partida.',
   'Access Tokens': 'Tokens de acceso', Operations: 'Administración',
   'Jenzi settings': 'Ajustes de Jenzi', 'Settings sections': 'Secciones de ajustes',
+  'Automatic cleanup': 'Limpieza automática',
+  'Automatically clear old diagnostic and cache data': 'Eliminar automáticamente los datos antiguos de diagnóstico y caché',
+  'Keep data for this many days': 'Días de conservación',
+  'Daily cleanup covers old incident logs, local traces, temporary diagnostic files, preview caches and crash dumps.':
+    'La limpieza diaria elimina registros de incidentes, trazas locales, archivos temporales de diagnóstico, cachés de vistas previas y volcados antiguos.',
   'Language, interface and the local AI agent for Jenzi on this computer.':
     'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
   Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',

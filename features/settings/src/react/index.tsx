@@ -15,14 +15,15 @@ const tabs = [
   { id: 'language', label: 'Language', icon: 'translate-2' },
   { id: 'interface', label: 'User interface', icon: 'palette-line' },
   { id: 'agents', label: 'AI agent', icon: 'robot-2-line' },
+  { id: 'storage', label: 'Storage', icon: 'hard-drive-2-line' },
   { id: 'about', label: 'About', icon: 'information-line' },
 ] as const;
 type SettingsTab = (typeof tabs)[number]['id'];
 
 /** Tovu's settings layout: a page header, one row of tabs, then the open tab's body. */
-export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t, execution, Header }: {
+export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t, execution, storage, Header }: {
   interfaceSettings: UserInterfaceSettingsPanelTab; activeTab: SettingsTab; onSelectTab: (id: string) => void;
-  version: string; t: (key: string) => string; execution: ReactNode;
+  version: string; t: (key: string) => string; execution: ReactNode; storage: ReactNode;
   Header: ComponentType<{ kicker: string; title: string; description: string }>;
 }) {
   const { locale, select } = useLanguage();
@@ -37,6 +38,7 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
       <UserInterfaceSettingsPanel slice={interfaceSettings} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />
     </section>,
     agents: execution,
+    storage,
     about: <section className="jini-settings-section"><div className="jini-settings-section-card">
       <span className="jini-field-label">{t('Version')}</span><strong>{version}</strong>
     </div></section>,

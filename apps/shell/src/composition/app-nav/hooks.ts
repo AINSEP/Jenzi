@@ -37,7 +37,7 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
     sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(ref, section, localAdmin), icon,
-      active: adminSection === section, admin: true, soon: section !== 'settings' });
+      active: adminSection === section, admin: true, soon: section !== 'settings' && section !== 'media' });
   }
   return sections;
 }
@@ -45,7 +45,7 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
 /** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. App settings also host the assistant plugin switches. */
 const adminRows: readonly (readonly [AppAdminSection, string, string])[] = [
   ['people', 'People', 'team-line'], ['content', 'Content', 'article-line'],
-  ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'equalizer-line'],
+  ['media', 'Media', 'image-line'], ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'equalizer-line'],
 ];
 
 /** The same section of another app, so switching apps keeps the owner where they were. */

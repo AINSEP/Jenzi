@@ -6,6 +6,7 @@ import { Settings } from '@jenzi/settings/react';
 import { ShellToolConfirmation } from './chat';
 import { useChatEditSettings, useLocalAccessSettings } from './settings.hooks';
 import { version } from '../../../package.json';
+import { StorageRetentionSettings } from './storage-retention';
 import { PageHeader } from '@jini-ai/admin/react/shell';
 import { pagePaths, settingsTab } from '../../shared/shell-pages';
 
@@ -73,5 +74,5 @@ export function SettingsPage({ interfaceSettings, tab, replaceRoute }: {
     if (next && next !== activeTab) replaceRoute(`${pagePaths.settings}?tab=${next}`);
   };
   return <Settings interfaceSettings={interfaceSettings} activeTab={activeTab} onSelectTab={onSelectTab}
-    version={version} t={t} execution={<LocalAgents />} Header={PageHeader} />;
+    version={version} t={t} execution={<LocalAgents />} storage={<StorageRetentionSettings />} Header={PageHeader} />;
 }

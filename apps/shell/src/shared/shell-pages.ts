@@ -19,14 +19,14 @@ export const shippingPath = (id: string) => pagePaths.secrets + '?app=' + encode
 /** The app's Expo page: its phone QR and how to open it with Expo Go. */
 export const expoPath = (id: string) => pagePaths.expo + '?app=' + encodeURIComponent(id);
 /** The app's own Admin, one page per section. */
-export const appAdminSections = ['people', 'content', 'database', 'settings'] as const;
+export const appAdminSections = ['people', 'content', 'media', 'database', 'settings'] as const;
 export type AppAdminSection = typeof appAdminSections[number];
 export const appAdminSection = (value: unknown) => appAdminSections.find(section => section === value);
 export const appAdminPath = (id: string, section: AppAdminSection, local = false, entry?: string) =>
   `${pagePaths['app-admin']}?app=${encodeURIComponent(id)}&section=${section}${local ? '&local=1' : ''}` +
   (section === 'content' && entry !== undefined ? `&entry=${encodeURIComponent(entry)}` : '');
 /** Settings tabs, in page order. `?tab=` deep-links one; anything else opens Language. */
-export const settingsTabs = ['language', 'interface', 'agents', 'about'] as const;
+export const settingsTabs = ['language', 'interface', 'agents', 'storage', 'about'] as const;
 export type SettingsTab = typeof settingsTabs[number];
 export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
 /** The `?tab=` ids each Jenzi page reads, in page order. shell.open_page offers these, so keep them the same as the page's own tabs. */
