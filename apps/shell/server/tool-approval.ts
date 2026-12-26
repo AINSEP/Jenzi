@@ -8,6 +8,8 @@ export class ApprovalExpired extends ToolInputError {
 
 type Card = Parameters<NonNullable<AgentToolScope['onConfirm']>>[0];
 
+const shownItem = ({ title, details }: Card) => JSON.stringify([title, details]);
+
 // Jini's binary confirmation delegate treats every thrown error as an internal
 // failure. A handler-owned wait preserves the local card's shorter expiry and
 // still lets Jini block competing writes, pause execution time and audit the answer.
@@ -37,6 +39,12 @@ export async function reviewTool(tool: string, context: ToolExecutionContext, op
     if (answer !== 'confirm') {
       if (answer === 'deny') decision = 'declined';
       throw new ToolInputError({ message: answer === 'deny' ? 'The owner denied this action.' : 'Approval was interrupted.' });
+    }
+    // Removals act on an ID. Refuse if what that ID names is no longer what the owner read.
+    const now = await describe(tool, context.input, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+    assertCurrent();
+    if (!now || shownItem(now) !== shownItem(card)) {
+      throw new ToolInputError({ message: 'The selected item changed after the card was shown. Request a new review.' });
     }
     decision = 'approved';
   } catch (error) {
