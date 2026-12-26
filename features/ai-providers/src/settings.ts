@@ -3,6 +3,7 @@ import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LOCAL_HOST_DEFAULT_PERMISSIONS } from '@jini-ai/agent-runtime/native-tool-policy';
 import { createExecutionSettingsLedger, EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { CHAT_DISPLAY_NAMESPACE } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
@@ -27,7 +28,10 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
     inputExample: { namespace: EXECUTION_NAMESPACE, key: 'mode', scope: 'workspace', value: 'local-cli' },
   } : tool);
 const chatBehaviorNamespace = 'core.chat';
-const chatBehaviorDefaults = { alwaysOn: true, historyCompaction: true, stopOnExit: false };
+// Agent permissions start on: the assistant has the same access as the owner's own CLI.
+const permissions = LOCAL_HOST_DEFAULT_PERMISSIONS.capabilities;
+const chatBehaviorDefaults: Record<'alwaysOn' | 'historyCompaction' | 'stopOnExit' | keyof typeof permissions, boolean> =
+  { alwaysOn: true, historyCompaction: true, stopOnExit: false, ...permissions };
 type ChatBehaviorKey = keyof typeof chatBehaviorDefaults;
 const chatBehaviorKeys = Object.keys(chatBehaviorDefaults) as ChatBehaviorKey[];
 const chatBehaviorDefinitions = chatBehaviorKeys.map((key): SettingDefinitionSpec => ({
@@ -141,6 +145,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
       namespace: chatBehaviorNamespace, definitions: chatBehaviorDefinitions, systemPrincipalId: operator.id,
     });
     const chatBehavior = {
+      isKey: (key: unknown): key is ChatBehaviorKey => chatBehaviorKeys.some(known => known === key),
       async get() {
         const values = await Promise.all(chatBehaviorKeys.map(async key => {
           const row = await getEffective({ deps, namespace: chatBehaviorNamespace, key, scopeContext: owner });
@@ -194,7 +199,10 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
         return buildSettingsRegistrations({
           authorize: deps.authorize, workspaceId, clock, idGen: ids,
           settingsReady: ready, settingsUiTabsReady: ready, settingsRepo: repo, principalRepo: principals,
-          confirmationSettings: [{ namespace: EXECUTION_NAMESPACE, reason: 'Changes the runtime or model used for the next Jenzi turn.' }],
+          confirmationSettings: [{ namespace: EXECUTION_NAMESPACE, reason: 'Changes the runtime or model used for the next Jenzi turn.' },
+            // The assistant may ask to change its own access; the owner approves it on a card.
+            ...Object.keys(permissions).map(key => ({ namespace: chatBehaviorNamespace, key,
+              reason: 'Changes what the assistant can do on this computer.' }))],
           extraDeniedSettings: [...definitions.map(({ key }) => key), 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))
             .map(key => ({ namespace: EXECUTION_NAMESPACE, key, reason: 'Only the owner can change this in AI agent Settings.' })),
           confirmWrite,

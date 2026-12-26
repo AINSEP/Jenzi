@@ -9,6 +9,7 @@ import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { unseal } from './action-fixture.mjs';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 import { chromium } from 'playwright';
@@ -706,6 +707,10 @@ async function openAgentBehavior(page) {
 const closeChatSettings = page => page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
 
 test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
+  // The shell is shared by this file, so put the switches back afterwards.
+  const save = async (tool, input) => assert.ok((await call(tool, input)).ok);
+  await setPermissions(save, false);
+  t.after(() => setPermissions(save, true));
   const { page, id } = await workspace(t, { setupPage: async page => {
     await showMultipleAgentsForFixture(page);
     await page.addInitScript(() => {

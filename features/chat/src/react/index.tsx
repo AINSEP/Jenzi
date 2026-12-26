@@ -13,6 +13,7 @@ import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHe
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import { interpolate } from '@jini-ai/core/text';
+import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
 import { citationLabel } from '../workspace-citations.ts';
 import { useCitationChips } from './citation-hooks';
@@ -280,12 +281,10 @@ export function bindChatDock(ports: ChatDockPorts) {
     return uploadToDaemon(files, options);
   };
 
-  const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativeLaunchOptions, onChange: noop,
-    unavailableReason: 'Jenzi keeps app tools scoped to this chat. Personal connectors, shell commands and native subagents stay off.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
-      .map(([key, enabled]) => {
-        const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
-        return { key, enabled, label, description };
-      }) };
+  const permissionRows = (granted: NativeCapabilities) => Object.entries(granted).map(([key, enabled]) => {
+    const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
+    return { key, enabled, label, description };
+  });
 
   // Jini supplies the dock, state lifecycle and pane. Jenzi binds local CLI and workspace effects.
   const binding: AssistantDockBinding = {
@@ -306,15 +305,16 @@ export function bindChatDock(ports: ChatDockPorts) {
         useAssistantRuntimePreferences: () => useDockHost().preferences.runtime,
         useChatSettingsDialog,
         useDockAgentPermissions: ({ openSettings }) => {
-          const { engine, preferences } = useDockHost();
+          const { engine, preferences, behavior } = useDockHost();
           if (engine.executionConfig.mode === 'byok') {
-            return { ...fullPermissions, enabled: false, nativeToolPolicy: undefined,
-              unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', capabilities: [], onMoreSettings: openSettings };
+            return { enabled: false, canEdit: false, onChange: noop, nativeToolPolicy: undefined, capabilities: [],
+              unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', onMoreSettings: openSettings };
           }
-          const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected);
-          return { ...fullPermissions, nativeToolPolicy, onMoreSettings: openSettings,
-            enabled: Object.values(nativeToolPolicy.nativeCapabilities).every(Boolean),
-            capabilities: fullPermissions.capabilities.map((row) => ({ ...row, enabled: nativeToolPolicy.nativeCapabilities[row.key as keyof typeof nativeToolPolicy.nativeCapabilities] })) };
+          const { value, busy, error, onChange } = behavior.permissions;
+          const granted = value ?? nativeLaunchOptions.nativeCapabilities;
+          return { enabled: Object.values(granted).every(Boolean), canEdit: true, busy, error, onChange,
+            nativeToolPolicy: launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected, granted),
+            capabilities: permissionRows(granted), onMoreSettings: openSettings };
         },
         useExecutionConfig: () => {
           const { engine: { executionConfig, setExecutionConfig, configLoaded }, byokConnected } = useDockHost();
@@ -392,7 +392,9 @@ export function bindChatDock(ports: ChatDockPorts) {
         JiniChatProvider, ConversationTitle: DockTitle,
         ChatSettingsDialog: props => {
           const { behavior, preferences } = useDockHost();
-          return <ChatSettingsDialog {...props} {...behavior}
+          // `permissions` already reaches the dialog through the dock's port; the saved switches must not replace it.
+          const { permissions: _saved, ...switches } = behavior;
+          return <ChatSettingsDialog {...props} {...switches}
             multipleAgents={hasNativeSubagents ? preferences.multipleAgents : undefined} />;
         },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
