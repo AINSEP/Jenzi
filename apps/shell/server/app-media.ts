@@ -37,6 +37,21 @@ async function present(path: string) {
   }
 }
 
+function validateDimension(value: unknown) {
+  if (value === null) return;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 100_000) {
+    throw new BadRequest('Expected a positive Media dimension.');
+  }
+}
+
+function validateMetadataField(key: keyof Metadata, value: unknown) {
+  if (key === 'width' || key === 'height') return validateDimension(value);
+  if (typeof value !== 'string' || value.length > 1000) throw new BadRequest('Media text fields may contain up to 1,000 characters.');
+  if (key === 'htmlAttributes' && parseEmbedHtmlAttributes({ text: value }).error) {
+    throw new BadRequest('These HTML attributes are not supported.');
+  }
+}
+
 function metadataPatch(input: unknown, previous: Metadata = {}): Metadata {
   if (input === undefined) return previous;
   if (!input || typeof input !== 'object') throw new BadRequest('Expected Media metadata.');
@@ -44,18 +59,21 @@ function metadataPatch(input: unknown, previous: Metadata = {}): Metadata {
   for (const key of metadataFields) {
     if (!Object.hasOwn(input, key)) continue;
     const value = Reflect.get(input, key);
-    if (key === 'width' || key === 'height') {
-      if (value !== null && (!Number.isSafeInteger(value) || value < 1 || value > 100_000)) {
-        throw new BadRequest('Expected a positive Media dimension.');
-      }
-    } else if (typeof value !== 'string' || value.length > 1000) throw new BadRequest('Media text fields may contain up to 1,000 characters.');
-    if (key === 'htmlAttributes' && parseEmbedHtmlAttributes({ text: value }).error) {
-      throw new BadRequest('These HTML attributes are not supported.');
-    }
+    validateMetadataField(key, value);
     Object.assign(result, { [key]: value });
   }
   if (Buffer.byteLength(JSON.stringify(result)) > maxMetadataBytes) throw new BadRequest('The Media metadata is too large.');
   return result;
+}
+
+function mediaOperation(op: unknown) {
+  if (op !== 'delete' && op !== 'upload' && op !== 'replace' && op !== 'update') throw new BadRequest('Unknown Media action.');
+  return op;
+}
+
+function mediaName(op: ReturnType<typeof mediaOperation>, input: Record<string, unknown>) {
+  const upload = input.upload;
+  return filename(op === 'upload' && upload && typeof upload === 'object' ? Reflect.get(upload, 'filename') : input.id);
 }
 
 export async function openAppMedia(profile: string, id: string) {
@@ -115,6 +133,42 @@ export async function openAppMedia(profile: string, id: string) {
     return bytes;
   }
 
+  async function saveMetadata(name: string, meta: Metadata) {
+    await details.put({ key: detailsKey(name), bytes: Buffer.from(JSON.stringify(meta)) });
+  }
+
+  async function removeMetadata(name: string) {
+    if (await verifyDirectory(sidecar)) await details.delete({ key: detailsKey(name) });
+  }
+
+  async function updateMetadata(name: string, patch: unknown) {
+    const previous = await metadata(name);
+    const bytes = await content(name);
+    const current = asset(name, bytes, previous);
+    if (patch && typeof patch === 'object' && 'expectedVersion' in patch &&
+        patch.expectedVersion !== current.version) throw new AppMediaConflict('The Media file changed. Reload it before editing.');
+    const meta = metadataPatch(patch, previous);
+    await saveMetadata(name, meta);
+    return asset(name, bytes, meta);
+  }
+
+  async function writeFile(name: string, input: Record<string, unknown>, create: boolean) {
+    const previous = create ? {} : await metadata(name);
+    const bytes = uploaded(input.upload);
+    const meta = create ? metadataPatch(input.patch) : previous;
+    if (create) {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await removeMetadata(name);
+      if (Object.keys(meta).length) {
+        await mkdir(sidecar, { recursive: true, mode: 0o700 });
+        await saveMetadata(name, meta);
+      }
+    }
+    const result = await files.put({ key: name, bytes }, { ifAbsent: create });
+    if (!result.written) throw new BadRequest('A Media file with that name already exists. Use Replace file.');
+    return asset(name, bytes, meta);
+  }
+
   return {
     async list(): Promise<MediaAsset[]> {
       if (!await verifyDirectory(directory)) return [];
@@ -136,42 +190,22 @@ export async function openAppMedia(profile: string, id: string) {
     },
     write(input: Record<string, unknown>) {
       return withFileLock({ lockPath: join(appRoot, '.media.lock'), async run() {
-        const op = input.operation;
-        if (op !== 'delete' && op !== 'upload' && op !== 'replace' && op !== 'update') throw new BadRequest('Unknown Media action.');
-        const name = filename(op === 'upload' && input.upload && typeof input.upload === 'object'
-          ? Reflect.get(input.upload, 'filename') : input.id);
+        const op = mediaOperation(input.operation);
+        const name = mediaName(op, input);
         const existing = await verifyDirectory(directory) ? await present(join(directory, name)) : undefined;
         if (existing && !existing.isFile()) throw new BadRequest('Choose a regular Media file.');
         if (op === 'delete') {
           if (existing) await files.delete({ key: name });
-          if (await verifyDirectory(sidecar)) await details.delete({ key: detailsKey(name) });
+          await removeMetadata(name);
           return { purged: true };
         }
-        if (op === 'upload' && existing) throw new BadRequest('A Media file with that name already exists. Use Replace file.');
-        if (op !== 'upload' && !existing) throw new AppMediaMissing('File not found.');
-        const previous = op === 'upload' ? {} : await metadata(name);
-        if (op === 'update') {
-          const bytes = await content(name);
-          const current = asset(name, bytes, previous);
-          if (input.patch && typeof input.patch === 'object' && 'expectedVersion' in input.patch &&
-              input.patch.expectedVersion !== current.version) throw new AppMediaConflict('The Media file changed. Reload it before editing.');
-          const meta = metadataPatch(input.patch, previous);
-          await details.put({ key: detailsKey(name), bytes: Buffer.from(JSON.stringify(meta)) });
-          return asset(name, bytes, meta);
-        }
-        const bytes = uploaded(input.upload);
-        const meta = op === 'upload' ? metadataPatch(input.patch) : previous;
         if (op === 'upload') {
-          await mkdir(directory, { recursive: true, mode: 0o700 });
-          if (await verifyDirectory(sidecar)) await details.delete({ key: detailsKey(name) });
-          if (Object.keys(meta).length) {
-            await mkdir(sidecar, { recursive: true, mode: 0o700 });
-            await details.put({ key: detailsKey(name), bytes: Buffer.from(JSON.stringify(meta)) });
-          }
+          if (existing) throw new BadRequest('A Media file with that name already exists. Use Replace file.');
+          return writeFile(name, input, true);
         }
-        const result = await files.put({ key: name, bytes }, { ifAbsent: op === 'upload' });
-        if (!result.written) throw new BadRequest('A Media file with that name already exists. Use Replace file.');
-        return asset(name, bytes, meta);
+        if (!existing) throw new AppMediaMissing('File not found.');
+        if (op === 'update') return updateMetadata(name, input.patch);
+        return writeFile(name, input, false);
       } });
     },
   };

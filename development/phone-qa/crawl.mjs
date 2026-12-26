@@ -83,25 +83,38 @@ function screenOf(tree) {
   return { nodes: visible, controlLabels, texts, signature, width, height, error: texts.find((text) => errorScreen.test(text)) };
 }
 
+function tappable(node, text, input) {
+  if (String(node.enabled) === 'false' || String(node.selected) === 'true') return false;
+  if (android) return String(node.clickable) === 'true';
+  // The iOS hierarchy omits the native role. Use known fixture labels, a test ID or an input hint.
+  const id = node['resource-id'];
+  return namedControls.has(text) || Boolean(id && id !== text) || input;
+}
+
+function usableLabel(text, seen) {
+  if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text)) return false;
+  return !namedControls.size || namedControls.has(text);
+}
+
+function tapTarget(screen, node, seen) {
+  const text = screen.controlLabels.get(node) ?? label(node);
+  const box = bounds(node.bounds);
+  if (!box || !usableLabel(text, seen)) return;
+  const area = (box[2] - box[0]) * (box[3] - box[1]);
+  if (area > screen.width * screen.height * 0.5 || area < 40) return;
+  const input = Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? ''));
+  if (!tappable(node, text, input)) return;
+  return { text, input, center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] };
+}
+
 function candidates(screen) {
   const seen = new Set();
   const picked = [];
   for (const node of screen.nodes) {
-    const text = screen.controlLabels.get(node) ?? label(node);
-    const box = bounds(node.bounds);
-    if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text) || !box) continue;
-    if (namedControls.size && !namedControls.has(text)) continue;
-    const area = (box[2] - box[0]) * (box[3] - box[1]);
-    if (area > screen.width * screen.height * 0.5 || area < 40) continue;
-    const input = Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? ''));
-    // iOS's Maestro hierarchy omits the native role. Use the fixture's known
-    // labels or an explicit test identifier or input hint, since static text also has a label.
-    const id = node['resource-id'];
-    if (android ? String(node.clickable) !== 'true' : !namedControls.has(text) && !(id && id !== text) && !input) continue;
-    if (String(node.enabled) === 'false' || String(node.selected) === 'true') continue;
-    seen.add(text);
-    picked.push({ text, input,
-      center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] });
+    const target = tapTarget(screen, node, seen);
+    if (!target) continue;
+    seen.add(target.text);
+    picked.push(target);
   }
   // Text fields open the keyboard, which covers later controls. Tap them last.
   const order = (target) => namedControls.get(target.text) ?? -1;

@@ -1,3 +1,4 @@
+import { isNonArrayRecord } from '@jini-ai/core';
 import { createInMemoryEventLog } from '@jini-ai/daemon';
 
 // Jini's Claude adapter joins text and JSON-encoded image blocks with newlines.
@@ -11,10 +12,10 @@ function projectLine(line: string) {
     // Normal tool output is free-form text, including snippets of incomplete JSON.
     return line;
   }
-  if (!block || typeof block !== 'object' || !('type' in block) || block.type !== 'image') return line;
-  const image = 'source' in block ? block.source : block;
-  return image && typeof image === 'object' && 'data' in image && typeof image.data === 'string'
-    ? '[image]' : line;
+  const parsed = { value: block };
+  if (!isNonArrayRecord(parsed) || parsed.value.type !== 'image') return line;
+  const image = { value: 'source' in parsed.value ? parsed.value.source : parsed.value };
+  return isNonArrayRecord(image) && typeof image.value.data === 'string' ? '[image]' : line;
 }
 
 const imageDataUri = /data:image\/[\w.+-]+(?:;[^,;\s]+)*;base64,[\da-z+/=]+/gi;
@@ -38,16 +39,20 @@ export function projectToolInput(value: unknown, assetMap = false): unknown {
   ]));
 }
 
+function projectToolResult<T extends object & { type: unknown }>(payload: T): T {
+  if (payload.type !== 'tool_result' || !('content' in payload) || typeof payload.content !== 'string') return payload;
+  const content = payload.content.includes('"image"') ? payload.content.split('\n').map(projectLine).join('\n') : payload.content;
+  if (!('media' in payload) && content === payload.content) return payload;
+  return { ...payload, content, media: undefined };
+}
+
 /** Images belong to the model response. Only the event copy goes to traces and chat history. */
 export function projectChatPayload<T>(payload: T): T {
   if (!payload || typeof payload !== 'object' || !('type' in payload)) return payload;
   if (payload.type === 'tool_use' && 'input' in payload) {
     return { ...payload, input: projectToolInput(payload.input) };
   }
-  if (payload.type !== 'tool_result' || !('content' in payload) || typeof payload.content !== 'string') return payload;
-  const content = payload.content.includes('"image"') ? payload.content.split('\n').map(projectLine).join('\n') : payload.content;
-  if (!('media' in payload) && content === payload.content) return payload;
-  return { ...payload, content, media: undefined };
+  return projectToolResult(payload);
 }
 
 /** Jini fans out the appended entry to live subscribers and uses the same log for replay. */
