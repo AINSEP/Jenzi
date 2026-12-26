@@ -18,7 +18,7 @@ import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { observePhoneSetup } from './phone-setup.mjs';
 import { captureOriginalWeb, checkpoint, verifyHistory } from './journey.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
-import { failureStatus, report } from './report.mjs';
+import { failureStatus, report, savedError } from './report.mjs';
 import { openTrace } from './trace.mjs';
 import { answerFileReview, beforeEverydayTurn, checkEverydayTurn, prepareEveryday } from './everyday-work.mjs';
 
@@ -171,7 +171,7 @@ function finish({ dir, run, result, trace, item, engine, started }, error) {
   result.incidents = [...new Set([...errors.map(row => row.error_id),
     ...String(error?.message).matchAll(/ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/g).map(match => match[0])])];
   if (error) {
-    result.error = error.message.slice(0, 1800);
+    result.error = savedError(error);
     result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
   } else result.status = result.unverified?.length ? 'unverified' : 'pass';
   if (result.cleanupErrors?.length) {

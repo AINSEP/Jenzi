@@ -189,7 +189,7 @@ async function chat(page, { say, stopAfter }, afterSend) {
     page.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === 'agent.reply.start', { timeout: 0 }),
     assistant.getByRole('button', { name: 'Send', exact: true }).click(),
   ]);
-  if (response.status() !== 202) throw new Error('Chat admission failed: ' + await response.text());
+  if (response.status() !== 202) throw new Error('Chat admission failed: HTTP ' + response.status());
   const { input } = response.request().postDataJSON();
   if (stopAfter) {
     const reply = assistant.locator('[data-message-id="' + input.replyId + '"] .jini-message-content');
@@ -201,7 +201,7 @@ async function chat(page, { say, stopAfter }, afterSend) {
   const events = parseEvents(await page.evaluate(() => window.__fixtureReply));
   const endedAt = Date.now();
   const end = events.findLast(event => event.kind === 'end');
-  if (end?.data.status !== (stopAfter ? 'canceled' : 'succeeded')) throw new Error(JSON.stringify(events.slice(-4)));
+  if (end?.data.status !== (stopAfter ? 'canceled' : 'succeeded')) throw new Error(`Turn ended ${end?.data.status ?? 'without an end event'}; last events: ${events.slice(-4).map(event => event.kind).join(', ')}`);
   return { input, events, startedAt, endedAt };
 }
 

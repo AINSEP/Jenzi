@@ -37,3 +37,34 @@ test('serial cases share the profile and browser and a dirty reset skips only it
   assert.match(results[1].error, /leftover-app.*open-run.*"approvals":1/);
   assert.equal(reset, 5);
 });
+
+test('a saved case result names the failed check without the reply or form text it compared', async () => {
+  const results = [];
+  let reset = 0;
+  const dirty = { id: 'app-1', name: 'private-leftover-name' };
+  const profile = {
+    async reset() { reset++; },
+    async state() {
+      return { apps: reset === 5 ? [dirty] : [], runs: [], approvals: 0, chats: [], trash: [], previewViews: [],
+        previews: { sharedAppIds: [], owned: [] } };
+    },
+    async close() {},
+  };
+  const failures = {
+    reply: () => assert.match('private-reply-text', /expected/),
+    form: () => assert.deepEqual({ email: 'private-form-value' }, {}, 'Saved entry differs'),
+    leftover: () => {},
+    locator: () => { throw new Error('locator.click: Timeout 5ms exceeded.\nCall log:\n  - <input value="private-typed-value">'); },
+  };
+  await runSession(Object.keys(failures).map(id => ({ id })), {
+    openProfile: async () => profile,
+    openBrowser: async () => ({ async close() {} }),
+    async runCase({ item }) { failures[item.id](); },
+    onResult(result) { results.push(result); },
+  });
+  assert.doesNotMatch(JSON.stringify(results), /private-/);
+  assert.match(results[0].error, /match.*session-suite\.selftest\.mjs:\d+/s);
+  assert.match(results[1].error, /Saved entry differs/);
+  assert.match(results[2].error, /Leftover state: .*app-1/);
+  assert.match(results[3].error, /Timeout 5ms exceeded/);
+});
