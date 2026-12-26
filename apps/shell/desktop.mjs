@@ -16,6 +16,7 @@ import { createShutdownTracker, decideBeforeQuit, routeQuitSignals } from '@jini
 import { isSessionPath } from './server/browser-session.mjs';
 import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
+import { isMcpSignInPath } from './server/mcp-sign-in-paths.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
 import { pagePaths } from './src/shared/shell-pages.ts';
@@ -103,7 +104,9 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
       return new BrowserWindow({ ...options, icon: desktopIconPath, width, height, minWidth, minHeight, useContentSize: true, webPreferences });
     },
     installNavigationPolicy({ contents, appOrigin }) {
-      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal: openInBrowser });
+      // An MCP sign-in opens in the owner's default browser, where their accounts are.
+      installAppWindowNavigationPolicy({ contents, appOrigin, openExternal: openInBrowser,
+        isExternalSignInUrl: ({ url }) => URL.canParse(url) && isMcpSignInPath(new URL(url).pathname) });
     },
   } });
 }
