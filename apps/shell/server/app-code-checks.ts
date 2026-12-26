@@ -12,17 +12,24 @@ import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
 
 export const checkEntry = 'jenzi-check.mjs';
 const script = 'node ' + checkEntry;
-const trusted = readFileSync(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
 // Recognize prior Jenzi scaffolds without updating existing apps or running their copies.
 const previousCheckers = new Set([
   '01b560a605fe4c4de8f528e4bccb8d77e2192ab28e645d6599a6ae690c23add7',
   'ddd64d671a93c21b90baa1c3cb328c147e4a0ed02badb7e332392e461e7aaae6',
   '494a9504d2b92732ac3076254faf0ae392f9a94338ce3f82108f4930a04598ab',
 ]);
-const knownChecker = (text: string) => text === trusted || previousCheckers.has(createHash('sha256').update(text).digest('hex'));
+const knownChecker = (text: string, trusted: string) => text === trusted || previousCheckers.has(createHash('sha256').update(text).digest('hex'));
 const toolchain = fileURLToPath(new URL('../node_modules/', import.meta.url));
 const tools = ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint'];
 const pins = shell.devDependencies as Record<string, string>;
+
+function bundledChecker() {
+  try {
+    return readFileSync(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
+  } catch {
+    throw new ToolInputError({ message: 'The bundled code checker is unavailable. Check the Jenzi installation and try again.' });
+  }
+}
 
 function managedManifest(text: string) {
   const pkg = JSON.parse(text);
@@ -44,7 +51,8 @@ export function codeCheckPatch(files: Files): Files {
   if (Object.hasOwn(files, checkEntry)) throw new ToolInputError({ message: 'Review the existing ' + checkEntry + ' before adding code checks.' });
   const pkg = files['package.json'];
   if (!pkg) throw new ToolInputError({ message: 'Save the app before adding code checks.' });
-  return { [checkEntry]: trusted, ...(!files['package-lock.json'] && { 'package.json': managedManifest(pkg) }) };
+  // jini-first: glue — a saved lockfile only decides whether Jenzi may add its managed package.json; nothing reads or checks it.
+  return { [checkEntry]: bundledChecker(), ...(!files['package-lock.json'] && { 'package.json': managedManifest(pkg) }) };
 }
 
 export function withCodeChecks(files: Files): Files {
@@ -89,7 +97,8 @@ export async function checkAppCode({ id, source, read, signal }: {
   // A new React or Expo workspace provisions its checker on the first source save.
   if (!Object.keys(source.files).length) return { ok: false, revision, output: 'Save some source code first.' };
   if (!Object.hasOwn(source.files, checkEntry)) return { ok: false, revision, output: 'Choose Add code checks in the workspace first.' };
-  if (!knownChecker(source.files[checkEntry]!)) return { ok: false, revision, output: 'The saved checker differs from the Jenzi version. Review it before continuing.' };
+  const trusted = bundledChecker();
+  if (!knownChecker(source.files[checkEntry]!, trusted)) return { ok: false, revision, output: 'The saved checker differs from the Jenzi version. Review it before continuing.' };
   const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path)));
   if (!Object.keys(files).length) return { ok: false, revision, output: 'Save some source code first.' };
   // Never start the app's script, import its config, or run an install. Even the entry bytes come from Jenzi.
