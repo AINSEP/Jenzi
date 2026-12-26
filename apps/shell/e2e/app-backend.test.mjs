@@ -344,6 +344,22 @@ async function memberOn(fx, id, admin, url) {
   return visitor;
 }
 
+test('an external link keeps a member signed in', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Member links');
+  const admin = await newOwner(fx, id, 'people');
+  const recordsUrl = await recordsEndpoint(fx, id);
+  const visitor = await memberOn(fx, id, admin, recordsUrl);
+  const linkSource = 'https://link-source.example.test/';
+  await visitor.route(linkSource, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<a href="${new URL('/', recordsUrl).href}">Open member area</a>`,
+  }));
+  await visitor.goto(linkSource);
+  await visitor.getByRole('link', { name: 'Open member area' }).click();
+  await visitor.getByRole('heading', { name: 'Member area', exact: true }).waitFor({ timeout: 5_000 });
+});
+
 test('member sees only their app’s published records', { timeout: 120_000 }, async t => {
   const fx = await fixture(t);
   const a = await makeApp(fx.call, 'Members A');
@@ -367,7 +383,7 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   assert.equal((await aAdmin.request.get(aRecords)).status(), 401, 'A staff session authorized a member read');
   assert.equal((await bob.request.get(aRecords)).status(), 401, 'The sibling app member session authorized a read');
   const cookies = await alice.context().cookies(aRecords);
-  assert.ok(cookies.some(cookie => cookie.httpOnly && cookie.sameSite === 'Strict'));
+  assert.ok(cookies.some(cookie => cookie.httpOnly && cookie.sameSite === 'Lax' && cookie.path === '/'));
   const crossApp = await bob.request.get(aRecords, { headers: { cookie: (await bob.context().cookies(bRecords)).map(c => c.name + '=' + c.value).join('; ') } });
   assert.equal(crossApp.status(), 401, 'Forwarding a sibling session cannot read this app');
   const records = async () => {
@@ -381,6 +397,7 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   assert.deepEqual(await records(), []);
   await aAdmin.getByRole('button', { name: 'Publish', exact: true }).click();
   await decide(aAdmin, 'Confirm');
+  await aAdmin.getByRole('button', { name: 'Unpublish', exact: true }).waitFor();
   assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
   const db = new DatabaseSync(join(fx.profile, 'private', 'app-backend', a, 'app.sqlite'));
   try {
@@ -403,6 +420,7 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
   await aAdmin.getByRole('button', { name: 'Unpublish', exact: true }).click();
   await decide(aAdmin, 'Confirm');
+  await aAdmin.getByRole('button', { name: 'Publish', exact: true }).waitFor();
   assert.deepEqual(await records(), []);
 });
 
