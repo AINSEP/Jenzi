@@ -64,3 +64,25 @@ test('blocked settings, Secrets and app plugin reads can recover in place', { ti
   await retry(plugins).click();
   await retry(plugins).waitFor({ state: 'hidden' });
 });
+
+test('a failed app or plugin list says so and offers Try again', { timeout: 150_000 }, async t => {
+  const { page, call, url } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const app = await call('apps.create', { name: 'List retry', platform: 'react' });
+  const tab = await page('/');
+  const blocked = new Set();
+  await tab.route('**/api/tools/call', route => blocked.has(route.request().postDataJSON().tool) ? route.abort() : route.fallback());
+  const main = tab.getByRole('main');
+  const retry = main.getByRole('button', { name: 'Try again', exact: true });
+  for (const [route, tool] of [
+    ['/workspace?app=' + app.slug, 'apps.list'], ['/design?app=' + app.slug, 'apps.list'], ['/secrets?app=' + app.slug, 'apps.list'],
+    ['/plugins', 'plugins.list'], ['/agent-plugins', 'agent_plugins.list'],
+  ]) {
+    blocked.add(tool);
+    await tab.goto(url + route, { waitUntil: 'domcontentloaded' });
+    await retry.first().waitFor({ timeout: 10_000 }).catch(error => { throw new Error(route + ' offers no Try again', { cause: error }); });
+    assert.equal(await main.getByText(/may have been moved to Trash|No plugins installed yet/).count(), 0, route + ' claims something it could not read');
+    blocked.delete(tool);
+    await retry.first().click();
+    await retry.first().waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+});

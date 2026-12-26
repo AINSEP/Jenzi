@@ -4,7 +4,7 @@ import { resolveActiveTabId } from '@jini-ai/core/text';
 import type { AgentPluginToolRow } from '../tools.ts';
 import type { AgentPluginFile, AgentPluginRow, AgentPluginsClient } from '../types.ts';
 
-export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string }
+export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string; unread: boolean }
 
 const linkedMessage = 'This plugin is also a regular plugin. Switch it on the Plugins page.';
 const describe = (error: unknown) => (error as { code?: string })?.code === 'AGENT_PLUGIN_LINKED' ? linkedMessage
@@ -31,7 +31,8 @@ export function createAgentPluginsController(client: AgentPluginsClient, onRefre
       const error = state.actionError ?? state.refreshError;
       // The controller retains the host rows supplied by list, including the inspector's file paths.
       return { rows: (state.plugins ?? []) as AgentPluginRow[], loading: state.loading,
-        busyId: state.busy ? 'mutation' : null, error: error == null ? '' : describe(error) };
+        busyId: state.busy ? 'mutation' : null, error: error == null ? '' : describe(error),
+        unread: state.refreshError != null && state.plugins == null };
     },
     installFolder: (path: string) => controller.install({ kind: 'local-folder', path }),
     installZip: (name: string, bytes: Uint8Array) => controller.install({ kind: 'zip-upload', name, bytes }),
@@ -39,7 +40,7 @@ export function createAgentPluginsController(client: AgentPluginsClient, onRefre
 }
 export type AgentPluginsController = ReturnType<typeof createAgentPluginsController>;
 
-const emptyState: AgentPluginsState = { rows: [], loading: true, busyId: null, error: '' };
+const emptyState: AgentPluginsState = { rows: [], loading: true, busyId: null, error: '', unread: false };
 const getEmptySnapshot = () => null;
 const emptySubscribe = () => () => {};
 

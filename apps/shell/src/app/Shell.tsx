@@ -161,10 +161,11 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
   const translateNav = useTranslatedNav(sidebarGroupIds);
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
-  const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
+  const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, failed: !!apps.loadError, activeApp, pathname, route, navigate: openRoute });
   const activeAppLabel = selectedAppLabel(activeApp, apps.apps);
   // A deep link to an unknown or trashed app never falls back to another app.
-  const unavailable = appNav.status === 'unavailable';
+  const unavailable = appNav.status === 'unavailable' || appNav.status === 'failed';
+  const missing = (title: string) => <AppUnavailable title={title} apps={apps} />;
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
@@ -174,7 +175,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
           <AssistantDock key="agent-page" open page close={chatPage.leave} onReply={onReply} onSettled={onSettled}
             onTerminalAction={onTerminalAction} repairSender={repairSender} appChats={appChats} />
         </section> },
-    { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
+    { id: 'workspace', description: 'Build apps', render: () => unavailable ? missing('Workspace') : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
@@ -190,13 +191,13 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
     { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
-      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} appLabel={activeAppLabel} draft={text => void draftInChat(activeApp.id, text)} />
+      render: () => unavailable ? missing('Expo') : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} appLabel={activeAppLabel} draft={text => void draftInChat(activeApp.id, text)} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </section> },
     { id: 'design', description: 'Design app screens',
-      render: () => unavailable ? <AppUnavailable title="Design canvas" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
+      render: () => unavailable ? missing('Design canvas') : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} appLabel={activeAppLabel} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, requestedTab: query.get('tab'), onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
@@ -205,7 +206,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
-      render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
+      render: () => unavailable || appRef === '' ? missing('Secrets')
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
         : <>
           <Secrets appId={routeApp?.id ?? appRef} appName={selectedAppLabel(routeApp, apps.apps)} />
@@ -216,11 +217,11 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </> },
     { id: 'media', description: 'Manage the app’s uploaded files', render: () => appNav.app && !appNav.app.facesError
       ? <Suspense fallback={<p role="status">Loading media…</p>}><AppMediaPage key={appNav.app.id} appId={appNav.app.id} /></Suspense>
-      : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Media" /> },
+      : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : missing('Media') },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
         local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} renameApp={apps.rename} />
-        : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="App admin" /> },
+        : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : missing('App admin') },
     { id: 'observability', description: 'Read local incidents and tool gaps',
       nav: { label: 'Observability', group: administration, order: 25 },
       render: () => <Suspense fallback={<p role="status">Opening Observability…</p>}>
