@@ -45,3 +45,21 @@ test('the microphone, runtime picker and Send keep separate hit areas in the cha
   }
   assert.deepEqual(collisions, [], 'Widths where the microphone overlaps another control');
 });
+
+test('generated web starter HTML and JSON open as indented source in Code', timeout, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const { id } = await fixture.call('apps.create', { name: 'Readable starter', platform: 'react' });
+  await fixture.call('workspace.offline_todo', { id });
+  const root = '/workspace?app=' + id + '&tab=code&file=';
+  const tab = await browserTab(fixture, root + encodeURIComponent('web/index.html'));
+  const html = tab.getByRole('textbox', { name: 'Editor for web/index.html', exact: true });
+  await html.waitFor();
+  const source = await html.inputValue();
+  await tab.goto(fixture.url + root + encodeURIComponent('package.json'));
+  const json = tab.getByRole('textbox', { name: 'Editor for package.json', exact: true });
+  await json.waitFor();
+  const manifest = await json.inputValue();
+  assert.match(manifest, /\n  "scripts": \{\n    "dev": /);
+  assert.match(source, /\n  <head>\n    <meta charset="utf-8">/);
+  assert.match(source, /\n  <body>\n    <div id="root">/);
+});
