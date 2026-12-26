@@ -1,4 +1,5 @@
 import { Security } from '@jini-ai/admin/security/react/live/Security';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import { AdminKitProvider, type AdminKit, type TabBarProps } from '@jini-ai/admin/react/kit';
 import { RemixIcon, useT } from '@jini-ai/ui';
@@ -16,6 +17,8 @@ function Vault() {
   const s = useSecrets();
   const scopeName = (id?: string) => id ? s.apps.find(app => app.id === id)?.name ?? t('Unavailable app') : t('Jenzi (all projects)');
   return <>
+    {s.readError && <LoadFailureNotice message={t(s.readError)} onRetry={s.refresh}
+      retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
     {s.available && <p>{s.scope ? t('Tokens saved here apply to all apps unless you choose this app only. An app’s own token is used first.')
       : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>}
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
@@ -58,7 +61,7 @@ function Vault() {
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
           <select id="jenzi-secret-scope" name="appId" value={s.resolvingScope ? '' : s.selection} className="jini-input" disabled={s.busy || s.resolvingScope}
             aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
-            <option value="" disabled>{s.resolvingScope ? t(s.error ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
+            <option value="" disabled>{s.resolvingScope ? t(s.readError ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
             {!s.resolvingScope && s.selection && s.selection !== globalScope && !s.selected &&
               <option value={s.selection} disabled>{t('Unavailable app')}</option>}
             <option value={globalScope}>{scopeName()}</option>

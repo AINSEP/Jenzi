@@ -22,3 +22,23 @@ test('phone probe emits runtime modules and omits Expo MCP tooling', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test('Android Expo Go omits Brownfield from its module probe', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'phone-qa-'));
+  try {
+    const manifest = join(dir, 'package.json');
+    const out = join(dir, 'modules.generated.ts');
+    writeFileSync(manifest, JSON.stringify({ dependencies: { expo: '*', 'expo-brownfield': '*' } }));
+    execFileSync(process.execPath, [
+      fileURLToPath(new URL('./gen-modules.mts', import.meta.url)), '--platform', 'android', '--package', manifest, '--out', out,
+    ]);
+    const generated = readFileSync(out, 'utf8');
+    assert.match(generated, /require\("expo"\)/);
+    assert.doesNotMatch(generated, /expo-brownfield/);
+    execFileSync(process.execPath, [
+      fileURLToPath(new URL('./gen-modules.mts', import.meta.url)), '--platform', 'ios', '--package', manifest, '--out', out,
+    ]);
+    assert.match(readFileSync(out, 'utf8'), /expo-brownfield/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

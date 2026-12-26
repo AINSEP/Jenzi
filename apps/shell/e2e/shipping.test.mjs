@@ -283,6 +283,8 @@ test('Chat source push review keeps the folder ID under Details', { timeout: 120
   const frame = tab.frameLocator('iframe[title="Confirm action"]');
   const deny = frame.getByRole('button', { name: 'Deny', exact: true });
   await deny.waitFor();
+  const approve = frame.getByRole('button', { name: 'Allow once', exact: true });
+  assert.match(await approve.getAttribute('class'), /mcpui-button-danger/);
   const details = frame.locator('details:has(> summary:text-is("Details"))');
   const collapsed = await frame.locator('body').innerText();
   assert.ok(!collapsed.includes(folder));

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
-import { unseal } from './action-fixture.mjs';
+import { actionFixture, unseal } from './action-fixture.mjs';
 
 /** Waits for keyboard focus on a row, and says which row holds focus and which holds the tab stop when it never arrives. */
 async function focused(tree, row) {
@@ -187,4 +187,37 @@ test('An arrow key moves focus even while the file list is refreshing', { timeou
   release.resolve();
   assert.equal(await pressed.evaluate(({ from }) => from), 'src');
   await focused(tree, entry);
+});
+
+test('Code colors keywords and strings in light and dark mode', { timeout: 90_000 }, async t => {
+  const { page, call, profile } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await call('apps.create', { name: 'Syntax colors fixture', platform: 'react' });
+  const folder = join(profile, id, 'files', 'src');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'App.jsx'), 'export default function App() { const text = "hello"; return text; }\n');
+  await call('appearance.set', { mode: 'system' });
+
+  const tab = await page('/workspace?app=' + id + '&tab=code');
+  tab.on('console', message => {
+    if (['warning', 'error'].includes(message.type())) t.diagnostic(message.text());
+  });
+  const colors = async (scheme, previous) => {
+    await tab.emulateMedia({ colorScheme: scheme });
+    const handle = await tab.waitForFunction(({ scheme, previous }) => {
+      if (document.documentElement.dataset.colorScheme !== scheme) return false;
+      const tokens = [...document.querySelectorAll('.source-backdrop .code-viewer .line span[style]')];
+      const colors = ['const', '"hello"'].map(text => tokens.find(node => node.textContent?.trim() === text))
+        .map(node => node && getComputedStyle(node).color);
+      return colors.every(Boolean) && colors[0] !== colors[1] && colors.every((color, i) => color !== previous[i]) && colors;
+    }, { scheme, previous }, { timeout: 10_000 }).catch(async error => {
+      t.diagnostic(await tab.locator('html').evaluate(node => JSON.stringify({
+        scheme: node.dataset.colorScheme, backdrop: node.querySelector('.source-backdrop')?.innerHTML,
+      })));
+      throw error;
+    });
+    return handle.jsonValue();
+  };
+  const light = await colors('light', []);
+  const dark = await colors('dark', light);
+  t.diagnostic('Keyword and string colors, light ' + light.join(' / ') + ', dark ' + dark.join(' / '));
 });

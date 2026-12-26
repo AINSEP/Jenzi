@@ -1,4 +1,5 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
+import { projectToolInput } from '@jenzi/chat/server';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createStreamingRedactor } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
@@ -28,7 +29,7 @@ export function streamReplyText() {
 export function withoutToolSecrets(event: AgentEvent): AgentEvent {
   if (event.kind === 'tool_result') return { ...event, content: clean(event.content) };
   if (event.kind !== 'tool_use') return event;
-  const shown = JSON.stringify({ input: event.input, bridgeCall: event.bridgeCall },
+  const shown = JSON.stringify({ input: projectToolInput(event.input), bridgeCall: projectToolInput(event.bridgeCall) },
     (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
   return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
 }

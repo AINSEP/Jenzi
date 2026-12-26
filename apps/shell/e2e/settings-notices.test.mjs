@@ -95,16 +95,16 @@ test('Chat permissions clears a recovered read notice and retains a save notice'
       return { ok: true, status: 200, json: async () => { loads++; return { enabled: false }; } };
     };
     await mount('chat');
-    await until(() => window.probe.state.error);
-    const firstNotice = window.probe.state.error;
+    await until(() => window.probe.state.readError);
+    const firstNotice = window.probe.state.readError;
     await act(() => dispatchEvent(new Event('focus')));
     await until(() => loads === 1);
-    const recovered = { error: window.probe.state.error, enabled: window.probe.state.enabled };
+    const recovered = { error: window.probe.state.readError, enabled: window.probe.state.enabled };
     await act(() => window.probe.state.change(true));
     const loadsBeforeFocus = loads;
     await act(() => dispatchEvent(new Event('focus')));
     await until(() => loads > loadsBeforeFocus);
-    return { firstNotice, recovered, save: window.probe.state.error };
+    return { firstNotice, recovered, save: window.probe.state.writeError };
   });
   assert.deepEqual(actual.recovered, { error: undefined, enabled: false });
   assert.match(actual.firstNotice, /chat permissions.*\[NETWORK_ERROR\]/i);
@@ -140,7 +140,8 @@ for (const feature of ['chat', 'pages', 'github']) {
       const notices = [];
       for (failure of ['offline', 'malformed', 'coded']) {
         await act(save);
-        notices.push(feature === 'github' ? window.probe.state.errors.github : window.probe.state.error);
+        const { errors, error, writeError } = window.probe.state;
+        notices.push(feature === 'github' ? errors.github : feature === 'chat' ? writeError : error);
       }
       return notices;
     }, feature);

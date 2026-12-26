@@ -134,7 +134,7 @@ export const isShippingTool = (tool: unknown): tool is keyof typeof shippingCapa
 type ShippingTool = keyof typeof shippingCapabilities;
 type OwnerShippingTool = 'shipping.cloudflare_connection' | 'shipping.cloudflare_save' | 'shipping.credential_save' | 'shipping.providers';
 
-type Approval = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
+type Approval = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure' | 'danger'> & {
   binding?: Readonly<Record<string, string | number>>;
 };
 export type ApprovalScope = { windowId?: string; onConfirm?: (card: Approval) => Promise<'confirm' | 'deny'> };
@@ -277,7 +277,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     const binding = { action: 'source-push', planId: plan.planId, app: id, repository: plan.repository,
       folder: plan.folder, credential: plan.credentialId, secretId: plan.secretId, savedAt: plan.savedAt, revision: plan.inventory.revision,
       digest: plan.inventory.digest, branch: plan.remote.branch, tip: plan.remote.parentCommitSha };
-    const decision = await scope.onConfirm({ title: 'Push this app source to GitHub?',
+    const decision = await scope.onConfirm({ title: 'Push this app source to GitHub?', danger: true,
       description: plan.remote.folderExists
         ? 'Replace the app’s source folder in the private repository. This will not publish to Pages.'
         : plan.remote.empty

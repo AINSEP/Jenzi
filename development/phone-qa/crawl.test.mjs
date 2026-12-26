@@ -9,12 +9,30 @@ import test from 'node:test';
 
 const crawler = fileURLToPath(new URL('./crawl.mjs', import.meta.url));
 
-/** Runs the crawler against a stand-in `maestro` that always reports the same screen. */
-function crawl(t, nodes, extra = []) {
+/** Runs the crawler against a stand-in `maestro` with an optional change after the tap. */
+function crawl(t, nodes, extra = [], { dead = false, tapFailure = false, scrollFailure = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'phone-qa-crawl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tree = { attributes: { bounds: '[0,0][1000,2000]' }, children: nodes.map(({ children, ...attributes }) => ({ attributes, children })) };
-  writeFileSync(join(dir, 'maestro'), `#!/bin/sh\ncat <<'TREE'\n${JSON.stringify(tree)}\nTREE\n`);
+  const after = { ...tree, children: [...tree.children, { attributes: { ...title, text: 'Task added' } }] };
+  writeFileSync(join(dir, 'maestro'), `#!/bin/sh
+case "$3" in
+  test)
+    case "$*" in
+      *'.scroll.yaml'*) exit ${Number(scrollFailure)} ;;
+      *) ${dead ? ':' : 'touch .tapped'}; exit ${Number(tapFailure)} ;;
+    esac ;;
+esac
+if test -e .tapped; then
+  cat <<'AFTER'
+${JSON.stringify(after)}
+AFTER
+else
+  cat <<'TREE'
+${JSON.stringify(tree)}
+TREE
+fi
+`);
   chmodSync(join(dir, 'maestro'), 0o755);
   const run = spawnSync(process.execPath, [crawler, '--device', 'fake', '--platform', 'android', '--app-id', 'app', '--shots', dir, '--json', join(dir, 'crawl.json'), ...extra],
     { encoding: 'utf8', env: { ...process.env, PATH: dir + delimiter + process.env.PATH } });
@@ -52,4 +70,36 @@ test('an Android clickable parent uses its non-clickable child label', (t) => {
   assert.deepEqual(report.taps.map(({ label, point }) => ({ label, point })), [
     { label: 'Add task', point: [250, 450] },
   ]);
+});
+
+test('a dead control fails the crawl', t => {
+  const { status, report } = crawl(t, [title, button], [], { dead: true });
+  assert.equal(report.taps[0]?.changed, false);
+  assert.equal(status, 1);
+});
+
+test('a failed tap fails even if the view changed', t => {
+  const { status, report } = crawl(t, [title, button], [], { tapFailure: true });
+  assert.equal(report.taps[0]?.tapped, false);
+  assert.equal(status, 1);
+});
+
+test('a failed scroll fails after a successful tap', t => {
+  const { status, report } = crawl(t, [title, button], [], { scrollFailure: true });
+  assert.equal(report.scroll.ok, false);
+  assert.equal(status, 1);
+});
+
+test('a configured flow only checks named controls and ignores intentionally idle labels', t => {
+  const idle = { ...button, text: 'Current filter' };
+  const { status, report } = crawl(t, [title, idle, button], ['--control', 'Add task']);
+  assert.equal(status, 0);
+  assert.deepEqual(report.taps.map(row => row.label), ['Add task']);
+});
+
+test('iOS static text is never treated as a dead control', t => {
+  const control = { accessibilityText: 'Quiet mode', bounds: '[0,400][500,500]' };
+  const { status, report } = crawl(t, [title, control], ['--platform', 'ios', '--control', 'Quiet mode']);
+  assert.equal(status, 0);
+  assert.deepEqual(report.taps.map(row => row.label), ['Quiet mode']);
 });

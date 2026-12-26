@@ -1,14 +1,19 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, realpath, unlink } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { gzip as gzipBytes, gunzip as gunzipBytes } from 'node:zlib';
 import { join, relative } from 'node:path';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, resolvePathWithin, writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import type { ActiveReactFrame, ReactPreviewArtifact } from '../contract.ts';
 
 const maxFrameBytes = 8 * 1024 * 1024;
 const maxRetainedBytes = 64 * 1024 * 1024;
+const gzip = promisify(gzipBytes);
+const gunzip = promisify(gunzipBytes);
+const frameSize = (row: ActiveReactFrame) => row.expandedBytes ?? row.bytes;
 const sha256 = /^[a-f0-9]{64}$/;
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const filename = ({ appId, key, digest }: ActiveReactFrame) => `${appId}.${key}.${digest}.html`;
+const filename = ({ appId, key, digest, expandedBytes }: ActiveReactFrame) => `${appId}.${key}.${digest}.html${expandedBytes === undefined ? '' : '.gz'}`;
 type Rows = Record<string, ActiveReactFrame>;
 
 /** Last-shown HTML is private profile data, never part of the served Expo tree. Caller holds publish.lock. */
@@ -23,7 +28,9 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
   function valid(id: string, row: ActiveReactFrame | undefined): row is ActiveReactFrame {
     return Boolean(row?.version === 1 && isAppId(id) && row.appId === id && typeof row.key === 'string' && isAppId(row.key) &&
       typeof row.revision === 'string' && sha256.test(row.revision) && typeof row.digest === 'string' && sha256.test(row.digest) &&
-      Number.isSafeInteger(row.bytes) && row.bytes > 0 && row.bytes <= maxFrameBytes);
+      Number.isSafeInteger(row.bytes) && row.bytes > 0 && row.bytes <= maxFrameBytes &&
+      (row.expandedBytes === undefined || Number.isSafeInteger(row.expandedBytes) &&
+        row.expandedBytes > maxFrameBytes && row.expandedBytes <= maxRetainedBytes));
   }
 
   async function privateDestination() {
@@ -49,15 +56,20 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
 
   async function stage(id: string, frame: ReactPreviewArtifact, rows: Rows) {
     const size = Buffer.byteLength(frame.html);
-    if (!size || size > maxFrameBytes) throw new Error('React preview exceeds the restart frame budget.');
-    const content = Buffer.from(frame.html);
-    const row: ActiveReactFrame = { version: 1, appId: id, key: frame.key, revision: frame.revision, digest: digest(content), bytes: size };
+    if (!size || size > maxRetainedBytes) throw new Error('React preview exceeds the restart frame budget.');
+    const compressed = size > maxFrameBytes;
+    let total = size;
+    for (const [other, record] of Object.entries(rows)) if (other !== id && valid(other, record)) total += frameSize(record);
+    if (total > maxRetainedBytes) throw new Error('React preview restart storage is full.');
+    const text = Buffer.from(frame.html);
+    const content = compressed ? await gzip(text) : text;
+    if (content.byteLength > maxFrameBytes) throw new Error('React preview exceeds the restart frame budget.');
+    const row: ActiveReactFrame = { version: 1, appId: id, key: frame.key, revision: frame.revision, digest: digest(content),
+      bytes: content.byteLength, ...(compressed && { expandedBytes: size }) };
     if (!valid(id, row)) throw new Error('Invalid React preview identity.');
     const prior = rows[id];
-    if (valid(id, prior) && prior.key === row.key && prior.revision === row.revision && prior.digest === row.digest && prior.bytes === row.bytes) return;
-    let total = size;
-    for (const [other, record] of Object.entries(rows)) if (other !== id && valid(other, record)) total += record.bytes;
-    if (total > maxRetainedBytes) throw new Error('React preview restart storage is full.');
+    if (valid(id, prior) && prior.key === row.key && prior.revision === row.revision && prior.digest === row.digest && prior.bytes === row.bytes &&
+        prior.expandedBytes === row.expandedBytes) return;
     await privateDestination();
     await mkdir(root, { mode: 0o700, recursive: true });
     if (!await privateDirectory()) throw new Error('Invalid React preview storage directory.');
@@ -72,11 +84,11 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
     for (const [id, row] of Object.entries(rows)) {
       if (!isAppId(id) || !await isLiveReact(id)) continue;
       try {
-        if (!available || !valid(id, row) || row.bytes > remaining) throw new Error('Invalid React preview record.');
+        if (!available || !valid(id, row) || frameSize(row) > remaining) throw new Error('Invalid React preview record.');
         const bytes = await reader.withGuardedBinaryStream({ relativePath: filename(row), maxBytes: row.bytes,
           async consume({ length, chunks }) {
             if (length !== row.bytes) throw new Error('React preview size changed.');
-            remaining -= length;
+            remaining -= frameSize(row);
             const content = Buffer.alloc(length);
             let offset = 0;
             for await (const chunk of chunks) { content.set(chunk, offset); offset += chunk.length; }
@@ -84,7 +96,9 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
           },
         });
         if (digest(bytes) !== row.digest) throw new Error('React preview digest changed.');
-        seeds.set(id, { key: row.key, revision: row.revision, html: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) });
+        const html = row.expandedBytes === undefined ? bytes : await gunzip(bytes, { maxOutputLength: row.expandedBytes });
+        if (html.byteLength !== frameSize(row)) throw new Error('React preview expanded size changed.');
+        seeds.set(id, { key: row.key, revision: row.revision, html: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(html) });
       } catch { seeds.set(id, { error: 'The saved React preview is unavailable.' }); }
     }
     return seeds;

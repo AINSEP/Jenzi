@@ -78,21 +78,23 @@ test('recent errors retain the renderer route and the tool step', async t => {
   assert.doesNotMatch(JSON.stringify(entries), /query=private|fixture-observability-token/);
 });
 
-test('phone start reference names the Metro startup failure', async t => {
+test('phone start reference stores a redacted Metro startup cause', async t => {
   const { client, dataDir } = await fixture(t);
   const created = await client('apps.create', { name: 'Phone fixture', platform: 'expo', phoneStarter: true });
   assert.equal(created.status, 200);
   const { id } = await created.json();
   await fakeExpoInstall(join(dataDir, 'expo', 'sdk-' + expoDependencies.expo), {
-    cli: 'console.error("Failed: fixture startup detail"); process.exit(1);',
+    cli: 'console.error("Failed: fixture startup detail token=fixture-metro-token /Users/incident-owner/private/source"); process.exit(1);',
   });
   const reply = await client('workspace.phone_preview', { id });
   assert.equal(reply.status, 500);
-  const { errorId } = await reply.json();
+  const { errorId, error } = await reply.json();
   assert.match(errorId, incidentId);
+  assert.doesNotMatch(error, /fixture startup detail|fixture-metro-token/);
   const row = (await incidentRows(dataDir)).find(entry => entry.errorId === errorId);
   assert.match(row?.message ?? '', /Start Expo Metro.*PHONE_METRO_START_FAILED/);
-  assert.doesNotMatch(row.message, /fixture startup detail/);
+  assert.match(row.message, /fixture startup detail/);
+  assert.doesNotMatch(row.message, /fixture-metro-token|incident-owner|at async/);
 });
 
 test('incident survives restart and rotation', async t => {

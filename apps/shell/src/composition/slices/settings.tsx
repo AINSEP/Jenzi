@@ -1,10 +1,11 @@
 import type { ComponentProps } from 'react';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useT } from '@jini-ai/ui';
 import { Button, Notice, Switch } from '@jini-ai/ui-kit/react';
 import { SettingsExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
 import { Settings } from '@jenzi/settings/react';
 import { ShellToolConfirmation } from './chat';
-import { useChatEditSettings, useLocalAccessSettings } from './settings.hooks';
+import { useChatEditSettings, useExecutionSettingsRetry, useLocalAccessSettings } from './settings.hooks';
 import { version } from '../../../package.json';
 import { PageHeader } from '@jini-ai/admin/react/shell';
 import { pagePaths, settingsTab } from '../../shared/shell-pages';
@@ -13,11 +14,13 @@ export { dictionaries, initialLocale, localePersistence, translateShell, useInte
 
 function LocalAccessSettings() {
   const t = useT();
-  const { session, busy, error, change, action } = useLocalAccessSettings();
+  const { session, busy, readError, writeError, refresh, change, action } = useLocalAccessSettings();
   return <section className="jini-settings-section" aria-label={t('Local access')}>
     <div className="jini-settings-section-card jini-field-block">
       <span className="jini-field-label">{t('Local access')}</span>
-      {error && <Notice>{t(error)}</Notice>}
+      {readError && <LoadFailureNotice message={t(readError)} onRetry={refresh} size="inline"
+        retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
+      {writeError && <Notice>{t(writeError)}</Notice>}
       {session && <>
         {session.mode === 'open' ? <p>{t('Open by default. Any process on this computer, including an AI agent, can call Jenzi without a token.')}</p>
           : <div data-agent-ignore="">
@@ -38,26 +41,36 @@ function LocalAccessSettings() {
 
 function ChatEditSettings() {
   const t = useT();
-  const { enabled, busy, error, change } = useChatEditSettings();
+  const { enabled, busy, readError, writeError, refresh, change } = useChatEditSettings();
   return <section className="jini-settings-section" aria-label={t('Chat permissions')}>
     <div className="jini-settings-section-card jini-field-block">
       {enabled !== undefined && <Switch label={t('Jenzi-wide chat can edit apps')} checked={enabled}
         disabled={busy} onCheckedChange={({ checked }) => void change(checked)} />}
       <p>{t('When off, Jenzi-wide chat can give advice and open apps. App chats can still edit their own app.')}</p>
-      {error && <Notice>{t(error)}</Notice>}
+      {readError && <LoadFailureNotice message={t(readError)} onRetry={refresh} size="inline"
+        retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
+      {writeError && <Notice>{t(writeError)}</Notice>}
     </div>
   </section>;
 }
 
-function LocalAgents() {
+function ExecutionSettings({ retry }: { retry: () => void }) {
   const t = useT();
   const settings = useExecutionSettings();
+  if (settings.loadError) return <LoadFailureNotice message={t('Could not load execution settings.')}
+    detail={settings.loadError} onRetry={retry} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />;
+  return <>
+    {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
+    {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}
+  </>;
+}
+
+function LocalAgents() {
+  const { attempt, retry } = useExecutionSettingsRetry();
   return <>
     <LocalAccessSettings />
     <ChatEditSettings />
-    {settings.loadError && <Notice>{settings.loadError}</Notice>}
-    {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
-    {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}
+    <ExecutionSettings key={attempt} retry={retry} />
   </>;
 }
 
