@@ -19,11 +19,15 @@ export function useAppsPageControls() {
   // Escape and Cancel close the editor and put focus back on the control that opened it.
   const cancelRename = useCallback((id: string, close: () => void) => {
     close();
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"] button`)?.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"] button`)?.focus();
+    });
   }, []);
   const closeForm = useCallback((close: () => void) => {
     close();
-    requestAnimationFrame(() => createButton.current?.focus());
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) createButton.current?.focus();
+    });
   }, []);
   return { createButton, prepareNameField, closeForm, cancelRename };
 }

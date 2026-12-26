@@ -197,3 +197,21 @@ test('an app name beginning with a field-like line stays one value on the Trash 
   assert.match(JSON.stringify((await turn).results[0]), /denied|declined/i);
   assert.deepEqual((await fx.call('apps.list', {})).map(app => app.id), [id]);
 });
+
+test('closing the app rename form does not steal a newer focus choice', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  await fx.call('apps.create', { name: 'Focus fixture', platform: 'react' });
+  const tab = await browserTab(fx, '/apps');
+  await tab.getByRole('button', { name: /rename/i }).click();
+  const cancel = tab.getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.waitFor();
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true });
+  const other = await nav.elementHandle();
+  assert.equal(await cancel.evaluate(async (button, link) => {
+    button.focus();
+    button.click();
+    link.focus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return document.activeElement === link;
+  }, other), true, 'A delayed focus restore must respect the latest choice');
+});
