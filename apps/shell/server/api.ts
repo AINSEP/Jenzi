@@ -1130,8 +1130,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           });
         } catch (error) {
           if (response.destroyed) return;
-          const known = error instanceof BadRequest || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
-          const status = error instanceof BadRequest ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
+          const badInput = error instanceof BadRequest || error instanceof ToolInputError;
+          const known = badInput || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
+          const status = badInput ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
           if (status === 500) reporter.record({ error, step: 'Open app Media', operation: 'jenzi.media' });
           json(response, status, { error: known ? error.message : 'Could not open app Media.' });
         }
@@ -1162,8 +1163,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const task = pluginSurfaceRequest(request, response, path, isAsset).catch((error: unknown) => {
         if (response.destroyed) return;
         if (response.headersSent) { response.destroy(); return; }
-        const invalid = error instanceof BadRequest || error instanceof URIError;
-        json(response, invalid ? 400 : 404, { error: error instanceof BadRequest ? error.message : 'Plugin surface not found.' });
+        if (error instanceof URIError) return json(response, 400, { error: 'Plugin surface not found.' });
+        const refused = refusal(error);
+        json(response, refused?.status ?? 500, refused?.body ??
+          incident(error, 'Open a plugin surface', 'jenzi.plugins', 'Could not open this plugin surface.', 'Try again.'));
       });
       pending.add(task);
       void task.finally(() => pending.delete(task));
@@ -1442,7 +1445,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch (error) {
-            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the publishing destination.' });
+            if (response.destroyed) return;
+            const refused = refusal(error);
+            json(response, refused?.status ?? 500, refused?.body ??
+              incident(error, 'Use the publishing destination', 'jenzi.shipping', 'Could not load or save the publishing destination.', 'Try again.'));
           }
           return;
         }
