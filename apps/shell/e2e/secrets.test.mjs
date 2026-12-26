@@ -74,6 +74,12 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   await tab.getByRole('button', { name: 'Add value', exact: true }).click();
   await tab.getByLabel('Field name 1', { exact: true }).fill('region');
   await tab.getByLabel('Field value 1', { exact: true }).fill('extra-private-91bd');
+  await tab.getByRole('button', { name: 'Add value', exact: true }).click();
+  await tab.getByLabel('Field name 2', { exact: true }).fill('discarded');
+  await tab.getByLabel('Field value 2', { exact: true }).fill('fixture-discarded-value');
+  await tab.getByRole('button', { name: 'Remove last value', exact: true }).click();
+  await tab.getByLabel('Field name 2', { exact: true }).waitFor({ state: 'detached' });
+  assert.equal(await tab.getByLabel('Field value 1', { exact: true }).inputValue(), 'extra-private-91bd');
   await save('BUILD_TOKEN', first);
   const entry = tab.getByRole('row', { name: /BUILD_TOKEN/ });
   await entry.waitFor();
@@ -95,6 +101,7 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   const resolver = bindSecrets(profile, () => call('apps.list', {}));
   assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN' }), second);
   assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN', field: 'region' }), 'extra-private-91bd');
+  assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN', field: 'discarded' }), undefined);
   assert.equal(await resolver.openForTool({ appId: id, name: 'PROJECT_TOKEN' }), first);
   assert.equal(await resolver.openForTool({ name: 'PROJECT_TOKEN' }), undefined);
   const read = await send(tab, [{ toolId: 'secrets.list', input: {}, read: true }]);

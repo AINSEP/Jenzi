@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
+import { parseEvents } from './shell-tools.mjs';
 import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 
 const toolId = 'workspace.delete_files';
@@ -68,7 +69,7 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
     return results.at(-1);
   }
-  return { read, before, paths, card, siblingCard, begin, decide };
+  return { fx, read, before, paths, tab, sibling, card, siblingCard, begin, decide };
 }
 
 for (const count of [7, 20]) {
@@ -112,4 +113,35 @@ test('a small batch of disposable files the assistant created in this turn still
   assert.deepEqual([...approved.deleted].sort(), paths);
   assert.equal(approved.danger, undefined);
   assert.deepEqual((await read()).files, before.files);
+});
+
+test('a reloaded sibling window can approve deletion after the initiating window closes', timeout, async t => {
+  const { fx, read, before, paths, tab, sibling, siblingCard, begin } = await deletion(t, 7);
+  const requestFor = tool => request => request.method() === 'POST'
+    && request.url() === fx.url + '/api/tools/call' && request.postDataJSON()?.tool === tool;
+  const starting = tab.waitForRequest(requestFor('agent.reply.start'), { timeout: 20_000 });
+  const [{ turn }, start] = await Promise.all([begin(), starting]);
+  void turn.catch(() => {});
+  const { id, threadId, replyId, windowId } = start.postDataJSON().input;
+  const { runId } = await fx.call('agent.reply.status', { id, threadId, replyId });
+  await tab.close();
+  await sibling.reload();
+  await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
+  assert.deepEqual(await read(), before);
+  const received = sibling.waitForResponse(response => requestFor('workspace.confirmation_answer')(response.request()));
+  const [response] = await Promise.all([received, answerApproval(sibling, 'Allow once', siblingCard)]);
+  assert.equal(response.status(), 200);
+  await assertBrowserRequest(response.request());
+  const answeringWindow = response.request().postDataJSON().input.windowId;
+  assert.ok(answeringWindow && answeringWindow !== windowId);
+  await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
+
+  const follow = await fx.request('agent.reply.follow', { id, threadId, runId, after: 0, live: true, windowId: answeringWindow },
+    'text/event-stream', AbortSignal.timeout(25_000));
+  assert.equal(follow.status, 200);
+  const frames = parseEvents(await follow.text());
+  assert.equal(frames.find(frame => frame.kind === 'end')?.data.status, 'succeeded', JSON.stringify(frames.slice(-5)));
+  const after = await read();
+  assert.equal(after.revision.generation, before.revision.generation + 1);
+  assert.deepEqual(after.files, Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
 });

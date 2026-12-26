@@ -21,6 +21,38 @@ async function namedIfStuck(what, closing) {
   try { await closing; } finally { clearTimeout(timer); }
 }
 
+// Capture V8 ranges for the shell's own Vite modules. Omit script bodies and runtime URLs.
+function rendererCoverage(directory) {
+  const tabs = new Map();
+  const features = '/@fs' + new URL('../../../features/', import.meta.url).pathname;
+  function pathFor(url, origin) {
+    const entry = URL.parse(url);
+    if (entry?.origin !== origin) return;
+    if (entry.pathname.startsWith('/src/')) return 'apps/shell' + entry.pathname;
+    if (entry.pathname.startsWith(features)) return 'features/' + entry.pathname.slice(features.length);
+  }
+  return {
+    async start(tab, origin) {
+      if (!directory) return;
+      await tab.coverage.startJSCoverage({ resetOnNavigation: false });
+      tabs.set(tab, origin);
+    },
+    async finish() {
+      if (!tabs.size) return;
+      await mkdir(directory, { recursive: true });
+      for (const [tab, origin] of tabs) {
+        if (tab.isClosed()) continue;
+        const coverage = await tab.coverage.stopJSCoverage();
+        const scripts = coverage.flatMap(({ url, functions }) => {
+          const path = pathFor(url, origin);
+          return path ? [{ path, functions }] : [];
+        });
+        if (scripts.length) await writeFile(join(directory, randomUUID() + '.json'), JSON.stringify(scripts));
+      }
+    },
+  };
+}
+
 // Names what keeps a test file alive after its last fixture has closed. It never holds the file open itself.
 let idleReport;
 function reportIfStillAlive() {
@@ -53,9 +85,12 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   const previousCodexHome = process.env.CODEX_HOME;
   const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
   let shell, browser;
+  const coverage = rendererCoverage(process.env.E2E_RENDERER_COVERAGE_DIR);
   clearTimeout(idleReport);
   t.after(async () => {
-    try { await namedIfStuck('the browser', browser?.close()); } finally {
+    try {
+      try { await coverage.finish(); } finally { await namedIfStuck('the browser', browser?.close()); }
+    } finally {
       try { await namedIfStuck('the shell', shell?.close()); } finally {
         process.env.PATH = path;
         if (previousDataDir === undefined) delete process.env.JENZI_SHELL_DATA_DIR;
@@ -128,6 +163,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   // Additional tabs share the browser connection pool, cookies and origin storage.
   async function contextPage(context, route, navigationOptions) {
     const tab = await context.newPage();
+    await coverage.start(tab, shell.url);
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
       // still go through the real shell, native launcher and run-scoped MCP bridge.
