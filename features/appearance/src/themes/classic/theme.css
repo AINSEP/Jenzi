@@ -98,7 +98,7 @@
   --accent-text: oklch(97% 0 0);
   --accent-dim: oklch(100% 0 0 / 0.10);
   --primary-dim: color-mix(in oklab, var(--highlight) 16%, transparent);
-  --selected-text: color-mix(in oklab, var(--highlight) 82%, white);
+  --selected-text: color-mix(in oklab, var(--highlight) 78%, white);
   --ok: oklch(74% 0.14 150);
   --ok-bg: oklch(45% 0.08 150 / 0.24);
   --danger: oklch(74% 0.16 25);
