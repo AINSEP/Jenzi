@@ -464,6 +464,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     let failure = '';
     let stderr = '';
     let sessionRef: string | undefined;
+    let cutShort: AgentEvent | null = null;
     let runFailure: ReturnType<typeof mergeRunFailure>;
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
@@ -493,11 +494,15 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (kind === 'end') {
         sessionRef = extractSessionRefFromEndEvent({ event });
         timing.completionAt = event.ts;
+        // A CLI that stops at its turn ceiling still succeeds, so say why the reply ends here.
+        const { reason } = payload as { reason?: string };
+        cutShort = reason ? terminalReasonNotice({ reason, notice: stepLimitNotice }) : null;
+        if (cutShort) onEvent(cutShort);
       }
       if (kind === 'error' && payload.message) failure = payload.message;
       if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
     }
-    return { record, read: () => ({ text: reply.text(), sessionRef, failure, stderr, runFailure }) };
+    return { record, read: () => ({ text: reply.text(), cutShort, sessionRef, failure, stderr, runFailure }) };
   }
 
   async function concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork, agentId }: {
@@ -506,8 +511,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }) {
     const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
     signal.throwIfAborted();
-    const { text, sessionRef, failure, stderr, runFailure } = output.read();
+    const { text, cutShort, sessionRef, failure, stderr, runFailure } = output.read();
     if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
+    // Capped before it wrote anything: the notice is the reply, not an engine failure.
+    if (status.state === 'succeeded' && cutShort) return { text: `${stepLimitNotice.label} ${stepLimitNotice.detail}`, sessionRef };
     // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
