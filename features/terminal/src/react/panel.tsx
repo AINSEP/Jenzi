@@ -5,11 +5,11 @@ import './terminal.css';
 
 /** A status-bar toggle and, once a shell is open, a drawer above it. The host lays out both. */
 export function WorkspaceTerminal({ appId, port }: { appId: string; port: TerminalPort }) {
-  const { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal, interrupt, submit } =
+  const { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal, interrupt, submit, dock } =
     useWorkspaceTerminal({ appId, port });
   const label = busy && !session ? 'Opening…' : !session ? 'Open terminal' : expanded ? 'Hide terminal' : 'Show terminal';
 
-  return <div className="terminal-dock">
+  return <div className="terminal-dock" ref={dock}>
     <IconButton label={label} variant="ghost" className="terminal-toggle" disabled={busy && !session}
       onPress={toggle} attrs={{ 'aria-expanded': expanded }}>
       <RemixIcon name="terminal-box-line" size={16} /> Terminal

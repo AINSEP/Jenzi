@@ -62,3 +62,35 @@ test('Escape in a small page form closes that form, not the chat', { timeout: 15
   assert.equal(await summary.evaluate(el => el.parentElement.open), false, 'New screen stayed open');
   assert.equal(await focused(tab), 'New screen');
 });
+
+test('focus stays with the person after a control closes or disables itself', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t);
+  const app = await fx.call('apps.create', { name: 'Focus', platform: 'react' });
+  const tab = await fx.page('/settings');
+  await openChat(tab);
+  const toggle = tab.getByRole('button', { name: 'Toggle assistant', exact: true });
+  await toggle.focus();
+  await toggle.press('Enter');
+  await tab.getByRole('complementary', { name: 'Assistant' }).waitFor({ state: 'hidden' });
+  await tab.waitForTimeout(200);
+  assert.equal(await focused(tab), 'Toggle assistant', 'Closing from the top bar moved focus elsewhere');
+
+  await tab.goto(fx.url + '/workspace?app=' + app.id);
+  const open = tab.getByRole('button', { name: 'Open terminal', exact: true });
+  await open.focus();
+  await open.press('Enter');
+  const command = tab.getByRole('textbox', { name: 'Terminal command', exact: true });
+  await command.waitFor();
+  await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Terminal command', undefined, { timeout: 8000 });
+  const close = tab.getByRole('button', { name: 'Close terminal', exact: true });
+  await close.focus();
+  await close.press('Enter');
+  await close.waitFor({ state: 'detached' });
+  await tab.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open terminal', undefined, { timeout: 8000 });
+
+  await tab.goto(fx.url + '/settings?tab=agents');
+  const lock = tab.getByRole('button', { name: 'Lock local access', exact: true });
+  await lock.focus();
+  await lock.press('Enter');
+  await tab.waitForFunction(() => document.activeElement?.textContent === 'Unlock local access', undefined, { timeout: 8000 });
+});

@@ -35,6 +35,8 @@ export function useLocalAccessSettings() {
     if (!session || changing.current) return;
     changing.current = true;
     read.current?.abort();
+    // The button is disabled while the change runs, which drops focus on the page.
+    const opener = document.activeElement as HTMLElement | null;
     setBusy(true);
     setWriteError(undefined);
     try {
@@ -48,6 +50,7 @@ export function useLocalAccessSettings() {
       changing.current = false;
       setBusy(false);
       publishSettingsRefresh(['local-access']);
+      requestAnimationFrame(() => { if (document.activeElement === document.body) opener?.focus(); });
     }
   }
   return { session, busy, readError, writeError, refresh, change, action };

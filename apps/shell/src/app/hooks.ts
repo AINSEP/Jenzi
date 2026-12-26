@@ -272,8 +272,11 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (!dockRef.current?.hidden) dockRef.current?.focus();
   }, [setChatOpen]);
   const closeChat = useCallback(() => {
+    // Focus moves to the chat button only when closing would otherwise lose it.
+    const from = document.activeElement;
+    const losing = !from || from === document.body || !!dockRef.current?.contains(from);
     setChatOpen(false);
-    requestAnimationFrame(() => fabRef.current?.focus());
+    if (losing) requestAnimationFrame(() => fabRef.current?.focus());
   }, [setChatOpen]);
   useEffect(() => {
     if (pathname !== pagePaths['agent-chat']) return;
