@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,7 +23,8 @@ async function freshShell(t) {
   });
   // A fresh profile has no Vite cache, so listen() starts the dependency scan and close() lands mid-scan.
   shell = await startShell({ defaultDataDir: data, port: 5411 });
-  return { data, close: async () => { await shell.close(); shell = undefined; } };
+  return { data, url: shell.url, headers: () => shell.sessionHeaders(),
+    close: async () => { await shell.close(); shell = undefined; } };
 }
 
 test('closing the shell during the first dependency scan leaves no optimizer writes in the profile', { timeout: 180_000 }, async t => {
@@ -46,4 +47,17 @@ test('the dependency bundle is built without source maps', { timeout: 180_000 },
   // Vite writes the metadata when the bundle is complete.
   while (!(await readdir(deps).catch(() => [])).includes('_metadata.json')) await sleep(500, undefined, { signal: t.signal });
   assert.deepEqual((await readdir(deps)).filter(name => name.endsWith('.map')), []);
+});
+
+test('the dependency bundle is served without a generated source map', { timeout: 180_000 }, async t => {
+  const { data, url, headers } = await freshShell(t);
+  const deps = join(data, '.vite', 'deps');
+  while (!(await readdir(deps).catch(() => [])).includes('_metadata.json')) await sleep(500, undefined, { signal: t.signal });
+  const [name] = (await readdir(deps)).filter(file => file.startsWith('react') && file.endsWith('.js'));
+  const response = await fetch(`${url}/@fs${deps}/${name}`, { headers: headers() });
+  assert.equal(response.status, 200);
+  // Vite appends an inline map, with the whole source inside it, to a file that has none.
+  const served = await response.text();
+  const maps = served.match(/sourceMappingURL=data:[^\s]+/g) ?? [];
+  assert.deepEqual(maps.map(map => JSON.parse(Buffer.from(map.split('base64,')[1], 'base64')).mappings), ['']);
 });
