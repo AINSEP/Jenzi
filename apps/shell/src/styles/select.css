@@ -1,0 +1,33 @@
+/* Every dropdown opens a plain list in the app's own colour scheme (white on black in dark) instead of
+   the system's popup. Browsers without base-select, and forced-colours mode, keep the native control. */
+@supports (appearance: base-select) {
+  @media not (forced-colors: active) {
+    /* Specific enough to win over Jini's `select.jini-input { appearance: none }`. */
+    :root select:not([multiple], [size]), :root select:not([multiple], [size])::picker(select) { appearance: base-select; }
+    :root select:not([multiple], [size]) { align-items: center; }
+
+    /* The closed control of a select that nothing else styles. */
+    :where(select:not([multiple], [size])) {
+      min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+      background-color: var(--surface); color: var(--fg); font: inherit; cursor: pointer;
+    }
+    select::picker-icon { margin-inline-start: auto; color: var(--muted); font-size: 10px; }
+    /* These draw their own arrow; the toolbar's app picker has none, so it keeps the browser's. */
+    :root select.jini-input::picker-icon, :root select.jenzi-app-switcher::picker-icon { display: none; }
+    :root .design-toolbar .design-app-picker select.jini-input::picker-icon { display: block; }
+    /* text-overflow no longer reaches a base-select's text, so a long name stops short of the arrow. */
+    :root select.jenzi-app-switcher { overflow: clip; overflow-clip-margin: content-box; }
+
+    select::picker(select) {
+      background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+      border-radius: 8px; padding: 4px; margin-block: 4px;
+      font: var(--weight-body) var(--text-sm)/1.3 var(--font-ui); letter-spacing: normal; text-transform: none;
+      max-width: min(24rem, 90vw);
+    }
+    select option { min-height: 30px; padding: 4px 10px; border-radius: 6px; cursor: pointer; white-space: normal; }
+    select option:checked { background: color-mix(in srgb, CanvasText 7%, transparent); font-weight: var(--weight-strong); }
+    select option:enabled:is(:hover, :focus-visible) { background: color-mix(in srgb, CanvasText 12%, transparent); }
+    select option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+    select option:disabled { opacity: .5; cursor: default; }
+  }
+}

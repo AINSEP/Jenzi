@@ -117,6 +117,8 @@ test('dragging one screen saves only its position, and the move survives reload'
 
   // The inspector shows the saved position of the dragged screen.
   const inspector = tab.getByRole('complementary', { name: 'Design controls' });
+  assert.equal(await inspector.getByLabel('Selected screen').evaluate(select => getComputedStyle(select).appearance), 'base-select',
+    'The dropdown opens the app’s own list, not the system’s popup');
   await inspector.getByLabel('Selected screen').selectOption({ label: 'Welcome' });
   await tab.waitForFunction(x => [...document.querySelectorAll('.design-inspector input[name=x]')].some(input => Number(input.value) === x), moved.x);
 
