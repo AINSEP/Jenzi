@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 
 test('a turn interrupted by a shell restart offers Retry and resends the same message', { timeout: 120_000 }, async t => {
   const { call, page, profile, restartShell } = await actionFixture(t, {
@@ -111,4 +113,50 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
   await retry.waitFor({ state: 'hidden' });
   assert.equal(starts.length, 1, 'Retry must launch exactly once');
   assert.equal(await composer.inputValue(), draft, 'Retry must preserve unsent work');
+});
+
+test('an engine that dies halfway through a tool step ends the reply, and Retry completes it', { timeout: 120_000 }, async t => {
+  const fx = await actionFixture(t, {
+    scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, selectFixtureModel: true,
+  });
+  // Name the engine process, so the test can kill exactly it while its tool call is open.
+  const engine = join(fx.scratch, 'bin', 'claude');
+  const source = await readFile(engine, 'utf8');
+  const marker = 'record({ args, prompt, resume, session, cwd: process.cwd() });';
+  assert.ok(source.includes(marker));
+  await writeFile(engine, source.replace(marker, 'record({ args, prompt, resume, session, cwd: process.cwd(), pid: process.pid });'));
+  const { id } = await fx.call('apps.create', { name: 'Died mid-step', platform: 'react' });
+  const read = () => fx.call('workspace.read_source', { id });
+  const path = 'web/src/old.css';
+  await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    'web/src/main.jsx': 'export {};', [path]: '.old { color: teal; }',
+  } });
+  const before = await read();
+
+  const tab = await fx.page('/workspace?app=' + id);
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const card = approvalCard(tab);
+  const steps = [{ toolId: 'workspace.delete_files', input: { paths: [path] }, target: randomUUID() }];
+  await dock.locator('textarea.jini-composer-input').fill('Delete the old stylesheet. Fixture tool calls '
+    + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  await dock.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
+  await card.getByText(path, { exact: true }).waitFor({ timeout: 20_000 });
+  const firstCard = await card.getAttribute('data-card-id');
+  const [first] = (await fx.log()).filter(row => row.args);
+  assert.ok(first.pid);
+  process.kill(first.pid, 'SIGKILL');
+
+  // The reply ends as failed, the unanswerable card closes, and nothing was deleted.
+  await dock.locator('[data-run-status="failed"]').last().waitFor({ timeout: 30_000 });
+  await card.waitFor({ state: 'detached', timeout: 15_000 });
+  assert.deepEqual(await read(), before);
+
+  await dock.getByRole('button', { name: 'Retry', exact: true, disabled: false }).click({ timeout: 15_000 });
+  await card.getByText(path, { exact: true }).waitFor({ timeout: 20_000 });
+  assert.notEqual(await card.getAttribute('data-card-id'), firstCard);
+  await answerApproval(tab, 'Allow once');
+  await dock.locator('[data-run-status="succeeded"]').last().waitFor({ timeout: 40_000 });
+  assert.equal((await read()).files[path], undefined);
+  assert.equal((await fx.log()).filter(row => row.args).length, 2, 'Retry must launch exactly once');
 });
