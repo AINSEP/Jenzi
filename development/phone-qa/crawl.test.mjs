@@ -38,7 +38,8 @@ test('a screen with a button is tapped and passes', (t) => {
 });
 
 test('the time limit stops the crawl and names what is left', (t) => {
-  const { report, stdout } = crawl(t, [title, button], { extra: ['--minutes=-1'] });
+  const { report, stdout, status } = crawl(t, [title, button], { extra: ['--minutes=-1'] });
+  assert.equal(status, 1);
   assert.deepEqual(report.untried, ['Add task']);
   assert.match(stdout, /1 of 1 controls not tried/);
 });

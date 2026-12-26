@@ -243,36 +243,47 @@ stage_serve() { # start Jenzi's server (or plain Expo for probe-vanilla) and wai
 
 stage_open() { # open the app's URL in Expo Go and answer iOS's "Open in Expo Go?" prompt
   [ -n "$url" ] || { log "$app has no URL"; return 1; }
-  date '+%Y-%m-%d %H:%M:%S' > "$dir/log_start"
+  local failed=0
+  date '+%Y-%m-%d %H:%M:%S' > "$dir/log_start" || return 1
   stop_go
   if [ "$platform" = android ]; then adb -s "$DEVICE" logcat -c || { log "could not clear the device log"; return 1; }; fi
   open_url "$url" || { log "$app: the device did not open $url"; return 1; }
-  sleep 4; shot "$shots/00-open-prompt.png"
+  sleep 4
+  # Still answer the prompt and collect later evidence if the first capture fails.
+  shot "$shots/00-open-prompt.png" || failed=1
   dismiss || return 1
-  shot "$shots/01-opened.png"
+  shot "$shots/01-opened.png" || failed=1
+  return $failed
+}
+
+probe_ready() {
+  local flow=$shots/.ready.yaml code=0
+  printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow" || return 1
+  maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }
+  dismiss || code=1
+  return $code
+}
+
+check_first_screen() {
+  local flow=$qa/flows/$app/01-open.yaml
+  case "$app" in
+    probe|probe-vanilla) probe_ready; return ;;
+  esac
+  if [ -f "$flow" ]; then
+    run_app_flow "$flow"
+    return
+  fi
+  sleep 25
+  dismiss || return 1
+  if ! node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --check-screen > "$dir/first-screen.json"; then
+    log "first screen failed: $(cut -c1-1500 "$dir/first-screen.json")"
+    return 1
+  fi
 }
 
 stage_first_screen() { # check app-specific opening flow, or inspect the first visible hierarchy
-  local flow=$qa/flows/$app/01-open.yaml code=0
-  case "$app" in
-    probe|probe-vanilla)
-      flow=$shots/.ready.yaml
-      printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow" ;;
-  esac
-  if [ -f "$flow" ]; then
-    if [ "$flow" = "$shots/.ready.yaml" ]; then
-      maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }
-    else
-      run_app_flow "$flow" || code=1
-    fi
-  else
-    sleep 25
-    dismiss || return 1
-    if ! node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --check-screen > "$dir/first-screen.json"; then
-      log "first screen failed: $(cut -c1-1500 "$dir/first-screen.json")"
-      code=1
-    fi
-  fi
+  local code=0
+  check_first_screen || code=1
   shot "$shots/02-ready.png" || code=1
   return $code
 }
@@ -311,13 +322,13 @@ probe_screen() { # probe_screen <id> : run one probe screen's flow, record what 
   maestro_test "$flow" "$shots"; local code=$?
   local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
   [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
-  echo "$row" >> "$dir/probe.jsonl"
   local summary passed=1
   summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
   [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  echo "$row" >> "$dir/probe.jsonl" || passed=1
   log "probe $id: $summary"
   [ $passed = 0 ] || explain "$shots"
-  write_result partial
+  write_result partial || passed=1
   # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
   if ! common back "$shots"; then
     stop_go
@@ -346,7 +357,7 @@ stage_tabs() { # probe-vanilla: expo-router native tabs; open the Glass tab, whi
   local tabs=$shots/.tabs.yaml
   printf 'appId: %s\n---\n- tapOn: { text: "Glass" }\n- waitForAnimationToEnd: { timeout: 4000 }\n- takeScreenshot: vanilla-native-tabs-glass\n- tapOn: { text: "Probe" }\n' "$app_id" > "$tabs"
   maestro_test "$tabs" "$shots"; local code=$?
-  echo "{\"flow\":\"native-tabs\",\"exit\":$code}" >> "$dir/flows.jsonl"
+  echo "{\"flow\":\"native-tabs\",\"exit\":$code}" >> "$dir/flows.jsonl" || return 1
   return $code
 }
 
@@ -354,7 +365,7 @@ run_app_flow() {
   local flow=$1 name code
   name=$(basename "$flow" .yaml)
   maestro_test "$flow" "$shots"; code=$?
-  printf '{"flow":"%s","exit":%s}\n' "$name" "$code" >> "$dir/flows.jsonl"
+  printf '{"flow":"%s","exit":%s}\n' "$name" "$code" >> "$dir/flows.jsonl" || return 1
   log "flow $name: exit $code"
   [ "$code" = 0 ] || explain "$shots"
   return "$code"
@@ -380,7 +391,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
 stage_finish() { # device log, stop the server, gather screenshots, write result.json; safe after any failed stage
   local failed=0
   mkdir -p "$shots"
-  shot "$shots/99-final.png"
+  shot "$shots/99-final.png" || failed=1
   if [ -f "$dir/log_start" ]; then
     device_log "$dir/log_start" "$dir/device.log" || { log "could not collect the app device log"; failed=1; }
   fi

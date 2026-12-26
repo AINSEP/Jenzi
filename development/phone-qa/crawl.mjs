@@ -197,6 +197,6 @@ for (const tap of failedTaps) console.log(`[phone-qa] crawl: could not tap or re
 const unchangedToggles = report.taps.filter(tap => tap.unchangedToggle);
 for (const tap of unchangedToggles) console.log(`[phone-qa] crawl: the checked state of ${JSON.stringify(tap.label)} did not change`);
 if (!scrolled.ok) console.log('[phone-qa] crawl: scroll failed');
-if (report.notes.length || report.initialError || failedTaps.length || unchangedToggles.length || !scrolled.ok || report.taps.some(tap => tap.error)) {
+if (!report.taps.length || report.notes.length || report.initialError || failedTaps.length || unchangedToggles.length || !scrolled.ok || report.taps.some(tap => tap.error)) {
   process.exitCode = 1;
 }
