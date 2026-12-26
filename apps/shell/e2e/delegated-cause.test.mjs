@@ -144,7 +144,8 @@ test('both reference spellings find only the real failed save in its own app cha
   assert.equal(own.approvals + foreign.approvals, 0);
   for (const [result, expected] of [
     [own.results[0], [reference]], [own.results[1], [reference]], [own.results[2], [reference]], [own.results[3], []],
-    [foreign.results[0], []], [foreign.results[1], []], [foreign.results[2], []],
+    // Another app's chat reads the same installation log.
+    [foreign.results[0], [reference]], [foreign.results[1], [reference]], [foreign.results[2], [reference]],
   ]) {
     assertPrivate(fx, JSON.stringify(result));
     const { entries, matched } = toolOutput(result, toolId);

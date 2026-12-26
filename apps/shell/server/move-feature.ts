@@ -6,24 +6,23 @@ import { appFaces, facesManifestPath, isBinaryAssetPath, isEditableSourcePath, i
 import { createFacePlanner } from './add-face.ts';
 import { coreImportError, isCorePlatformImport } from './composition/slices/preview.ts';
 import { appFacesFiles, corePorts } from './starter.ts';
-import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
 export const moveFeatureCapability = {
   description:
     'Extract a self-contained feature from the current app into a brand-new React app (with shared core/ and optional phone face).\n' +
     'Use when: spinning off a feature from the open app into its own standalone app while keeping the original app intact.\n' +
     'Don\'t use when: creating a new app from scratch — use apps.create instead; adding a web or mobile face to the existing app — use apps.add_face instead; editing files in the current app — use workspace.write_files instead.\n' +
-    'Arguments: id (required current app ID from workspace.read with includeRevision:true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of 2–25 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, mobile/src/, or Expo Router routes under mobile/app/, keeping at least one selected file unchanged, including web/src/App.tsx (or App.jsx), optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.tsx or main.jsx). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
+    'Arguments: id (required current app ID from workspace.read with includeRevision:true); name (required new app name, 1–80 chars); revision (required { generation, revisionId } from workspace.read with includeRevision: true); files (required array of at least 2 { from, path, content? } mappings from exact editable source paths to distinct paths under core/, web/src/, mobile/src/, or Expo Router routes under mobile/app/, keeping at least one selected file unchanged, including web/src/App.tsx (or App.jsx), optional mobile/src/App.tsx, and a shared core/ module imported by each face; no globs, metadata, or web/src/main.tsx or main.jsx). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
     'Returns: { id, name, faces, sourceUnchanged: true, guidance, skipped? } for the newly created app. Offer a link to it with apps.open.\n' +
     'Side effects: Creates and initializes a new app directory; leaves the original app completely unchanged and keeps this chat bound to the original app.\n' +
-    'Fails when: name is blank, id or revision does not match the current snapshot or changes during extraction, a creation already started this turn, or selected files violate count/size/path/unchanged-copy/core-import/default-export/unused-file checks (ToolInputError / BadRequest).\n' +
+    'Fails when: name is blank, id or revision does not match the current snapshot or changes during extraction, a creation already started this turn, or selected files violate path/unchanged-copy/core-import/default-export/unused-file checks (ToolInputError / BadRequest).\n' +
     'Keywords: extract feature, split app, spin off feature. Example requests: "Pull the timer feature out into its own new app"; "Move this calculator module into a separate app without changing the current one".',
   risk: 'write',
   properties: {
     id: { type: 'string' }, name: { type: 'string' },
     revision: { type: 'object', properties: { generation: { type: 'integer' }, revisionId: { type: 'string' } },
       required: ['generation', 'revisionId'], additionalProperties: false },
-    files: { type: 'array', minItems: 2, maxItems: maxAgentBatchFiles,
+    files: { type: 'array', minItems: 2,
       items: { type: 'object', properties: { from: { type: 'string' }, path: { type: 'string' }, content: { type: 'string' } },
         required: ['from', 'path'], additionalProperties: false } },
   },
@@ -38,8 +37,8 @@ const invalid = (message: string): never => { throw new ToolInputError({ message
 
 /** Select exact snapshot bytes only. Adapted screens may share a source, but never a destination. */
 function selectFiles(source: Files, mappings: unknown): Files {
-  if (!Array.isArray(mappings) || mappings.length < 2 || mappings.length > maxAgentBatchFiles) {
-    return invalid(`Select 2 to ${maxAgentBatchFiles} files, including shared code and a web screen.`);
+  if (!Array.isArray(mappings) || mappings.length < 2) {
+    return invalid('Select at least 2 files, including shared code and a web screen.');
   }
   const files: Files = {};
   const paths = new Set<string>();
@@ -62,8 +61,6 @@ function selectFiles(source: Files, mappings: unknown): Files {
     files[path] = text;
   }
   if (!copied) return invalid('Keep at least one selected feature file unchanged, for example a shared rule.');
-  const sizeError = agentWriteBatchError(Object.values(files).map(content => ({ content })));
-  if (sizeError) return invalid(sizeError);
   return files;
 }
 

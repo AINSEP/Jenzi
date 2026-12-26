@@ -12,5 +12,5 @@
     "collections_entry_publish": "Publish the saved entry with its id and expectedVersion. Wait for the owner to approve the exact action.",
     "collections_entry_unpublish": "Unpublish a saved entry with its id and expectedVersion. Wait for the owner to approve the exact action."
   },
-  "approval": "Entry tools work from every chat. An app chat uses its own app, and main chat names one with appId. Do not enter credentials. Denial leaves the record unchanged. On a stale version, reread the entry before proposing another write."
+  "approval": "Entry tools work from every chat. An app chat defaults to its own app; any chat can name another with appId. Do not enter credentials. Denial leaves the record unchanged. On a stale version, reread the entry before proposing another write."
 }

@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, historyOmittedCode, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -637,15 +637,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     // commit a different picker value between the click and this admission.
     const { agentId: saved, modelByAgentId, reasoningByAgentId } = committed.localCli;
     const agentId = committed.mode === 'local-cli' ? await resolveLocalAgentId(saved, () => agents.inventory(false, signal)) : undefined;
-    if (committed.mode === 'local-cli' && (!agentId || !canRunBoundedChat(getAgentDef({ id: agentId })))) {
-      throw new BadRequest('This engine cannot run a bounded preview repair. No engine was started.');
+    if (committed.mode === 'local-cli' && !agentId) {
+      throw new BadRequest('No local engine is available for this Preview repair. No engine was started.');
     }
     const admitted = await replyExecution({ ...input, selection: {
       agentId, model: agentId ? modelByAgentId?.[agentId] : undefined, reasoning: agentId ? reasoningByAgentId?.[agentId] : undefined,
     } }, signal, committed);
     const source = await projects.readSource(id, signal);
     signal.throwIfAborted();
-    if (activeRuns.size >= 4 || [...activeRuns].some(([key, window]) => key.startsWith(id + '/') || window === windowId)) {
+    if ([...activeRuns].some(([key, window]) => key.startsWith(id + '/') || window === windowId)) {
       throw new BadRequest('Wait for the current chat turn to finish.');
     }
     const view = shownRepairView(viewId, id, windowId);
@@ -707,7 +707,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
 
   function checkReplySlot(runKey: string) {
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
-    if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
   }
 
   async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void,

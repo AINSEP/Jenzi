@@ -224,10 +224,10 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); items (required array of 1–100 objects { id, x, y, scale? } where id comes from design.board.open, x/y are top-left canvas pixels within ±100,000, and optional scale resizes screens/images proportionally between 0.2 and 4; omit scale to keep current size).\n' +
       'Returns: { revision, moved: string[] } with the updated board revision and the IDs whose position or scale actually changed.\n' +
       'Side effects: Updates coordinates/scales on matching screens (incrementing their revision), assets, and sketch marks in one board revision, recorded in the active AI design turn; does not change screen HTML.\n' +
-      'Fails when: boardId is invalid, board is missing/trashed, items is empty or over 100 entries, coordinates or scale are invalid, or any item id is not found on the board (ToolInputError).\n' +
+      'Fails when: boardId is invalid, board is missing/trashed, items is empty, coordinates or scale are invalid, or any item id is not found on the board (ToolInputError).\n' +
       'Keywords: arrange board, move mockups, organize canvas. Example requests: "Line up all my design screens neatly in a row"; "Move the reference screenshot next to the home mockup and scale it down".',
     risk: 'write',
-    properties: { ...board, items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { id: { type: 'string' }, ...position, scale: { type: 'number' } }, required: ['id', 'x', 'y'] } } },
+    properties: { ...board, items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, ...position, scale: { type: 'number' } }, required: ['id', 'x', 'y'] } } },
     required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] as { id: string; x: number; y: number }[] },
   },
 } as const;
@@ -246,7 +246,7 @@ function coordinate(value: unknown) {
   return value;
 }
 function placements(value: unknown, allowEmpty: boolean): BoardPlacementInput[] {
-  if (!Array.isArray(value) || (!allowEmpty && !value.length) || value.length > 100) invalid('Send from 1 to 100 items to arrange.');
+  if (!Array.isArray(value) || (!allowEmpty && !value.length)) invalid('Send at least one item to arrange.');
   return value.map(item => {
     if (!item || typeof item !== 'object') invalid('Invalid board item.');
     const { id, x, y, scale, width, height } = item as Record<string, unknown>;

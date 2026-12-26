@@ -118,8 +118,8 @@ export function createManagedServer(portPlan: PortPlan, lanAddress = localServer
 
   async function manage(id: string, args: Record<string, unknown>, scope: AgentToolScope,
     readSource: Parameters<typeof prepareLocalServer>[3], signal: AbortSignal) {
-    const { windowId, pageContext } = scope;
-    if (!windowId || pageContext?.page !== 'workspace' || pageContext.appId !== id || closed) throw unavailable();
+    const { windowId } = scope;
+    if (!windowId || closed) throw unavailable();
     const current = sessions.get(id);
     const owned = current?.windowId === windowId ? current : undefined;
     if (args.action === 'status') return status(owned);

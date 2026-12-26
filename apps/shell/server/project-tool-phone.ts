@@ -22,8 +22,7 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
   }
 
   function phoneWindow(scope: AgentToolScope, id: string) {
-    if (!scope.windowId || scope.workspace?.id !== id ||
-        (scope.pageContext?.page === 'workspace' && scope.pageContext.appId !== id)) {
+    if (!scope.windowId || scope.workspace?.id !== id) {
       throw new BadRequest('Use the chat in this app’s Jenzi window to control its phone preview.');
     }
     return scope.windowId;

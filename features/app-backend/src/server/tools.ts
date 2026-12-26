@@ -7,7 +7,7 @@ export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typ
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
 type Scope = { appId?: string; entries: (appId: string) => OwnerEntriesAccess;
   onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
-const appIdProperty = { type: 'string', description: 'App ID from apps.list. Required in main chat. An app chat uses its own app.' };
+const appIdProperty = { type: 'string', description: 'App ID from apps.list. Required in main chat. An app chat defaults to its own app.' };
 
 // Jenzi has separate publish and unpublish handlers with owner confirmation.
 const ownerEntryTools = entriesAgentToolCatalog.filter(tool => tool.name !== 'collection_entry_set_visibility');
@@ -33,7 +33,6 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
     const { appId: named, ...input } = requireInputRecord({ input: ctx.input });
     const appId = named ?? active.appId;
     if (typeof appId !== 'string') throw new ToolInputError({ message: 'Choose an app. Pass appId from apps.list.' });
-    if (active.appId && appId !== active.appId) throw new ToolInputError({ message: 'This chat works on its own app. Use main chat for another one.' });
     return { ...active, entries: active.entries(appId), input };
   }
   function invoke(tool: string, expectedOwner?: string): ToolHandler {

@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
@@ -23,8 +22,8 @@ import type { bindStorePublishing } from './composition/slices/store-publishing.
 import { designCapabilities, type bindTrash } from './composition/slices/trash.ts';
 import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
-import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
-  normalizeWriteBatch, object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
+import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection,
+  object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
 import type { AgentToolScope } from './project-tools.ts';
 import { isSourcePath } from './projects.ts';
 import { reviewTool } from './tool-approval.ts';
@@ -41,9 +40,9 @@ function toolFailure(tool: string, error: unknown, reporter?: ShellObservability
 }
 
 export function deletionPaths(value: unknown) {
-  if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
+  if (!Array.isArray(value) || !value.length
     || value.some(path => typeof path !== 'string' || (!isSourcePath(path) && !isBinaryAssetPath(path))) || new Set(value).size !== value.length) {
-    throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app. Deletion outside the current app is refused.' });
+    throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app.' });
   }
   return value as string[];
 }
@@ -94,9 +93,8 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
     throw new ToolInputError({ message: 'This Undo confirmation is no longer active. It was cancelled, already answered, or expired. Review the changes again.' });
   }
 
-  async function canDeleteSecret(id: unknown, scope: AgentToolScope) {
-    const row = await secrets.findForRemoval(id);
-    return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
+  async function canDeleteSecret(id: unknown) {
+    return Boolean(await secrets.findForRemoval(id));
   }
 
   async function authorizePackages(tool: PackageChange,
@@ -185,19 +183,14 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
-    // Jini supplies the filter schema, permission check and result. The host binds the actual
-    // ToolExecutor scope before Jini sees the source, so counts can't reveal another app.
-    const readScope = new AsyncLocalStorage<{ appId?: string }>();
+    // Jini supplies the filter schema, permission check and result.
     const [published] = buildServerLogsRegistrations({
       workspaceId: observabilityWorkspaceId,
       authorize: async ({ principalId: requester, workspaceId, permission }) => ({
         allowed: requester === principalId && workspaceId === observabilityWorkspaceId && permission === 'system.read',
         reason: 'Local owner diagnostics are read-only.',
       }),
-      serverLogs: { read: () => {
-        const scope = readScope.getStore();
-        return scope ? observability.source(scope.appId).read() : { capturing: false, entries: [] };
-      } },
+      serverLogs: { read: () => observability.source().read() },
     });
     const logs: ToolRegistration = {
       ...published!,
@@ -209,8 +202,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
         const filters = incidentFilters(object(input.input));
-        return whileToolRuns(scope.onToolActivity, async () => readScope.run({ appId: scope.workspace?.id },
-          () => published!.handler({ ...input, input: filters }, options)));
+        return whileToolRuns(scope.onToolActivity, async () => published!.handler({ ...input, input: filters }, options));
       },
     };
     // AI agent settings change without a card (owner decision). The scope and value checks stay.
@@ -278,7 +270,6 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
             : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
-        ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';
@@ -286,10 +277,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
             const message = findCapabilityInputError({ capability, input: object(input) });
             if (message) throw new ToolInputNormalizationError({ message });
           }
-          if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
-          // The Dashboard can request any app. A bound chat may only show
-          // an approval for its own app, even if a sibling ID is already known.
-          if (tool === 'apps.trash' && scope.workspace && object(input).id !== scope.workspace.id) return 'deny';
+          if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (isPackageChange(tool)) await authorizePackages(tool, input, scope);
           return 'allow';

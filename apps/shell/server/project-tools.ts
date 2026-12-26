@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { setTimeout as delay } from 'node:timers/promises';
-import { agentWriteBatchError } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
@@ -99,11 +98,8 @@ function checkRetryReads(reads: Map<string, string> | undefined, files: Files, p
 }
 
 /** Validate the whole batch before the project can build or save any file. */
-function sourceFiles(files: unknown[], editorSave = false): Files {
+function sourceFiles(files: unknown[]): Files {
   if (!files.length) throw new BadRequest('Provide a non-empty batch of project files.');
-  // Only the editor constructs a single entry itself and uses the per-file byte limit below.
-  const oversized = editorSave ? undefined : agentWriteBatchError(files);
-  if (oversized) throw new BadRequest(oversized);
   const paths = new Set<string>();
   return Object.fromEntries(files.map((entry) => {
     const { path, content, ...extra } = object(entry);
@@ -304,7 +300,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
-    const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
+    const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }])
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
     const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
@@ -359,7 +355,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function dispatchAgentPlugin(tool: AgentPluginToolId, input: Record<string, unknown>, scope?: AgentToolScope) {
     const requested = input.appId === undefined ? undefined : designId(input.appId, 'app');
     const current = scope?.workspace?.id;
-    if (requested && current && requested !== current) throw new BadRequest('Use the current app for this plugin switch.');
     const pluginScope = tool === 'agent_plugins.enable' || tool === 'agent_plugins.disable' ? requested : requested ?? current;
     if (requested) await apps.summary(requested);
     return agentPlugins.dispatch(tool, input, pluginScope);
@@ -639,7 +634,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') return runShellNavigation({ tool, args, scope });
     if (tool === 'apps.delete' || tool === 'apps.trash') {
-      if (workspace && args.id !== workspace.id) throw new BadRequest('Only the current app can be moved to Trash from this chat.');
       return trash.moveApp(args.id, 'agent', signal);
     }
     if (tool === 'appearance.get') {
@@ -651,8 +645,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return look;
     }
     if (tool === 'appearance.export') return appearance.exportActive();
-    if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
-    if (tool === 'secrets.delete' && !await canDeleteSecret(args.id, scope)) throw new BadRequest('Secret not found.');
+    if (tool === 'secrets.list') return secrets.list();
+    if (tool === 'secrets.delete' && !await canDeleteSecret(args.id)) throw new BadRequest('Secret not found.');
     if (tool === 'trash.purge') {
       const result = await trash.purge(args.ids, signal);
       if (result.purgedAppIds.length) scope.onAppsPurged?.(result.purgedAppIds);
@@ -904,16 +898,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (input.assets !== undefined) retryAssetReads(scope, workspace, Object.keys(object(input.assets)));
       }
       const repair = scope.previewRepair;
-      if (repair) {
-        if (input.assets !== undefined) throw new BadRequest('Repair the failing face using source files.');
-        if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
-        if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
-        repair.writeAttempted = true;
-        const paths = Object.keys(sourceFiles(fileEntries(input.files)));
-        const otherFace = repair.diagnostic.kind === 'bundle' ? /^(?:apps\/)?web\// : /^(?:apps\/)?mobile\//;
-        if (paths.some(path => otherFace.test(path))) {
-          throw new ToolInputError({ message: 'Repair only the failing face or its shared logic.' });
-        }
+      // Another writer since the failure means the diagnostic is stale; the turn's own earlier saves do not.
+      if (repair && !sameRepairRevision(workspace.snapshot.revision, repair.writtenRevision ?? repair.revision)) {
+        throw new ToolInputError({ message: 'The source changed before repair could save.' });
       }
       const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
         ? await structureFor('mobile-ui', workspace.id) : '';

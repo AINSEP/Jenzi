@@ -489,9 +489,9 @@ test('chats read and write an app’s records without a local Admin sign-in', { 
   assert.deepEqual(titles(named), ['Chat record']);
   assert.ok(unnamed.isError);
   assert.match(JSON.stringify(unnamed.content), /Pass appId from apps\.list/);
-  // An app chat keeps to its own app.
+  // An app chat can name another app.
   const { results: [foreign] } = await fx.turn([{ toolId: list, input: { appId: id }, read: true }], other);
-  assert.ok(foreign.isError);
+  assert.deepEqual(titles(foreign), ['Chat record']);
 });
 
 test('publish one record from the right app', { timeout: 150_000 }, async t => {

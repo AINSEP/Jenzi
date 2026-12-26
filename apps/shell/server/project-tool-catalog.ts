@@ -1,10 +1,9 @@
-import { ToolInputNormalizationError, type AgentToolDefinition } from '@jini-ai/core';
+import type { AgentToolDefinition } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import type { CapabilityDef, CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appPlatforms } from '../src/shared/contracts.ts';
 import { appAdminSections, pageTabs, type pagePaths } from '../src/shared/shell-pages.ts';
 import type { ToolEffect } from '../src/shared/engine-policy.ts';
-import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { localServerCapability } from './local-server-entry.ts';
 import { inspectionCapabilities } from './chat-inspection.ts';
 import { moveFeatureCapability } from './move-feature.ts';
@@ -49,23 +48,20 @@ export const filesInput = {
   type: 'array',
   description: 'Complete source files. Each entry has a project source path and its full text content.',
   minItems: 1,
-  maxItems: maxAgentBatchFiles,
   items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } },
     required: ['path', 'content'], additionalProperties: false },
 } as const;
 const writeFilesInput = { description: filesInput.description, anyOf: [
-  filesInput, { type: 'object', minProperties: 1, maxProperties: maxAgentBatchFiles, additionalProperties: { type: 'string' } },
+  filesInput, { type: 'object', minProperties: 1, additionalProperties: { type: 'string' } },
 ] } as const;
 const writeFilesExample = { files: [{
   path: 'core/app-title/title.ts',
   content: 'export const title = "My app";',
 }] };
-// Raising storage capacity must not enlarge a single deletion approval.
-export const maxDeleteFiles = 48;
-const pathsInput = { type: 'array', minItems: 1, maxItems: maxDeleteFiles, items: { type: 'string' } } as const;
+const pathsInput = { type: 'array', minItems: 1, items: { type: 'string' } } as const;
 const trashTargets = { type: 'array', items: { type: 'object', properties: { entityType: { type: 'string' },
   entityId: { type: 'string' } }, required: ['entityType', 'entityId'], additionalProperties: false } } as const;
-const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 500 } as const;
+const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1 } as const;
 const capabilities = {
   ...inspectionCapabilities,
   'apps.move_feature': moveFeatureCapability,
@@ -245,8 +241,8 @@ const capabilities = {
   'apps.delete': {
     description:
       'Move a Jenzi app to Trash after owner approval so it can be restored.\n' +
-      'Use when: moving an app to Trash from Dashboard chat.\n' +
-      'Don\'t use when: trashing an app from its own chat — use apps.trash instead; permanently erasing an already-trashed app — use trash.purge instead; deleting files inside an app — use workspace.delete_files instead.\n' +
+      'Use when: moving an app to Trash from any chat.\n' +
+      'Don\'t use when: permanently erasing an already-trashed app — use trash.purge instead; deleting files inside an app — use workspace.delete_files instead.\n' +
       'Arguments: id (required app UUID from apps.list).\n' +
       'Returns: Trash move result for the app.\n' +
       'Side effects: Stops the app\'s managed server and local backend, then moves the app into Trash (restorable via trash.restore); does not permanently erase files.\n' +
@@ -257,20 +253,20 @@ const capabilities = {
   },
   'apps.trash': {
     description:
-      'Move a Jenzi app to Trash after owner approval from the Dashboard or an app chat.\n' +
+      'Move a Jenzi app to Trash after owner approval from any chat.\n' +
       'Use when: the user asks to delete or trash an app from the Dashboard or its own chat.\n' +
       'Don\'t use when: permanently deleting an item already in Trash — use trash.purge instead; deleting source files inside an app — use workspace.delete_files instead; trashing a Design board — use design.board.remove instead.\n' +
-      'Arguments: id (required app UUID: from apps.list in Dashboard chat, or the active page\'s appId in an app chat).\n' +
+      'Arguments: id (required app UUID: from apps.list, or the active page\'s appId).\n' +
       'Returns: Trash move result for the app once confirmed.\n' +
       'Side effects: Prompts the owner with a confirmation card and, if approved, stops the app\'s managed server/local backend and moves the app into Trash (restorable via trash.restore).\n' +
-      'Fails when: in an app chat, id does not match the active app (policy deny / ToolInputError), id is invalid or missing, or the owner declines confirmation (ToolInputError).\n' +
+      'Fails when: id is invalid or missing, or the owner declines confirmation (ToolInputError).\n' +
       'Keywords: trash app, delete current app, soft delete project. Example requests: "Move this app to Trash"; "Delete the Weather app after asking me to confirm".',
     risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'app-example' },
   },
   'secrets.list': {
     description:
-      'List metadata for saved global secrets and (in an app chat) the current app\'s secrets without exposing values.\n' +
+      'List metadata for every saved secret, global and per app, without exposing values.\n' +
       'Use when: checking whether a required API key or token (such as an Expo access token) is saved and finding its secret ID.\n' +
       'Don\'t use when: deleting a saved secret — use secrets.delete instead; checking synthetic app-store fixture readiness — use store.fixture_status instead.\n' +
       'Arguments: None.\n' +
@@ -283,12 +279,12 @@ const capabilities = {
   'secrets.delete': {
     description:
       'Ask the owner to approve deleting a saved secret by its ID.\n' +
-      'Use when: the user asks to remove a stored global secret or (in an app chat) a secret belonging to the current app.\n' +
+      'Use when: the user asks to remove a stored secret.\n' +
       'Don\'t use when: checking which secrets exist — use secrets.list instead; never ask the user to paste a secret value in chat.\n' +
       'Arguments: id (required secret ID from secrets.list; never pass a secret value).\n' +
       'Returns: Deletion result once confirmed.\n' +
       'Side effects: Shows an owner confirmation card (displaying name and scope, never the value) and, if approved, permanently removes the stored secret.\n' +
-      'Fails when: id does not exist or belongs to a different app (policy deny / ToolInputError), or the owner declines confirmation (ToolInputError).\n' +
+      'Fails when: id does not exist (policy deny / ToolInputError), or the owner declines confirmation (ToolInputError).\n' +
       'Keywords: delete secret, remove api key, clear token. Example requests: "Delete my old API key from Secrets"; "Remove that saved token from this project".',
     risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'secret-example' },
@@ -324,10 +320,10 @@ const capabilities = {
       'Ask the owner to approve permanently deleting selected items from Trash.\n' +
       'Use when: the user explicitly asks to empty or permanently delete specific items already in Trash.\n' +
       'Don\'t use when: moving an active app or Design board to Trash — use apps.trash or design.board.remove instead; recovering trashed items — use trash.restore instead.\n' +
-      'Arguments: ids (required array of 1–500 Trash row IDs obtained from trash.list).\n' +
+      'Arguments: ids (required array of Trash row IDs obtained from trash.list).\n' +
       'Returns: Purge outcome once owner confirms.\n' +
       'Side effects: Prompts the owner with a permanent-deletion confirmation card and, if approved, irreversibly erases the selected Trash items and their stored files.\n' +
-      'Fails when: ids is empty/over 500/invalid, items cannot be described or found, or the owner declines confirmation (ToolInputError).\n' +
+      'Fails when: ids is empty/invalid, items cannot be described or found, or the owner declines confirmation (ToolInputError).\n' +
       'Keywords: empty trash, permanently delete, purge trash. Example requests: "Permanently delete those old apps from Trash"; "Purge these items from my Trash".',
     risk: 'write',
     properties: { ids: trashIds }, required: ['ids'], inputExample: { ids: ['trash-example'] },
@@ -337,10 +333,10 @@ const capabilities = {
       'Add the missing web or mobile face to an existing faces-layout React or Expo app in a single revision.\n' +
       'Use when: expanding a saved React (Web) or Expo (Mobile) app that already keeps shared rules in core/ into a Both (web + mobile) app by supplying the new face\'s real screens.\n' +
       'Don\'t use when: creating a separate brand-new app from a feature — use apps.move_feature instead; editing files in an existing face — use workspace.write_files instead; starting a brand-new app — use apps.create instead.\n' +
-      'Arguments: id (optional string matching the active app ID); face (required: "web" or "mobile"); files (required array of 1–25 { path, content } entries under the new face\'s src/ (a phone face may also send Expo Router routes under mobile/app/; mobile/src/App.tsx is still required), including mobile/src/App.tsx or web/src/App.tsx importing shared logic from ../../core/; same size/batch limits as workspace.write_files; never send placeholder screens). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
+      'Arguments: id (optional string matching the active app ID); face (required: "web" or "mobile"); files (required array of { path, content } entries under the new face\'s src/ (a phone face may also send Expo Router routes under mobile/app/; mobile/src/App.tsx is still required), including mobile/src/App.tsx or web/src/App.tsx importing shared logic from ../../core/; never send placeholder screens). Routes under mobile/app/ are saved but run only once expo-router is installed (workspace.add_package) and main in mobile/package.json is expo-router/entry (workspace.write_files).\n' +
       'Returns: { platform, faces, changed: string[], guidance? }.\n' +
       'Side effects: Writes the new face\'s files and updates the app\'s faces manifest in one build-gated revision while keeping core/ and the existing face intact.\n' +
-      'Fails when: id does not match the active app, face is invalid or already present, the app has no core/ (older src/ layout — move logic into core/ first), files exceed batch/byte limits (ToolInputNormalizationError), or build/validation fails (ToolInputError / FacesManifestError).\n' +
+      'Fails when: id does not match the active app, face is invalid or already present, the app has no core/ (older src/ layout — move logic into core/ first), a file exceeds the per-file byte limit (ToolInputError), or build/validation fails (ToolInputError / FacesManifestError).\n' +
       'Keywords: add mobile face, add web face, make cross-platform. Example requests: "Add a phone app face to my web app"; "Create a web version for my Expo mobile app".',
     risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] }, files: filesInput }, required: ['face', 'files'],
   },
@@ -385,10 +381,10 @@ const capabilities = {
       'Save complete source files or binary assets in the open app as a single build-gated revision.\n' +
       'Use when: writing or replacing source files, tests (under __tests__/unit, __tests__/integration, or __tests__/e2e), or server modules (under server/, e.g. server/worker.ts) in the open app.\n' +
       'Don\'t use when: deleting files — use workspace.delete_files instead; installing npm packages — use workspace.add_package instead; adding a second face — use apps.add_face instead; editing Design board mockups — use design.screen.update instead.\n' +
-      'Arguments: assets (optional object for image and font files under assets/, web/assets/, or mobile/assets/, mapping each path to one of: {"attachment": "name"} for a file the user attached to this turn (attachments last only for the current turn, and can only be PNG, JPEG, GIF, WebP, PDF or text (UTF-8, or UTF-16 with a byte-order mark) up to 4 MB); {"url": "https://..."} for a direct link to a file on the web, up to 48 MB, which is how fonts, AVIF images and bigger files come; or a base64 string, only for tiny files); files (optional array of 1–25 { path, content } entries, or legacy path-to-content object, up to ~48 KB total per call; replaces whole files — split large apps into batches starting with core/ and smallest screens, one component per file). Layout rules: new React/Both apps put each feature\'s shared logic, api, state, orchestrator and hooks.ts in core/<feature>/ (never importing react-dom/react-native/expo; pass services via interfaces in that folder; core/ports.ts holds only interfaces several features share), web UI in web/src/App.tsx (App.jsx in an app already using JSX; import React for JSX; optional web/index.html & web/src/main.tsx), mobile UI in mobile/src/App.tsx; web and mobile hold only screens, routes, navigation, config and platform adapters; older apps keep their layout unless the owner asks, new features go in core/<feature>/ and an old one moves only when being reworked; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
+      'Arguments: assets (optional object for image and font files under assets/, web/assets/, or mobile/assets/, mapping each path to one of: {"attachment": "name"} for a file the user attached to this turn (attachments last only for the current turn, and can only be PNG, JPEG, GIF, WebP, PDF or text (UTF-8, or UTF-16 with a byte-order mark) up to 4 MB); {"url": "https://..."} for a direct link to a file on the web, up to 48 MB, which is how fonts, AVIF images and bigger files come; or a base64 string, only for tiny files); files (optional array of { path, content } entries, or legacy path-to-content object; replaces whole files — prefer several calls for a large app, starting with core/ and smallest screens, one component per file, because one huge call can look like a stalled run). Layout rules: new React/Both apps put each feature\'s shared logic, api, state, orchestrator and hooks.ts in core/<feature>/ (never importing react-dom/react-native/expo; pass services via interfaces in that folder; core/ports.ts holds only interfaces several features share), web UI in web/src/App.tsx (App.jsx in an app already using JSX; import React for JSX; optional web/index.html & web/src/main.tsx), mobile UI in mobile/src/App.tsx; web and mobile hold only screens, routes, navigation, config and platform adapters; older apps keep their layout unless the owner asks, new features go in core/<feature>/ and an old one moves only when being reworked; use relative imports for local files; legacy pre-faces apps keep code in src/ (refusing core/ — put plain logic in src/rules/); legacy Both apps use packages/core, apps/web/src, apps/mobile/src; Vue follows index.html (default src/main.js). platform (optional: Keep the app\'s platform on follow-ups; only in an empty workspace may platform switch react/expo/vue/linked).\n' +
       'Returns: { platform, files: string[], revision, built?, checked?, changed: string[], guidance? }.\n' +
       'Side effects: Compiles and validates the batch, saves files as one revision (sharing a revision with native edits — list with workspace.read first if you edited natively), and updates workspace snapshot.\n' +
-      'Fails when: batch is empty/over 25 files/over ~48 KB (ToolInputNormalizationError), paths are invalid/duplicate/unsupported (such as core/ in a legacy src/ app), file wasn\'t re-read on retry, build fails, or during preview repair a second write is attempted or the wrong face is edited (ToolInputError).\n' +
+      'Fails when: batch is empty, paths are invalid/duplicate/unsupported (such as core/ in a legacy src/ app), file wasn\'t re-read on retry, build fails, or during preview repair another writer changed the source (ToolInputError).\n' +
       'Keywords: edit code, save files, update app source. Example requests: "Update the home screen to add a dark mode toggle"; "Write the new core calculation module and wire it into the app".',
     risk: 'write', properties: { files: filesInput, platform: platformInput, assets: { type: 'object' } }, inputExample: writeFilesExample,
   },
@@ -434,7 +430,7 @@ const capabilities = {
       'Delete one or more editable files or binary assets from the current app in a single build-gated revision after one owner confirmation.\n' +
       'Use when: removing unused files or cleaning up turn-created files after undo — gather every path to delete this turn into one call.\n' +
       'Don\'t use when: replacing file contents — use workspace.write_files instead; removing an npm dependency — use workspace.remove_package instead; trashing the whole app — use apps.trash instead.\n' +
-      'Arguments: paths (required array of 1–48 distinct existing editable source paths inside the current app).\n' +
+      'Arguments: paths (required array of distinct existing editable source paths inside the current app).\n' +
       'Returns: { revision, deleted: string[], danger? }. Always report any returned danger warning to the owner.\n' +
       'Side effects: Prompts the owner with one confirmation card listing all files (and any danger flags) and, if approved, deletes them in one build-gated revision; deleted files do not go to Trash.\n' +
       'Fails when: paths is empty/over 48/contains duplicates or non-editable paths (ToolInputNormalizationError), a path does not exist or wasn\'t re-read on retry, owner declines confirmation, or build fails (ToolInputError).\n' +
@@ -771,13 +767,4 @@ export const engineToolCatalog = (_workspace: boolean, _appEntries = false, desk
 
 export function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
-}
-
-// Report how to split a call before the gateway can replace that advice with a generic schema error.
-export function normalizeWriteBatch({ input }: { input: Readonly<Record<string, unknown>> }) {
-  if (input.files && typeof input.files === 'object') {
-    const oversized = agentWriteBatchError(fileEntries(input.files));
-    if (oversized) throw new ToolInputNormalizationError({ message: oversized });
-  }
-  return { input, notes: [] };
 }
