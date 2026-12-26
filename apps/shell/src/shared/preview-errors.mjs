@@ -5,12 +5,26 @@ export const previewRuntimeEvent = 'jenzi:preview-runtime-error';
 export const maxPreviewErrorLength = 500;
 export const previewRenderFailureMessage = 'Preview could not render';
 
+// Preview diagnostics also use session as a token label. Keep value parsing
+// in the shared redactor so quoted values work the same in both contexts.
+/** @param {typeof redactPageMessage} redact */
+function previewCleaner(redact) {
+  /** @type {typeof redactPageMessage} */
+  const clean = ({ text, limit }) => {
+    const bounded = typeof text === 'string' ? text.slice(0, 4096) : '';
+    return redact({ text: bounded.replace(/(?<![a-z0-9])session(?=["'\x60]?\s*[:=])/gi, 'token'), limit });
+  };
+  return clean;
+}
+
+const cleanPreview = previewCleaner(redactPageMessage);
+
 /** Strip locations and common credential labels without serializing a stack or an arbitrary object.
  * @param {string} text
  * @param {number} limit
  */
 export function redactPreviewMessage(text, limit) {
-  return redactPageMessage({ text, limit });
+  return cleanPreview({ text, limit });
 }
 
 const blockedThings = {
@@ -135,5 +149,5 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
 
 // The isolated preview needs a self-contained redactor with no shell imports.
 export const previewErrorScript = '(' + installReporter.toString() + ')(' +
-  JSON.stringify(previewRuntimeEvent) + ', ' + pageMessageRedactorSource() + ', ' + maxPreviewErrorLength +
+  JSON.stringify(previewRuntimeEvent) + ', (' + previewCleaner.toString() + ')(' + pageMessageRedactorSource() + '), ' + maxPreviewErrorLength +
   ', ' + JSON.stringify(previewRenderFailureMessage) + ', ' + previewSnapshot.toString() + ', ' + previewStack.toString() + ');';
