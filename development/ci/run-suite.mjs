@@ -29,6 +29,20 @@ const skip = {
 const failed = [], completedFixtures = [], proven = new Map();
 let tracedFiles = 0;
 console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
+function configureTrace(file, env) {
+  // Only the isolated, scripted e2e children inherit the shard trace. Never pass provider credentials.
+  if (isE2E(file) && env.JENZI_TRACE_SQLITE) {
+    tracedFiles++;
+    for (const key of Object.keys(env)) {
+      if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete env[key];
+    }
+  } else if (!isE2E(file)) {
+    // Non-E2E children use their own profile defaults and must not write the shard artifact.
+    delete env.JENZI_TRACE_SQLITE;
+    delete env.JENZI_TRACE_SCENARIO;
+  }
+}
+
 function fileEnvironment(file, name) {
   const port = ports.get(name);
   const scratch = name === 'cross-page-evals' ? resolve('ADS-memory/.local-artifacts/cross-page-evals')
@@ -42,34 +56,28 @@ function fileEnvironment(file, name) {
     JENZI_TOOL_EVIDENCE: join(temp, 'covered-tools.json'), JENZI_TOOL_CATALOG: join(artifacts, 'tool-catalog.json'),
     PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(root, 'chromium') };
   for (const key of ['JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
-  // Only the isolated, scripted e2e children inherit the shard trace. Never pass provider credentials.
-  if (isE2E(file) && env.JENZI_TRACE_SQLITE) {
-    tracedFiles++;
-    for (const key of Object.keys(env)) {
-      if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete env[key];
-    }
-  } else if (!isE2E(file)) {
-    // Non-E2E children use their own profile defaults and must not write the shard artifact.
-    delete env.JENZI_TRACE_SQLITE;
-    delete env.JENZI_TRACE_SCENARIO;
-  }
+  configureTrace(file, env);
   if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
   if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });
   for (const dir of [home, env.TMPDIR, scratch]) mkdirSync(dir, { recursive: true });
   return env;
 }
 
-function runFile(file) {
-  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
-  const env = fileEnvironment(file, name);
-  rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
+function testCommand(file, name) {
   const vitest = file.endsWith('.ts') && !/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'));
-  const args = vitest
+  return vitest
     ? ['corepack', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', '--minWorkers=1', file]
     : [process.execPath, '--experimental-test-module-mocks', '--test', '--test-concurrency=1',
       ...(skip[name] ? [`--test-skip-pattern=${skip[name]}`] : []),
       ...(isE2E(file) ? ['--test-reporter=spec', '--test-reporter-destination=stdout',
         `--test-reporter=${fileURLToPath(new URL('./tool-evidence.mjs', import.meta.url))}`, '--test-reporter-destination=stdout'] : []), file];
+}
+
+function runFile(file) {
+  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+  const env = fileEnvironment(file, name);
+  rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
+  const args = testCommand(file, name);
   console.log(`\n▶ ${file}`);
   const timeout = file.endsWith('.ts') ? '70s' : '480s';
   const result = spawnSync('timeout', ['--kill-after=10s', timeout, ...args], { env, stdio: 'inherit' });
