@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { RemixIcon } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import type { DesignHost } from './ports';
 import { frames, referenceSize, type Screen } from '../contract';
 import { BoardCanvas } from './BoardCanvas';
@@ -11,6 +11,8 @@ export type { DesignHost } from './ports';
 const primary = 'jini-btn jini-btn-primary';
 const secondary = 'jini-btn jini-btn-secondary';
 const updatedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const boardDetail = (item: { screenCount: number; updatedAt: string }) =>
+  item.screenCount + (item.screenCount === 1 ? ' screen' : ' screens') + ' · Updated ' + updatedDate.format(new Date(item.updatedAt));
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="jini-field"><span className="jini-field-label">{label}</span>{children}</label>;
@@ -47,24 +49,12 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
           {apps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <button className={secondary + ' design-board-picker'} type="button" popoverTarget="design-board-options"
-        aria-label={activeBoardTitle ? 'Board: ' + activeBoardTitle : 'Board'} disabled={!list.length}>
+      <div className="design-board-picker" title={activeBoardTitle}>
         <span className="design-control-label" aria-hidden="true">Board</span>
-        <span className="design-board-title">{activeBoardTitle ?? (empty ? 'No boards yet' : 'Choose a board')}</span>
-        <RemixIcon name="arrow-down-s-line" size={16} />
-      </button>
-      <div id="design-board-options" className="design-popover design-board-options" popover="auto">
-        <ul role="list" aria-label="Design boards">
-          {list.map(item => <li key={item.id}>
-            <a href={designPath(app.id, item.id)} aria-current={boardId === item.id ? 'true' : undefined} onClick={design.chooseBoard}>
-              <strong>{item.title}</strong>
-              <span className="design-option-meta">
-                <span>{item.screenCount} {item.screenCount === 1 ? 'screen' : 'screens'}</span>
-                <span>Updated <time dateTime={item.updatedAt}>{updatedDate.format(new Date(item.updatedAt))}</time></span>
-              </span>
-            </a>
-          </li>)}
-        </ul>
+        <Select agentHandle="design-board" aria-label={activeBoardTitle ? 'Board: ' + activeBoardTitle : 'Board'}
+          value={boardId ?? ''} placeholder={empty ? 'No boards yet' : 'Choose a board'} disabled={!list.length}
+          options={list.map(item => ({ value: item.id, label: item.title, detail: boardDetail(item) }))}
+          onChange={value => { if (value !== boardId) navigate(designPath(app.id, value)); }} />
       </div>
       <button className={primary} type="button" popoverTarget="design-new-board" disabled={busy}>New board</button>
       <div id="design-new-board" className="design-popover design-new-board" popover="auto" onToggle={design.focusBoardName}>
