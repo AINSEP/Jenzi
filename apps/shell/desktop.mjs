@@ -265,7 +265,8 @@ export async function startDesktop({ speechPort } = {}) {
     const window = openShellWindow();
     if (cdpURL) await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
     console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
-    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
+    // Hidden capture windows also count as windows, so ask for the owner's window itself.
+    app.on('activate', () => { if (quitPhase === 'idle' && !ownerContents()) openShellWindow(); });
     app.on('window-all-closed', () => app.quit());
     app.on('before-quit', (event) => {
       const action = decideBeforeQuit({ phase: quitPhase, nothingToDrain: false });
