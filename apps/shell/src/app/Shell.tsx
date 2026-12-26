@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -29,6 +29,8 @@ import { appDisplayName, type AppSummary } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
+
+const AppMediaPage = lazy(() => import('../composition/slices/media').then(module => ({ default: module.AppMediaPage })));
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -109,7 +111,7 @@ function RoutedPanel({ panel, args }: { panel: AdminShellPanel; args: AdminShell
   return panel.render(args);
 }
 
-const lazyPanels = new Set(['design', 'skills', 'integrations', 'observability']);
+const lazyPanels = new Set(['design', 'skills', 'integrations', 'observability', 'media']);
 
 function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
   return { ...panel, render: args => <KitErrorBoundary key={panel.id} recoverLoad={lazyPanels.has(panel.id)} appName="Jenzi"
@@ -131,7 +133,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const appPage = useAppPageNavigation(appRef, routeApp?.id);
   usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
+    (['/app-admin', '/secrets', '/expo', '/media'].includes(pathname) && routeApp) ? activeApp : undefined;
   // Until the app list arrives the dock can only show the main chat. A message typed there would not follow.
   const findingApp = apps.loading && !activeApp && (['/workspace', '/design'].includes(pathname) || !!appRef);
   const previewWindow = useShellPreviewWindow();
@@ -213,6 +215,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
           </>}
         </> },
+    { id: 'media', description: 'Manage the app’s uploaded files', render: () => appNav.app && !appNav.app.facesError
+      ? <Suspense fallback={<p role="status">Loading media…</p>}><AppMediaPage key={appNav.app.id} appId={appNav.app.id} /></Suspense>
+      : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Media" /> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
         local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} renameApp={apps.rename} />

@@ -2,6 +2,8 @@ import { createAiTraceRecorder, type AiTraceRecorder, type AiTraceSink } from '@
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation } from '@jini-ai/core/errors/reporter';
 
+import { projectChatPayload } from './chat-event-log.ts';
+
 export type ChatTracing = {
   sink: AiTraceSink;
   observability: ObservabilityPort;
@@ -32,7 +34,7 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
       });
     },
     observe(event: Record<string, unknown>) {
-      safely(() => recorder?.observe(event));
+      safely(() => recorder?.observe(projectChatPayload(event)));
     },
     async run<T>(work: () => Promise<T>, successful?: (result: T) => boolean) {
       let succeeded = false;

@@ -23,9 +23,13 @@ export const previewHost: PreviewHost = {
     return subscribeWorkspace({ topic: 'preview', id, viewId,
       windowId: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }, change => {
       // Joining a different tab replaces the stream, not this preview.
-      if (typeof change !== 'string' || change === seen) return;
-      seen = change;
-      onChange();
+      if (!change || typeof change !== 'object' || !('key' in change)
+          || typeof change.key !== 'string' || change.key === seen) return;
+      seen = change.key;
+      const source = 'source' in change ? change.source : undefined;
+      onChange(source && typeof source === 'object' && 'key' in source && typeof source.key === 'string'
+        ? { key: source.key, generation: 'generation' in source && typeof source.generation === 'number' ? source.generation : undefined }
+        : undefined);
     });
   },
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),

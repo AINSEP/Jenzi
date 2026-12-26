@@ -51,7 +51,9 @@ stop_go() {
 }
 device_log() { # device_log <start file> <output file>
   if [ "$platform" = ios ]; then
-    xcrun simctl spawn "$DEVICE" log show --style compact --start "$(cat "$1")" --predicate 'process == "Expo Go" OR subsystem CONTAINS "host.exp"' > "$2" 2>&1
+    local start
+    start=$(cat "$1") || return 1
+    xcrun simctl spawn "$DEVICE" log show --style compact --start "$start" --predicate 'process == "Expo Go" OR subsystem CONTAINS "host.exp"' > "$2" 2>&1
   else
     adb -s "$DEVICE" logcat -d -v time ReactNativeJS:V ReactNative:V ExpoModulesCore:V Expo:V AndroidRuntime:E '*:S' > "$2" 2>&1
   fi
@@ -146,7 +148,7 @@ stage_vanilla() { # stage_vanilla <out dir> : the plain Expo control app with it
   cp -R "$qa/apps/capability-probe/mobile/src/probe" "$app/probe"
   if [ -d "$cache/vanilla-node_modules" ]; then mv "$cache/vanilla-node_modules" "$app/node_modules"; fi
   (cd "$app" && npm install --no-audit --no-fund --ignore-scripts --registry https://registry.npmjs.org/ > "$dir/npm-install.log" 2>&1) || { log "vanilla npm install failed"; tail -20 "$dir/npm-install.log"; return 1; }
-  node "$qa/gen-modules.mts" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
+  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
 }
 
 start_vanilla() { # start_vanilla <out dir> ; sets url
@@ -217,7 +219,7 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
       node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
-      node "$qa/gen-modules.mts" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
+      node "$qa/gen-modules.mts" --platform "$platform" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
   save_state
@@ -268,6 +270,11 @@ check_first_screen() {
   local flow=$qa/flows/$app/01-open.yaml
   case "$app" in
     probe|probe-vanilla) probe_ready; return ;;
+    stillwave)
+      local ready=$shots/.ready.yaml
+      printf 'appId: %s\n---\n- extendedWaitUntil:\n    visible: "Now Playing"\n    timeout: 120000\n' "$app_id" > "$ready" || return 1
+      maestro_test "$ready" "$shots" || { explain "$shots"; return 1; }
+      return ;;
   esac
   if [ -f "$flow" ]; then
     run_app_flow "$flow"
@@ -320,11 +327,11 @@ probe_screen() { # probe_screen <id> : run one probe screen's flow, record what 
   rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
   probe_flow "$id" > "$flow"
   maestro_test "$flow" "$shots"; local code=$?
-  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
+  local row; row=$(node "$qa/probe-verdict.mjs" --id "$id" --platform "$platform" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/$id.json")
   [ -n "$row" ] || row="{\"id\":\"$id\",\"maestro\":$code,\"outcome\":\"none\",\"text\":\"probe-verdict.mjs failed\",\"passed\":false,\"summary\":\"no verdict read: probe-verdict.mjs failed\"}"
   local summary passed=1
   summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
-  [ "$(node -p 'JSON.parse(process.argv[1]).passed' "$row")" = true ] && passed=0
+  [ "$(node -p 'JSON.parse(process.argv[1]).accepted' "$row")" = true ] && passed=0
   echo "$row" >> "$dir/probe.jsonl" || passed=1
   log "probe $id: $summary"
   [ $passed = 0 ] || explain "$shots"
@@ -384,7 +391,13 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
   sleep 4
   dismiss || return 1
   sleep 20
-  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 || failed=1
+  local controls=()
+  case "$app" in
+    starter) controls=(--control "Quiet mode") ;;
+    fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
+    stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
+  esac
+  node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
   return $failed
 }
 

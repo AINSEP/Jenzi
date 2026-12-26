@@ -84,16 +84,18 @@ test('phone start reference records the Metro exit cause without CLI output', as
   assert.equal(created.status, 200);
   const { id } = await created.json();
   await fakeExpoInstall(join(dataDir, 'expo', 'sdk-' + expoDependencies.expo), {
-    cli: 'console.error("Failed: fixture startup detail"); process.exit(23);',
+    cli: 'console.error("Failed: fixture startup detail token=fixture-metro-token /synthetic/source"); process.exit(23);',
   });
   const reply = await client('workspace.phone_preview', { id });
   assert.equal(reply.status, 500);
-  const { errorId } = await reply.json();
+  const { errorId, error } = await reply.json();
   assert.match(errorId, incidentId);
+  assert.doesNotMatch(error, /fixture startup detail|fixture-metro-token/);
   const row = (await incidentRows(dataDir)).find(entry => entry.errorId === errorId);
   assert.match(row?.message ?? '', /Start Expo Metro.*PHONE_METRO_START_FAILED/);
   assert.match(row.message, /Cause: Expo exited with code 23 while starting Metro\./);
   assert.doesNotMatch(row.message, /fixture startup detail/);
+  assert.doesNotMatch(row.message, /fixture-metro-token|synthetic\/source|at async/);
 });
 
 test('incident survives restart and rotation', async t => {

@@ -1,4 +1,5 @@
 // jini-first: glue — applies Jini's vendor key shapes to Jenzi's reply events.
+import { projectToolInput } from '@jenzi/chat/server';
 import { isDelegatedWrapperToolName, type AgentEvent } from '@jini-ai/chat/core';
 import { decodeToolInputObject, isNonArrayRecord } from '@jini-ai/core';
 import { createToolNameMap } from '@jini-ai/core/tool-exposure';
@@ -107,7 +108,7 @@ export function withoutToolSecrets(event: AgentEvent): AgentEvent {
   const input = toolInputForHistory(event.name, event.input);
   const bridge = event.bridgeCall;
   const bridgeCall = bridge && { ...bridge, input: toolInputForHistory(bridge.name, bridge.input) };
-  const shown = JSON.stringify({ input, bridgeCall },
+  const shown = JSON.stringify({ input: projectToolInput(input), bridgeCall: projectToolInput(bridgeCall) },
     (_key, value: unknown) => typeof value === 'string' ? clean(value) : value);
   return { ...event, ...JSON.parse(shown) as Pick<typeof event, 'input' | 'bridgeCall'> };
 }

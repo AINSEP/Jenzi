@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { AdminKitProvider, type AdminFileTreeProps, type AdminKit } from '@jini-ai/admin/react/kit';
 import { CodeWithLines, CodeWrapToggle, FileTree, Icon, RemixIcon, SettingsDialogShell, useCodeWrap, useFileTree, useT } from '@jini-ai/ui';
-import { InfoTip, SeeMore, infoTipBubbleStyle, useInfoTip } from '@jini-ai/ui/admin-widgets';
+import { InfoTip, Lightbox, SeeMore, infoTipBubbleStyle, useInfoTip } from '@jini-ai/ui/admin-widgets';
 import { useCachedLoader, useFetchMutation, useFetchQuery, useFetchQueryScope, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { ErrorNotice, useFocusTrap } from '@jini-ai/ui/panel-kit';
 import { createCodeHighlighter } from '@jini-ai/ui/renderers';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
-import { useConfirmController } from '@jini-ai/ui-kit/react';
+import { Badge, Button, ConfirmDialog, Dialog, IconButton, Menu, Select, TextField, useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { adminSurfaceActionResponse, adminSurfaceFrameAttributes, adminSurfaceInitMessage, adminSurfaceThemeMessage,
   createAdminSurfaceMount, openAdminSurfaceLink, readAdminSurfaceResize, readAdminSurfaceTheme,
@@ -20,7 +20,7 @@ function PackageTree(props: AdminFileTreeProps) {
 const kit = {
   codeHighlighter: createCodeHighlighter(),
   fileTree: { FileTree: PackageTree },
-  components: { Icon, InfoTip, RemixIcon, SettingsDialogShell, ErrorNotice, PreviewModalShell, CodeWithLines, CodeWrapToggle, SeeMore },
+  components: { Icon, InfoTip, RemixIcon, SettingsDialogShell, ErrorNotice, PreviewModalShell, CodeWithLines, CodeWrapToggle, SeeMore, Badge, Button, ConfirmDialog, Dialog, IconButton, Lightbox, Menu, Select, TextField },
   // PackageFilesModal always mounts its unsaved-changes question, which needs the last two.
   hooks: { useInfoTip, useFocusTrap, useCodeWrap, useT, useConfirmController, useNativeDialog },
   query: { useFetchQuery, useFetchMutation, useInvalidate, useCachedLoader, useFetchQueryScope },

@@ -1,3 +1,4 @@
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { createPluginRules } from '@jini-ai/admin/screens/plugins/rules';
 import { PluginRulesProvider } from '@jini-ai/admin/screens/plugins/rules-context';
 import { AgentPluginRow as JiniAgentPluginRow } from '@jini-ai/admin/screens/plugins/AgentPluginRow';
@@ -65,12 +66,14 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
 
 export function AppAgentPluginSwitches({ appId, port }: { appId: string; port: AppAgentPluginsPort }) {
   const t = useT();
-  const { rows, pending, error, toggle } = useAppAgentPlugins(appId, port);
+  const { rows, pending, error, readError, refresh, toggle } = useAppAgentPlugins(appId, port);
   return <section className="dash-panel" aria-label={t('Agent plugins')}>
     <div className="dash-panel-head"><h2 className="dash-panel-title">{t('Agent plugins')}</h2></div>
     <div className="dash-panel-body">
       {error && <p className="page-error" role="alert">{error}</p>}
-      {!rows && !error && <p role="status">{t('Loading…')}</p>}
+      {readError && <LoadFailureNotice message={t('Could not load app plugin permissions.')} detail={readError} size="inline"
+        onRetry={refresh} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
+      {!rows && !readError && <p role="status">{t('Loading…')}</p>}
       {rows?.length === 0 && <p>{t('No plugins installed yet.')}</p>}
       {rows?.length ? <>
         <p className="agent-plugins-lede">{t('The assistant uses the plugins that are switched on here, in this app only.')}</p>
