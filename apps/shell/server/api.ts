@@ -717,12 +717,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       activeRuns.set(runKey, windowId);
     }
     const { signal, onProgress, stop } = startTurnWatchdog({ requestSignal, turnLimit: turnLimitMs(process.env) });
-    const scope: ChatScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+    const pageContext = windowId ? turnPageContext(input.pageContext) : null;
+    const scope: ChatScope = { replyLength, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+      onLanding: onWindowEvent && (event => onWindowEvent({ ...event, originAppId: pageContext ? pageContext.appId ?? null : id ?? null })),
       ownerStopped: () => isOwnerStop(signal),
       onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
       onAppsPurged: onWindowEvent && (appIds => onWindowEvent({ type: 'apps-purged', appIds })),
-      pageContext: windowId ? turnPageContext(input.pageContext) : null,
+      pageContext,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
     if (admitted && !id && threadId && replyId) {

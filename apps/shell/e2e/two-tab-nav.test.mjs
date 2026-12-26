@@ -403,3 +403,41 @@ test('two-tab sidebar: the foot is one compact row, Sidebar links on the left an
   await tab.mouse.click(blank.x, blank.y);
   await collapse.waitFor(visible);
 });
+
+test('a pending assistant landing does not move the app the owner switched to', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, url, send } = await sidebarPage(t, ({ react }) => '/workspace?app=' + react.id + '&tab=code');
+  await tabs.getByRole('tab', { name: apps.react.name, exact: true, selected: true }).waitFor(visible);
+  const other = '/workspace?app=' + apps.linked.slug + '&tab=code';
+  await tab.evaluate(other => {
+    const fetcher = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await fetcher(...args);
+      if (typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow' ||
+          !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
+      const decoder = new TextDecoder();
+      let tail = '';
+      let switched = false;
+      const body = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          tail += decoder.decode(chunk, { stream: true });
+          if (!switched && tail.includes('event: end\n')) {
+            // The owner changed apps before the old dock consumes its terminal frame.
+            // Defer the route notification to exercise the interval before React unmounts it.
+            history.pushState(history.state, '', other);
+            switched = true;
+          }
+          tail = tail.slice(-32);
+          controller.enqueue(chunk);
+        },
+      }));
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+  }, other);
+  const { events, results } = await send(tab, [{ toolId: 'shell.open_page', input: { page: 'trash' } }]);
+  assert.equal(toolOutput(results[0], 'shell.open_page').queued, true);
+  assert.ok(events.some(event => event.kind === 'window' && event.data.route === '/trash'));
+  await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(tab.url(), url + other);
+  await tab.evaluate(() => dispatchEvent(new PopStateEvent('popstate')));
+  await tabs.getByRole('tab', { name: apps.linked.name, selected: true, exact: true }).waitFor(visible);
+});

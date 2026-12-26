@@ -20,9 +20,9 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'execution-settings' }
   | { type: 'apps-purged'; appIds: readonly string[] }
   | { type: 'local-access'; mode: 'open' | 'locked' }
-  | { type: 'navigate'; route: string; actor?: 'agent' }
+  | { type: 'navigate'; route: string; actor?: 'agent'; originAppId?: string | null }
   | { type: 'app-link'; route: string; label: string; threadId: string; replyId: string }
-  | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
+  | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent'; originAppId?: string | null }
   | { type: 'confirmation'; token: string; replyId?: string; html?: string;
     card?: Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> };
 export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 'supportsSubagents' | 'fullCliAccessOnly'
