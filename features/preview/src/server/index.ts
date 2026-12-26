@@ -7,7 +7,7 @@ export { createExpoPreview, type ExpoPreviewRuntime } from './expo-preview.ts';
 export { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 export { ExpoSetupRequired, expoRegistry } from './expo-cache.ts';
 export { InvalidBoardCommand, linkedStarterFiles, linkedLayout, isLinkedScaffold, isLinkedSourcePath, type LinkedPreviewListeners } from './linked.ts';
-export { phoneStartStep, runPhonePreview } from './expo-phone-lan.ts';
+export { phoneStartCause, phoneStartStep, runPhonePreview } from './expo-phone-lan.ts';
 export { phonePng } from './phone-diagnostics.ts';
 export type { PreviewPhoneRunner } from './expo-host.ts';
 export { createEasBuilds, EasBuildInputError, missingExpoToken, type EasBuildStarted, type EasBuildStatus, type EasRunner } from './eas-build.ts';

@@ -78,13 +78,13 @@ test('recent errors retain the renderer route and the tool step', async t => {
   assert.doesNotMatch(JSON.stringify(entries), /query=private|fixture-observability-token/);
 });
 
-test('phone start reference names the Metro startup failure', async t => {
+test('phone start reference records the Metro exit cause without CLI output', async t => {
   const { client, dataDir } = await fixture(t);
   const created = await client('apps.create', { name: 'Phone fixture', platform: 'expo', phoneStarter: true });
   assert.equal(created.status, 200);
   const { id } = await created.json();
   await fakeExpoInstall(join(dataDir, 'expo', 'sdk-' + expoDependencies.expo), {
-    cli: 'console.error("Failed: fixture startup detail"); process.exit(1);',
+    cli: 'console.error("Failed: fixture startup detail"); process.exit(23);',
   });
   const reply = await client('workspace.phone_preview', { id });
   assert.equal(reply.status, 500);
@@ -92,6 +92,7 @@ test('phone start reference names the Metro startup failure', async t => {
   assert.match(errorId, incidentId);
   const row = (await incidentRows(dataDir)).find(entry => entry.errorId === errorId);
   assert.match(row?.message ?? '', /Start Expo Metro.*PHONE_METRO_START_FAILED/);
+  assert.match(row.message, /Cause: Expo exited with code 23 while starting Metro\./);
   assert.doesNotMatch(row.message, /fixture startup detail/);
 });
 

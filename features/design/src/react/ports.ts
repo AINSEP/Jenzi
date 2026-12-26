@@ -16,5 +16,5 @@ export interface DesignHost {
   transport: DesignTransport;
   designPath: (id: string, boardId?: string, screenId?: string) => string;
   usePageDetails: (route: string, details: PageDetails) => void;
-  Header: ComponentType<{ title: string; description?: string }>;
+  Header: ComponentType<{ title: string; kicker?: string; description?: string }>;
 }
