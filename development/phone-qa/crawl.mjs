@@ -101,6 +101,20 @@ function candidates(screen) {
   return picked.sort((a, b) => Number(a.input) - Number(b.input)).slice(0, Number(args.max));
 }
 
+function checkedToggleAt(screen, target) {
+  if (!android || !screen) return;
+  const toggle = screen.nodes.find(node =>
+    (screen.controlLabels.get(node) ?? label(node)) === target.text &&
+    /\.(?:CheckBox|Switch|ToggleButton)$/.test(node.class ?? '') &&
+    String(node.enabled) === 'true' && containsPoint(bounds(node.bounds), target.center));
+  const checked = String(toggle?.checked);
+  if (checked === 'true' || checked === 'false') return checked;
+}
+
+function containsPoint(box, [x, y]) {
+  return box && x >= box[0] && y >= box[1] && x < box[2] && y < box[3];
+}
+
 const yaml = (value) => JSON.stringify(value);
 async function tapFlow(index, target) {
   const shot = `${args.prefix}-${String(index).padStart(2, '0')}-${target.text.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'item'}`;
@@ -155,11 +169,13 @@ if (!before) {
     const after = await hierarchy();
     const was = screenOf(before);
     const now = after ? screenOf(after) : undefined;
+    const checked = checkedToggleAt(was, target);
+    const unchangedToggle = checked !== undefined && checked === checkedToggleAt(now, target);
     report.taps.push({ label: target.text, input: target.input, point: target.center, tapped: tap.ok, screenshot: tap.shot,
       changed: now ? now.signature !== was.signature : undefined,
       appeared: now ? now.texts.filter((text) => !was.texts.includes(text)).slice(0, 12) : [],
       vanished: now ? was.texts.filter((text) => !now.texts.includes(text)).slice(0, 12) : [],
-      error: now?.error, log: tap.ok ? undefined : tap.log });
+      error: now?.error, unchangedToggle: unchangedToggle || undefined, log: tap.ok ? undefined : tap.log });
     if (after) before = after;
   }
 }
@@ -167,7 +183,7 @@ if (!before) {
 const scrollFlow = join(args.shots, '.scroll.yaml');
 await writeFile(scrollFlow, [`appId: ${args['app-id']}`, '---', '- scroll', '- waitForAnimationToEnd', `- takeScreenshot: ${yaml(args.prefix + '-99-scrolled')}`, ''].join('\n'));
 const scrolled = await maestro(['test', scrollFlow]);
-report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png', log: scrolled.ok ? undefined : scrolled.stderr.slice(-1500) };
+report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png', log: scrolled.ok ? undefined : (scrolled.stderr || scrolled.stdout).slice(-1500) };
 report.finishedAt = new Date().toISOString();
 await writeFile(args.json, JSON.stringify(report, null, 2));
 console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${report.taps.filter((tap) => tap.changed === false).length} changed nothing`);
@@ -175,10 +191,12 @@ if (report.untried) console.log(`[phone-qa] crawl: ${args.minutes} minutes were 
 for (const note of report.notes) console.log(`[phone-qa] crawl: ${note}`);
 if (report.notes.length || report.initialError) console.log(`[phone-qa] crawl: on screen: ${JSON.stringify(report.initialTexts ?? []).slice(0, 1500)}`);
 for (const tap of report.taps.filter((tap) => tap.error)) console.log(`[phone-qa] crawl: ${JSON.stringify(tap.label)} led to: ${tap.error.slice(0, 300)}`);
-// An unchanged hierarchy is a finding. Some controls have effects outside it.
+// Some effects are outside the hierarchy. An enabled toggle has an explicit checked-state contract.
 const failedTaps = report.taps.filter(tap => !tap.tapped || tap.changed === undefined);
 for (const tap of failedTaps) console.log(`[phone-qa] crawl: could not tap or read the result of ${JSON.stringify(tap.label)}`);
+const unchangedToggles = report.taps.filter(tap => tap.unchangedToggle);
+for (const tap of unchangedToggles) console.log(`[phone-qa] crawl: the checked state of ${JSON.stringify(tap.label)} did not change`);
 if (!scrolled.ok) console.log('[phone-qa] crawl: scroll failed');
-if (report.notes.length || report.initialError || failedTaps.length || !scrolled.ok || report.taps.some(tap => tap.error)) {
+if (report.notes.length || report.initialError || failedTaps.length || unchangedToggles.length || !scrolled.ok || report.taps.some(tap => tap.error)) {
   process.exitCode = 1;
 }

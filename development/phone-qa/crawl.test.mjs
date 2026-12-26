@@ -73,3 +73,12 @@ test('failed tap and scroll commands each fail the crawl and retain the report',
     assert.equal(failed(report), true);
   }
 });
+
+test('an enabled switch that does not change its checked state fails the crawl', t => {
+  const { status, stdout, report } = crawl(t, [title, {
+    ...button, text: 'Quiet mode', class: 'android.widget.Switch', enabled: true, checked: false,
+  }]);
+  assert.equal(status, 1);
+  assert.equal(report.taps[0].unchangedToggle, true);
+  assert.match(stdout, /checked state of "Quiet mode" did not change/);
+});
