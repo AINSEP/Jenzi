@@ -2,7 +2,7 @@ import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import type { ChatTracing, TurnTrace } from './turn-trace.ts';
 import type { RuntimeAgentDef, RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
-import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
+import type { PersonalToolApprovalPort, Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
 import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import type { ProviderChatMessage, ProviderTurnEvent } from '@jini-ai/agent-runtime/providers/tool-turn';
@@ -52,6 +52,8 @@ type Connector = { command: string; args: string[]; env: Record<string, string> 
 export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>> {
   operator: Principal;
   reporter: ErrorReporter;
+  /** Cards for the CLI's own send, post, spend and delete tools. */
+  personalToolApproval?: (scopeOf: ScopeLookup<Scope>) => PersonalToolApprovalPort;
   readAlwaysOn?: () => Promise<boolean>;
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
