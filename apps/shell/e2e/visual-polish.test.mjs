@@ -98,6 +98,17 @@ test('the floating assistant button leaves every app card’s buttons clear', { 
     const a = await button.boundingBox();
     assert.ok(a.x + a.width <= b.x, `a card button ${JSON.stringify(a)} is in the assistant button's column ${JSON.stringify(b)}`);
   }
+
+  const reserveVariable = '--jini-chat-fab-reserve';
+  const reserve = await tab.evaluate(name => getComputedStyle(document.documentElement).getPropertyValue(name), reserveVariable);
+  const content = tab.locator('.jini-admin-content');
+  const bottomPadding = () => content.evaluate(element => getComputedStyle(element).paddingBlockEnd);
+  assert.ok(parseFloat(reserve) >= b.height, 'The button publishes enough room for the last control');
+  assert.equal(await bottomPadding(), reserve);
+
+  await fab.click();
+  await tab.waitForFunction(name => !document.documentElement.style.getPropertyValue(name), reserveVariable);
+  assert.ok(parseFloat(await bottomPadding()) < parseFloat(reserve), 'Opening the dock gives the page its regular padding');
 });
 
 test('the open tab stands out from its strip in Glide dark, Mono dark and Classic dark', { timeout: 120_000 }, async t => {
