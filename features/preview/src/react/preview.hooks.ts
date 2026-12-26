@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
 import { isWebFault, isWebReportKind, type PreviewRepairState, type PreviewRuntimeReport, type PreviewView } from '../contract.ts';
-import type { PreviewHost } from './host.ts';
+import type { PreviewHost, PreviewSourceChange } from './host.ts';
 
 /** After this wait the owner is offered a retry. The request itself is left running: a slow build may still finish. */
 const stalledAfterMs = 30_000;
@@ -36,17 +36,19 @@ export function useAddFace(controls: FaceControls, refreshApps: () => void, sele
 export function usePreviewChanges(id: string, host: PreviewHost) {
   const [viewId] = useState(() => crypto.randomUUID());
   const [revision, setRevision] = useState(0);
+  const [sourceChange, setSourceChange] = useState<PreviewSourceChange>();
   useEffect(() => {
     // The lease can be live while its first stream update is delayed or lost.
     // Try the ordinary scoped render once, keeping the subscription for reconnects.
     const initial = setTimeout(() => setRevision(current => current || 1), 2500);
-    const unsubscribe = host.subscribeChanges(id, viewId, () => {
+    const unsubscribe = host.subscribeChanges(id, viewId, source => {
+      if (source) setSourceChange(previous => previous?.key === source.key ? previous : source);
       clearTimeout(initial);
       setRevision(current => current + 1);
     });
     return () => { clearTimeout(initial); unsubscribe(); };
   }, [host, id, viewId]);
-  return { viewId, revision };
+  return { viewId, revision, sourceChange };
 }
 
 /** Reuse Jini's stale-response guard. Release earlier pins only after React replaces their frame. */

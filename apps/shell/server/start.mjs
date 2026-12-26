@@ -14,6 +14,9 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
 
+const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
+  .filter(name => name.startsWith('@jini-ai/'));
+
 const startup = channel('jenzi.startup');
 
 /** @param {string} phase @param {'start'|'end'|'error'} state */
@@ -63,7 +66,7 @@ export async function startShell({
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
   api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow,
+    closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
     async close() {
       const closing = api.close();
@@ -109,12 +112,18 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },
-    resolve: { dedupe: ['react', 'react-dom'] },
+    // One browser copy of React and of each Jini package. pnpm installs a second copy of a package
+    // when two workspace packages resolve its peers differently, and then the provider from one copy
+    // is invisible to the hook in the other (the assistant pane crashed with "need ChatSurfacesProvider").
+    resolve: { dedupe: ['react', 'react-dom', ...jiniPackages] },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
-    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@jini-ai/canvas/adapters/parse5', '@jini-ai/canvas/html-editor',
+      // The shell-root AdminKit imports these; list them with the rest of its deep paths.
+      '@jini-ai/chat/browser/agent-inventory', '@jini-ai/chat/core', '@jini-ai/chat/transports/http', '@jini-ai/plugins/host',
+      '@jini-ai/ui/mcp-ui/surfaces', '@jini-ai/ui/renderers', '@jini-ai/ui/theme', '@jini-ai/ui/visible-interval', '@jini-ai/ui-kit/react/native', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
       '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',

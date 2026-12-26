@@ -1,9 +1,9 @@
 import { permissionLabels } from '../agent-permissions.ts';
-import { replyCutCode, type WindowEvent } from '../contract.ts';
+import { historyOmittedCode, replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
-export { DockKit } from './kit';
+export { DockConversationList } from './kit';
 export { clearAppChatQueue } from './hooks';
 export { ToolConfirmationCard } from './tool-confirmation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -145,9 +145,9 @@ function SwitchedOnNotices({ message }: { message: ChatMessage }) {
 }
 
 /** Read from the saved reply events, so it is still there after a reload. */
-function ReplyCutNotice({ message }: { message: ChatMessage }) {
-  const cut = message.events?.find(event => event.kind === 'status' && event.code === replyCutCode);
-  return cut?.kind === 'status' ? <div className="jenzi-chat-retry"><span role="status">{cut.label}</span></div> : null;
+function ReplyLimitNotice({ message, code }: { message: ChatMessage; code: string }) {
+  const notice = message.events?.find(event => event.kind === 'status' && event.code === code);
+  return notice?.kind === 'status' ? <div className="jenzi-chat-retry"><span role="status">{notice.label}</span></div> : null;
 }
 
 function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
@@ -219,7 +219,8 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
-    <SwitchedOnNotices message={message} /><ReplyCutNotice message={message} />
+    <SwitchedOnNotices message={message} />
+    <ReplyLimitNotice message={message} code={historyOmittedCode} /><ReplyLimitNotice message={message} code={replyCutCode} />
   </>, [props.renderMessageActions]);
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}

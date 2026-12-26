@@ -328,24 +328,34 @@ async function runChecks() {
   let sources;
   try {
     sources = sourceFiles();
-    if (!sources.size) {
-      console.log('Save app source before checking code.');
-      process.exitCode = 1;
-      return;
-    }
-    await reportTypes(sources);
   } catch {
-    console.log('Local type check incomplete.');
+    console.log('Source discovery incomplete.');
+    process.exitCode = 1;
+    return;
+  }
+  if (!sources.size) {
+    console.log('Save app source before checking code.');
     process.exitCode = 1;
     return;
   }
   const paths = [...sources.keys()].map(path => path.slice(project.length));
-  await lint(paths);
-  // The object-parameter rule still examines source independently, without library declarations.
-  checkShape(sourceProgram(sources));
-  await cycles(paths);
-  oxlint(paths);
-  checkLayout(sources);
+  const checks = [
+    ['Local type check', () => reportTypes(sources)],
+    ['ESLint', () => lint(paths)],
+    // The object-parameter rule still examines source independently, without library declarations.
+    ['Function shape check', () => checkShape(sourceProgram(sources))],
+    ['Dependency cycle check', () => cycles(paths)],
+    ['Oxlint', () => oxlint(paths)],
+    ['Layout check', () => checkLayout(sources)],
+  ];
+  for (const [name, check] of checks) {
+    try {
+      await check();
+    } catch {
+      console.log(name + ' incomplete.');
+      errors++;
+    }
+  }
   if (errors) process.exitCode = 1;
   else console.log('Code checks passed · ' + paths.length + ' source files.');
 }

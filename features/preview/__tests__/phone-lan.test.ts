@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runPhonePreview } from '../src/server/expo-phone-lan.ts';
+import { checkPhoneBundles, phoneStartCause, runPhonePreview } from '../src/server/expo-phone-lan.ts';
 
 // A stand-in for `expo start --lan`: Metro on every interface, answering any path and logging what it got.
 // The phone preview must start it the normal Expo way and put nothing in front of it.
@@ -101,6 +101,17 @@ async function startPhone(board?: Board, options?: Parameters<typeof launchPhone
 }
 
 describe('phone preview on the LAN', () => {
+  it.each([{}, { url: 'invalid fixture' }])('records a safe cause for an unusable launch asset %j', async launchAsset => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ launchAsset }));
+    try {
+      const check = checkPhoneBundles({ metroOrigin: 'http://localhost', signal: new AbortController().signal });
+      await expect(check.catch(phoneStartCause)).resolves.toBe('Metro did not return a valid Android manifest.');
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('checks a running Metro and both bundles even when the CLI changes its startup banner', async () => {
     const phone = await launchPhone(undefined, { alternateBanner: true });
     await vi.waitFor(() => expect(phone.logged.join('')).toContain('Metro started on port'), { timeout: 5000 });

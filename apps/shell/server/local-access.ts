@@ -15,7 +15,7 @@ export interface LocalAccessPolicy {
   pluginAssets: Pick<ReturnType<typeof createPluginAssetMounts>, 'forPlugin' | 'revoke'>;
   get(): Access;
   set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
-  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean };
+  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean; message?: string };
   sessionHeaders(): Record<string, string>;
   /** Adds a 10 minute pass to an MCP sign-in link, so the default browser can open it without a session. */
   signInLink(url: string): string;
@@ -146,7 +146,13 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       const signInVisit = !upgrade && request.method === 'GET' && headers.origin === undefined &&
         (headers['sec-fetch-dest'] === undefined || headers['sec-fetch-dest'] === 'document') &&
         (isMcpSignInReturnPath(path) || (isMcpSignInPath(path) && signedLink(request.url ?? '', path)));
-      if (headers.host !== host || (!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
+      if (headers.host !== host) {
+        const loopbackAlias = openedFromLink && [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(headers.host ?? '');
+        return { status: 403, launcher: false, ...(loopbackAlias && {
+          message: `Jenzi is listening on a different local hostname. Open ${origin}.`,
+        }) };
+      }
+      if ((!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
           (!opaqueAsset && !openedFromLink && !signInVisit && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];

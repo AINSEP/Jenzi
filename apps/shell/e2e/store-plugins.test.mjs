@@ -236,7 +236,18 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   t.diagnostic('Store fixture: rotate, revoke and verify persistence');
   const rotated = await change(play, 'save', { value: 'synthetic-' + randomUUID() });
   assert.notEqual(rotated.credential.revision, secretId);
+  worker.advance(googleScope);
+  const pending = await review(play);
   assert.equal((await change(play, 'revoke')).credential.ready, false);
+  assert.ok((await pending.finish()).error);
+  assert.equal((await pending.answer('approve')).status, 400);
+  assert.deepEqual(consoles.writes.map(row => row.effect), ['upload', 'group', 'manual', 'draft']);
+  assert.deepEqual(worker.calls.map(row => row.effect), ['upload', 'draft']);
+  await change(play, 'save', { value: key });
+  await button('Refresh status').click();
+  await button('Revoke key').click();
+  await button('Save key').waitFor();
+  assert.equal((await status(play)).credential.ready, false);
   assert.equal((await status(apple)).credential.ready, true);
   assert.deepEqual(consoles.egress, []);
   for (const path of ['secrets.json', ...[apple, play].map(store => join(id, store, 'data', 'store-state.json'))]) {

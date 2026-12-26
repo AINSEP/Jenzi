@@ -41,7 +41,7 @@ import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 import type { AgentInventory, EngineId, EngineSelection } from '../contract.ts';
 import { ambientConfigMessage, canRunBoundedChat, resolveEngineSelection, scanEngineInventory, unsupportedReason } from './engine-inventory.ts';
 import { openCodeHome, opencodeChildEnv, opencodeEngineId, queueOpenCode } from './engine-admission.ts';
-import { nativeJoinOutcome, type NativeJoin } from './native-cleanup.ts';
+import { nativeJoinOutcome, waitForNativeExit, type NativeJoin } from './native-cleanup.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
@@ -219,9 +219,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const record: NativeChild = { pid, label, exited: () => exited, async join(timeoutMs) {
       if (pid === undefined) return nativeJoinOutcome({ exited: true });
       if (exited) return nativeJoinOutcome({ exited: true });
-      const timeout = Symbol('timeout');
-      const outcome = await Promise.race([settled.then(() => 'exit'), delay(timeoutMs).then(() => timeout)]);
-      if (outcome === 'exit') return nativeJoinOutcome({ exited: true });
+      if (await waitForNativeExit(settled, timeoutMs)) return nativeJoinOutcome({ exited: true });
       // Recheck the owned handle before signalling: never target a reused PID.
       if (child.exitCode !== null || child.signalCode !== null) return nativeJoinOutcome({ exited: true });
       try {

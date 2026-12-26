@@ -1,7 +1,8 @@
 appId: ${APP_ID}
 name: Tick a task and the progress count moves
 ---
-- tapOn: "Write the launch brief"
+# An iPhone switch row only responds on the switch itself, at its right end.
+- tapOn: { text: "Write the launch brief", point: "90%,50%" }
 - extendedWaitUntil:
     visible: "2 of .+ complete"
     timeout: 10000

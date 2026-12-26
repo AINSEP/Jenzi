@@ -45,7 +45,7 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
       status: <><LocalAppServer {...server} />{web && <PublishedLinks key={app.id} id={app.id} />}</>,
       downloads: web || full ? <SourceDownloads key={app.id} id={app.id} web={web} full={full} /> : undefined,
     }}
-    useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
+    useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision, sourceChange: connection.sourceChange })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },
       connection, previewWindow, host: previewHost, onRepair, refreshApps })} />;

@@ -83,6 +83,33 @@ test('the floating assistant button never covers the terminal control, on deskto
   }
 });
 
+test('The mobile navigation drawer stays above the floating chat button after a drag', { timeout: 150_000 }, async t => {
+  const { page } = await shell(t);
+  const tab = await page('/', { waitUntil: 'commit', timeout: 90_000 });
+  await tab.setViewportSize({ width: 390, height: 844 });
+  const fab = tab.locator('.chat-fab');
+  await fab.waitFor({ timeout: 90_000 });
+  const start = await fab.boundingBox();
+  assert.ok(start);
+  await tab.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await tab.mouse.down();
+  await tab.mouse.move(70, start.y + start.height / 2, { steps: 8 });
+  await tab.mouse.up();
+  await tab.waitForFunction(() => document.querySelector('.chat-fab').getBoundingClientRect().right < 272);
+
+  await tab.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  const drawer = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  await drawer.waitFor(visible);
+  const point = await fab.boundingBox();
+  assert.ok(point, 'The floating chat button remains mounted');
+  const coversNavigation = await tab.evaluate(({ x, y, width, height }) =>
+    Boolean(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('.chat-fab')), point);
+  assert.equal(coversNavigation, false, 'An open mobile drawer must receive clicks above the floating chat button');
+  await drawer.getByRole('button', { name: 'Close navigation', exact: true }).click();
+  await fab.click();
+  await tab.getByRole('button', { name: 'Close assistant', exact: true }).waitFor(visible);
+});
+
 test('the floating assistant button leaves every app card’s buttons clear', { timeout: 120_000 }, async t => {
   const { page, call } = await shell(t);
   for (const name of ['Two', 'Three']) await call('apps.create', { name, platform: 'react' });
@@ -98,6 +125,17 @@ test('the floating assistant button leaves every app card’s buttons clear', { 
     const a = await button.boundingBox();
     assert.ok(a.x + a.width <= b.x, `a card button ${JSON.stringify(a)} is in the assistant button's column ${JSON.stringify(b)}`);
   }
+
+  const reserveVariable = '--jini-chat-fab-reserve';
+  const reserve = await tab.evaluate(name => getComputedStyle(document.documentElement).getPropertyValue(name), reserveVariable);
+  const content = tab.locator('.jini-admin-content');
+  const bottomPadding = () => content.evaluate(element => getComputedStyle(element).paddingBlockEnd);
+  assert.ok(parseFloat(reserve) >= b.height, 'The button publishes enough room for the last control');
+  assert.equal(await bottomPadding(), reserve);
+
+  await fab.click();
+  await tab.waitForFunction(name => !document.documentElement.style.getPropertyValue(name), reserveVariable);
+  assert.ok(parseFloat(await bottomPadding()) < parseFloat(reserve), 'Opening the dock gives the page its regular padding');
 });
 
 test('the open tab stands out from its strip in Glide dark, Mono dark and Classic dark', { timeout: 120_000 }, async t => {
@@ -226,4 +264,101 @@ test('the preview gets most of a 1280x800 window, and a lost-connection message 
   // A preview update can re-read the source first and clear the message before the press lands.
   await banner.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2_500 }).catch(() => {});
   await banner.waitFor({ state: 'detached', timeout: 12_000 });
+});
+
+test('admin pages and app admin headings fit and are readable in Classic light', { timeout: 150_000 }, async t => {
+  const { app, call, page, url } = await shell(t);
+  await call('appearance.set', { theme: 'classic', mode: 'light' });
+  const tab = await page('/settings');
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  const paths = [
+    '/settings', '/appearance', '/secrets', '/trash', '/plugins', '/agent-plugins', '/addons/skills', '/addons/integrations',
+    ...['database', 'people', 'content', 'settings'].map(section => '/app-admin?app=' + app.slug + '&section=' + section),
+  ];
+  for (const path of paths) {
+    await tab.goto(url + path, { waitUntil: 'domcontentloaded' });
+    await waitFor(tab, () => document.documentElement.dataset.jenziTheme === 'classic'
+      && document.documentElement.dataset.colorScheme === 'light');
+    const heading = tab.getByRole('main').getByRole('heading', { level: 1 }).first();
+    await heading.waitFor(visible);
+    const result = await measure(heading, element => {
+      const { contrast, backdrop, rgba } = window.__jenziColour;
+      const width = element.getBoundingClientRect();
+      const main = element.closest('main').getBoundingClientRect();
+      return { title: element.textContent, contrast: contrast(rgba(getComputedStyle(element).color), backdrop(element)),
+        inside: width.left >= main.left && width.right <= main.right };
+    });
+    assert.ok(result.inside && result.contrast >= 4.5, path + ' ' + JSON.stringify(result));
+  }
+});
+
+test('Classic dark renders readable headings and selected Workspace, Sidebar and App admin labels', { timeout: 120_000 }, async t => {
+  const { app, page, call, url } = await shell(t);
+  const tab = await page('/workspace?app=' + app.slug);
+  await look(tab, call, 'classic', 'dark');
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  const selected = [
+    tab.getByRole('tablist', { name: 'Workbench views' }).getByRole('tab', { selected: true }),
+    nav.getByRole('tablist', { name: 'Sidebar sections' }).getByRole('tab', { selected: true }),
+  ];
+  const verify = async label => {
+    await label.waitFor(visible);
+    const result = await measure(label, el => {
+      const { contrast, rgba, backdrop } = window.__jenziColour;
+      const style = getComputedStyle(el);
+      return { copy: el.textContent, scheme: style.colorScheme, contrast: contrast(rgba(style.color), backdrop(el)) };
+    });
+    assert.ok(result.contrast >= 4.5 && result.scheme.includes('dark'), JSON.stringify(result));
+  };
+  for (const label of selected) await verify(label);
+  await tab.goto(url + '/app-admin?app=' + app.slug + '&section=database');
+  await verify(nav.getByRole('link', { name: 'Database', exact: true, current: 'page' }));
+  for (const route of ['/settings', '/secrets', '/plugins', '/appearance', '/trash', '/app-admin?app=' + app.slug + '&section=people']) {
+    await tab.goto(url + route, { waitUntil: 'domcontentloaded' });
+    await verify(tab.getByRole('main').getByRole('heading', { level: 1 }).first());
+  }
+});
+
+test('a pointer release outside the page clears the sidebar drag overlay', { timeout: 90_000 }, async t => {
+  const { page } = await shell(t);
+  const tab = await page('/settings');
+  const row = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true });
+  await row.waitFor(visible);
+  const { x, y, width, height } = await row.boundingBox();
+  await tab.mouse.move(x + width / 2, y + height / 2);
+  await tab.mouse.down();
+  try {
+    await tab.mouse.move(x + width / 2 + 15, y + height / 2 + 12, { steps: 8 });
+    const overlay = tab.locator('.jini-sortable-overlay');
+    await overlay.waitFor(visible);
+    await tab.mouse.move(-20, y + height / 2, { steps: 8 });
+    await tab.mouse.up();
+    await overlay.waitFor({ state: 'detached', timeout: 5_000 });
+    assert.equal(await tab.locator('.jini-sortable[data-dragging]').count(), 0);
+  } finally {
+    await tab.mouse.up();
+  }
+});
+
+test('Classic dark keeps the missing-CLI alert and its recovery control dark', { timeout: 90_000 }, async t => {
+  const { call, page } = await shell(t);
+  await call('appearance.set', { theme: 'classic', mode: 'dark' });
+  const tab = await page('/');
+  await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: [] }) : route.fallback());
+  await tab.goto(new URL('/chat', tab.url()).href);
+  const chat = tab.getByRole('region', { name: 'Chat', exact: true });
+  const alert = chat.getByRole('alert').filter({ hasText: 'No usable CLI is selected.' });
+  await alert.waitFor(visible);
+  const choose = alert.getByRole('button', { name: 'Select an agent', exact: true });
+  for (const control of [alert, choose]) {
+    const colour = await measure(control, element => {
+      const { contrast, backdrop, rgba } = window.__jenziColour;
+      const fill = backdrop(element);
+      return { brightness: Math.max(...fill.slice(0, 3)), contrast: contrast(rgba(getComputedStyle(element).color), fill) };
+    });
+    assert.ok(colour.brightness < 160 && colour.contrast >= 4.5, JSON.stringify(colour));
+  }
+  await choose.click();
+  await tab.locator('.jini-runtime-popover').waitFor(visible);
 });

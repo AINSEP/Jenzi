@@ -21,7 +21,7 @@ import type { Board, Command } from '../../../../../examples/linked-task-list/co
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
 
 export { buildCheck, coreImportError, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, isCorePlatformImport, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
-export { phonePng } from '@jenzi/preview/server';
+export { phonePng, WorkspaceBuildError } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
 

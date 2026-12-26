@@ -60,6 +60,7 @@
   background: var(--surface-2); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
 }
 .owner-collections .list-table tbody tr:last-child td { border-bottom: none; }
+.owner-collections .list-table td:nth-child(-n+2) { overflow-wrap: anywhere; }
 
 /* Tovu styles.css's link and entry status rules, scoped to the Records table. */
 .owner-collections .record-title-link { color: var(--link); text-decoration: none; }

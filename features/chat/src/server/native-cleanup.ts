@@ -1,3 +1,13 @@
+import { createDeadlineSignal } from '@jini-ai/platform';
+
+/** Wait for the observed exit of the owned child before falling back to its census. */
+export async function waitForNativeExit(settled: Promise<void>, timeoutMs: number): Promise<boolean> {
+  const { signal, dispose } = createDeadlineSignal({ waitMs: timeoutMs });
+  const deadline = new Promise<false>(resolve => signal.addEventListener('abort', () => resolve(false), { once: true }));
+  try { return await Promise.race([settled.then(() => true), deadline]); }
+  finally { dispose(); }
+}
+
 /** Outcome of joining one owned native child. */
 export type NativeJoin =
   | { status: 'stopped'; pid?: number }

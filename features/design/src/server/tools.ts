@@ -590,7 +590,14 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
           return screen;
         }
         if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
-        const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
+        const titles = new Set([...board.screens, ...board.removed].map(item => item.title.toLowerCase()));
+        let copyTitle = '';
+        for (let number = 1; ; number += 1) {
+          const suffix = number === 1 ? ' (copy)' : ` (copy ${number})`;
+          copyTitle = screen.title.slice(0, 100 - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix;
+          if (!titles.has(copyTitle.toLowerCase())) break;
+        }
+        const copy = { ...screen, id: randomUUID(), title: copyTitle,
           x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
         board.screens.push(copy);
         return copy;

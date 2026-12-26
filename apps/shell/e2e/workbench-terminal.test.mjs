@@ -62,7 +62,18 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
   await seen('WORKBENCH_CWD=' + root);
   await seen('LINE_MODE_READY');
   const firstPid = await identify();
-  assert.equal((await list(app.id)).filter(row => row.status === 'running').length, 1);
+  const running = (await list(app.id)).filter(row => row.status === 'running');
+  assert.equal(running.length, 1);
+  const action = async (id, name, body = {}) => {
+    const response = await fetch(url + '/api/terminals/' + id + '/' + name, { method: 'POST',
+      headers: { ...sessionHeaders(), Origin: url, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).ok, true);
+  };
+  await action(running[0].id, 'resize', { cols: 97, rows: 31 });
+  await send("printf 'PTY_%s=%s\\n' 'SIZE' \"$(stty size)\"");
+  await seen(/^PTY_SIZE=31 97$/m);
   assert.equal((await list(other.id)).length, 0);
   await send("printf 'INTERRUPT_%s\\n' 'READY'; sleep 30");
   await seen('INTERRUPT_READY');
@@ -109,6 +120,14 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
   await reaped(secondPid, 'changing apps');
   await closed(app.id);
   assert.equal((await list(other.id)).length, 0, 'Changing app silently opened another session');
+  await open.click(visible);
+  const killedPid = await identify();
+  const current = (await list(other.id)).find(row => row.status === 'running');
+  assert.ok(current);
+  await action(current.id, 'kill');
+  await reaped(killedPid, 'kill request');
+  await closed(other.id);
+  await close.click(visible);
   await open.click(visible);
   const shutdownPid = await identify();
   await restartShell();

@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { UserInterfaceSettingsPanel, type UserInterfaceSettingsPanelTab } from '@jini-ai/admin/screens/settings/UserInterfaceSettingsPanel';
-import { LanguageTab, RemixIcon } from '@jini-ai/ui';
+import { LanguageTab, RemixIcon, useWiredCopyToClipboard } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import '@jini-ai/admin/screens/settings/user-interface-settings.css';
 import './settings.css';
@@ -18,6 +18,15 @@ const tabs = [
   { id: 'about', label: 'About', icon: 'information-line' },
 ] as const;
 type SettingsTab = (typeof tabs)[number]['id'];
+
+function About({ version, t }: { version: string; t: (key: string) => string }) {
+  const clipboard = useWiredCopyToClipboard();
+  return <section className="jini-settings-section"><div className="jini-settings-section-card">
+    <span className="jini-field-label">{t('Version')}</span><strong>{version}</strong>
+    <button type="button" className="jini-btn jini-btn-secondary" onClick={() => void clipboard.copy(version)}>{t('Copy version')}</button>
+    {clipboard.copied && <span role="status">{t('Version copied')}</span>}
+  </div></section>;
+}
 
 /** Tovu's settings layout: a page header, one row of tabs, then the open tab's body. */
 export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t, execution, Header }: {
@@ -37,9 +46,7 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
       <UserInterfaceSettingsPanel slice={interfaceSettings} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />
     </section>,
     agents: execution,
-    about: <section className="jini-settings-section"><div className="jini-settings-section-card">
-      <span className="jini-field-label">{t('Version')}</span><strong>{version}</strong>
-    </div></section>,
+    about: <About version={version} t={t} />,
   };
   const active = tabs.find(item => item.id === activeTab) ?? tabs[0];
   return <section className="jini-page jenzi-settings">

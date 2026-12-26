@@ -1,3 +1,4 @@
+import { AppMediaConflict, AppMediaMissing, maxAppMediaRequestBytes, openAppMedia } from './app-media.ts';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -34,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -203,6 +204,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     logs: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
+    sourceChange?: { key: string; generation?: number };
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
     change: string; notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
@@ -212,9 +214,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   let shownOrder = 0;
 
   const previewObservation = (id: string, windowId?: string, limit?: number) => observePreview(previewViews.values(), id, windowId, limit);
-  const notifyWorkspace = (id: string) => {
+  const notifyWorkspace = (id: string, source?: { generation?: number }) => {
     for (const view of previewViews.values()) if (view.id === id) {
       view.change = randomUUID();
+      if (source) view.sourceChange = { key: view.change, ...source };
       view.notify?.();
     }
   };
@@ -718,12 +721,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       activeRuns.set(runKey, windowId);
     }
     const { signal, onProgress, stop } = startTurnWatchdog({ requestSignal, turnLimit: turnLimitMs(process.env) });
-    const scope: ChatScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+    const pageContext = windowId ? turnPageContext(input.pageContext) : null;
+    const scope: ChatScope = { replyLength, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+      onLanding: onWindowEvent && (event => onWindowEvent({ ...event, originAppId: pageContext ? pageContext.appId ?? null : id ?? null })),
       ownerStopped: () => isOwnerStop(signal),
       onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
       onAppsPurged: onWindowEvent && (appIds => onWindowEvent({ type: 'apps-purged', appIds })),
-      pageContext: windowId ? turnPageContext(input.pageContext) : null,
+      pageContext,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
     if (admitted && !id && threadId && replyId) {
@@ -784,6 +789,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const turn = { workspaceId: id ?? retry?.appId, prompt: prompt + (continuation ? '\n\n' + continuation : '') + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
+      if (!repair && input.historyOmitted === true) {
+        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Earlier chat did not fit alongside this message.' });
+      }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
@@ -1039,8 +1047,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status } = access.admit(request);
-    if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
+    const { status, message } = access.admit(request);
+    if (status !== 200) return json(response, status, { error: message ?? (status === 415 ? 'Expected application/json.' : 'Local access denied.') });
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
@@ -1079,6 +1087,43 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
     if (path.startsWith('/api/ship/')) {
       const task = projects.shipping.download(request, response, path);
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    const appMedia = /^\/api\/app-media\/([a-f0-9-]{36})$/i.exec(path);
+    if (appMedia && appIdPattern.test(appMedia[1]!)) {
+      if (request.headers.authorization !== undefined || request.headers['sec-fetch-site'] !== 'same-origin' ||
+          (request.method !== 'GET' && !(request.method === 'POST' && browserAction))) {
+        return json(response, 403, { error: 'Use Media in the local Jenzi shell.' });
+      }
+      const id = appMedia[1]!;
+      const task = (async () => {
+        response.setHeader('Cache-Control', 'no-store');
+        try {
+          const input = request.method === 'POST' ? object(await readJson(request, maxAppMediaRequestBytes)) : undefined;
+          if (response.destroyed) return;
+          await projects.trackSourceWork(id, async () => {
+            const app = await projects.readApp(id);
+            if (app.id !== id || app.facesError) throw new AppMediaMissing('This app does not have a usable workspace.');
+            const library = await openAppMedia(dataDir, id);
+            const file = new URL(request.url!, origin).searchParams.get('file');
+            if (!input && file !== null) {
+              const { bytes, headers } = await library.original(file);
+              if (!response.destroyed) response.writeHead(200, { ...headers, 'Content-Length': bytes.byteLength }).end(bytes);
+            } else {
+              const result = input ? await library.write(input) : await library.list();
+              if (!response.destroyed) json(response, 200, result);
+            }
+          });
+        } catch (error) {
+          if (response.destroyed) return;
+          const known = error instanceof BadRequest || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
+          const status = error instanceof BadRequest ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
+          if (status === 500) reporter.record({ error, step: 'Open app Media', operation: 'jenzi.media' });
+          json(response, status, { error: known ? error.message : 'Could not open app Media.' });
+        }
+      })();
       pending.add(task);
       void task.finally(() => pending.delete(task));
       return;
@@ -1262,7 +1307,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             }
             if (item.topic === 'preview' && viewId) {
               const connection = previewConnection(id, viewId, windowId);
-              if (connection) return watchView(viewId, connection, () => send(connection.change));
+              if (connection) return watchView(viewId, connection, () => send({ key: connection.change, source: connection.sourceChange }));
             }
             throw new BadRequest('Invalid workspace subscription.');
           }, () => openToolStream(response, signal));
@@ -1614,7 +1659,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, drainPreviewReplies, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
+  return { handle, drainPreviewReplies, recordDesktopCrash: observability.recordDesktopCrash, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
     projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();

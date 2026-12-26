@@ -63,7 +63,7 @@ const screens = [...`${screenFile('./apps/capability-probe-vanilla/blocked/scree
 const verdict = (row) => {
   if (!row) return 'not run';
   const text = row.summary.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, 200);
-  return row.passed ? text : `**${text}**`;
+  return row.passed || row.accepted ? text : `**${text}**`;
 };
 out('## Capabilities: does Jenzi block it, and does it work in Expo Go?');
 out();

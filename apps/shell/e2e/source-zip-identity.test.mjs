@@ -85,3 +85,25 @@ test('web ZIP names the app, keeps imported starter code and prunes only untouch
   assert.equal(await last.content('core/tasks/hooks.ts'), hook);
   assert.equal(await last.content('web/index.html'), custom);
 });
+
+test('a completed source ZIP download releases its archive stream reader', timeout, async t => {
+  const { fx, id, open, download } = await fixture(t, 'react');
+  await fx.call('workspace.offline_todo', { id });
+  let archiveStream;
+  const getReader = ReadableStream.prototype.getReader;
+  t.mock.method(ReadableStream.prototype, 'getReader', function (...options) {
+    const reader = getReader.apply(this, options);
+    const read = reader.read.bind(reader);
+    reader.read = async () => {
+      const chunk = await read();
+      if (chunk.value?.[0] === 0x50 && chunk.value?.[1] === 0x4b) archiveStream = this;
+      return chunk;
+    };
+    return reader;
+  });
+  const tab = await open();
+  const item = await download(tab, 'Download web ZIP');
+  assert.ok(item.paths.includes('web/index.html'));
+  assert.ok(archiveStream, 'The server streamed the ZIP archive');
+  assert.equal(archiveStream.locked, false, 'The archive still has an acquired reader after the download');
+});

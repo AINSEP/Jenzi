@@ -117,7 +117,7 @@ async function journey(t, github) {
         assert.equal(await caller.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
         await noObserverApproval();
         const srcdoc = await element.getAttribute('srcdoc');
-        const token = srcdoc ? /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1] : await element.getAttribute('data-card-id');
+        const token = srcdoc ? /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1] : (await element.getAttribute('data-card-id'))?.replace(/^danger-/, '');
         assert.match(token, /^[\da-f-]{36}$/, 'The rendered approval has a real one-use token');
         const card = srcdoc ? element.contentFrame() : element;
         await review.check(card, srcdoc ?? await element.innerHTML());
@@ -144,7 +144,7 @@ async function journey(t, github) {
       const landing = destination?.(results);
       const navigation = events.filter(({ kind, data }) => kind === 'window' && ['navigate', 'history'].includes(data.type));
       const link = landing && orderedTools.some(step => step.toolId === 'apps.open');
-      assert.deepEqual(navigation.map(({ data }) => data), landing && !link ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
+      assert.deepEqual(navigation.map(({ data }) => data), landing && !link ? [{ type: 'navigate', route: landing, actor: 'agent', originAppId: expectedContext.appId ?? null }] : []);
       if (link) {
         await followAppLink(caller, events, fx.url + expectedContext.route, landing);
       } else if (landing) {

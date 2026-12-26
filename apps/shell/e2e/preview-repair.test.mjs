@@ -247,7 +247,9 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
   assert.deepEqual(await f.launches(), []);
 
   for (const [index, nextError] of [runtimeError, runtimeError + ' (changed)'].entries()) {
-    await tab.reload();
+    // Reload starts a new Preview report. Check the offer only after that report reaches the shell.
+    const [reloadReport] = await Promise.all([responseFor(tab, 'workspace.preview_errors'), tab.reload()]);
+    assert.equal(reloadReport.ok(), true);
     await requireOffer(tab, 'Fresh independent failure must rearm');
     // A successful compile still has a startup error on this new repair-created revision.
     const candidate = runtime(nextError, '// repair candidate ' + index);

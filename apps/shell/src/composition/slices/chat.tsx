@@ -19,7 +19,6 @@ import { useAssistantDockResult } from './chat.hooks';
 import { displayedLaunchOptions, nativeLaunchOptions, enginesWithNativeSubagents } from '../../shared/engine-policy-display';
 import { appAdminPath, codeCitationPath, pagePaths } from '../../shared/shell-pages';
 
-export { DockKit } from '@jenzi/chat/react';
 
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
@@ -38,8 +37,13 @@ const ports: ChatDockPorts = {
   refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE, CHAT_DISPLAY_NAMESPACE]),
   completeWindowTurn(appId, landing) {
     publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
-    if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
-    else if (landing?.type === 'history') stepPageHistory(landing.direction);
+    if (!landing) return;
+    // A completion may still arrive while React is replacing the old app's dock.
+    const active = readPageContext().appId;
+    const origin = landing.originAppId === undefined ? appId : landing.originAppId;
+    if (active && active !== origin) return;
+    if (landing.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
+    else if (landing.type === 'history') stepPageHistory(landing.direction);
   },
   execution: {
     defaultConfig: defaultExecution,

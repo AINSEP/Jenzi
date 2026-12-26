@@ -137,8 +137,7 @@
 /* Room under a page's last control to scroll it clear of the button. The full-page chat and the
    workspace size themselves, so they keep the whole height. */
 .jini-admin-content:not(:has(> .admin-chat-dock.is-page, > .workspace-page)) {
-  --admin-content-pad-end: calc(var(--admin-chat-fab-size) + var(--space-8, 2rem));
-  padding-block-end: var(--admin-content-pad-end);
+  --admin-content-pad-end: var(--jini-chat-fab-reserve, var(--admin-content-base-pad-end));
 }
 /* Bottom room only helps once a page is scrolled to its end. Where the window has width to spare, the
    same pages also keep the button's column empty, so it covers no control wherever the page stands.

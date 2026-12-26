@@ -237,3 +237,23 @@ test('legacy apps stay untouched until the owner adds code checks to the reviewe
   assert.equal(JSON.parse(after.files['package.json']).scripts.check, 'node ' + script);
   assert.ok(after.files[script]);
 });
+
+test('code-check Details shows multiline output in a reachable dialog on a narrow screen', { timeout: 95_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  const { id } = await fx.call('apps.create', { name: 'Check output fixture', platform: 'react' });
+  const { revision } = await fx.call('workspace.read_source', { id });
+  const saved = await fx.call('workspace.write_files', { id, revision, files: initial });
+  const page = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
+  await page.setViewportSize({ width: 390, height: 800 });
+  const output = 'Fixture diagnostics\nweb/src/' + 'LongPath'.repeat(15) + '.jsx:1';
+  await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === toolId
+    ? route.fulfill({ json: { ok: false, revision: saved.revision.revisionId, output } }) : route.fallback());
+  await clickTool(page, fx, 'Check code', toolId);
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Code check result', exact: true });
+  assert.equal(await dialog.locator('pre').textContent(), output);
+  const { x, width } = await dialog.boundingBox();
+  assert.ok(x >= 0 && x + width <= 390, 'The check-result dialog fits the viewport');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+});

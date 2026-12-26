@@ -1,6 +1,6 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
-import { streamReplyText, withoutReplySecrets, withoutToolSecrets } from './reply-secrets.ts';
+import { streamReplyText, withoutReplySecrets, withoutToolSecrets } from './composition/reply-secrets.ts';
 
 type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
 type Store = {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { createAgentPluginsController as createOperatorAgentPluginsController } from '@jini-ai/admin/agent-plugins';
 import { resolveActiveTabId } from '@jini-ai/core/text';
 import type { AgentPluginToolRow } from '../tools.ts';
@@ -137,22 +137,24 @@ export function useAppAgentPlugins(appId: string, port: AppAgentPluginsPort) {
   const [rows, setRows] = useState<AgentPluginToolRow[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const request = useRef<AbortController | undefined>(undefined);
-  useEffect(() => {
-    function refresh() {
-      request.current?.abort();
-      const controller = new AbortController();
-      request.current = controller;
-      port.list(appId, controller.signal).then(rows => {
-        if (!controller.signal.aborted) { setRows(rows); setError(''); }
-      }, failure => {
-        if (!controller.signal.aborted) setError(describe(failure));
-      });
+  const refresh = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const rows = await port.list(appId, controller.signal);
+      if (!controller.signal.aborted) { setRows(rows); setReadError(''); }
+    } catch (failure) {
+      if (!controller.signal.aborted) setReadError(describe(failure));
     }
-    refresh();
+  }, [appId, port]);
+  useEffect(() => {
+    void refresh();
     const unsubscribe = port.subscribe(refresh);
     return () => { request.current?.abort(); unsubscribe(); };
-  }, [appId, port]);
+  }, [port, refresh]);
   async function toggle(id: string, enabled: boolean) {
     setPending(true);
     setError('');
@@ -164,5 +166,5 @@ export function useAppAgentPlugins(appId: string, port: AppAgentPluginsPort) {
     } catch (failure) { setError(describe(failure)); }
     finally { setPending(false); }
   }
-  return { rows, pending, error, toggle };
+  return { rows, pending, error, readError, refresh, toggle };
 }

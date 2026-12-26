@@ -14,7 +14,7 @@ import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
-import { withoutReplySecrets } from '../../reply-secrets.ts';
+import { withoutReplySecrets } from '../reply-secrets.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
 import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
@@ -22,7 +22,7 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { isOpenCodeEvalProfile };
-export { agentPermissions, maxChatMessageChars } from '@jenzi/chat';
+export { agentPermissions, historyOmittedCode, maxChatMessageChars } from '@jenzi/chat';
 export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };

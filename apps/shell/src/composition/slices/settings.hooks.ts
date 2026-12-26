@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { invoke, toolActionNotice } from '../../shared/api';
 import type { LocalAccessSession } from '../../shared/contracts';
@@ -12,25 +12,25 @@ export function useLocalAccessSettings() {
   const [writeError, setWriteError] = useState<string>();
   const read = useRef<AbortController>(null);
   const changing = useRef(false);
-  useEffect(() => {
-    function refresh() {
-      if (changing.current) return;
-      read.current?.abort();
-      read.current = new AbortController();
-      const { signal } = read.current;
-      void invoke('settings.local_access.session', {}, signal).then(value => {
-        if (!signal.aborted) { setSession(value); setReadError(undefined); }
-      }).catch(cause => {
-        if (!signal.aborted) setReadError(toolActionNotice(cause,
-          'Could not load local access settings.', 'LOCAL_ACCESS_READ_FAILED'));
-      });
+  const refresh = useCallback(async () => {
+    if (changing.current) return;
+    read.current?.abort();
+    const { signal } = read.current = new AbortController();
+    try {
+      const value = await invoke('settings.local_access.session', {}, signal);
+      if (!signal.aborted) { setSession(value); setReadError(undefined); }
+    } catch (cause) {
+      if (!signal.aborted) setReadError(toolActionNotice(cause,
+        'Could not load local access settings.', 'LOCAL_ACCESS_READ_FAILED'));
     }
+  }, []);
+  useEffect(() => {
     refresh();
     const unsubscribe = subscribeToSettingsRefresh(scope => {
       if (!scope || scope.includes('local-access')) refresh();
     });
     return () => { read.current?.abort(); unsubscribe(); };
-  }, []);
+  }, [refresh]);
   async function change() {
     if (!session || changing.current) return;
     changing.current = true;
@@ -50,7 +50,7 @@ export function useLocalAccessSettings() {
       publishSettingsRefresh(['local-access']);
     }
   }
-  return { session, busy, error: writeError ?? readError, change, action };
+  return { session, busy, readError, writeError, refresh, change, action };
 }
 
 export function useChatEditSettings() {
@@ -58,24 +58,24 @@ export function useChatEditSettings() {
   const [busy, setBusy] = useState(false);
   const [readError, setReadError] = useState<string>();
   const [writeError, setWriteError] = useState<string>();
-  useEffect(() => {
+  const read = useRef<AbortController>(null);
+  const refresh = useCallback(async () => {
     if (busy) return;
-    let current: AbortController;
-    function refresh() {
-      current?.abort();
-      current = new AbortController();
-      const { signal } = current;
-      void invoke('settings.chat_edits.get', {}, signal).then(value => {
-        if (!signal.aborted) { setEnabled(value.enabled); setReadError(undefined); }
-      }).catch(cause => {
-        if (!signal.aborted) setReadError(toolActionNotice(cause,
-          'Could not load chat permissions.', 'CHAT_PERMISSIONS_READ_FAILED'));
-      });
+    read.current?.abort();
+    const { signal } = read.current = new AbortController();
+    try {
+      const value = await invoke('settings.chat_edits.get', {}, signal);
+      if (!signal.aborted) { setEnabled(value.enabled); setReadError(undefined); }
+    } catch (cause) {
+      if (!signal.aborted) setReadError(toolActionNotice(cause,
+        'Could not load chat permissions.', 'CHAT_PERMISSIONS_READ_FAILED'));
     }
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => { current.abort(); window.removeEventListener('focus', refresh); };
   }, [busy]);
+  useEffect(() => {
+    void refresh();
+    window.addEventListener('focus', refresh);
+    return () => { read.current?.abort(); window.removeEventListener('focus', refresh); };
+  }, [refresh]);
   async function change(next: boolean) {
     if (enabled === undefined || busy) return;
     setBusy(true);
@@ -87,5 +87,10 @@ export function useChatEditSettings() {
       setWriteError(toolActionNotice(cause, 'Could not change chat permissions.', 'CHAT_PERMISSIONS_WRITE_FAILED'));
     } finally { setBusy(false); }
   }
-  return { enabled, busy, error: writeError ?? readError, change };
+  return { enabled, busy, readError, writeError, refresh, change };
+}
+
+export function useExecutionSettingsRetry() {
+  const [attempt, setAttempt] = useState(0);
+  return { attempt, retry: () => setAttempt(current => current + 1) };
 }

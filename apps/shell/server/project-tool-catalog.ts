@@ -244,9 +244,9 @@ const capabilities = {
   },
   'apps.delete': {
     description:
-      'Move a Jenzi app to Trash so it can be restored.\n' +
-      'Use when: moving an app to Trash from outside an app chat (when apps.trash is not used).\n' +
-      'Don\'t use when: trashing an app with owner confirmation from either Dashboard or an app chat — use apps.trash instead; permanently erasing an already-trashed app — use trash.purge instead; deleting files inside an app — use workspace.delete_files instead.\n' +
+      'Move a Jenzi app to Trash after owner approval so it can be restored.\n' +
+      'Use when: moving an app to Trash from Dashboard chat.\n' +
+      'Don\'t use when: trashing an app from its own chat — use apps.trash instead; permanently erasing an already-trashed app — use trash.purge instead; deleting files inside an app — use workspace.delete_files instead.\n' +
       'Arguments: id (required app UUID from apps.list).\n' +
       'Returns: Trash move result for the app.\n' +
       'Side effects: Stops the app\'s managed server and local backend, then moves the app into Trash (restorable via trash.restore); does not permanently erase files.\n' +
@@ -258,7 +258,7 @@ const capabilities = {
   'apps.trash': {
     description:
       'Move a Jenzi app to Trash after owner approval from the Dashboard or an app chat.\n' +
-      'Use when: the user asks to delete or trash an app (prefer this over apps.delete because it requires owner confirmation and works inside an app chat).\n' +
+      'Use when: the user asks to delete or trash an app from the Dashboard or its own chat.\n' +
       'Don\'t use when: permanently deleting an item already in Trash — use trash.purge instead; deleting source files inside an app — use workspace.delete_files instead; trashing a Design board — use design.board.remove instead.\n' +
       'Arguments: id (required app UUID: from apps.list in Dashboard chat, or the active page\'s appId in an app chat).\n' +
       'Returns: Trash move result for the app once confirmed.\n' +
@@ -717,7 +717,7 @@ export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffe
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
   'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],
-  'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'], 'apps.trash': ['delete'],
+  'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['delete'], 'apps.trash': ['delete'],
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],

@@ -33,6 +33,13 @@ import { whileToolRuns } from './turn-limit.ts';
 export type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure' | 'danger'> & {
   binding?: Readonly<Record<string, string | number>>; toolSignal?: AbortSignal };
 
+function toolFailure(tool: string, error: unknown, reporter?: ShellObservability['reporter']) {
+  if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {
+    return new ToolInputError({ message: error.message });
+  }
+  return reporter ? delegatedFailure(tool, error, reporter) : error;
+}
+
 export function deletionPaths(value: unknown) {
   if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
     || value.some(path => typeof path !== 'string' || (!isSourcePath(path) && !isBinaryAssetPath(path))) || new Set(value).size !== value.length) {
@@ -130,7 +137,8 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     if (isSkillsTool(tool)) return skillsTools.confirmation(tool, object(args));
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
-    if (tool === 'secrets.delete' || tool === 'apps.trash') return removalConfirmation(tool, args);
+    if (tool === 'apps.delete' || tool === 'apps.trash') return removalConfirmation('apps.trash', args);
+    if (tool === 'secrets.delete') return removalConfirmation(tool, args);
     return workspaceConfirmation(tool, args, signal, danger);
   }
 
@@ -300,13 +308,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
               }
               return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
-              if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {
-                throw new ToolInputError({ message: error.message });
-              }
-              if (app && !signal.aborted && !(error instanceof ToolInputError)) {
-                throw delegatedFailure(tool, error, observability.reporter);
-              }
-              throw error;
+              throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);
             }
           }));
         },

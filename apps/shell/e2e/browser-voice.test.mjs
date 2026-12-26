@@ -6,6 +6,8 @@ import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
 
 const options = { timeout: 80_000 };
 const visible = { timeout: 12_000 };
+// The mic only answers a real primary press, which a bare synthetic event is not.
+const primary = { isPrimary: true, button: 0 };
 const endpoint = '/api/speech';
 const sandbox = { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true };
 const headers = url => ({ origin: url, 'sec-fetch-site': 'same-origin' });
@@ -126,9 +128,9 @@ test('browser push to talk stages one local transcript and discards late microph
     if (new URL(req.url()).origin !== fx.url || (req.url().endsWith('/api/tools/call') &&
       req.postDataJSON().tool === 'agent.reply.start')) unexpected.push(new URL(req.url()).origin);
   });
-  await mic.dispatchEvent('pointerdown');
+  await mic.dispatchEvent('pointerdown', primary);
   await tab.waitForFunction(() => window.micProbe.recordings === 1, null, visible);
-  await mic.dispatchEvent('pointerup');
+  await mic.dispatchEvent('pointerup', primary);
   await tab.waitForFunction(() => document.querySelector('textarea')?.value === 'Typed first local speech', null, visible);
   assert.equal(uploads.length, 1);
   await assertBrowserRequest(uploads[0]);
@@ -137,9 +139,9 @@ test('browser push to talk stages one local transcript and discards late microph
   assert.equal(calls[0].readUInt32LE(24), 16_000);
   assert.equal(calls[0].readUInt16LE(22), 1);
   assert.ok(calls[0].readInt16LE(44) > 0 && calls[0].readInt16LE(44 + 32) < 0);
-  await mic.dispatchEvent('pointerdown');
+  await mic.dispatchEvent('pointerdown', primary);
   await tab.waitForFunction(() => Boolean(window.micProbe.grant), null, visible);
-  await mic.dispatchEvent('pointerup');
+  await mic.dispatchEvent('pointerup', primary);
   await tab.evaluate(() => window.micProbe.grant());
   await tab.waitForFunction(() => window.micProbe.stops === 2, null, visible);
   assert.equal(await tab.evaluate(() => window.micProbe.recordings), 1);
@@ -165,16 +167,16 @@ test('each hold that produces no text shows its own reason beside the composer',
   await mic.waitFor(visible);
   const reason = text => tab.getByRole('alert').filter({ hasText: text });
   const hold = async recordings => {
-    await mic.dispatchEvent('pointerdown');
+    await mic.dispatchEvent('pointerdown', primary);
     await tab.waitForFunction(count => window.micProbe.recordings === count, recordings, visible);
-    await mic.dispatchEvent('pointerup');
+    await mic.dispatchEvent('pointerup', primary);
   };
   await hold(1);
   await reason('Jenzi is not allowed to use speech recognition.').waitFor(visible);
   // The second microphone request stays open, as it does behind the browser's permission prompt.
-  await mic.dispatchEvent('pointerdown');
+  await mic.dispatchEvent('pointerdown', primary);
   await tab.waitForFunction(() => Boolean(window.micProbe.grant), null, visible);
-  await mic.dispatchEvent('pointerup');
+  await mic.dispatchEvent('pointerup', primary);
   await reason('the button was released before the microphone opened').waitFor(visible);
   await tab.evaluate(() => window.micProbe.grant());
   await tab.waitForFunction(() => window.micProbe.stops === 2, null, visible);

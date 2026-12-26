@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { bindMemoryHost } from './composition/desktop/memory-host.ts';
+import { bindDesktopCrashes } from './composition/desktop/crashes.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
@@ -236,6 +237,7 @@ export async function startDesktop({ speechPort } = {}) {
       return result.canceled ? null : result.filePaths[0] ?? null;
     } },
   });
+  bindDesktopCrashes(app, shell.recordDesktopCrash);
   // Scope the credential to this exact listener. Loopback cookies are shared across
   // ports, including app previews. Never disclose the credential to renderer JS.
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [shell.url + '/api/*'] }, (details, done) => {

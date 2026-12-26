@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -6,7 +6,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import '@jini-ai/ui/load-failure.css';
 import { AppRows, AppsPage } from '../composition/slices/apps';
-import { AssistantDock, DockKit } from '../composition/slices/chat';
+import { AssistantDock } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
 import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
@@ -25,10 +25,12 @@ import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { usePageAppId } from './page-context';
-import { appDisplayName } from '../../composition/app-catalog';
+import { appDisplayName, type AppSummary } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
+
+const AppMediaPage = lazy(() => import('../composition/slices/media').then(module => ({ default: module.AppMediaPage })));
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -109,7 +111,7 @@ function RoutedPanel({ panel, args }: { panel: AdminShellPanel; args: AdminShell
   return panel.render(args);
 }
 
-const lazyPanels = new Set(['design', 'skills', 'integrations', 'observability']);
+const lazyPanels = new Set(['design', 'skills', 'integrations', 'observability', 'media']);
 
 function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
   return { ...panel, render: args => <KitErrorBoundary key={panel.id} recoverLoad={lazyPanels.has(panel.id)} appName="Jenzi"
@@ -117,6 +119,10 @@ function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
     incident={{ step: 'Open Jenzi page', operation: 'jenzi.ui.page' }}>
     <RoutedPanel panel={panel} args={args} />
   </KitErrorBoundary> };
+}
+
+function selectedAppLabel(app: AppSummary | undefined, apps: readonly AppSummary[]) {
+  return app && appDisplayName(app, apps);
 }
 
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
@@ -127,7 +133,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const appPage = useAppPageNavigation(appRef, routeApp?.id);
   usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
+    (['/app-admin', '/secrets', '/expo', '/media'].includes(pathname) && routeApp) ? activeApp : undefined;
   // Until the app list arrives the dock can only show the main chat. A message typed there would not follow.
   const findingApp = apps.loading && !activeApp && (['/workspace', '/design'].includes(pathname) || !!appRef);
   const previewWindow = useShellPreviewWindow();
@@ -155,6 +161,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const translateNav = useTranslatedNav(sidebarGroupIds);
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
   const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
+  const activeAppLabel = selectedAppLabel(activeApp, apps.apps);
   // A deep link to an unknown or trashed app never falls back to another app.
   const unavailable = appNav.status === 'unavailable';
   const panels: AdminShellPanel[] = [
@@ -162,12 +169,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <AppsPage useAppsHook={() => apps} /> },
     // The full-screen chat: the same assistant as the side panel, listing chats from every app.
     { id: 'chat', description: 'Chat with the Jenzi agent full screen', nav: { label: 'Chat', order: 3 },
-      render: () => <DockKit>
-        <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
+      render: () => <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
           <AssistantDock key="agent-page" open page close={chatPage.leave} onReply={onReply} onSettled={onSettled}
             onTerminalAction={onTerminalAction} repairSender={repairSender} appChats={appChats} />
-        </section>
-      </DockKit> },
+        </section> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
@@ -184,14 +189,14 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
     { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
-      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} draft={text => void draftInChat(activeApp.id, text)} />
+      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} appLabel={activeAppLabel} draft={text => void draftInChat(activeApp.id, text)} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </section> },
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? <AppUnavailable title="Design canvas" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
-        apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
+        apps={apps.apps} id={activeApp?.id} appLabel={activeAppLabel} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, requestedTab: query.get('tab'), onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
@@ -202,12 +207,15 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
         : <>
-          <Secrets appId={routeApp?.id ?? appRef} appName={routeApp && appDisplayName(routeApp, apps.apps)} />
+          <Secrets appId={routeApp?.id ?? appRef} appName={selectedAppLabel(routeApp, apps.apps)} />
           {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
           </>}
         </> },
+    { id: 'media', description: 'Manage the app’s uploaded files', render: () => appNav.app && !appNav.app.facesError
+      ? <Suspense fallback={<p role="status">Loading media…</p>}><AppMediaPage key={appNav.app.id} appId={appNav.app.id} /></Suspense>
+      : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Media" /> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
         local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} renameApp={apps.rename} />
@@ -233,7 +241,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
       topbar: <PageBar chatOpen={chatOpen && !chatPage.page} toggleChat={chatPage.page ? chatPage.leave : chatOpen ? closeChat : openChat}
         memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
-      assistantAside: chatPage.page ? undefined : <DockKit>
+      assistantAside: chatPage.page ? undefined : <>
         <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
@@ -241,7 +249,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}
         </aside>
-        {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
-      </DockKit> }}
+        {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} reserveSpace={!chatOpen} />}
+      </> }}
   /></PhoneReportProvider>;
 }

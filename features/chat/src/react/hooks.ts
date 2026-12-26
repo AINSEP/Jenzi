@@ -815,7 +815,10 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   async function attach() {
     const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, live: !!windowId } }, { signal })).body;
     if (!body) throw new Error('The agent response was empty.');
-    for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) receiveFrame(frame);
+    for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
+      receiveFrame(frame);
+      if (terminal) break;
+    }
   }
   terminals.set(runId, settle);
   try {
@@ -864,8 +867,9 @@ function replyHistory({ history, continueAfterAssistantId }: StartRunInput, mess
     (item.role === 'user' && index + 1 !== interrupted)
     || (item.role !== 'user' && item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
   const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
-  const prompt = context && context.length + message.length + 20 <= maxChatMessageChars ? `${context}\n\nCurrent request:\n${message}` : message;
-  return { prompt, previousReplyId };
+  const withHistory = context ? `${context}\n\nCurrent request:\n${message}` : message;
+  const historyOmitted = withHistory.length > maxChatMessageChars && Boolean(context);
+  return { prompt: historyOmitted ? message : withHistory, previousReplyId, historyOmitted };
 }
 
 function buildReplyInput({ ports, config, input, message }: {
@@ -880,11 +884,12 @@ function buildReplyInput({ ports, config, input, message }: {
     }
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-  const { prompt, previousReplyId } = replyHistory(input, message);
+  const { prompt, previousReplyId, historyOmitted } = replyHistory(input, message);
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair,
+    ...(!previewRepair && historyOmitted && { historyOmitted: true }),
     previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: previewRepair ? undefined : input.folders,

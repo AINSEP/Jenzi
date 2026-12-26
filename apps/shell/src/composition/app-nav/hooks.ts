@@ -33,6 +33,8 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: shippingPath(ref),
     icon: 'lock-password-line', active: pathname === pagePaths.secrets });
+  if (!app.facesError) sections.push({ id: 'app-media', label: 'Media', href: pagePaths.media + '?app=' + encodeURIComponent(ref),
+    icon: 'image-line', active: pathname === pagePaths.media, admin: true });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {

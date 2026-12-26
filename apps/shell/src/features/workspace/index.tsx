@@ -267,8 +267,8 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
       <section className="workbench" aria-label="Workbench">
         <header className="workspace-heading">
           <div className="workspace-title">
+            <AppName app={app} renameApp={renameApp} />
             <a className="text-link" href="/apps">Apps</a>
-            <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
           </div>
           <TabBar tabs={workbenchTabs} activeId={model.landing ? '' : model.tab} ariaLabel="Workbench views"
             onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />

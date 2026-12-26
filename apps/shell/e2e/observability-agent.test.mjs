@@ -119,6 +119,6 @@ test('agent opens Observability in the calling window', { timeout: 45_000 }, asy
   assert.deepEqual(calls.map(({ toolId, input }) => ({ toolId, input })), [{ toolId, input }]);
   assert.ok(!calls[0].result.isError, 'The calling window cannot open Observability through shell.open_page. ' + JSON.stringify(calls[0].result));
   assert.deepEqual(toolOutput(calls[0].result, toolId), { route: '/observability', page: 'observability', queued: true });
-  assert.match(text, /event: window\ndata: {"type":"navigate","route":"\/observability","actor":"agent"}/);
+  assert.match(text, /event: window\ndata: {"type":"navigate","route":"\/observability","actor":"agent","originAppId":null}/);
   assert.doesNotMatch(text, /approval_request|event: error/);
 });

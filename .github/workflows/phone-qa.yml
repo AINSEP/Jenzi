@@ -63,8 +63,10 @@ jobs:
           restore-keys: phone-qa-gate-${{ runner.os }}-
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @jenzi/shell... --filter @jenzi/preview...
       - name: Stage Jenzi's Expo SDK
+        if: ${{ !cancelled() }}
         run: node development/phone-qa/serve.mts --app starter --data "$QA_DATA" --out "$QA_OUT/gate/stage" --install-only
       - name: Run Jenzi's checks against every Expo Go package
+        if: ${{ !cancelled() }}
         run: node development/phone-qa/gate.mts --sdk "$QA_DATA/expo/sdk-58.1.1/node_modules" --out "$QA_OUT/gate" --metro --data "$QA_DATA"
       - if: always()
         uses: actions/upload-artifact@v4
@@ -99,52 +101,57 @@ jobs:
           restore-keys: phone-qa-ios-
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @jenzi/shell... --filter @jenzi/preview...
       - name: Install Maestro
+        if: ${{ !cancelled() }}
         run: |
           [ -x ~/.maestro/bin/maestro ] || curl -fsSL https://get.maestro.mobile.dev | bash
-          ~/.maestro/bin/maestro --version
+      - name: Check the Maestro version
+        if: ${{ !cancelled() }}
+        run: ~/.maestro/bin/maestro --version
       # Each stage is its own step with its own timeout, so the run page shows the stage it is on, a hang fails that
       # stage within minutes, and every finished stage and screen leaves a ::notice:: with its time.
       - id: boot
         name: Boot the iOS 26 simulator
+        if: ${{ !cancelled() }}
         timeout-minutes: 6
         run: bash development/phone-qa/device.sh ios --stage boot
       - id: install-go
         name: Install Expo Go
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         run: bash development/phone-qa/device.sh ios --stage install-go
       - id: p-prepare
         name: 'Through Jenzi: stage the app'
-        if: ${{ contains(format(' {0} ', matrix.apps), ' probe ') }}
+        if: ${{ !cancelled() && contains(format(' {0} ', matrix.apps), ' probe ') }}
         timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage prepare probe
       - id: p-serve
         name: 'Through Jenzi: start Metro and build the bundle'
-        if: ${{ !cancelled() && steps.p-prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-prepare.outcome == 'success' }} # ci-guard-exception check-skipped: needs the staged app
         timeout-minutes: 8
         run: bash development/phone-qa/device.sh ios --stage serve probe
       - id: p-open
         name: 'Through Jenzi: open the URL in Expo Go'
-        if: ${{ !cancelled() && steps.p-serve.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-serve.outcome == 'success' }} # ci-guard-exception check-skipped: needs a running Metro
         timeout-minutes: 5
         run: bash development/phone-qa/device.sh ios --stage open probe
       - id: p-first
         name: 'Through Jenzi: first screen (the probe list)'
-        if: ${{ !cancelled() && steps.p-open.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-open.outcome == 'success' }} # ci-guard-exception check-skipped: needs the app open in Expo Go
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage first-screen probe
       - id: p-glass
         name: 'Through Jenzi: screen glass (Liquid Glass)'
-        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage screens probe glass
       - id: p-swiftui
         name: 'Through Jenzi: screen swiftui-glass (SwiftUI glass and sheet)'
-        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage screens probe swiftui-glass
       - id: p-rest
         name: 'Through Jenzi: the other 15 screens'
-        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 20
         run: bash development/phone-qa/device.sh ios --stage screens probe --rest glass swiftui-glass
       - name: 'Through Jenzi: finish (device log, stop Metro, result)'
@@ -153,42 +160,42 @@ jobs:
         run: bash development/phone-qa/device.sh ios --stage finish probe
       - id: v-prepare
         name: 'Plain Expo: stage the app'
-        if: ${{ !cancelled() && steps.install-go.outcome == 'success' && contains(format(' {0} ', matrix.apps), ' probe-vanilla ') }}
+        if: ${{ !cancelled() && steps.install-go.outcome == 'success' && contains(format(' {0} ', matrix.apps), ' probe-vanilla ') }} # ci-guard-exception check-skipped: needs Expo Go on the simulator
         timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage prepare probe-vanilla
       - id: v-serve
         name: 'Plain Expo: start Metro and build the bundle'
-        if: ${{ !cancelled() && steps.v-prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-prepare.outcome == 'success' }} # ci-guard-exception check-skipped: needs the staged app
         timeout-minutes: 8
         run: bash development/phone-qa/device.sh ios --stage serve probe-vanilla
       - id: v-open
         name: 'Plain Expo: open the URL in Expo Go'
-        if: ${{ !cancelled() && steps.v-serve.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-serve.outcome == 'success' }} # ci-guard-exception check-skipped: needs a running Metro
         timeout-minutes: 5
         run: bash development/phone-qa/device.sh ios --stage open probe-vanilla
       - id: v-first
         name: 'Plain Expo: first screen (the probe list)'
-        if: ${{ !cancelled() && steps.v-open.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-open.outcome == 'success' }} # ci-guard-exception check-skipped: needs the app open in Expo Go
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage first-screen probe-vanilla
       - id: v-glass
         name: 'Plain Expo: screen glass (Liquid Glass)'
-        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla glass
       - id: v-tabs
         name: 'Plain Expo: native tabs over glass'
-        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage tabs probe-vanilla
       - id: v-swiftui
         name: 'Plain Expo: screen swiftui-glass (SwiftUI glass and sheet)'
-        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 4
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla swiftui-glass
       - id: v-rest
         name: 'Plain Expo: the other screens'
-        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
         timeout-minutes: 25
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla --rest glass swiftui-glass
       - name: 'Plain Expo: finish (device log, stop Metro, result)'
@@ -196,7 +203,7 @@ jobs:
         timeout-minutes: 3
         run: bash development/phone-qa/device.sh ios --stage finish probe-vanilla
       - name: Other apps (each in stages, one after another)
-        if: ${{ !cancelled() && steps.install-go.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.install-go.outcome == 'success' }} # ci-guard-exception check-skipped: needs Expo Go on the simulator
         # One app took almost 10 minutes just to open on 12-24, and this step runs three.
         timeout-minutes: 80
         run: |
@@ -205,17 +212,24 @@ jobs:
           for a in ${{ matrix.apps }}; do
             case $a in probe|probe-vanilla) continue ;; esac
             ok=1
-            if bash $d ios --stage prepare $a && bash $d ios --stage serve $a; then
-              bash $d ios --stage open $a && bash $d ios --stage first-screen $a || ok=0
-              bash $d ios --stage flows $a || ok=0
-            else ok=0; fi
-            bash $d ios --stage finish $a || ok=0
+            prepared=0
+            served=0
+            if bash "$d" ios --stage prepare "$a"; then prepared=1; else ok=0; fi
+            if [ "$prepared" = 1 ]; then
+              if bash "$d" ios --stage serve "$a"; then served=1; else ok=0; fi
+            fi
+            if [ "$served" = 1 ]; then
+              bash "$d" ios --stage open "$a" || ok=0
+              bash "$d" ios --stage first-screen "$a" || ok=0
+              bash "$d" ios --stage flows "$a" || ok=0
+            fi
+            bash "$d" ios --stage finish "$a" || ok=0
             [ $ok = 1 ] || failed="$failed $a"
           done
           # Every app runs, then the job fails if one did.
           [ -z "$failed" ] || { echo "::error::Failed apps:$failed"; exit 1; }
       - name: Save the simulator's system log
-        if: always() && steps.boot.outcome == 'success'
+        if: always() && steps.boot.outcome == 'success' # ci-guard-exception check-skipped: needs a booted simulator
         timeout-minutes: 3
         run: bash development/phone-qa/device.sh ios --stage device-logs
       - name: Upload screenshots and logs
@@ -241,9 +255,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - name: Enable KVM
+        if: ${{ !cancelled() }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
       - uses: actions/cache@v4
         with:
           path: ~/.maestro
@@ -264,7 +280,7 @@ jobs:
             ~/.android/avd/*
             ~/.android/adb*
           key: avd-${{ env.API_LEVEL }}-google_apis-x86_64-v1
-      - if: steps.avd-cache.outputs.cache-hit != 'true'
+      - if: ${{ !cancelled() && steps.avd-cache.outputs.cache-hit != 'true' }}
         name: Create the AVD snapshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -277,10 +293,14 @@ jobs:
           script: echo "AVD snapshot saved"
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @jenzi/shell... --filter @jenzi/preview...
       - name: Install Maestro
+        if: ${{ !cancelled() }}
         run: |
           [ -x ~/.maestro/bin/maestro ] || curl -fsSL https://get.maestro.mobile.dev | bash
-          ~/.maestro/bin/maestro --version
+      - name: Check the Maestro version
+        if: ${{ !cancelled() }}
+        run: ~/.maestro/bin/maestro --version
       - name: Run apps on the Android emulator
+        if: ${{ !cancelled() }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.API_LEVEL }}
@@ -297,6 +317,7 @@ jobs:
 
   publish:
     needs: [gate, ios, android]
+    # Diagnostics, not a release: failed nights need their screenshots and logs. The failed jobs keep the run red.
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -308,12 +329,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {pattern: 'phone-qa-*', path: site, merge-multiple: true}
       - name: Build the README
+        if: ${{ !cancelled() }}
         run: |
           # Large logs stay in the artifacts; the branch keeps their last 2000 lines.
           find site -type f \( -name '*.log' -o -name '*.txt' \) -size +1M -exec sh -c 'tail -n 2000 "$1" > "$1.tail" && mv "$1.tail" "$1"' _ {} \;
           QA_TESTED="$REF at $(git -C src rev-parse --short HEAD)" node src/development/phone-qa/report.mjs --root site --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           head -c 60000 site/README.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Push to qa/phone-screenshots
+      - name: Push to qa/phone-screenshots # ci-guard-exception release-after-failure: diagnostics, not a release; failed nights need screenshots and logs
         env:
           TOKEN: ${{ github.token }}
         run: |

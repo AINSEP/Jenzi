@@ -18,8 +18,10 @@ export type DesktopPreview = {
 /** An Expo cloud build that was started for an app. */
 export type CloudBuild = { buildId: string; url: string; startedAt: string; status?: string; installUrl?: string } & Partial<BuildTarget>;
 
+export type PreviewSourceChange = { key: string; generation?: number };
+
 export type PreviewHost = {
-  subscribeChanges: (id: string, viewId: string, onChange: () => void) => () => void;
+  subscribeChanges: (id: string, viewId: string, onChange: (source?: PreviewSourceChange) => void) => () => void;
   render: (id: string, viewId: string, signal: AbortSignal) => Promise<PreviewView>;
   /** Owner-safe copy for a failed render request. */
   renderFailure: (cause: unknown) => string;

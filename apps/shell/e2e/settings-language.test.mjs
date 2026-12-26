@@ -59,3 +59,15 @@ test('Settings switches the language and theme, persists them and shows agent in
   await tab.getByRole('radio', { name: /^English/ }).waitFor();
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'settings.png') });
 });
+
+test('About copies the installed version without leaving Settings', { timeout: 90_000 }, async t => {
+  const { page } = await actionFixture(t, { sandbox: true });
+  const tab = await page('/settings?tab=about');
+  const panel = tab.getByRole('tabpanel', { name: 'About', exact: true });
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  await panel.getByText(version, { exact: true }).waitFor();
+  await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await panel.getByRole('button', { name: 'Copy version', exact: true }).click({ timeout: 5_000 });
+  assert.equal(await tab.evaluate(() => navigator.clipboard.readText()), version);
+  assert.equal(new URL(tab.url()).searchParams.get('tab'), 'about');
+});

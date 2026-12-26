@@ -14,6 +14,11 @@
   align-items: center; gap: var(--space-2) var(--space-3);
   min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border);
 }
+/* Align the title with other pages while keeping the workbench's compact vertical inset. */
+.workspace-heading { padding-inline-start: calc(var(--space-8, 2rem) - var(--space-2) - var(--jini-border-width, 1px)); }
+@media (max-width: 900px) {
+  .workspace-heading { padding-inline-start: calc(var(--space-4, 1rem) - var(--space-2) - var(--jini-border-width, 1px)); }
+}
 .workspace-title { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--text-sm); }
 .workspace-title > :not(h1, .workspace-rename) { flex: none; }
 .workspace-title h1 {
@@ -70,6 +75,7 @@
   padding: 5px var(--space-3); border: 0; border-radius: var(--r-sm); white-space: nowrap;
 }
 .workbench .jini-ui-tab-bar-item[aria-selected="true"] { background: var(--accent-dim); color: var(--selected-text-on-tint); }
+:root[data-color-scheme="dark"] .workbench .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--fg); }
 @container workbench (max-width: 48rem) {
   /* Icons only; each tab keeps its text as its accessible name. */
   .workspace-heading .jini-ui-tab-bar-item { gap: 0; padding-inline: var(--space-2); font-size: 0; }
@@ -143,12 +149,14 @@
 .expo-download p { margin: 0; }
 /* A long file list must scroll within its own column, leaving the editor in view. */
 .code-pane {
+  /* The editor button, block padding, and border together need 45px. */
+  --code-header-min-height: 45px;
   display: grid; height: 100%; min-width: 0; direction: ltr;
   grid-template-columns: min(40%, clamp(15rem, 30%, 21rem)) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 .file-tree {
-  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px;
+  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: calc(var(--code-header-min-height) + var(--space-1));
   padding: 0 var(--space-2) var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2);
   --jini-ui-file-tree-gap: var(--space-1);
   --jini-ui-file-tree-padding: var(--space-1) var(--space-2);
@@ -163,7 +171,7 @@
   font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
 }
 .file-tree h2 {
-  position: sticky; top: 0; min-height: 44px; margin: 0 0 var(--space-1); padding-inline: var(--space-2);
+  position: sticky; top: 0; min-height: var(--code-header-min-height); margin: 0 0 var(--space-1); padding-inline: var(--space-2);
   color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
 }
 .file-tree .jini-ui-file-tree { font: var(--text-xs)/1.4 var(--font-ui); }
@@ -194,7 +202,7 @@
 .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor header {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
-  min-height: 44px; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border);
+  min-height: var(--code-header-min-height); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border);
 }
 .editor-path { min-width: 0; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
 .editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }

@@ -42,6 +42,9 @@ dialog.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
   color: var(--jini-chat-text);
   overflow-wrap: anywhere;
 }
+.jini-approval-card[data-card-id^="danger-"] {
+  border-inline-start: 4px solid var(--danger);
+}
 .jini-approval-card > p { margin: 0 0 8px; }
 .jini-approval-card dl { display: grid; gap: 6px; margin: 0 0 12px; }
 .jini-approval-card dt, .jini-approval-card .jini-qf-hint { font-size: 12px; color: var(--jini-chat-muted); }
