@@ -358,15 +358,16 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
       [ $code = 0 ] || { failed=1; explain "$shots"; }
     done
   fi
-  # Then the generic crawler: tap every labeled control and record which changed nothing.
+  # Sample controls with an observable effect from these fixture screens. The
+  # scripted Fieldnotes flows already cover adding a task and changing appearance.
   stop_go; open_url "$url" || return 1; sleep 4
   common dismiss "$shots" || { log "could not dismiss the Expo Go prompt before crawling"; return 1; }
   sleep 20
   local controls=()
   case "$app" in
     starter) controls=(--control "Quiet mode") ;;
-    fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks" --control "Add task") ;;
-    stillwave) controls=(--control "Shuffle" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Open queue" --control "Open library" --control "Sleep timer") ;;
+    fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
+    stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
   return $failed

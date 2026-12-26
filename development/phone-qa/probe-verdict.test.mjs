@@ -37,6 +37,8 @@ test('only the missing Android Expo Go mesh gradient adapter is a known limit', 
   const android = { platform: 'android', id: 'mesh-gradient' };
   const knownLimit = { ...probeVerdict(missing, android), maestro: 0 };
   assert.equal(knownLimit.outcome, 'known-limit');
+  const withAppIdentifier = commandsJson('VERDICT FAILED: ViewManagerAdapter_ExpoMeshGradient_fixture was not found in the UIManager');
+  assert.equal(probeVerdict(withAppIdentifier, android).outcome, 'known-limit');
   assert.equal(probePassed(knownLimit), false);
   assert.equal(probeAccepted(knownLimit), true);
   assert.equal(probeAccepted({ ...knownLimit, maestro: 1 }), false);

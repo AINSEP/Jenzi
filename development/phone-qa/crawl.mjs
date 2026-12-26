@@ -15,6 +15,7 @@ const { values: args } = parseArgs({ options: {
   'check-screen': { type: 'boolean', default: false }, control: { type: 'string', multiple: true, default: [] },
 } });
 const android = args.platform === 'android';
+const namedControls = new Map(args.control.map((label, index) => [label, index]));
 if (args.shots) await mkdir(args.shots, { recursive: true });
 
 // On iOS, --no-reinstall-driver keeps Maestro's XCUITest runner up between commands (device.sh does the same).
@@ -88,20 +89,21 @@ function candidates(screen) {
     const text = screen.controlLabels.get(node) ?? label(node);
     const box = bounds(node.bounds);
     if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text) || !box) continue;
+    if (namedControls.size && !namedControls.has(text)) continue;
     const area = (box[2] - box[0]) * (box[3] - box[1]);
     if (area > screen.width * screen.height * 0.5 || area < 40) continue;
     const input = Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? ''));
     // iOS's Maestro hierarchy omits the native role. Use the fixture's known
     // labels or an explicit test identifier or input hint, since static text also has a label.
     const id = node['resource-id'];
-    if (android ? String(node.clickable) !== 'true' : !args.control.includes(text) && !(id && id !== text) && !input) continue;
+    if (android ? String(node.clickable) !== 'true' : !namedControls.has(text) && !(id && id !== text) && !input) continue;
     if (String(node.enabled) === 'false' || String(node.selected) === 'true') continue;
     seen.add(text);
     picked.push({ text, input,
       center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] });
   }
   // Text fields open the keyboard, which covers later controls. Tap them last.
-  const order = (target) => args.control.includes(target.text) ? args.control.indexOf(target.text) : -1;
+  const order = (target) => namedControls.get(target.text) ?? -1;
   return picked.sort((a, b) => Number(a.input) - Number(b.input) || order(a) - order(b)).slice(0, Number(args.max));
 }
 

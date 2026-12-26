@@ -89,3 +89,17 @@ test('a failed scroll fails after a successful tap', t => {
   assert.equal(report.scroll.ok, false);
   assert.equal(status, 1);
 });
+
+test('a configured flow only checks named controls and ignores intentionally idle labels', t => {
+  const idle = { ...button, text: 'Current filter' };
+  const { status, report } = crawl(t, [title, idle, button], ['--control', 'Add task']);
+  assert.equal(status, 0);
+  assert.deepEqual(report.taps.map(row => row.label), ['Add task']);
+});
+
+test('iOS static text is never treated as a dead control', t => {
+  const control = { accessibilityText: 'Quiet mode', bounds: '[0,400][500,500]' };
+  const { status, report } = crawl(t, [title, control], ['--platform', 'ios', '--control', 'Quiet mode']);
+  assert.equal(status, 0);
+  assert.deepEqual(report.taps.map(row => row.label), ['Quiet mode']);
+});

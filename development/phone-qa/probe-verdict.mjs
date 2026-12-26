@@ -19,7 +19,7 @@ export function probeVerdict(commandsJson, { id, platform } = {}) {
   const text = labels.at(-1).slice('VERDICT '.length).trim();
   if (text.startsWith('OK: ')) return { outcome: 'ok', text };
   if (text.startsWith('FAILED: ')) {
-    if (platform === 'android' && id === 'mesh-gradient' && /ViewManagerAdapter_ExpoMeshGradient["']? was not found in the UIManager/i.test(text)) {
+    if (platform === 'android' && id === 'mesh-gradient' && /ViewManagerAdapter_ExpoMeshGradient(?:_[\w-]+)?["']? was not found in the UIManager/i.test(text)) {
       return { outcome: 'known-limit', text };
     }
     return { outcome: 'failed', text };
