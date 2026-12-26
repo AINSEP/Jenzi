@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { reconnectsOnSave } from './reconnect';
@@ -63,22 +63,25 @@ export function useSecrets() {
     setFieldCount(0);
     mark('custom', false);
   }
+  const [readError, setReadError] = useState('');
+  const reading = useRef<AbortController | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refresh = useCallback(async () => {
+    reading.current?.abort();
+    const { signal } = reading.current = new AbortController();
     try {
       const [next, projects] = await Promise.all([port.list(signal), port.listProjects(signal)]);
-      if (!signal?.aborted) { setRows(next); setApps(projects); }
+      if (!signal.aborted) { setRows(next); setApps(projects); setReadError(''); }
     } catch {
-      if (!signal?.aborted) setError('Jenzi could not load the secrets.');
+      if (!signal.aborted) setReadError('Jenzi could not load the secrets.');
     }
   }, [port]);
   useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
+    void refresh();
     const unsubscribe = subscribeToContentRefresh({ listener: scope => {
-      if (!scope || scope.includes('secrets')) void refresh(controller.signal);
+      if (!scope || scope.includes('secrets')) void refresh();
     } });
-    return () => { controller.abort(); unsubscribe(); };
+    return () => { reading.current?.abort(); unsubscribe(); };
   }, [refresh]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -198,7 +201,7 @@ export function useSecrets() {
   }
   const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
-  return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
+  return { rows: shown, tokens, apps, scope, busy, error, readError, refresh, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove, typed, noteTyped, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }
