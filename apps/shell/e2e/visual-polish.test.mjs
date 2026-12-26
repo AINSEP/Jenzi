@@ -317,6 +317,19 @@ test('the selected sidebar page is readable in every theme, light and dark', { t
   assert.deepEqual(unreadable, []);
 });
 
+test('the plugin version label is readable in Classic light', { timeout: 120_000 }, async t => {
+  const { page, call } = await shell(t);
+  const tab = await page('/agent-plugins');
+  await look(tab, call, 'classic', 'light');
+  const version = tab.locator('.jini-agent-plugin-row-version').first();
+  await version.waitFor(visible);
+  const ratio = await measure(version, el => {
+    const { contrast, rgba, backdrop } = window.__jenziColour;
+    return contrast(rgba(getComputedStyle(el).color), backdrop(el));
+  });
+  assert.ok(ratio >= 4.5, 'Version label contrast ' + ratio.toFixed(2));
+});
+
 test('Classic dark renders readable headings and selected Workspace, Sidebar and App admin labels', { timeout: 120_000 }, async t => {
   const { app, page, call, url } = await shell(t);
   const tab = await page('/workspace?app=' + app.slug);

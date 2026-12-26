@@ -384,3 +384,5 @@
 [data-jini-part="media.page"] .jini-tab-bar-item[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--selected-ring); }
 [data-jini-part="media.page"] .jini-tab-bar-item:focus-visible { outline-offset: -2px; }
 [data-jini-part="media.page"] .jini-tab-bar-icon { display: inline-flex; }
+/* Jini's muted version label is just under 4.5:1 on Classic light; this is one step darker. */
+.jenzi-plugins-page .jini-agent-plugin-row-version { color: var(--fg-2); }
