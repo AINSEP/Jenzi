@@ -491,6 +491,30 @@ test('polish 2: Records refreshes in place after an agent creates a draft', { ti
   await shot(admin, `records-refresh-${process.env.JENZI_POLISH_PHASE}`);
 });
 
+test('the approval to change a published record lists the new values by field', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const id = await makeApp(fx.call, 'Readable approval');
+  const admin = await newOwner(fx, id, 'content');
+  const create = { toolId: 'collections_entry_create',
+    input: { type: 'records', slug: 'desk-lamp', title: 'Desk lamp', fieldsJson: { ext: { site: { quantity: 7 } } } } };
+  const { results: [made] } = await fx.send(admin, [create], 'Create the draft in this app.');
+  const { entry } = toolOutput(made, 'collections_entry_create');
+  async function approve(toolId, input, message) {
+    const turn = fx.send(admin, [{ toolId, input }], message);
+    const control = approvalOption(admin, 'Allow once');
+    await Promise.race([control.waitFor(), turn.then(() => assert.fail(toolId + ' finished without approval'))]);
+    await answerApproval(admin, 'Allow once');
+    return turn;
+  }
+  const published = await approve('collections_entry_publish', { id: entry.id, expectedVersion: entry.version }, 'Publish the lamp.');
+  const { version } = toolOutput(published.results[0], 'collections_entry_publish').entry;
+  const changed = await approve('collections_entry_update',
+    { id: entry.id, expectedVersion: version, fieldsJson: { ext: { site: { quantity: 12 } } } }, 'Set the lamp quantity to 12.');
+  const card = changed.events.find(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).data.html;
+  assert.match(card, /New quantity/);
+  assert.doesNotMatch(card, /(&quot;|&#34;|")(ext|site)(&quot;|&#34;|")\s*:/, 'The card shows the stored JSON shape');
+});
+
 test('publish one record from the right app', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const [a, b] = await Promise.all([makeApp(fx.call, 'Publish A'), makeApp(fx.call, 'Publish B')]);

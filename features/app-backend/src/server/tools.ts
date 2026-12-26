@@ -3,6 +3,14 @@ import { ToolInputError, type ToolApprovalDecision, type ToolHandler, type ToolR
 import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
 import type { bindEntries } from './entries.ts';
 
+/** One approval-card row per record field. The person approving never sees the stored JSON wrapper. */
+function newFieldDetails(fieldsJson: unknown): { label: string; value: string }[] {
+  const site = (fieldsJson as { ext?: { site?: Record<string, unknown> } }).ext?.site;
+  if (!site) return [{ label: 'New fields', value: JSON.stringify(fieldsJson, null, 2) }];
+  return Object.entries(site).map(([name, value]) => ({ label: `New ${name}`,
+    value: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }));
+}
+
 export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps']) => Promise<T>) => Promise<T>;
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
 type Scope = { entries: OwnerEntriesAccess; onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
@@ -63,7 +71,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
         const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];
         if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
-        if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson) });
+        if (action === 'update' && input.fieldsJson) details.push(...newFieldDetails(input.fieldsJson));
         options?.onApprovalStateChange?.({ pending: true });
         let decision: ToolApprovalDecision = 'abandoned';
         try {
