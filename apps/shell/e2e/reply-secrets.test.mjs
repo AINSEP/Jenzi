@@ -130,6 +130,30 @@ test('inline asset bytes are omitted from tool inputs before replay is saved', a
   assert.deepEqual(reply.events.find(event => event.id === 'gateway').bridgeCall.input, projected);
 });
 
+test('replay omits inline bytes across accepted file-write argument envelopes', async t => {
+  const { history, row, messages } = await chat(t);
+  t.after(() => history.close());
+  const bytes = Buffer.from('Fixture payload').toString('base64');
+  const fields = { assets: { 'assets/tiny.png': bytes } };
+  const toolId = 'workspace.write_files';
+  const name = 'execute_delegated_tool';
+  const inputs = [
+    { toolId, args: fields },
+    { toolId, ...fields },
+    { toolId, input: JSON.stringify(fields) },
+    { arguments: JSON.stringify({ toolId, input: fields }) },
+    { toolId, input: { input: fields } },
+  ];
+  const runs = createChatRuns(history.runs, new AbortController().signal, error => { throw error; });
+  await runs.launch(row, undefined, async (_signal, event) => {
+    inputs.forEach((input, i) => event({ kind: 'tool_use', id: String(i), name, input }));
+    return { text: 'Saved.' };
+  }, () => {});
+  const [reply] = await messages(history);
+  const saved = reply.events.filter(event => event.kind === 'tool_use').map(event => event.input);
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(inputs).replaceAll(bytes, '[inline asset omitted]')));
+});
+
 for (const outcome of ['succeeded', 'failed', 'canceled']) {
   test(`live text is cleaned and its tail is saved when a reply ends as ${outcome}`, async t => {
     const { history, row, messages } = await chat(t);
