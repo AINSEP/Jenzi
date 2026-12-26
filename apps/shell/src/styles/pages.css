@@ -158,6 +158,10 @@
 .jenzi-secrets .page-title { font: var(--weight-display) var(--text-display)/1.08 var(--font-display); letter-spacing: var(--tracking-display); color: var(--fg); margin: 0; }
 .jenzi-secrets .page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
 .table-scroll { overflow-x: auto; }
+/* One long secret or app name wraps in its cell, so the row's buttons stay on screen. */
+.jenzi-secrets .list-table :is(th[scope="row"], td:nth-child(2)) { overflow-wrap: anywhere; min-width: 9rem; }
+/* So does a long app name in a page's heading line or its one-sentence note. */
+.jini-page-header .jini-page-kicker, .expo-page-none { overflow-wrap: anywhere; min-width: 0; }
 .list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
 .list-table th, .list-table td { text-align: start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2); }
 .list-table thead th { background: var(--surface); font-size: var(--text-2xs); font-weight: var(--weight-strong); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
@@ -214,7 +218,9 @@
   .jenzi-trash .jini-trash-toolbar[data-selection-empty="true"] .jini-trash-bulk-action { display: none; }
   /* A phone-width table wraps its text instead of running off the page. */
   .jenzi-trash .table-scroll { min-width: 0; max-width: 100%; }
-  .jenzi-trash .list-table :is(th, td) { padding: var(--space-3) var(--space-2); overflow-wrap: anywhere; }
+  .jenzi-trash .list-table :is(th, td) { padding: var(--space-3) var(--space-2); }
+  /* Only the title breaks mid-word; breaking every cell squeezes the other columns to a letter a line. */
+  .jenzi-trash .list-table td:nth-child(2) { overflow-wrap: anywhere; }
   .jenzi-trash .list-table .sortable-column-header { white-space: normal; }
 }
 

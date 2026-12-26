@@ -181,7 +181,7 @@ export function AppName({ app, renameApp, as: Name = 'h1' }: {
   const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
 
   return draft === null ? <Name>
-    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
+    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}><span>{app.name}</span> <RemixIcon name="edit-line" size={16} /></button>
   </Name> : <form className="workspace-rename" onSubmit={(event) => {
     event.preventDefault();
     void save();
