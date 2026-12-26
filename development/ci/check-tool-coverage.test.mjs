@@ -103,8 +103,8 @@ test('shard zero still checks source when the mandatory eval harness fails after
   const steps = matrix.split(/^      - /m);
   const harness = steps.find(step => step.includes('evals/lib/test-app.selftest.mjs'));
   const source = steps.find(step => step.includes('run: bash development/ci/check-source.sh'));
-  assert.match(harness, /if: matrix\.shard == 0$/m);
-  assert.match(source, /if: "!cancelled\(\) && steps\.setup\.outcome == 'success' && matrix\.shard == 0"$/m);
+  assert.match(harness, /if: \$\{\{ !cancelled\(\) && matrix\.shard == 0 \}\}$/m);
+  assert.match(source, /if: \$\{\{ !cancelled\(\) && steps\.setup\.outcome == 'success' && matrix\.shard == 0 \}\}$/m);
   for (const step of [harness, source]) assert.doesNotMatch(step, /continue-on-error/);
 });
 

@@ -418,8 +418,16 @@ stage() { # stage <name> <app> [args] : run one stage, then annotate it with its
 
 run_app() { # every stage of one app, in a row; returns 1 if any stage failed
   local failed=0
-  stage prepare "$1" && stage serve "$1" || { [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"; return 1; }
-  stage open "$1" && stage first-screen "$1" || failed=1
+  local served=0
+  if stage prepare "$1"; then
+    if stage serve "$1"; then served=1; fi
+  fi
+  if [ "$served" = 0 ]; then
+    [ -f "$out_root/$platform/${1//[^a-zA-Z0-9-]/-}/result.json" ] || stage finish "$1"
+    return 1
+  fi
+  stage open "$1" || failed=1
+  stage first-screen "$1" || failed=1
   case "$1" in
     probe) stage screens "$1" || failed=1 ;;
     probe-vanilla) stage screens "$1" || failed=1; stage tabs "$1" || failed=1 ;;

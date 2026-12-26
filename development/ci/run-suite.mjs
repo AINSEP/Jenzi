@@ -29,8 +29,7 @@ const skip = {
 const failed = [], completedFixtures = [], proven = new Map();
 let tracedFiles = 0;
 console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
-for (const file of shard.files) {
-  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+function fileEnvironment(file, name) {
   const port = ports.get(name);
   const scratch = name === 'cross-page-evals' ? resolve('ADS-memory/.local-artifacts/cross-page-evals')
     : join(local.has(name) ? repoScratch : root, `scratch-${index}`, name);
@@ -57,6 +56,12 @@ for (const file of shard.files) {
   if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
   if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });
   for (const dir of [home, env.TMPDIR, scratch]) mkdirSync(dir, { recursive: true });
+  return env;
+}
+
+function runFile(file) {
+  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+  const env = fileEnvironment(file, name);
   rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
   const vitest = file.endsWith('.ts') && !/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'));
   const args = vitest
@@ -66,10 +71,23 @@ for (const file of shard.files) {
       ...(isE2E(file) ? ['--test-reporter=spec', '--test-reporter-destination=stdout',
         `--test-reporter=${fileURLToPath(new URL('./tool-evidence.mjs', import.meta.url))}`, '--test-reporter-destination=stdout'] : []), file];
   console.log(`\n▶ ${file}`);
-  if (spawnSync('timeout', ['--kill-after=10s', file.endsWith('.ts') ? '70s' : '480s', ...args], { env, stdio: 'inherit' }).status !== 0) failed.push(file);
+  const timeout = file.endsWith('.ts') ? '70s' : '480s';
+  const result = spawnSync('timeout', ['--kill-after=10s', timeout, ...args], { env, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) console.error(`File exited with status ${result.status ?? result.signal}: ${file}`);
   if (isE2E(file) && existsSync(env.JENZI_TOOL_EVIDENCE)) {
+    const rows = JSON.parse(readFileSync(env.JENZI_TOOL_EVIDENCE, 'utf8'));
+    for (const row of rows) proven.set(JSON.stringify([row.scope, row.id]), row);
     completedFixtures.push(file);
-    for (const row of JSON.parse(readFileSync(env.JENZI_TOOL_EVIDENCE, 'utf8'))) proven.set(JSON.stringify([row.scope, row.id]), row);
+  }
+  return result.status === 0;
+}
+for (const file of shard.files) {
+  try {
+    if (!runFile(file)) failed.push(file);
+  } catch (error) {
+    console.error(`Could not finish collecting results for ${file}:`, error);
+    failed.push(file);
   }
 }
 writeFileSync(join(artifacts, 'covered-tools.json'), JSON.stringify({ files: completedFixtures, tools: [...proven.values()] }) + '\n');
