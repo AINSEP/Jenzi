@@ -1,4 +1,4 @@
-import { build, type BuildFailure } from 'esbuild';
+import { build, type BuildFailure, type BuildOptions } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import { readFile, realpath } from 'node:fs/promises';
@@ -26,7 +26,26 @@ function inside(directory: string, path: string) {
   return pathContains({ root: directory, target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })
     && relative(directory, path) !== '';
 }
-const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
+const unsupportedPrefix = 'Unsupported import: ';
+const unsupported = (path: string) => ({ errors: [{ text: unsupportedPrefix + path }] });
+
+// Preserve validation handling for callers while distinguishing compiler failures from rejected requests.
+export class WorkspaceBuildError extends ToolInputError {
+  readonly unresolvedImport?: { path: string; importer: string };
+
+  constructor(diagnostics: BuildFailure['errors']) {
+    const message = diagnostics.map(({ location, text }) =>
+      location ? `${location.file}:${location.line}: ${text}` : text).join('\n');
+    super({ message: message.length > 2000 ? message.slice(0, 2000) + '\n[Cut here. The rest is not shown.]' : message });
+    const missing = diagnostics.find(row => row.text.startsWith(unsupportedPrefix));
+    if (missing?.location) {
+      this.unresolvedImport = {
+        path: missing.text.slice(unsupportedPrefix.length),
+        importer: missing.location.file.replace(/^workspace:/, ''),
+      };
+    }
+  }
+}
 
 export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false, assetBytes?: Record<string, Uint8Array>) {
   return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone }, assetBytes);
@@ -53,6 +72,15 @@ function facesEntry(files: Record<string, string>) {
   return [named && `web/${named}`, 'web/src/main.jsx'].find((path) => path && Object.hasOwn(files, path)) || 'web/src/main.tsx';
 }
 
+function webEntryOptions(entry: WebEntry, files: Record<string, string>): BuildOptions {
+  return {
+    entryPoints: [entry.platform === 'vue' ? htmlEntry(files['index.html']) ?? 'src/main.js' : entry.layout === 'faces' ? facesEntry(files) : 'src/main.jsx'],
+    jsx: entry.platform === 'react' ? 'automatic' : undefined,
+    // Compile away the starter's optional host callback only for public builds.
+    define: entry.platform === 'react' && entry.standalone ? { 'globalThis.__jenziPreviewRenderFault': 'undefined' } : undefined,
+  };
+}
+
 // Compile once through the same virtual filesystem and pinned import policy for all web outputs.
 async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
   files: Record<string, string>, entry: WebEntry, assetBytes: Record<string, Uint8Array> = {}) {
@@ -64,12 +92,9 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
   }) : undefined;
   const bundle = await build({
     absWorkingDir: root,
-    entryPoints: [entry.platform === 'vue' ? htmlEntry(files['index.html']) ?? 'src/main.js' : entry.layout === 'faces' ? facesEntry(files) : 'src/main.jsx'],
+    ...webEntryOptions(entry, files),
     outdir: 'preview',
     bundle: true,
-    jsx: entry.platform === 'react' ? 'automatic' : undefined,
-    // Compile away the starter's optional host callback only for public builds.
-    define: entry.platform === 'react' && entry.standalone ? { 'globalThis.__jenziPreviewRenderFault': 'undefined' } : undefined,
     write: false,
     minify: true,
     logLevel: 'silent',
@@ -126,11 +151,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
   }).catch((error: BuildFailure) => {
     const diagnostics = error.errors?.filter(({ location, pluginName }) =>
       location?.namespace === 'workspace' || location?.file.startsWith('workspace:') || pluginName === 'workspace-files');
-    if (diagnostics?.length) {
-      const message = diagnostics.map(({ location, text }) =>
-        location ? `${location.file}:${location.line}: ${text}` : text).join('\n');
-      throw new ToolInputError({ message: message.length > 2000 ? message.slice(0, 2000) + '\n[Cut here. The rest is not shown.]' : message });
-    }
+    if (diagnostics?.length) throw new WorkspaceBuildError(diagnostics);
     throw error;
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
