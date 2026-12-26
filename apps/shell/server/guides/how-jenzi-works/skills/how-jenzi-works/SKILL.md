@@ -82,6 +82,7 @@ Both modes listen on loopback, check the destination host and reject foreign ori
 | A source edit | `apps.open` with tab Code and the file selected |
 | A successful source undo | `apps.open` with tab Diff |
 | Phone controls | `apps.open` with tab Phone |
+| An in-app notifications inbox for a Mobile or Both app | Use `@jini-ai/rn-app-modules`. Read `references/phone.json` with `agent_plugin_how_jenzi_works` for the package pin and setup. |
 | A Design change | `apps.open` with tab Design, board and screen selected |
 | "Put the designs / pictures in the Design tab" | `design.board.create` if needed, then `design.image.add` once per picture with its path inside the app (never inline base64), then `apps.open` with tab Design |
 | "Show the app's real screens in the Design tab" | In the app's chat in Jenzi, call `design.preview.capture` with a boardId and a name for each image. It opens Preview itself. Use `face: "phone"` for an Expo web capture at 390 × 844 and label it Expo web. The Phone QR and native checks stay separate. For an app-defined hash route or sheet, set `screen` to its matching `data-jenzi-screen` ID. Verify the images with `design.image.read` and finish with `apps.open` on Design. |

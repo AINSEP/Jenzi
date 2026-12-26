@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
 import { browserTab } from './browser-tab.mjs';
 import { phonePng } from './fixtures/phone-runtime.mjs';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 
 // ASCII-only PDF fixture with a real xref table. An empty stream has no embedded text.
 function pdf(text, pageCount = 1) {
@@ -49,6 +50,7 @@ test('only approved text, PDF contents and inline pixels reach a locked Claude t
         privatePath: text.includes('/uploads/') || text.includes('read with your own file tools'),
         locked: args.includes('--disallowedTools') && args.includes('Read') && args.includes('Bash'),
       });`));
+    await setPermissions(fx.call, false);
     const { id } = await fx.call('apps.create', { name: 'Attachment review', platform: 'react' });
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
     const dock = tab.getByRole('complementary', { name: 'Assistant' });

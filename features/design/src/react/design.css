@@ -17,33 +17,38 @@
 .design-toolbar .design-app-picker select.jini-input {
   min-height: 38px; padding: 0; border: 0; background: transparent; outline: none;
 }
-.design-page select.jini-input { appearance: auto; }
 .design-toolbar .jini-btn { min-height: 40px; }
 .design-toolbar > .design-board-picker {
-  flex: 2 1 14rem; justify-content: start; text-align: start; min-width: 0; border-color: var(--border);
+  flex: 2 1 14rem; display: flex; align-items: center; gap: var(--space-2); min-width: 0;
 }
-.design-board-picker i { flex: none; margin-inline-start: auto; color: var(--muted); }
+/* Jini's Select already keeps the name on one line and opens a menu as wide as this control. */
+.design-board-picker .jini-ui-select-trigger {
+  flex: 1; min-width: 0; min-height: 40px; padding-inline: var(--space-3);
+  font-family: var(--font-ui); font-size: var(--text-sm);
+  border-color: var(--border); border-radius: var(--r-control, var(--r-sm)); background: var(--surface);
+}
+.design-board-picker .jini-ui-select-trigger:is(:focus-visible, [aria-expanded="true"]) { border-color: var(--accent); }
 .design-control-label { color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-strong); }
-.design-board-title { min-width: 0; overflow-wrap: anywhere; }
 
 .design-popover {
   max-inline-size: calc(100vw - 2 * var(--space-4)); max-block-size: min(65dvh, 28rem);
   padding: var(--space-2); overflow: auto; color: var(--fg); background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-md);
 }
-.design-board-options { inline-size: 25rem; }
-.design-board-options ul { list-style: none; margin: 0; padding: 0; }
-.design-board-options a {
-  display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3);
-  border-radius: var(--r-sm); text-decoration: none; overflow-wrap: anywhere; color: var(--fg);
+/* The menu is portaled out of the toolbar, so its rows are matched by their handle. */
+.jini-ui-select-list:has([data-agent-element*="design-board-option-"]) { padding: var(--space-1); }
+.jini-ui-select-option[data-agent-element*="design-board-option-"] {
+  flex-wrap: wrap; row-gap: var(--space-1); border-radius: var(--r-sm);
 }
-.design-board-options a:hover { background: var(--surface-2); }
-.design-board-options a[aria-current] { background: var(--primary-dim); }
-.design-board-options a:focus-visible { outline-offset: -2px; }
-.design-option-meta {
-  display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3);
-  color: var(--muted); font-size: var(--text-xs);
+[data-agent-element*="design-board-option-"] > .select-option-detail {
+  order: 1; flex-basis: 100%; color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-body);
 }
+[data-agent-element*="design-board-option-"] > .select-option-label {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-strong);
+}
+/* The check mark names the current board; a filled row only follows the pointer or arrow keys. */
+.jini-ui-select-option[data-agent-element*="design-board-option-"].is-selected { background: transparent; color: var(--fg); }
+.jini-ui-select-option[data-agent-element*="design-board-option-"].is-highlighted { background: var(--surface-2); }
 .design-new-board { inline-size: 20rem; padding: var(--space-4); }
 .design-new-board-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-3); }
 @supports (position-area: block-end span-inline-end) {
@@ -52,7 +57,6 @@
     position-area: block-end span-inline-end; justify-self: start; align-self: start;
     position-try-fallbacks: flip-block;
   }
-  .design-board-options { inline-size: max(25rem, anchor-size(width)); }
   .design-new-board {
     position-area: block-end span-inline-start; justify-self: end;
     position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
@@ -72,6 +76,25 @@
   display: flex; gap: var(--space-1);
 }
 .design-canvas .design-zoom .jini-btn { min-width: 36px; }
+/* Solid, so the screens under the buttons do not show through: white, or the theme's surface laid on
+   its page colour in dark. */
+.design-canvas { --design-zoom-base: #fff; --design-zoom-lift: transparent; }
+:root[data-color-scheme="dark"] .design-canvas { --design-zoom-base: var(--bg); --design-zoom-lift: var(--surface); }
+.design-canvas .design-zoom .jini-btn.jini-btn-secondary {
+  color: var(--fg); background: linear-gradient(var(--design-zoom-lift), var(--design-zoom-lift)), var(--design-zoom-base);
+}
+.design-canvas .design-zoom .jini-btn.jini-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--design-zoom-base);
+}
+/* The editor's hint reads above its toolbar, in black: the editor stays light in both colour modes.
+   Wide editors hang it below the toolbar, narrow ones list it after; both are turned around here. */
+.dash-panel.design-canvas .excalidraw .HintViewer { top: auto; bottom: 100%; margin: 0 0 var(--space-2); color: #000; }
+.design-canvas .excalidraw .HintViewer > span { border-radius: var(--r-sm); background: #fff; }
+.design-canvas .excalidraw:not(.excalidraw--mobile) .shapes-section { margin-block-start: 1.75rem; }
+/* One line, wider than a short toolbar if need be, so it does not grow up out of the canvas. */
+.design-canvas .excalidraw:not(.excalidraw--mobile) .HintViewer { left: 50%; translate: -50%; width: max-content; max-width: 40rem; }
+.design-canvas .excalidraw--mobile .App-top-bar { display: flex; flex-direction: column; }
+.design-canvas .excalidraw--mobile .App-top-bar > .HintViewer { order: -1; }
 .design-canvas { overflow: clip; }
 .design-card { transform-origin: 0 0; }
 /* Reference images come in through the inspector, drop or paste, where Jenzi stores them. The editor's

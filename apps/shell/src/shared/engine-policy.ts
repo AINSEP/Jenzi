@@ -1,13 +1,18 @@
 import { resolveMultipleAgents } from '@jini-ai/agent-runtime';
-import { baseLaunchOptions, supportsLaunchSubagents } from './engine-policy-display.ts';
+import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
+import { baseLaunchOptions, nativeLaunchOptions as lockedLaunchOptions, supportsLaunchSubagents } from './engine-policy-display.ts';
 
 export { displayedLaunchOptions, enginesWithNativeSubagents, nativeLaunchOptions, supportsMultiAgent } from './engine-policy-display.ts';
 
 export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined,
-  _agyApproved = false, repair = false, row?: Parameters<typeof baseLaunchOptions>[1]) {
-  const supported = !repair && supportsLaunchSubagents(agentId, row);
+  _agyApproved = false, repair = false, row?: Parameters<typeof baseLaunchOptions>[1], capabilities?: NativeCapabilities) {
+  const granted = repair ? lockedLaunchOptions.nativeCapabilities : capabilities;
+  const supported = granted?.subagents !== false && supportsLaunchSubagents(agentId, row);
   const { subagents, guidance } = resolveMultipleAgents({ on: preferSubagents === true && supported, supportsSubagents: supported });
-  const options = baseLaunchOptions(agentId, row, subagents);
+  const base = baseLaunchOptions(agentId, row, granted);
+  // A caller with no saved switches gets native delegation alone, never full access.
+  const options = subagents && !granted
+    ? { ...base, nativeCapabilities: { ...base.nativeCapabilities, subagents } } : base;
   return { ...options, ...(guidance && { multipleAgentsGuidance: guidance }) };
 }
 

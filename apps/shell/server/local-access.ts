@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { lstat, unlink } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { confirm, execute, InMemoryTokenStore, plan, type GatewayDeps } from '@jini-ai/core/gated-mutations';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createPluginAssetMounts } from './plugin-assets.ts';
+import { isMcpSignInPath, isMcpSignInReturnPath } from './mcp-sign-in-paths.ts';
 
 type Mode = 'open' | 'locked';
 type AskOwner = (card: { title: string; description: string; binding: Record<string, string> }) => Promise<'confirm' | 'deny'>;
@@ -16,6 +17,8 @@ export interface LocalAccessPolicy {
   set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
   admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean; message?: string };
   sessionHeaders(): Record<string, string>;
+  /** Adds a 10 minute pass to an MCP sign-in link, so the default browser can open it without a session. */
+  signInLink(url: string): string;
   ownerSession(response: ServerResponse): Access & { mcpToken?: string };
 }
 
@@ -54,6 +57,14 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
   let revision = randomUUID();
   let changing = false;
   const get = () => ({ mode });
+
+  const linkKey = secret();
+  const linkPass = (path: string, expires: string) => expires + '.' + createHmac('sha256', linkKey).update(expires + ' ' + path).digest('base64url');
+  const signedLink = (url: string, path: string) => {
+    const pass = new URL(url, origin).searchParams.get('pass') ?? '';
+    const expires = pass.split('.', 1)[0]!;
+    return Number(expires) > Date.now() && matches(pass, linkPass(path, expires));
+  };
 
   async function commit(next: Mode, signal: AbortSignal, expected: string) {
     signal.throwIfAborted();
@@ -104,6 +115,11 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
   return {
     get, set, pluginAssets,
     sessionHeaders: () => ({ 'x-jenzi-session': launcherKey }),
+    signInLink(url) {
+      const link = new URL(url);
+      link.searchParams.set('pass', linkPass(link.pathname, String(Date.now() + 600_000)));
+      return link.href;
+    },
     ownerSession(response) {
       response.setHeader('Cache-Control', 'no-store');
       if (mode === 'open') return get();
@@ -125,6 +141,11 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       // site, so let the page load. Frames, subresources and every API call from another site stay refused.
       const openedFromLink = !upgrade && request.method === 'GET' && !path.startsWith('/api/') && headers.origin === undefined &&
         headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document';
+      // An MCP sign-in loads two pages, possibly in the default browser, which holds no session: the link Jenzi
+      // signed, and the provider's return, which its sealed state and binding cookie prove.
+      const signInVisit = !upgrade && request.method === 'GET' && headers.origin === undefined &&
+        (headers['sec-fetch-dest'] === undefined || headers['sec-fetch-dest'] === 'document') &&
+        (isMcpSignInReturnPath(path) || (isMcpSignInPath(path) && signedLink(request.url ?? '', path)));
       if (headers.host !== host) {
         const loopbackAlias = openedFromLink && [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(headers.host ?? '');
         return { status: 403, launcher: false, ...(loopbackAlias && {
@@ -132,7 +153,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
         }) };
       }
       if ((!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
-          (!opaqueAsset && !openedFromLink && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
+          (!opaqueAsset && !openedFromLink && !signInVisit && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];
       const browser = cookies.some(part => matches(part, cookieName + '=' + cookie));
@@ -155,7 +176,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       }
       // Scoped evals must exercise the delegated bridge. A local CLI can forge the
       // browser headers, so keep this launch constraint independent of user settings.
-      if ((scopedWorkspace || mode === 'locked') && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
+      if ((scopedWorkspace || mode === 'locked') && !signInVisit && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
         return { status: 403, launcher: false };
       }
       if (jsonRequired(request, path)) {

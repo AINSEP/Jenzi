@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -230,6 +230,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   let readScopeDisabledPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>['readScopeDisabledPlugins'];
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin,
+    signInLink: access.signInLink,
     isPluginEnabled: (id, options) => checkPlugin(id, options),
     scopeActivations: { readScopeDisabledPlugins: ({ pluginScope }) => readScopeDisabledPlugins(pluginScope) } });
   const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service), mcpRoster, reporter,
@@ -270,8 +271,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   /** The saved CLI is checked before the others, so a slow one cannot hold up the chat that uses it. */
   async function scanClis(rescan: boolean, signal: AbortSignal,
     onAgent?: NonNullable<Parameters<typeof agents.inventory>[2]>['onAgent']) {
-    const saved = await execution.load().catch(() => undefined);
-    return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId });
+    const [saved, behavior] = await Promise.all([execution.load().catch(() => undefined), execution.chatBehavior.get()]);
+    return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId, capabilities: agentPermissions(behavior) });
   }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
   if (warmCliInventory) void scanClis(false, shutdown.signal).catch(() => {});
@@ -279,11 +280,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { scheduler } = providerHost;
 
   /** Validate the selected local CLI adapter. */
-  function admitLocalExecution(config: ExecutionConfig) {
+  async function admitLocalExecution(config: ExecutionConfig) {
     const { agentId } = config.localCli;
     if (!agentId) return;
     try {
-      const issue = engineUnsupportedReason(getAgentDef({ id: agentId }));
+      const def = getAgentDef({ id: agentId });
+      const capabilities = def?.fullCliAccessOnly ? agentPermissions(await execution.chatBehavior.get()) : undefined;
+      const issue = engineUnsupportedReason(def, capabilities);
       if (issue) throw new BadRequest(issue);
     } catch (error) { throw new BadRequest((error as Error).message); }
   }
@@ -675,7 +678,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (committed.mode === 'local-cli') {
       const selection = engineSelection(input.selection);
       const { agentId, model, reasoning } = selection;
-      admitLocalExecution({ ...committed, localCli: { agentId,
+      await admitLocalExecution({ ...committed, localCli: { agentId,
         modelByAgentId: model ? { [agentId]: model } : {},
         reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} } });
       return { selection, credential: null };
@@ -759,6 +762,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
       scope.preferSubagents = !repair && await execution.multiAgentPreference();
+      scope.nativeCapabilities = agentPermissions(await execution.chatBehavior.get());
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }
@@ -1194,7 +1198,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const nextConfig = executionSelection(next);
           // A picker save is a draft and may carry the inventory default, but
           // the profile admission is checked before anything persists.
-          admitLocalExecution(nextConfig);
+          await admitLocalExecution(nextConfig);
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
           if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,

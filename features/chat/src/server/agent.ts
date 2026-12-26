@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { delimiter, join, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { AGENT_DEFS, agentBinEnvKey, createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
@@ -23,6 +23,7 @@ import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-
 import { COMMAND_SURFACE_GUIDANCE } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
+import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
@@ -80,7 +81,8 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 }
 
 type AttemptTiming = { alwaysOn: boolean; mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
+  completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild;
+  loginEnv?: Record<string, string> };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
 // Jini's discovery probes run before the executor applies its own launch policy.
@@ -91,7 +93,10 @@ const discoveryNames = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'V
 
 // Preserve only the selected adapter's staged profile and bridge settings. Credentials for
 // hosted turns never enter this port, and OpenCode's isolated key is added after selection.
-function adapterNames(id?: string) {
+function adapterNames(id: string | undefined, env: NodeJS.ProcessEnv) {
+  // Antigravity reads its tool bridge from the CLI's own environment (env-passthrough). Without the
+  // per-run JINI_ variables the bridge exits at once and the turn has no Jenzi tools.
+  if (id === 'antigravity') return Object.keys(env).filter(key => key.startsWith('JINI_'));
   if (id === 'codex') return ['CODEX_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
   if (id === 'claude') return ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
   if (id === opencodeEngineId) return ['OPENCODE_CONFIG_CONTENT', 'OPENCODE_DISABLE_PROJECT_CONFIG'];
@@ -246,7 +251,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     strategies: { ...bindingsWithCodex.strategies, for(input) {
       const slots = bindingsWithCodex.strategies.for(input);
       if (input.def.id !== 'antigravity') return slots;
-      // Keep env-passthrough, but setup is the card's job. The default hook
+      // Keep env-passthrough, but Jenzi registers its own bridge. The default hook
       // would write to the real settings file and grant the wrong server name.
       const { mcpBridge: _personalSettingsWriter, ...remaining } = slots;
       return remaining;
@@ -279,8 +284,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const childEnv = selectAgentExecutorHostEnv({ env: options?.env ?? runtime.hostEnv,
-              hostEnvNames: adapterNames(timing?.agentId) });
+            const launchEnv = options?.env ?? runtime.hostEnv;
+            const baseEnv = selectAgentExecutorHostEnv({ env: launchEnv,
+              hostEnvNames: adapterNames(timing?.agentId, launchEnv) });
+            // The "Login environment" switch: the CLI sees what the owner's terminal would.
+            const childEnv = timing?.loginEnv ? { ...baseEnv, ...timing.loginEnv,
+              PATH: [timing.loginEnv.PATH, baseEnv.PATH].filter(Boolean).join(delimiter) } : baseEnv;
             // The SubQ key and the OpenCode permission config reach only the
             // selected OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
@@ -339,7 +348,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       },
       conversations,
       credentials: createNodeCredentialCrypto({}),
-      mcp: { launch, prepare() { /* Antigravity's global installation is owned by the approval card. */ } },
+      mcp: { launch, prepare() { /* Jenzi registers its named Antigravity bridge before starting the turn. */ } },
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
@@ -348,7 +357,16 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const { multipleAgentsGuidance, ...runOptions } = launchOptions(scope?.preferSubagents, input.agentId, false,
-            !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
+            !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }), scope?.nativeCapabilities);
+          // Jini leaves reading the login environment to the host. A broken shell profile must not stop the chat.
+          if (timing && runOptions.cliParity && runOptions.nativeCapabilities?.loginEnvironment) {
+            timing.loginEnv = await readLoginShellEnvironment({ baseEnv: process.env, excludedPrefixes: ['JENZI_', 'JINI_'],
+              excludedKeys: ['DATABASE_URL', 'SUBQ_API_KEY'], excludedSuffixes: ['_ROOT_KEY'] })
+              .catch((error: unknown) => {
+                reporter.record({ error: error as Error, step: 'Read login environment', operation: 'jenzi.chat' });
+                return undefined;
+              });
+          }
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
@@ -398,10 +416,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  function inventory(rescan: boolean, signal: AbortSignal, { onAgent, preferredAgentId }: {
-    onAgent?: (row: AgentInventory) => void; preferredAgentId?: string | null;
+  function inventory(rescan: boolean, signal: AbortSignal, { onAgent, preferredAgentId, capabilities }: {
+    onAgent?: (row: AgentInventory) => void; preferredAgentId?: string | null; capabilities?: Scope['nativeCapabilities'];
   } = {}) {
-    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent, preferredAgentId });
+    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent, preferredAgentId, capabilities });
   }
 
   type Turn = {
@@ -572,7 +590,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   function admittedNativeEngine({ selection, scope }: Turn) {
     const def = runtime.getAgentDef({ id: selection.agentId });
-    const issue = unsupportedReason(def);
+    const issue = unsupportedReason(def, scope.nativeCapabilities);
     if (!def || issue) throw invalidInput(issue ?? 'Unknown agent engine.');
     if ((scope.readOnlyLobby || scope.previewRepair) && !canRunBoundedChat(def)) {
       throw invalidInput('This engine cannot enforce read-only Jenzi-wide chat or a bounded preview repair. Choose another engine or a hosted provider.');
@@ -586,7 +604,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   function nativeLaunchOptions(turn: Turn) {
     const def = admittedNativeEngine(turn);
     const { scope } = turn;
-    const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def);
+    const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def,
+      scope.nativeCapabilities);
     const refusal = assessNativeToolPolicy({ def, policy: options });
     if (refusal) throw invalidInput(refusal);
     return options;
@@ -656,6 +675,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   async function prepareNativeRun(turn: Turn) {
+    // This adapter inherits the run credentials through its persistent Jenzi bridge entry.
+    const registration = turn.selection.agentId === 'antigravity' ? await agySetup.register(turn.signal) : undefined;
+    if (registration?.registered === false) throw invalidInput(registration.notice);
     const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
     const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
     turn.signal.throwIfAborted();
