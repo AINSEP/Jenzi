@@ -591,6 +591,11 @@ test('App Admin preserves a setup conflict and the original status incident', { 
   const failure = second.getByText(/The route could not complete this step/);
   await failure.waitFor();
   assert.equal((await failure.innerText()).split(reference).length, 2);
+  const again = second.getByRole('button', { name: 'Try again', exact: true });
+  await again.waitFor({ timeout: 5_000 });
+  await second.unroute('**/admin/status');
+  await again.click();
+  await second.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
 });
 
 test('backend controls recover after a status refresh failure', { timeout: 90_000 }, async t => {
@@ -648,4 +653,88 @@ test('backend controls preserve known status when the Admin link fails', { timeo
   await tab.getByRole('button', { name: 'Retry', exact: true }).click();
   await open.waitFor();
   assert.equal(await failure.count(), 0);
+});
+
+test('People recovers from a refused member list without leaving App Admin', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Member list recovery');
+  await fx.call('workspace.backend_enable', { id });
+  const tab = await openAdmin(fx, id);
+  const password = newPassword();
+  await setOwnerPassword(tab, password);
+  const members = '**/api/app-backend/' + id + '/admin/members';
+  await tab.route(members, route => route.fulfill({ status: 503, json: { error: 'Member list temporarily unavailable.' } }));
+  await signInOwner(tab, password);
+
+  const main = tab.getByRole('main');
+  await main.getByRole('heading', { name: 'People', exact: true }).waitFor();
+  await main.getByText(/Member list temporarily unavailable/).waitFor();
+  const again = main.getByRole('button', { name: 'Try again', exact: true });
+  await again.waitFor({ timeout: 5_000 });
+  await tab.unroute(members);
+  const loaded = tab.waitForResponse(response => response.url().endsWith('/admin/members') && response.ok());
+  await again.click();
+  await loaded;
+  await again.waitFor({ state: 'hidden' });
+  await main.getByRole('button', { name: 'Add member', exact: true }).click();
+  const dialog = tab.getByRole('dialog', { name: 'Add member' });
+  await dialog.getByRole('textbox', { name: 'Email', exact: true }).waitFor();
+  await tab.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+});
+
+test('the Content record list holds Status and Updated in view and retries in its page', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Long record title fixture');
+  const tab = await newOwner(fx, id, 'content');
+  const title = 'W'.repeat(80);
+  await createDraft(tab, title, 1);
+  const path = fx.url + appAdmin(id, 'content') + '&local=1';
+  const checks = [];
+  await tab.setViewportSize({ width: 1024, height: 800 });
+  await tab.goto(path);
+  const table = tab.getByRole('table');
+  await table.getByRole('link', { name: title, exact: true }).waitFor();
+  for (const column of ['Status', 'Updated']) {
+    const box = await table.getByRole('columnheader', { name: column, exact: true }).boundingBox();
+    checks.push([column, box.x + box.width <= 1024]);
+  }
+
+  const entries = '**/api/app-backend/' + id + '/admin/entries?*';
+  await tab.route(entries, route => route.fulfill({ status: 503, json: { error: 'Record list temporarily unavailable.' } }));
+  await tab.reload();
+  const retry = tab.getByRole('button', { name: 'Try again', exact: true });
+  await retry.waitFor();
+  checks.push(['Page title while retry is offered', await tab.getByRole('heading', { name: 'Records', exact: true }).isVisible()]);
+  checks.push(['Signed-in controls during failure', await tab.getByRole('button', { name: 'Sign out', exact: true }).isVisible()]);
+  await tab.unroute(entries);
+  await retry.click();
+  await table.getByRole('link', { name: title, exact: true }).waitFor();
+  const failures = checks.filter(([, ok]) => !ok);
+  assert.deepEqual(failures, []);
+});
+
+test('a large integer in stored record fields does not break listing or publishing', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Large quantity');
+  const tab = await newOwner(fx, id, 'content');
+  await createDraft(tab, 'Large quantity draft', 1);
+
+  // Simulate a draft written before a browser could validate the quantity.
+  const db = new DatabaseSync(join(fx.profile, 'private', 'app-backend', id, 'app.sqlite'));
+  try {
+    const updated = db.prepare("UPDATE entries SET fields_json = ? WHERE slug = ?")
+      .run(JSON.stringify({ ext: { site: { quantity: 2 ** 53 } } }), 'large-quantity-draft');
+    assert.equal(updated.changes, 1);
+  } finally {
+    db.close();
+  }
+  await tab.goto(fx.url + appAdmin(id, 'content') + '&local=1');
+  const row = tab.getByRole('row').filter({ hasText: 'Large quantity draft' });
+  await row.getByRole('link').click();
+  await tab.getByRole('button', { name: 'Publish', exact: true }).click();
+  await tab.getByRole('alertdialog').getByRole('button', { name: 'Confirm', exact: true }).click();
+  await tab.getByRole('button', { name: 'Unpublish', exact: true }).waitFor();
+  await tab.goto(fx.url + appAdmin(id, 'content') + '&local=1');
+  await row.getByText('published', { exact: true }).waitFor();
 });

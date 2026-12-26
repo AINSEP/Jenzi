@@ -45,24 +45,24 @@ function RecordList({ signOut, port, href, Header }: {
   const invalidate = useInvalidate();
   useContentRefreshSubscription({ resource: href(), onRefresh: () => invalidate({ key: KEYS.entries({ contentTypeKey: key }) }) });
   const list = useCollectionEntries({ contentTypeKey: key, port, locale, t: translate, kit: rules });
-  if (list.error) return list.reload
-    ? <LoadFailureNotice message="Could not load records." detail={list.error}
-        onRetry={list.reload} retryLabel="Try again" retryingLabel="Trying again…" />
-    : <Notice tone="danger">{list.error}</Notice>;
-  if (!list.entries || list.contentType === undefined) return <Notice>Loading records…</Notice>;
-  if (!list.contentType) return <Notice tone="danger">Records are unavailable.</Notice>;
-  // Same Jini table and controller as CollectionEntries. The bundled screen's /admin/collections
-  // links have no host slot, so only the Jenzi hrefs and header are bound here.
+  const ready = Boolean(list.entries && list.contentType);
+  // Keep Jenzi's page and owner actions available while the shared collection read retries.
   return <div className="jini-page">
-    <Header kicker="Content" title={list.contentType.label} description="Records stored privately for this app."
-      actions={<div className="jini-page-actions"><a href={href('')} className="jini-btn-primary"
-        {...agentHandle({ handle: 'collection-entries-new' }, { role: 'link', label: 'Create a new record' })}>New entry</a>{signOut}</div>} />
-    <DataTable rows={list.entries} rowKey={record => record.id} empty={<Notice>No entries yet in Records.</Notice>} columns={[
-      { key: 'title', header: 'Title', cell: record => <a className="record-title-link" href={href(record.slug)}>{record.title}</a> },
-      { key: 'slug', header: 'Slug', cell: record => record.slug },
-      { key: 'status', header: 'Status', cell: record => <RecordStatus value={record.status} /> },
-      { key: 'updated', header: 'Updated', cell: record => formatTimestamp({ iso: record.updatedAt }, { viewerTimeZone: zone }) },
-    ]} />
+    <Header kicker="Content" title={list.contentType?.label ?? 'Records'} description="Records stored privately for this app."
+      actions={<div className="jini-page-actions">{ready && <a href={href('')} className="jini-btn-primary"
+        {...agentHandle({ handle: 'collection-entries-new' }, { role: 'link', label: 'Create a new record' })}>New entry</a>}{signOut}</div>} />
+    {list.error && (list.reload
+      ? <LoadFailureNotice message="Could not load records." detail={list.error}
+          onRetry={list.reload} retryLabel="Try again" retryingLabel="Trying again…" />
+      : <Notice tone="danger">{list.error}</Notice>)}
+    {!ready && !list.error && <Notice>{list.contentType === null ? 'Records are unavailable.' : 'Loading records…'}</Notice>}
+    {list.contentType && list.entries &&
+      <DataTable rows={list.entries} rowKey={record => record.id} empty={<Notice>No entries yet in Records.</Notice>} columns={[
+        { key: 'title', header: 'Title', cell: record => <a className="record-title-link" href={href(record.slug)}>{record.title}</a> },
+        { key: 'slug', header: 'Slug', cell: record => record.slug },
+        { key: 'status', header: 'Status', cell: record => <RecordStatus value={record.status} /> },
+        { key: 'updated', header: 'Updated', cell: record => formatTimestamp({ iso: record.updatedAt }, { viewerTimeZone: zone }) },
+      ]} />}
   </div>;
 }
 

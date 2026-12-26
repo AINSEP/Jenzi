@@ -14,6 +14,11 @@
   align-items: center; gap: var(--space-2) var(--space-3);
   min-height: 52px; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border);
 }
+/* Align the title with other pages while keeping the workbench's compact vertical inset. */
+.workspace-heading { padding-inline-start: calc(var(--space-8, 2rem) - var(--space-2) - var(--jini-border-width, 1px)); }
+@media (max-width: 900px) {
+  .workspace-heading { padding-inline-start: calc(var(--space-4, 1rem) - var(--space-2) - var(--jini-border-width, 1px)); }
+}
 .workspace-title { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--text-sm); }
 .workspace-title > :not(h1, .workspace-rename) { flex: none; }
 .workspace-title h1 {
@@ -70,6 +75,7 @@
   padding: 5px var(--space-3); border: 0; border-radius: var(--r-sm); white-space: nowrap;
 }
 .workbench .jini-ui-tab-bar-item[aria-selected="true"] { background: var(--accent-dim); color: var(--selected-text-on-tint); }
+:root[data-color-scheme="dark"] .workbench .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--fg); }
 @container workbench (max-width: 48rem) {
   /* Icons only; each tab keeps its text as its accessible name. */
   .workspace-heading .jini-ui-tab-bar-item { gap: 0; padding-inline: var(--space-2); font-size: 0; }

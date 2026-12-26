@@ -547,3 +547,54 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
   }
   proveTool(t, toolId, 'lobby');
 });
+
+test('package preview leaves its file list clear and uses equally tall window controls', { timeout: 120_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const zip = await pluginArchive('measure-window');
+  await fixture.call('agent_plugins.install', { zipBase64: zip.toString('base64') });
+  const tab = await browserTab(fixture, '/agent-plugins');
+  const inspect = tab.getByRole('button', { name: /Inspect package files.*Measure Window/i });
+  await inspect.click({ timeout: 12_000 });
+  const dialog = tab.getByRole('dialog', { name: /Package files/ });
+  const tree = dialog.getByRole('tree', { name: 'Package files' });
+  const close = dialog.getByRole('button', { name: 'Close', exact: true });
+  const expand = dialog.locator('[data-preview-modal-stage-fullscreen]');
+  const measurements = [];
+  for (const width of [390, 1280]) {
+    await tab.setViewportSize({ width, height: 800 });
+    await tree.waitFor();
+    const boxes = await Promise.all([tree, close, expand].map(element => element.boundingBox()));
+    assert.ok(boxes.every(Boolean), 'The file tree and both window controls are visible');
+    const [files, dismiss, fullscreen] = boxes;
+    measurements.push({ width, files, dismiss, fullscreen });
+  }
+  t.diagnostic(JSON.stringify(measurements));
+  for (const { width, files, dismiss, fullscreen } of measurements) {
+    const overlap = files.x < fullscreen.x + fullscreen.width && fullscreen.x < files.x + files.width
+      && files.y < fullscreen.y + fullscreen.height && fullscreen.y < files.y + files.height;
+    assert.equal(overlap, false, 'Fullscreen covers part of the file list at ' + width);
+    assert.ok(Math.abs(dismiss.height - fullscreen.height) <= 1, 'Close and Fullscreen heights differ at ' + width);
+  }
+});
+
+test('a plugin ZIP completing after leaving its upload page is ignored', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const tab = await browserTab(fixture, '/agent-plugins?tab=add');
+  const zip = await pluginArchive('late-zip');
+  await tab.evaluate(() => {
+    const original = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === 'late.zip') await new Promise(resolve => { window.finishLateZip = resolve; });
+      return original.call(this);
+    };
+  });
+  await tab.locator('main input[type="file"]').setInputFiles({ name: 'late.zip', mimeType: 'application/zip', buffer: zip });
+  await tab.waitForFunction(() => typeof window.finishLateZip === 'function');
+  await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
+  await tab.getByRole('main').getByRole('heading', { name: 'Apps', exact: true }).waitFor();
+  const submitted = tab.waitForRequest(request => request.url().endsWith('/api/tools/call')
+    && request.postDataJSON()?.tool === 'agent_plugins.install', { timeout: 3_000 });
+  await tab.evaluate(() => window.finishLateZip());
+  await assert.rejects(submitted, { name: 'TimeoutError' }, 'A detached upload sent its ZIP to the server');
+  assert.ok(!(await fixture.call('agent_plugins.list', {})).some(plugin => plugin.id === 'late-zip'));
+});

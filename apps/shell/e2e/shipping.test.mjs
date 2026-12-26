@@ -342,6 +342,7 @@ test('push approval is one unclipped card with a plain summary and optional tech
   const refusal = (await pending).results[0];
   assert.ok(refusal.isError);
   assert.deepEqual(github.writeRoutes(), [], 'A changed branch must not receive a push');
+  assert.match(JSON.stringify(refusal), /Nothing was pushed\./);
   assert.deepEqual({
     singleCard,
     summary: ['Ship fixture', repo, plan.branch, 'Files', String(plan.fileCount)].every(value => summary.includes(value)),
