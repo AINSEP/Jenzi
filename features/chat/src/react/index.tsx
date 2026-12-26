@@ -235,7 +235,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
     <DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
-        approvalCardsByMessageId={approvals.cards}
+        approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
     </DraftLimitSlot.Provider>
