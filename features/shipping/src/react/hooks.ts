@@ -69,7 +69,12 @@ export function useShippingConnections(port: ShippingConnectionsPort, describeFa
       setErrors({ [providerId]: describeFailure(cause, 'GitHub could not verify the repository.', 'GITHUB_CONNECTION_WRITE_FAILED') });
     } finally { setBusy(undefined); }
   }
-  return { rows, saved, drafts, setDraft: (providerId: SlotId, value: string) => setDrafts(current => ({ ...current, [providerId]: value })),
+  // A refusal is about the text that was sent, so editing that text retires it.
+  function setDraft(providerId: SlotId, value: string) {
+    setDrafts(current => ({ ...current, [providerId]: value }));
+    setErrors(current => ({ ...current, [providerId]: undefined }));
+  }
+  return { rows, saved, drafts, setDraft,
     busy, errors, save };
 }
 
