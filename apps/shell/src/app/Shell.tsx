@@ -28,7 +28,7 @@ import { usePageAppId } from './page-context';
 import { appDisplayName, type AppSummary } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useEscapeClosesSection, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
 
 const AppMediaPage = lazy(() => import('../composition/slices/media').then(module => ({ default: module.AppMediaPage })));
 
@@ -154,6 +154,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const colorMode = useColorMode();
   const pillNavigation = usePillNavigation();
   useSkipLinkFocus();
+  useEscapeClosesSection();
   usePageScrollReset(pathname);
   const interfaceSettings = useInterfaceSettings();
   const t = useT();

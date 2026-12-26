@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { reconnectsOnSave } from './reconnect';
@@ -62,6 +62,22 @@ export function useSecrets() {
     setNewName('');
     setFieldCount(0);
     mark('custom', false);
+  }
+  // Cancel removes itself, so focus goes back to the row's Replace button that opened the form.
+  const opener = useRef<HTMLElement | null>(null);
+  function replace(row: SecretMetadata) {
+    opener.current = document.activeElement as HTMLElement | null;
+    edit(row);
+  }
+  function cancelReplace() {
+    edit();
+    const back = opener.current;
+    requestAnimationFrame(() => back?.focus());
+  }
+  function escapeReplace(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !editing || busy) return;
+    event.preventDefault();
+    cancelReplace();
   }
   const [readError, setReadError] = useState('');
   const reading = useRef<AbortController | undefined>(undefined);
@@ -201,7 +217,7 @@ export function useSecrets() {
   }
   const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
-  return { rows: shown, tokens, apps, scope, busy, error, readError, refresh, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
+  return { rows: shown, tokens, apps, scope, busy, error, readError, refresh, editing, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove, typed, noteTyped, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

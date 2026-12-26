@@ -102,7 +102,7 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
                 event.currentTarget.value = '';
               }} /></label>
           </div>
-          <details open><summary>Screens <span>{board.screens.length}</span></summary>
+          <details open data-escape="keep"><summary>Screens <span>{board.screens.length}</span></summary>
             {screen ? <>
               <Field label="Selected screen"><select className="jini-input" value={screen.id} onChange={event => design.setSelection(event.target.value)}>
                 {board.screens.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}

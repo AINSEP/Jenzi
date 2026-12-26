@@ -237,6 +237,23 @@ export function useChatPage(pathname: string, route: string, openRoute: (route: 
   return { page, leave };
 }
 
+/** Escape inside an open section of a page closes that section and returns focus to its heading.
+ * It listens on the body: after the page's own handlers and before the shell's close-chat handler. */
+export function useEscapeClosesSection() {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const section = (event.target as Element).closest('details[open]:not([data-escape="keep"])');
+      if (!(section instanceof HTMLDetailsElement) || section.closest('.admin-chat-dock, dialog, [role="dialog"]')) return;
+      event.preventDefault();
+      section.open = false;
+      section.querySelector('summary')?.focus();
+    };
+    document.body.addEventListener('keydown', close);
+    return () => document.body.removeEventListener('keydown', close);
+  }, []);
+}
+
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
   // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
@@ -277,7 +294,11 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
       }
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !owned.has(event)) closeChat();
+      if (event.key !== 'Escape' || event.defaultPrevented || owned.has(event)) return;
+      // Escape typed into a page's own field is about that field, not about the chat beside the page.
+      const target = event.target as Element;
+      if (!dockRef.current?.contains(target) && target.matches('input, textarea, select, [contenteditable="true"]')) return;
+      closeChat();
     };
     document.addEventListener('keydown', recordOwner, true);
     document.addEventListener('keydown', escape);

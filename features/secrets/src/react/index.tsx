@@ -54,7 +54,7 @@ function Vault() {
         </div>
       </form>
     </section>)}</div>
-    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}
+    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save} onKeyDown={s.escapeReplace}
       onInput={event => s.noteTyped('custom', event.currentTarget)}>
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong> · {scopeName(s.editing.appId)}</p> : <>
         <div className="jini-field">
@@ -96,7 +96,7 @@ function Vault() {
           onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
         <Button type="submit" variant={s.typed.custom ? 'primary' : 'secondary'} disabled={s.busy}>{t('Save secret')}</Button>
         {!s.editing && s.hasScope && <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>}
-        {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
+        {s.editing && <Button variant="secondary" onPress={s.cancelReplace}>{t('Cancel')}</Button>}
         {(s.editing ? s.editing.cloudflare : s.newReconnects) && <span>{t(reconnectNote)}</span>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
@@ -110,7 +110,7 @@ function Vault() {
           <td>{scopeName(row.appId)}</td>
           <td aria-label={t('Saved value hidden')}>••••••••</td>
           <td><div className="jini-toolbar">
-            <Button variant="secondary" disabled={s.busy} onPress={() => s.setEditing(row)}>{t('Replace')}</Button>
+            <Button variant="secondary" disabled={s.busy} onPress={() => s.replace(row)}>{t('Replace')}</Button>
             {row.appId && <Button variant="secondary" disabled={s.busy} attrs={{ 'aria-label': `${t('Use for all apps')} ${row.name} · ${scopeName(row.appId)}` }}
               onPress={() => s.useForAllApps(row)}>{t('Use for all apps')}</Button>}
             <Button variant="secondary" disabled={s.busy} attrs={{ 'aria-label': `${t('Delete')} ${row.name} · ${scopeName(row.appId)}` }}
