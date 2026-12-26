@@ -3,7 +3,7 @@ import { historyOmittedCode, replyCutCode, type WindowEvent } from '../contract.
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
-export { DockKit } from './kit';
+export { DockConversationList } from './kit';
 export { clearAppChatQueue } from './hooks';
 export { ToolConfirmationCard } from './tool-confirmation';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';

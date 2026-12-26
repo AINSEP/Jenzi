@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { DataTable } from '@jini-ai/admin/react';
-import { AdminKitProvider, type AdminKit } from '@jini-ai/admin/react/kit';
 import { createDraftRowIdCounter, KEYS } from '@jini-ai/admin/screens/collections/rules';
 import { useContentRefreshSubscription } from '@jini-ai/admin/shell/hooks/use-content-refresh-subscription.hooks';
 import type { CollectionsHostKit } from '@jini-ai/admin/screens/collections/collections-host-kit';
@@ -15,7 +14,7 @@ import { formatTimestamp } from '@jini-ai/core/text';
 import { useI18n } from '@jini-ai/ui';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import '@jini-ai/ui/load-failure.css';
-import { FetchQueryProvider, useCachedLoader, useFetchMutation, useFetchQuery, useFetchQueryScope, useInvalidate } from '@jini-ai/ui/fetch-query';
+import { FetchQueryProvider, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { Badge, ConfirmDialog, Notice } from '@jini-ai/ui-kit/react';
 import type { AdminRequest } from './hooks';
 import type { Header, RecordsNavigation } from './index';
@@ -24,7 +23,6 @@ import './records.css';
 
 const key = 'records';
 const translate = ({ key }: { key: string }) => key === "Update this entry's title, fields, and body." ? 'Update the title and fields for this record.' : key;
-const kit = { query: { useFetchQuery, useFetchMutation, useInvalidate, useCachedLoader, useFetchQueryScope } } satisfies Pick<AdminKit, 'query'>;
 const rules: CollectionsHostKit = { translate, isApiError: (error): error is RecordRequestError => error instanceof RecordRequestError,
   describeApiError: ({ e, fallback }) => e instanceof RecordRequestError ? e.message : fallback,
   isVersionConflict: ({ error }) => error instanceof RecordRequestError && error.code === 'VERSION_CONFLICT',
@@ -87,7 +85,7 @@ export function RecordAdminPane({ appId, record, signOut, navigate, request, hre
   appId: string; record?: string; signOut: ReactNode; request: AdminRequest; Header: Header;
 }) {
   const ports = useRecordPorts(request);
-  return <FetchQueryProvider key={appId}><AdminKitProvider kit={kit as unknown as AdminKit}>
+  return <FetchQueryProvider key={appId}>
     <section className="owner-collections">
       {record === undefined ? <RecordList href={href} Header={Header} port={ports.list} signOut={signOut} />
         : <RecordEditor href={href} record={record} port={ports.editor} signOut={signOut} navigate={navigate} />}
@@ -95,5 +93,5 @@ export function RecordAdminPane({ appId, record, signOut, navigate, request, hre
         tone="warning" agentMayConfirm={false} actionAccessibleNames={{ confirm: 'Confirm', cancel: 'Cancel' }}
         onConfirm={() => ports.answer(true)} onCancel={() => ports.answer(false)} />}
     </section>
-  </AdminKitProvider></FetchQueryProvider>;
+  </FetchQueryProvider>;
 }

@@ -6,7 +6,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import '@jini-ai/ui/load-failure.css';
 import { AppRows, AppsPage } from '../composition/slices/apps';
-import { AssistantDock, DockKit } from '../composition/slices/chat';
+import { AssistantDock } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
 import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
@@ -169,12 +169,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <AppsPage useAppsHook={() => apps} /> },
     // The full-screen chat: the same assistant as the side panel, listing chats from every app.
     { id: 'chat', description: 'Chat with the Jenzi agent full screen', nav: { label: 'Chat', order: 3 },
-      render: () => <DockKit>
-        <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
+      render: () => <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
           <AssistantDock key="agent-page" open page close={chatPage.leave} onReply={onReply} onSettled={onSettled}
             onTerminalAction={onTerminalAction} repairSender={repairSender} appChats={appChats} />
-        </section>
-      </DockKit> },
+        </section> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
@@ -243,7 +241,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
       topbar: <PageBar chatOpen={chatOpen && !chatPage.page} toggleChat={chatPage.page ? chatPage.leave : chatOpen ? closeChat : openChat}
         memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
-      assistantAside: chatPage.page ? undefined : <DockKit>
+      assistantAside: chatPage.page ? undefined : <>
         <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
@@ -252,6 +250,6 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} reserveSpace={!chatOpen} />}
-      </DockKit> }}
+      </> }}
   /></PhoneReportProvider>;
 }
