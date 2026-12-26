@@ -56,19 +56,34 @@ async function fixture(t, options = {}) {
   return { dataDir, origin, client, restart };
 }
 
-test('The alternate loopback hostname explains how to reach the local shell', async t => {
-  const { origin } = await fixture(t);
-  const { port } = new URL(origin);
-  const response = await new Promise((resolve, reject) => get(origin + '/settings', { headers: {
-    host: 'localhost:' + port, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document',
-  } }, resolve).on('error', reject));
+const rawGet = async (url, headers) => {
+  const response = await new Promise((resolve, reject) => get(url, { headers }, resolve).on('error', reject));
   const chunks = [];
   for await (const chunk of response) chunks.push(chunk);
-  assert.equal(response.statusCode, 403);
-  const { error } = JSON.parse(Buffer.concat(chunks).toString());
-  assert.match(error, /different local hostname/i);
-  assert.ok(error.includes(origin), 'Give the owner the canonical address');
-  assert.equal(response.headers['set-cookie'], undefined);
+  return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString() };
+};
+const opened = { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+
+test('a page opened on another loopback hostname moves to the local shell address', async t => {
+  const { origin } = await fixture(t);
+  const { port } = new URL(origin);
+  for (const host of ['localhost:' + port, '[::1]:' + port]) {
+    const response = await rawGet(origin + '/settings?tab=ai', { host, ...opened });
+    assert.equal(response.status, 302, host);
+    assert.equal(response.headers.location, origin + '/settings?tab=ai');
+    assert.equal(response.headers['set-cookie'], undefined);
+  }
+  // Only a page moves. API calls, parts of a page and foreign hostnames stay refused.
+  for (const [path, headers] of [
+    ['/api/tools/call', { host: 'localhost:' + port, ...opened }],
+    ['/src/app/main.tsx', { host: 'localhost:' + port, 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'script' }],
+    ['/settings', { host: 'localhost:' + port, ...opened, 'sec-fetch-dest': 'iframe' }],
+    ['/settings', { host: 'foreign.invalid:' + port, ...opened }],
+  ]) {
+    const response = await rawGet(origin + path, headers);
+    assert.equal(response.status, 403, path + ' ' + headers.host);
+    assert.equal(response.headers.location, undefined);
+  }
 });
 
 test('recent errors retain the renderer route and the tool step', async t => {

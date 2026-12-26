@@ -15,7 +15,7 @@ export interface LocalAccessPolicy {
   pluginAssets: Pick<ReturnType<typeof createPluginAssetMounts>, 'forPlugin' | 'revoke'>;
   get(): Access;
   set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
-  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean; message?: string };
+  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 302 | 403 | 415; launcher: boolean; location?: string };
   sessionHeaders(): Record<string, string>;
   /** Adds a 10 minute pass to an MCP sign-in link, so the default browser can open it without a session. */
   signInLink(url: string): string;
@@ -147,10 +147,10 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
         (headers['sec-fetch-dest'] === undefined || headers['sec-fetch-dest'] === 'document') &&
         (isMcpSignInReturnPath(path) || (isMcpSignInPath(path) && signedLink(request.url ?? '', path)));
       if (headers.host !== host) {
-        const loopbackAlias = openedFromLink && [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(headers.host ?? '');
-        return { status: 403, launcher: false, ...(loopbackAlias && {
-          message: `Jenzi is listening on a different local hostname. Open ${origin}.`,
-        }) };
+        // The same computer under another name. Move the page to the one address that holds the session.
+        const loopbackAlias = openedFromLink && request.url?.startsWith('/') &&
+          [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`].includes(headers.host ?? '');
+        return loopbackAlias ? { status: 302, launcher: false, location: origin + request.url } : { status: 403, launcher: false };
       }
       if ((!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
           (!opaqueAsset && !openedFromLink && !signInVisit && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
