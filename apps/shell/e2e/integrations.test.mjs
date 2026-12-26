@@ -221,9 +221,9 @@ test('MCP AI routes a granted tool through the Codex bridge', timeout, async t =
   assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'codex' } }]);
 });
 
-test('a granted MCP tool cannot authorize a full-access-only Antigravity launch', timeout, async t => {
+test('MCP AI routes a granted tool through the Antigravity bridge only when every switch is on', timeout, async t => {
   const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
-  const { save, request, calls, profile } = await fixture(t, { agyConfigHome });
+  const { save, request, call, calls, profile } = await fixture(t, { agyConfigHome });
   const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
   const launchLog = join(dirname(profile), 'agy-launch.jsonl');
   await writeFile(join(dirname(profile), 'bin', 'agy'), source
@@ -234,15 +234,26 @@ test('a granted MCP tool cannot authorize a full-access-only Antigravity launch'
     .replace("'execute_readonly_delegated_tool'", "'execute_delegated_tool'")
     .replace("toolId: 'apps.list', input: {}", `toolId: '${toolId(lookup)}', input: { item: 'agy' }`), { mode: 0o700 });
   await save({ allowedToolNames: lookup });
-  const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
-    prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
-  assert.equal(response.status, 200);
-  const body = await response.text();
-  assert.match(body, /^event: error$/m);
-  assert.match(body, /full CLI access/);
-  assert.doesNotMatch(body, /^event: end$/m);
+  async function reply() {
+    const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
+      prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
+    assert.equal(response.status, 200);
+    return response.text();
+  }
+  // A granted tool alone does not authorize the launch.
+  await call('chat.behavior.set', { key: 'shell', value: false });
+  const refused = await reply();
+  assert.match(refused, /^event: error$/m);
+  assert.match(refused, /full CLI access.*turn on Shell\./);
+  assert.doesNotMatch(refused, /^event: end$/m);
   await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
   assert.deepEqual(calls, []);
+
+  await call('chat.behavior.set', { key: 'shell', value: true });
+  assert.match(await reply(), /^event: end$/m);
+  const launch = JSON.parse((await readFile(launchLog, 'utf8')).trim());
+  assert.match(JSON.stringify(launch.result), /fixture:agy/, 'Antigravity did not reach the granted external tool');
+  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
 });
 
 test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {

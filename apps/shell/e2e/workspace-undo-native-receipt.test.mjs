@@ -118,14 +118,6 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       const before = await read();
       assert.deepEqual(await history(), []);
       const events = await reply(id, engine, engine === 'claude' ? 'Claude ' + nativeTool : '');
-      if (engine === 'antigravity') {
-        assert.equal(events.at(-1)?.kind, 'error', JSON.stringify(events));
-        assert.match(events.at(-1).data.message, /full CLI access/);
-        assert.ok(events.every(event => event.data.kind !== 'tool_use'));
-        assert.deepEqual(await read(), before, 'The full-access fixture must never reach its native edit');
-        assert.deepEqual(await history(), []);
-        return;
-      }
       assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
       const uses = events.filter(e => e.kind === 'agent' && e.data.kind === 'tool_use').map(e => e.data);
       assert.ok(uses.some(e => e.name === nativeTool), JSON.stringify(events));
@@ -163,6 +155,18 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     await call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/main.jsx': 'export {};', [file]: initial } });
     return { id, read, history: () => call('workspace.turns', { id }) };
   }
+  await t.test('antigravity is refused before its native edit while Shell is off', async () => {
+    const { id, read, history } = await createApp('Refused native edit');
+    const before = await read();
+    await call('chat.behavior.set', { key: 'shell', value: false });
+    const events = await reply(id, 'antigravity');
+    assert.equal(events.at(-1)?.kind, 'error', JSON.stringify(events));
+    assert.match(events.at(-1).data.message, /full CLI access.*turn on Shell\./);
+    assert.ok(events.every(event => event.data.kind !== 'tool_use'));
+    assert.deepEqual(await read(), before, 'The refused engine must never reach its native edit');
+    assert.deepEqual(await history(), []);
+    await call('chat.behavior.set', { key: 'shell', value: true });
+  });
   await t.test('a save after the receipt stays foreign', async () => {
     const { id, read, history } = await createApp('Receipt followed by owner save');
     const owner = 'export default "owner saved";';

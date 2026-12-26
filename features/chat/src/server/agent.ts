@@ -93,7 +93,10 @@ const discoveryNames = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'V
 
 // Preserve only the selected adapter's staged profile and bridge settings. Credentials for
 // hosted turns never enter this port, and OpenCode's isolated key is added after selection.
-function adapterNames(id?: string) {
+function adapterNames(id: string | undefined, env: NodeJS.ProcessEnv) {
+  // Antigravity reads its tool bridge from the CLI's own environment (env-passthrough). Without the
+  // per-run JINI_ variables the bridge exits at once and the turn has no Jenzi tools.
+  if (id === 'antigravity') return Object.keys(env).filter(key => key.startsWith('JINI_'));
   if (id === 'codex') return ['CODEX_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
   if (id === 'claude') return ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
   if (id === opencodeEngineId) return ['OPENCODE_CONFIG_CONTENT', 'OPENCODE_DISABLE_PROJECT_CONFIG'];
@@ -281,8 +284,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const baseEnv = selectAgentExecutorHostEnv({ env: options?.env ?? runtime.hostEnv,
-              hostEnvNames: adapterNames(timing?.agentId) });
+            const launchEnv = options?.env ?? runtime.hostEnv;
+            const baseEnv = selectAgentExecutorHostEnv({ env: launchEnv,
+              hostEnvNames: adapterNames(timing?.agentId, launchEnv) });
             // The "Login environment" switch: the CLI sees what the owner's terminal would.
             const childEnv = timing?.loginEnv ? { ...baseEnv, ...timing.loginEnv,
               PATH: [timing.loginEnv.PATH, baseEnv.PATH].filter(Boolean).join(delimiter) } : baseEnv;
