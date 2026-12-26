@@ -390,6 +390,16 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
+// Jini reloads the runtime inventory when its access port changes. Refresh after the
+// settings slice publishes a saved change, so the CLI row follows the committed switches.
+export function usePermissionAwareRuntimeAccess(access: RuntimeAccess) {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => subscribeToSettingsRefresh(namespaces => {
+    if (!namespaces || namespaces.includes('core.chat')) setRevision(value => value + 1);
+  }), []);
+  return useMemo(() => ({ ...access }), [access, revision]);
+}
+
 export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution'], access: RuntimeAccess) {
   const settings = useSettings();
   const config = settings.value ?? defaultConfig;

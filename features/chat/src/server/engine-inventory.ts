@@ -5,7 +5,8 @@ import {
   runtimeSupportsExternalTools, runtimeSupportsSubagents,
   type AgentDetectionModelOptions, type DetectedAgent, type NativeAgentRuntime, type ProbedAgentModels,
 } from '@jini-ai/agent-runtime';
-import type { RuntimeAgentDef } from '@jini-ai/core/contracts/agents';
+import type { NativeCapabilities, RuntimeAgentDef } from '@jini-ai/core/contracts/agents';
+import { permissionLabels } from '../agent-permissions.ts';
 import { opencodeEngineId, type AgentInventory, type EngineSelection } from '../contract.ts';
 import { openCodeHome } from './engine-admission.ts';
 
@@ -24,12 +25,20 @@ export function canRunBoundedChat(def: RuntimeAgentDef | null) {
     (def.externalMcpInjection === 'claude-mcp-json' || def.externalMcpInjection === 'codex-toml');
 }
 
+function fullAccessReason(capabilities: NativeCapabilities | undefined) {
+  const keys = Object.keys(permissionLabels) as (keyof NativeCapabilities)[];
+  const missing = keys.filter(key => capabilities?.[key] !== true).map(key => permissionLabels[key][0]);
+  if (!missing.length) return;
+  const switches = new Intl.ListFormat('en', { type: 'conjunction' }).format(missing);
+  return `This adapter requires full CLI access. In Agent permissions, turn on ${switches}.`;
+}
+
 /** Detection is independent of authority. Do not let an unknown CLI inherit full access. */
-export function unsupportedReason(def: RuntimeAgentDef | null): string | undefined {
+export function unsupportedReason(def: RuntimeAgentDef | null, capabilities?: NativeCapabilities): string | undefined {
   if (!def) return 'This CLI has no registered Jini adapter.';
   if (!runtimeSupportsExternalTools({ def }) && !def.mcpHttp) return 'This CLI cannot connect to the Jenzi tool bridge.';
   if (def.id === opencodeEngineId) return; // OpenCode uses a separate profile-owned config.
-  if (def.fullCliAccessOnly) return 'This adapter requires full CLI access and cannot enforce Jenzi’s app permissions. Choose a scoped CLI or a hosted provider.';
+  if (def.fullCliAccessOnly) return fullAccessReason(capabilities);
   if (!def.supportsNativeToolAccess) return 'This adapter cannot enforce Jenzi’s native tool permissions.';
   if (!canRunBoundedChat(def)) return 'This adapter has no verified run-scoped Jenzi tool bridge.';
 }
@@ -50,10 +59,10 @@ export async function resolveEngineSelection(selection: EngineSelection,
 }
 
 /** Only picker data crosses the loopback boundary, never launch paths, CLI environment or adapter functions. */
-function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null): AgentInventory {
+function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null, capabilities?: NativeCapabilities): AgentInventory {
   const { id, name, available, authStatus, models, modelCatalog, defaultModelResolution } = agent;
   const levels = def?.deriveReasoningOptions?.({ models });
-  return { id, name, available, authStatus, models, unsupportedReason: unsupportedReason(def),
+  return { id, name, available, authStatus, models, unsupportedReason: unsupportedReason(def, capabilities),
     defaultModel: defaultModel({ catalog: modelCatalog, defaultModelResolution }),
     supportsNativeToolAccess: def?.supportsNativeToolAccess, fullCliAccessOnly: def?.fullCliAccessOnly,
     supportsSubagents: !!def && runtimeSupportsSubagents({ def }),
@@ -67,10 +76,10 @@ export function ambientConfigMessage(names: string[]) {
 }
 
 export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [],
-  openCodeEnv, preferredAgentId }: {
+  openCodeEnv, preferredAgentId, capabilities }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
   onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; openCodeEnv?: Awaited<ReturnType<typeof openCodeHome>>;
-  preferredAgentId?: string | null;
+  preferredAgentId?: string | null; capabilities?: NativeCapabilities;
 }, { detect = detectAgentsStream, probe }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
   if (ambientOpenCodeConfig.length) {
     throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
@@ -83,7 +92,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     probeAgent: probe,
     discoveryPolicy: {
       admitAgent: () => true,
-      allowProbe: ({ def, stage }) => stage === 'version' || !unsupportedReason(def) ||
+      allowProbe: ({ def, stage }) => stage === 'version' || !unsupportedReason(def, capabilities) ||
         (def.fullCliAccessOnly === true && def.externalMcpInjection === 'env-passthrough'),
       missingVersion: () => 'allow-invocable',
       observeProcess({ def, stage, kind, pid }) {
@@ -114,7 +123,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
     for (const id of outstanding) trace(id, 'dispatched');
     for await (const agent of detected) {
       signal.throwIfAborted();
-      const row = pickerRow(agent, runtime.getAgentDef({ id: agent.id }));
+      const row = pickerRow(agent, runtime.getAgentDef({ id: agent.id }), capabilities);
       rows.push(row);
       onAgent?.(row);
       outstanding.delete(agent.id);

@@ -269,8 +269,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   /** The saved CLI is checked before the others, so a slow one cannot hold up the chat that uses it. */
   async function scanClis(rescan: boolean, signal: AbortSignal,
     onAgent?: NonNullable<Parameters<typeof agents.inventory>[2]>['onAgent']) {
-    const saved = await execution.load().catch(() => undefined);
-    return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId });
+    const [saved, behavior] = await Promise.all([execution.load().catch(() => undefined), execution.chatBehavior.get()]);
+    return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId, capabilities: agentPermissions(behavior) });
   }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
   if (warmCliInventory) void scanClis(false, shutdown.signal).catch(() => {});
@@ -278,11 +278,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { scheduler } = providerHost;
 
   /** Validate the selected local CLI adapter. */
-  function admitLocalExecution(config: ExecutionConfig) {
+  async function admitLocalExecution(config: ExecutionConfig) {
     const { agentId } = config.localCli;
     if (!agentId) return;
     try {
-      const issue = engineUnsupportedReason(getAgentDef({ id: agentId }));
+      const def = getAgentDef({ id: agentId });
+      const capabilities = def?.fullCliAccessOnly ? agentPermissions(await execution.chatBehavior.get()) : undefined;
+      const issue = engineUnsupportedReason(def, capabilities);
       if (issue) throw new BadRequest(issue);
     } catch (error) { throw new BadRequest((error as Error).message); }
   }
@@ -674,7 +676,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (committed.mode === 'local-cli') {
       const selection = engineSelection(input.selection);
       const { agentId, model, reasoning } = selection;
-      admitLocalExecution({ ...committed, localCli: { agentId,
+      await admitLocalExecution({ ...committed, localCli: { agentId,
         modelByAgentId: model ? { [agentId]: model } : {},
         reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} } });
       return { selection, credential: null };
@@ -1191,7 +1193,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const nextConfig = executionSelection(next);
           // A picker save is a draft and may carry the inventory default, but
           // the profile admission is checked before anything persists.
-          admitLocalExecution(nextConfig);
+          await admitLocalExecution(nextConfig);
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
           if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,

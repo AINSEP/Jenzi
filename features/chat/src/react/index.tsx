@@ -1,3 +1,4 @@
+import { permissionLabels } from '../agent-permissions.ts';
 import { replyCutCode, type WindowEvent } from '../contract.ts';
 import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
@@ -31,7 +32,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, usePermissionAwareRuntimeAccess, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -65,12 +66,6 @@ const surfaces = {
   page: { getModelContext: () => undefined },
 } satisfies ChatSurfaces;
 
-const permissionLabels = {
-  shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
-  userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
-  userSettings: ['Personal settings', 'Load the CLI’s own settings.'], web: ['Web tools', 'Use the engine’s native web tools.'],
-  workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
-} satisfies Record<keyof ChatDockPorts['execution']['nativeLaunchOptions']['nativeCapabilities'], [string, string]>;
 const DockHost = createContext<{
   ports: ChatDockPorts;
   title: string; appId?: string; open: boolean; close: () => void; page: boolean;
@@ -226,7 +221,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
       transport={ports} onClose={() => approvals.close(offer.token)} />)}
-    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
+    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} </div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
@@ -346,7 +341,7 @@ export function bindChatDock(ports: ChatDockPorts) {
         useAttachmentUploaderSeam: () => upload,
         useAttachmentValidatorSeam: () => async () => [],
         useSkillInstall: () => ({ pending: null, busy: false, error: null, cancel: noop, confirm: noop, proposeFiles: async () => {}, fail: noop }),
-        useRuntimeAccess: () => runtimeAccess,
+        useRuntimeAccess: () => usePermissionAwareRuntimeAccess(runtimeAccess),
         useAgentsPlaceholder: () => undefined,
         useComposerCapabilitiesSeam: () => capabilities,
         useDiscoverySelect: () => async () => {},

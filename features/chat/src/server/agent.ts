@@ -248,7 +248,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     strategies: { ...bindingsWithCodex.strategies, for(input) {
       const slots = bindingsWithCodex.strategies.for(input);
       if (input.def.id !== 'antigravity') return slots;
-      // Keep env-passthrough, but setup is the card's job. The default hook
+      // Keep env-passthrough, but Jenzi registers its own bridge. The default hook
       // would write to the real settings file and grant the wrong server name.
       const { mcpBridge: _personalSettingsWriter, ...remaining } = slots;
       return remaining;
@@ -344,7 +344,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       },
       conversations,
       credentials: createNodeCredentialCrypto({}),
-      mcp: { launch, prepare() { /* Antigravity's global installation is owned by the approval card. */ } },
+      mcp: { launch, prepare() { /* Jenzi registers its named Antigravity bridge before starting the turn. */ } },
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
@@ -412,10 +412,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  function inventory(rescan: boolean, signal: AbortSignal, { onAgent, preferredAgentId }: {
-    onAgent?: (row: AgentInventory) => void; preferredAgentId?: string | null;
+  function inventory(rescan: boolean, signal: AbortSignal, { onAgent, preferredAgentId, capabilities }: {
+    onAgent?: (row: AgentInventory) => void; preferredAgentId?: string | null; capabilities?: Scope['nativeCapabilities'];
   } = {}) {
-    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent, preferredAgentId });
+    return scanEngineInventory({ runtime, profile: dataDir, openCodeEnv: isolatedOpenCode, ambientOpenCodeConfig, rescan, signal, onAgent, preferredAgentId, capabilities });
   }
 
   type Turn = {
@@ -586,7 +586,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   function admittedNativeEngine({ selection, scope }: Turn) {
     const def = runtime.getAgentDef({ id: selection.agentId });
-    const issue = unsupportedReason(def);
+    const issue = unsupportedReason(def, scope.nativeCapabilities);
     if (!def || issue) throw invalidInput(issue ?? 'Unknown agent engine.');
     if ((scope.readOnlyLobby || scope.previewRepair) && !canRunBoundedChat(def)) {
       throw invalidInput('This engine cannot enforce read-only Jenzi-wide chat or a bounded preview repair. Choose another engine or a hosted provider.');
@@ -671,6 +671,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   async function prepareNativeRun(turn: Turn) {
+    // This adapter inherits the run credentials through its persistent Jenzi bridge entry.
+    const registration = turn.selection.agentId === 'antigravity' ? await agySetup.register(turn.signal) : undefined;
+    if (registration?.registered === false) throw invalidInput(registration.notice);
     const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
     const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
     turn.signal.throwIfAborted();
