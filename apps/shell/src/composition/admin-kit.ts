@@ -33,7 +33,7 @@ import { canAcceptRefresh, createFailureChannel, createStandingDraftLocalBackup,
   UNREACHABLE_RETRY_DELAYS_MS, useDirtyGuard, useFocusTrap, useSerialWrites, useSettingsSlice, useSettlementGeneration,
   useStandingDraftAutosave } from '@jini-ai/ui/panel-kit';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
-import { createCodeHighlighter, renderMarkdownToSafeHtml } from '@jini-ai/ui/renderers';
+import { renderMarkdownToSafeHtml } from '@jini-ai/ui/renderers';
 import { resolveTabBarTabIndex, TabBar, useTabBarKeyboard } from '@jini-ai/ui/tab-strip';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { startVisibleInterval } from '@jini-ai/ui/visible-interval';
@@ -41,6 +41,7 @@ import { Badge, Button, ConfirmDialog, Dialog, IconButton, Menu, Notice, SecretI
   TextField, useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { DockConversationList } from '@jenzi/chat/react';
+import { useSchemeHighlighter } from '../features/workspace/hooks';
 import '../styles/plugin-files.css';
 
 // The visual HTML editor is heavy and no Jenzi screen opens it, so it loads only if one ever does.
@@ -58,13 +59,18 @@ function PackageTree(props: AdminFileTreeProps) {
 
 const useAdminLocale = () => useI18n().locale;
 
+// The provider keeps the first kit it gets, so the component, not the kit value, follows the light or dark mode.
+function SchemeCodeWithLines(props: ComponentProps<typeof CodeWithLines>) {
+  const highlighter = useSchemeHighlighter();
+  return createElement(CodeWithLines, { ...props, highlighter });
+}
+
 /** One complete kit for every Jini admin screen. Jini checks all of it when the provider mounts. */
 export const adminKit = {
-  codeHighlighter: createCodeHighlighter(),
   fileTree: { FileTree: PackageTree },
   components: { Button, IconButton, TextField, TextArea, Select, Switch, Dialog, ConfirmDialog, Tabs, Menu, Notice, Spinner,
     Badge, InfoTip, Lightbox, WidgetSelect, TabBar, HtmlEditor, ErrorNotice, Icon, RemixIcon, Toast, I18nProvider,
-    SettingsDialogShell, CodeWithLines, CodeWrapToggle, PreviewModalShell, SecretInput, SeeMore, SearchableModelSelect,
+    SettingsDialogShell, CodeWithLines: SchemeCodeWithLines, CodeWrapToggle, PreviewModalShell, SecretInput, SeeMore, SearchableModelSelect,
     FileDropzone },
   // `useT` here reads ui's dictionary; chat's own `useT` is bound under `chat` and must stay separate.
   hooks: { useAdminLocale, useAgentHandle, useFocusTrap, useDirtyGuard, useSettlementGeneration, useConfirmController,

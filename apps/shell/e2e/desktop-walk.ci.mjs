@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { watchBoundaryErrors } from './fixtures/boundary-errors.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -71,6 +72,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
     t.diagnostic(`Desktop route ${new URL(page.url()).pathname}`);
   };
   await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
+  await page.evaluate(watchBoundaryErrors);
   await visit('/apps');
   await page.getByRole('button', { name: 'New app', exact: true }).click();
   const form = page.getByRole('form', { name: 'New app' });
@@ -132,10 +134,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   assert.equal(await scope.inputValue(), id);
   await visit('/chat');
   const chat = page.getByRole('region', { name: 'Chat', exact: true });
-  await chat.getByRole('button', { name: 'Chats', exact: true }).click().catch(async error => {
-    t.diagnostic([...errors, (await chat.innerHTML()).slice(0, 3000)].join('\n'));
-    throw error;
-  });
+  await chat.getByRole('button', { name: 'Chats', exact: true }).click();
   await chat.getByTestId('conversation-menu').waitFor();
   assert.deepEqual(errors, []);
   await browserCaptures(t, page, shots, { id, boardId }, phone);

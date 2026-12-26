@@ -308,7 +308,8 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   const field = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await tab.evaluate(() => navigator.clipboard.writeText('Chore Board draft'));
-  await field.focus();
+  // A click waits for the chat to finish opening; focus and keys would pass a disabled field by.
+  await field.click();
   await field.press('Control+V');
   await tab.waitForFunction(() => document.querySelector('.jini-composer-input')?.value === 'Chore Board draft');
   await switcher.selectOption({ label: 'Garden Log' });
@@ -316,6 +317,7 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   // The open dock titles itself with the app name too: wait for the page's own heading.
   await tab.getByRole('heading', { level: 1, name: 'Garden Log', exact: true }).waitFor(visible);
   assert.equal(await field.inputValue(), '', 'One app’s draft appeared in another app');
+  await field.click();
   const cdp = await tab.context().newCDPSession(tab);
   try {
     const box = await field.boundingBox();
