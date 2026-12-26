@@ -113,10 +113,16 @@
     background: var(--jini-theme-shell-bg); box-shadow: var(--shell-shadow, none);
     -webkit-backdrop-filter: var(--shell-filter); backdrop-filter: var(--shell-filter);
   }
-  /* The app's name, which the shell already renders, sits in a field in the middle of the bar. */
+  /* The app's name, which the shell already renders, sits in a field between the arrows and the buttons. The side
+     columns are never narrower than their buttons, so the field shrinks and truncates instead of running under them. */
+  [data-backdrop][data-topbar="separate"] .jini-admin-topbar {
+    display: grid; grid-template-columns: 1fr minmax(0, 14rem) 1fr; column-gap: var(--space-2);
+  }
+  [data-backdrop][data-topbar="separate"] .jenzi-page-bar { grid-column: 1 / -1; grid-row: 1; grid-template-columns: subgrid; }
+  [data-backdrop][data-topbar="separate"] .jenzi-page-actions { grid-column: 3; }
   [data-backdrop][data-topbar="separate"] .jini-admin-topbar-title {
-    display: grid; place-items: center; position: absolute; inset-block: 7px; inset-inline-start: 50%;
-    width: min(38%, 22rem); transform: translateX(-50%); border-radius: 999px; pointer-events: none;
+    display: block; grid-column: 2; grid-row: 1; min-width: 0; height: 32px; line-height: 32px; border-radius: 999px;
+    overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
     background: var(--surface-3); color: var(--fg-2); font-size: var(--text-xs); font-weight: var(--weight-body);
   }
 
