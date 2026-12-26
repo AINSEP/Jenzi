@@ -35,6 +35,7 @@ import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createReplyText } from './reply-text.ts';
 import { mergeRunFailure, nativeRunError, noReplyCause, replyError } from './run-failure.ts';
+import { createCodexTranscripts } from './codex-transcripts.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -193,6 +194,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
   const conversations = createJsonConversationStore<ChatMessage>({ file, now: Date.now, newId: randomUUID });
   const sessions = createAgentSessions(stateDir);
+  const codexTranscripts = createCodexTranscripts({ dataDir, stateDir });
   const receipts = join(stateDir, 'mcp-ready');
   const { bridge, legacyAgy } = ports.connectors;
   const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
@@ -446,7 +448,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
   }
 
-  function collectNativeOutput({ timing, turn: { onEvent, scope }, onToolActivity }: {
+  function collectNativeOutput({ timing, turn: { onEvent, scope, conversationId }, onToolActivity }: {
     timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
     const reply = createReplyText(onEvent);
@@ -470,6 +472,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
+      try { codexTranscripts.observe({ agentId: timing.agentId, conversationId }, event); }
+      catch (error) { reporter.record({ error: error as Error, step: 'Record Codex thread', operation: 'jenzi.chat' }); }
       runFailure = mergeRunFailure(runFailure, event);
       if (kind === 'agent') {
         // The daemon already emits the delegated bridge’s tool_use and tool_result here.
@@ -856,7 +860,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  return { inventory, run, runProvider, personalCliTools: profileCliTools, agySetup, joinNativeChildren,
+  /** The owner deleted this chat. A failure here is recorded; the chat itself is already gone. */
+  function forgetConversation(chatId: string) {
+    try { codexTranscripts.remove(chatId); }
+    catch (error) { reporter.record({ error: error as Error, step: 'Delete Codex transcripts', operation: 'jenzi.chat' }); }
+  }
+
+  return { inventory, run, runProvider, forgetConversation, personalCliTools: profileCliTools, agySetup, joinNativeChildren,
     listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
     finally {
