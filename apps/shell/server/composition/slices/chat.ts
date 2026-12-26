@@ -14,7 +14,7 @@ import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
-import { withoutReplySecrets } from '../../reply-secrets.ts';
+import { withoutReplySecrets } from '../reply-secrets.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
 import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';

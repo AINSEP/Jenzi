@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createReactCheckpoints } from '../../../features/preview/src/server/react-checkpoints.ts';
+import { createReactCheckpoints } from '@jenzi/preview/server';
 
 test('restart restores a shown React frame with several inlined images', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'jenzi-images-'));

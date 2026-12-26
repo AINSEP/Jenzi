@@ -4,11 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startSqliteTrace } from '../server/composition/sqlite-trace.ts';
-import { createTurnTrace } from '../../../features/chat/src/server/turn-trace.ts';
 import { test } from 'node:test';
-import { createChatHistory } from '@jenzi/chat/server';
+import { createChatHistory, createTurnTrace } from '@jenzi/chat/server';
 import { createChatRuns } from '../server/chat-runs.ts';
-import { withoutReplySecrets } from '../server/reply-secrets.ts';
+import { withoutReplySecrets } from '../server/composition/reply-secrets.ts';
 
 async function chat(t) {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-reply-secrets-'));

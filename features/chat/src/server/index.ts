@@ -4,4 +4,4 @@ export { isOpenCodeEvalProfile, opencodeEngineId, opencodeEvalModel } from './en
 export { projectToolInput } from './chat-event-log.ts';
 export { createChatHistory } from './chat-history.ts';
 export { createChatAttachments } from './chat-attachments.ts';
-export type { TurnTrace } from './turn-trace.ts';
+export { createTurnTrace, type TurnTrace } from './turn-trace.ts';

@@ -1,5 +1,4 @@
 import { FetchQueryCache } from '@jini-ai/core/fetch';
-import type { usePreviewChanges } from '@jenzi/preview/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
 import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
@@ -157,7 +156,7 @@ const openingSources = new FetchQueryCache({
 export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision, sourceChange }: {
   tests: WorkspaceTestPort;
   id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource; previewRevision: number;
-  sourceChange?: ReturnType<typeof usePreviewChanges>['sourceChange'];
+  sourceChange?: { key: string; generation?: number };
 }) {
   const query = new URLSearchParams(route?.split('?')[1]);
   const landingFile = query.get('file') ?? undefined;
