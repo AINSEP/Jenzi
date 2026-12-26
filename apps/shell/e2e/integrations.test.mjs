@@ -33,7 +33,7 @@ function signInProvider(req, res, grant) {
   const { pathname } = new URL(req.url, origin);
   if (pathname.startsWith('/.well-known/oauth-protected-resource')) return send(200, { resource: remoteUrl, authorization_servers: [origin] });
   if (pathname === '/.well-known/oauth-authorization-server') return send(200, { issuer: origin,
-    authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token', registration_endpoint: origin + '/register',
+    authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token', ...(grant !== 'closed' && { registration_endpoint: origin + '/register' }),
     device_authorization_endpoint: origin + '/device', code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
     grant_types_supported: [grant === 'device' ? 'urn:ietf:params:oauth:grant-type:device_code' : 'authorization_code'] });
   if (pathname === '/register') return send(201, { client_id: 'fixture-client', token_endpoint_auth_method: 'none' });
@@ -561,4 +561,11 @@ test('MCP AI finishes a code sign-in by polling', timeout, async t => {
   assert.equal(toolOutput(results[1], steps[1].toolId).status, 'connected');
   assert.equal((await list())[0].oauth.status, 'connected');
   proveTool(t, 'external_mcp_oauth_poll_device', 'lobby');
+});
+
+test('a sign-in the server will not register answers in words, not field names', timeout, async t => {
+  const { save, json } = await fixture(t, { signIn: 'closed' });
+  await save();
+  const { error } = await json(400, 'POST', id + '/oauth/connect', {});
+  assert.equal(error, 'This server does not let apps register themselves, so Jenzi cannot sign in to it.');
 });
