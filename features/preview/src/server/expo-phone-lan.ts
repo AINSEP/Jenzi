@@ -150,12 +150,14 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
     const body = await manifest.text();
     if (!manifest.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(body)}`,
       `Metro returned HTTP ${manifest.status} for the ${label} manifest.`);
-    let launch: string;
-    try { launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url; }
+    let url: URL;
+    try {
+      const launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url;
+      url = new URL(launch);
+    }
     catch { throw new PhoneStartupError(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`,
       `Metro did not return a valid ${label} manifest.`); }
     // Expo advertises the LAN host for the phone. Jenzi fetches the same path from Metro on this computer.
-    const url = new URL(launch);
     // A bundle request can consume a pending HMR delta. Metro keys graphs by resolver options,
     // so use a separate graph on recheck without changing the entry, exports or transform options.
     if (recheck) url.searchParams.set('resolver.jenziCheck', '1');
@@ -190,6 +192,64 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   let child: ReturnType<typeof spawn> | undefined;
   let exited: Promise<unknown> | undefined;
   const closeListeners: (() => Promise<void>)[] = [];
+  async function resolveLogin(build: PhoneBuild) {
+    const cwd = build.cwd;
+    // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
+    // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
+    // A saved login can be dead: ask Expo's own whoami, and treat an expired one like no login.
+    const saved = hostLogin();
+    const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime }) : undefined;
+    lifetime.throwIfAborted();
+    const login = verdict === 'expired' ? undefined : saved;
+    const notice = verdict === 'expired' ? expiredLoginNotice : undefined;
+    const expoAccount = login
+      ? { HOME: login.home }
+      : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
+    return { notice, expoAccount };
+  }
+
+  function watchMetro(child: ChildProcess) {
+    let log = '';
+    for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
+    let exit = '';
+    let metroStartCause = 'Metro did not become ready in time.';
+    const exited = new Promise<void>((resolve) => {
+      child.once('exit', (code, killed) => {
+        const reason = killed ? 'Expo stopped on signal ' + killed : 'Expo exited with code ' + code;
+        exit = ' (' + reason + '.)';
+        metroStartCause = reason + ' while starting Metro.';
+        resolve();
+      });
+      child.once('error', (error: NodeJS.ErrnoException) => {
+        exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)';
+        metroStartCause = 'The Expo process could not start.';
+        resolve();
+      });
+    }).then(() => stop.abort());
+    return { exited, get log() { return log; }, get exit() { return exit; }, get metroStartCause() { return metroStartCause; } };
+  }
+
+  async function waitForMetro(metroPort: number, cwd: string, status: ReturnType<typeof watchMetro>) {
+    const starting = AbortSignal.any([lifetime, AbortSignal.timeout(55_000)]);
+    try {
+      while (true) {
+        starting.throwIfAborted();
+        // CLI banners vary by Expo version. Metro's status response and both bundles establish readiness.
+        const probe = await fetch(`http://${loopback}:${metroPort}/status`, { signal: starting, redirect: 'error' }).catch(() => undefined);
+        if (probe?.ok) {
+          if (await probe.text().catch(() => '') === 'packager-status:running') break;
+        } else await probe?.body?.cancel().catch(() => {});
+        await sleep(200, undefined, { signal: starting });
+      }
+    } catch {
+      signal.throwIfAborted();
+      const detail = status.log.replaceAll(cwd, '[preview]').split('\n').find((line) => /Error:|Failed|already running/i.test(line));
+      throw new PhoneStartupError('Expo could not start the phone preview.'
+        + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.') + status.exit, status.metroStartCause);
+    }
+    starting.throwIfAborted();
+  }
+
   let step: keyof typeof phoneStartSteps = 'network';
   try {
     const lan = lanAddress();
@@ -222,18 +282,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       boardApi = 'http://' + lan + ':' + boardLease.port;
     }
     const cwd = build.cwd;
-    // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
-    // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
-    // A saved login can be dead: ask Expo's own whoami, and treat an expired one like no login.
     step = 'login';
-    const saved = hostLogin();
-    const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime }) : undefined;
-    lifetime.throwIfAborted();
-    const login = verdict === 'expired' ? undefined : saved;
-    const notice = verdict === 'expired' ? expiredLoginNotice : undefined;
-    const expoAccount = login
-      ? { HOME: login.home }
-      : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
+    const { notice, expoAccount } = await resolveLogin(build);
     step = 'metro';
     await close(reserve);
     lifetime.throwIfAborted();
@@ -249,49 +299,16 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
         EXPO_PUBLIC_BOARD_API: boardApi,
       }, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let log = '';
-    for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
-    const started = child;
-    let exit = '';
-    let metroStartCause = 'Metro did not become ready in time.';
-    exited = new Promise<void>((resolve) => {
-      started.once('exit', (code, killed) => {
-        const reason = killed ? 'Expo stopped on signal ' + killed : 'Expo exited with code ' + code;
-        exit = ' (' + reason + '.)';
-        metroStartCause = reason + ' while starting Metro.';
-        resolve();
-      });
-      started.once('error', (error: NodeJS.ErrnoException) => {
-        exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)';
-        metroStartCause = 'The Expo process could not start.';
-        resolve();
-      });
-    }).then(() => stop.abort());
+    const status = watchMetro(child);
+    exited = status.exited;
     onMetro?.(child);
-    const starting = AbortSignal.any([lifetime, AbortSignal.timeout(55_000)]);
-    try {
-      while (true) {
-        starting.throwIfAborted();
-        // CLI banners vary by Expo version. Metro's status response and both bundles establish readiness.
-        const probe = await fetch(`http://${loopback}:${metroPort}/status`, { signal: starting, redirect: 'error' }).catch(() => undefined);
-        if (probe?.ok) {
-          if (await probe.text().catch(() => '') === 'packager-status:running') break;
-        } else await probe?.body?.cancel().catch(() => {});
-        await sleep(200, undefined, { signal: starting });
-      }
-    } catch {
-      signal.throwIfAborted();
-      const detail = log.replaceAll(cwd, '[preview]').split('\n').find((line) => /Error:|Failed|already running/i.test(line));
-      throw new PhoneStartupError('Expo could not start the phone preview.'
-        + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.') + exit, metroStartCause);
-    }
-    starting.throwIfAborted();
+    await waitForMetro(metroPort, cwd, status);
     step = 'bundle';
     // A first native bundle can take a minute or more on a cold Metro cache.
     await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
       .catch((error: unknown) => {
         signal.throwIfAborted();
-        if (lifetime.aborted) throw new PhoneStartupError('Expo stopped while Jenzi was checking the phone bundle.' + exit,
+        if (lifetime.aborted) throw new PhoneStartupError('Expo stopped while Jenzi was checking the phone bundle.' + status.exit,
           'The Expo process stopped during the bundle check.');
         if (error instanceof DOMException && error.name === 'TimeoutError') {
           throw new PhoneStartupError('The phone bundle took too long to compile. Try again.', 'The bundle check timed out.');
