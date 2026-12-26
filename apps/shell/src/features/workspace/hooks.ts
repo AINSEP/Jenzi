@@ -76,24 +76,17 @@ function watchColorScheme(changed: () => void) {
   return () => observer.disconnect();
 }
 
-// jini-first: glue — Jini picks its syntax theme from `data-theme` or the system setting, Jenzi marks the mode with
-// `data-color-scheme`. The attribute is set only while Jini reads it (synchronously, before its first await).
-function highlighterFor(scheme: 'light' | 'dark'): CodeHighlighter {
-  return { highlight: (input, options) => {
-    const root = document.documentElement;
-    const before = root.getAttribute('data-theme');
-    root.setAttribute('data-theme', scheme);
-    const result = jiniHighlighter.highlight(input, options);
-    if (before === null) root.removeAttribute('data-theme');
-    else root.setAttribute('data-theme', before);
-    return result;
-  } };
+// jini-first: glue — Jini picks syntax colours from `data-theme` or the computer's setting, Jenzi marks light or dark
+// with `data-color-scheme`, so the app's mode is passed to Jini's highlighter.
+/** Syntax colours for the app's mode. A new object per mode, so code on screen is coloured again after a switch. */
+export function useSchemeHighlighter(): CodeHighlighter {
+  const scheme = useSyncExternalStore(watchColorScheme, colorScheme);
+  return useMemo<CodeHighlighter>(() => ({ highlight: input => jiniHighlighter.highlight(input, { scheme }) }), [scheme]);
 }
 
-/** Syntax colours for one file, redone when the app switches between light and dark. */
+/** The highlighter and grammar for one file. */
 export function useCodeHighlighter(path: string) {
-  const scheme = useSyncExternalStore(watchColorScheme, colorScheme);
-  const highlighter = useMemo(() => highlighterFor(scheme), [scheme]);
+  const highlighter = useSchemeHighlighter();
   return { highlighter, language: languages[path.slice(path.lastIndexOf('.') + 1).toLowerCase()] };
 }
 

@@ -467,6 +467,15 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   await body.getByRole('heading').filter({ hasText: path }).waitFor();
   await body.getByText(/A local test skill|Test skill/).first().waitFor();
   await body.locator('.code-viewer .line span[style*="color"]').first().waitFor({ timeout: 5_000 });
+  // The app's mode, not the computer's, picks the syntax colours: dark mode on a light computer needs light ink.
+  await tab.emulateMedia({ colorScheme: 'light' });
+  await tab.evaluate(() => { document.documentElement.dataset.colorScheme = 'dark'; });
+  await tab.waitForFunction(() => {
+    const ink = [...document.querySelectorAll('.jini-agent-plugin-source-content .code-viewer .line span[style*="color"]')];
+    const luminance = node => getComputedStyle(node).color.match(/\d+/g).slice(0, 3)
+      .map(value => (value / 255) ** 2.2).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    return ink.length > 0 && ink.every(node => luminance(node) > 0.15);
+  }, null, { timeout: 5_000 });
   assert.equal(await body.getByRole('heading').textContent(), path);
   assert.equal(await skill.getAttribute('aria-selected'), 'true');
   assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);
