@@ -5,7 +5,8 @@ import { useAgentPluginFileTree } from '@jini-ai/admin/agent-plugins/react';
 import { adminSurfaceActionResponse, adminSurfaceFrameAttributes, adminSurfaceInitMessage, adminSurfaceThemeMessage,
   createAdminSurfaceMount, openAdminSurfaceLink, readAdminSurfaceResize, readAdminSurfaceTheme,
   validateAdminSurfaceMessage } from '@jini-ai/agent-plugins/admin-surfaces';
-import { isEditorSourceError } from '@jini-ai/canvas/html-editor';
+import { parse5SourceRanges } from '@jini-ai/canvas/adapters/parse5';
+import { findEditorBlockOpening, isEditorSourceError } from '@jini-ai/canvas/html-editor';
 import { createAgentInventorySnapshot } from '@jini-ai/chat/browser/agent-inventory';
 import { conversationTitleForDisplay, CREDENTIAL_CARD_GUIDANCE, deriveConversationTitle, isTerminalRunStatus,
   SECRET_REDACTED_NOTICE } from '@jini-ai/chat/core';
@@ -43,10 +44,9 @@ import { DockConversationList } from '@jenzi/chat/react';
 import '../styles/plugin-files.css';
 
 // The visual HTML editor is heavy and no Jenzi screen opens it, so it loads only if one ever does.
-let editor: typeof import('@jini-ai/canvas/adapters/grapesjs') | undefined;
 const LazyHtmlEditor = lazy(async () => {
-  editor = await import('@jini-ai/canvas/adapters/grapesjs');
-  return { default: editor.InteractiveHtmlEditor };
+  const { InteractiveHtmlEditor } = await import('@jini-ai/canvas/adapters/grapesjs');
+  return { default: InteractiveHtmlEditor };
 });
 function HtmlEditor(props: ComponentProps<typeof LazyHtmlEditor>) {
   return createElement(Suspense, { fallback: null }, createElement(LazyHtmlEditor, props));
@@ -82,8 +82,11 @@ export const adminKit = {
     startVisibleInterval, nextConfigForAgentSelect, nextConfigForAgentModel, nextConfigForAgentReasoning, resolveSelectedPreset,
     createExecutionHttpAdapter, requireExecutionResponseData, retryWhileUnreachable, createBrowserViewerClipboard,
     folderPathsFromDataTransfer,
-    // Only the editor's own screens ask, after the editor has loaded.
-    findEditorBlockOpening: required => editor?.findEditorBlockOpening(required),
+    findEditorBlockOpening: required => {
+      const range = findEditorBlockOpening({ ...required, sourceRanges: parse5SourceRanges });
+      // The kit wants the tag as authored, not as a parser would rewrite it.
+      return range && { ...range, openingTag: required.html.slice(range.start, range.end) };
+    },
     isEditorSourceError, resolveAccentColor, normalizeAccentColor, resolveSelectTriggerLabel, infoTipBubbleStyle,
     renderMarkdownToSafeHtml: (markdown: string) => renderMarkdownToSafeHtml({ markdown }), sourceDisplayLabel,
     adminSurfaceFrameAttributes, readAdminSurfaceTheme, adminSurfaceThemeMessage, adminSurfaceInitMessage,
