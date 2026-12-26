@@ -86,6 +86,21 @@ test('a page opened on another loopback hostname moves to the local shell addres
   }
 });
 
+test('a refused page load explains itself on a page, and a refused API call stays JSON', async t => {
+  const { origin } = await fixture(t);
+  const crossSite = { ...opened, 'sec-fetch-site': 'cross-site' };
+  const page = await rawGet(origin + '/api/settings/personal-cli-tools?from=<b>', crossSite);
+  assert.equal(page.status, 403);
+  assert.match(page.headers['content-type'], /^text\/html/);
+  assert.ok(page.body.includes('Local access denied.'));
+  assert.ok(page.body.includes(`href="${origin}/"`), 'Offer a way back into Jenzi');
+  assert.doesNotMatch(page.body, /from=|personal-cli-tools/, 'Never echo the request');
+  assert.equal(page.headers['set-cookie'], undefined);
+  const data = await rawGet(origin + '/api/settings/personal-cli-tools', { ...crossSite, 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' });
+  assert.equal(data.status, 403);
+  assert.deepEqual(JSON.parse(data.body), { error: 'Local access denied.' });
+});
+
 test('recent errors retain the renderer route and the tool step', async t => {
   const { origin, client } = await fixture(t);
   const headers = { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };

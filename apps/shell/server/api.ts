@@ -1049,7 +1049,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
     const { status, location } = access.admit(request);
     if (location !== undefined) return void response.writeHead(status, { Location: location, 'Cache-Control': 'no-store' }).end();
-    if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
+    if (status !== 200) {
+      const error = status === 415 ? 'Expected application/json.' : 'Local access denied.';
+      // A person sees a refused page load, so give them a page. Its text is fixed: nothing from the request is echoed.
+      if (request.headers['sec-fetch-mode'] !== 'navigate' || request.headers['sec-fetch-dest'] !== 'document') return json(response, status, { error });
+      return void response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+        .end(`<!doctype html><meta charset="utf-8"><title>Jenzi</title><h1>${error}</h1><p><a href="${origin}/">Open Jenzi</a></p>`);
+    }
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
