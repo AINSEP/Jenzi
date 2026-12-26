@@ -1,3 +1,4 @@
+// jini-first: glue — binds Jini's confirmation ports to the Jenzi owner card; the timer is Jini's createTimeoutScheduler.
 import { resolveApproval, ToolInputError, type ToolExecutionContext, type ToolExecutionOptions } from '@jini-ai/core';
 import type { SurfaceCardSecretForm, SurfaceCardSecretOptions, SurfaceCardSecretSpec, SurfaceDetail } from '@jini-ai/core/contracts/cards';
 import type { HumanConfirmToolSteps } from '@jini-ai/core/contracts/site/human-confirm';
