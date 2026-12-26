@@ -75,6 +75,7 @@
   padding: 5px var(--space-3); border: 0; border-radius: var(--r-sm); white-space: nowrap;
 }
 .workbench .jini-ui-tab-bar-item[aria-selected="true"] { background: var(--accent-dim); color: var(--selected-text-on-tint); }
+:root[data-color-scheme="dark"] .workbench .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--fg); }
 @container workbench (max-width: 48rem) {
   /* Icons only; each tab keeps its text as its accessible name. */
   .workspace-heading .jini-ui-tab-bar-item { gap: 0; padding-inline: var(--space-2); font-size: 0; }
