@@ -94,6 +94,16 @@ const discoveryNames = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'V
 
 // Preserve only the selected adapter's staged profile and bridge settings. Credentials for
 // hosted turns never enter this port, and OpenCode's isolated key is added after selection.
+// Jini prepares these for a run: the Codex one holds this run's tool bridge and the app's own sessions.
+const runHomeNames = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
+
+/** The owner's login environment over the run's own, except the engine homes this run was given. */
+export function withLoginEnvironment(runEnv: NodeJS.ProcessEnv, loginEnv: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...runEnv, ...loginEnv, PATH: [loginEnv.PATH, runEnv.PATH].filter(Boolean).join(delimiter) };
+  for (const name of runHomeNames) if (runEnv[name]) env[name] = runEnv[name];
+  return env;
+}
+
 function adapterNames(id: string | undefined, env: NodeJS.ProcessEnv) {
   // Antigravity reads its tool bridge from the CLI's own environment (env-passthrough). Without the
   // per-run JINI_ variables the bridge exits at once and the turn has no Jenzi tools.
@@ -288,8 +298,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             const baseEnv = selectAgentExecutorHostEnv({ env: launchEnv,
               hostEnvNames: adapterNames(timing?.agentId, launchEnv) });
             // The "Login environment" switch: the CLI sees what the owner's terminal would.
-            const childEnv = timing?.loginEnv ? { ...baseEnv, ...timing.loginEnv,
-              PATH: [timing.loginEnv.PATH, baseEnv.PATH].filter(Boolean).join(delimiter) } : baseEnv;
+            const childEnv = timing?.loginEnv ? withLoginEnvironment(baseEnv, timing.loginEnv) : baseEnv;
             // The SubQ key and the OpenCode permission config reach only the
             // selected OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
