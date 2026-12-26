@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { browserTab } from './browser-tab.mjs';
+import { repairAction } from './fixtures/preview-repair.mjs';
 
 const timeout = { timeout: 110_000 };
 const status = { toolId: 'workspace.preview_status', input: {}, read: true };
@@ -62,31 +63,58 @@ function recordPreviewFrames() {
   });
 }
 
-// Says, only when the wait for a report fails, whether the report was sent, refused or left unanswered,
-// and whether it reached the page at all. Kind and HTTP status only: report messages never reach the log.
-async function diagnoseReports(t, tab, wait) {
-  const sent = new Map();
-  const note = (request, status) => {
-    if (!request.url().endsWith('/api/tools/call')) return;
-    const body = request.postDataJSON();
-    if (body?.tool === 'workspace.preview_errors') sent.set(request, { kind: body.input.report.kind, status });
+// Observe the original fetch in the shell. Playwright's network events can miss
+// a report even after the server accepts it.
+function recordPreviewRequests() {
+  if (window !== window.top) return;
+  const requests = window.previewReportRequests = [];
+  const fetch = window.fetch.bind(window);
+
+  function reportFrom(input, body) {
+    if (input !== '/api/tools/call' || typeof body !== 'string') return;
+    try {
+      const request = JSON.parse(body);
+      if (request.tool === 'workspace.preview_errors') return request.input.report;
+    } catch { /* Leave other requests to the original fetch. */ }
+  }
+
+  window.fetch = async (input, init) => {
+    const report = reportFrom(input, init?.body);
+    if (!report) return fetch(input, init);
+    const row = { report, status: 'unanswered' };
+    requests.push(row);
+    if (requests.length > 40) requests.shift();
+    try {
+      const response = await fetch(input, init);
+      row.status = response.status;
+      if (response.ok) {
+        void response.clone().json().then(body => { row.delivery = body?.status; }, () => {});
+      }
+      return response;
+    } catch (error) {
+      row.status = 'failed';
+      throw error;
+    }
   };
-  const listeners = {
-    request: request => note(request, 'unanswered'),
-    response: response => note(response.request(), response.status()),
-    requestfailed: request => note(request, 'failed'),
-  };
-  for (const [event, listener] of Object.entries(listeners)) tab.on(event, listener);
+}
+
+async function waitForReport(t, tab, match) {
   try {
-    return await wait();
+    const receipt = await tab.waitForFunction(({ kind, messageIncludes }) =>
+      window.previewReportRequests.find(({ report, delivery }) => delivery === 'accepted'
+        && report.kind === kind && (messageIncludes === undefined || report.message.includes(messageIncludes))),
+    match, { timeout: 15_000 });
+    try { return (await receipt.jsonValue()).report; }
+    finally { await receipt.dispose(); }
   } catch (error) {
-    t.diagnostic('preview_errors requests during the wait: ' + JSON.stringify([...sent.values()]));
-    const trace = await tab.evaluate(() => ({ now: Math.round(performance.now()), rows: window.previewFrameTrace }))
-      .catch(() => 'page unavailable');
+    // Only kinds, status and frame state belong in failure diagnostics.
+    const trace = await tab.evaluate(() => ({
+      now: Math.round(performance.now()),
+      requests: window.previewReportRequests?.map(({ report, status, delivery }) => ({ kind: report.kind, status, delivery })),
+      rows: window.previewFrameTrace,
+    })).catch(() => 'page unavailable');
     t.diagnostic('preview frame trace: ' + JSON.stringify(trace));
     throw error;
-  } finally {
-    for (const [event, listener] of Object.entries(listeners)) tab.off(event, listener);
   }
 }
 
@@ -98,16 +126,19 @@ async function fixture(t, prepare) {
   const route = '/workspace?app=' + id + '&tab=preview';
   const tab = await browserTab(fx, '/agent-chat');
   await tab.addInitScript(recordPreviewFrames);
+  await tab.addInitScript(recordPreviewRequests);
   await prepare?.(tab);
   const shown = action(tab, 'workspace.preview_shown', input => input.visible);
   await tab.goto(fx.url + route);
   await shown;
-  const click = async (button, accept) => {
-    const [response] = await Promise.all([
-      diagnoseReports(t, tab, () => action(tab, 'workspace.preview_errors', input => accept(input.report))),
+  const click = async (button, match, ...related) => {
+    await tab.evaluate(() => { window.previewReportRequests.length = 0; });
+    const [report] = await Promise.all([
+      waitForReport(t, tab, match),
+      ...related.map(report => waitForReport(t, tab, report)),
       frame(tab).getByRole('button', { name: button, exact: true }).click(),
     ]);
-    return response.request().postDataJSON().input.report;
+    return report;
   };
   async function inspect(step, target = tab) {
     const { results } = await fx.send(target, [step], 'Inspect this window’s live web preview.');
@@ -118,7 +149,7 @@ async function fixture(t, prepare) {
 
 test('the generated render boundary preserves the failing message and location for this window only', timeout, async t => {
   const { tab, click, inspect, saved } = await fixture(t);
-  const report = await click('Render crash', row => row.kind === 'render');
+  const report = await click('Render crash', { kind: 'render' });
   const fallback = frame(tab).getByTestId('kit-error-boundary');
   await fallback.waitFor();
   assert.doesNotMatch(await fallback.innerText(), sentinel);
@@ -137,8 +168,10 @@ test('an uncaught click and failed fetch carry locations, timestamps and the act
   await tab.evaluate(() => window.postMessage({
     type: 'jenzi:preview-runtime-error', kind: 'error', message: 'forged-report',
   }, location.origin));
-  const clickError = await click('Crash test', row => row.kind === 'error');
-  const rejection = await click('Async crash', row => row.kind === 'unhandledrejection');
+  const clickError = await click('Crash test', { kind: 'error' });
+  // The repair notice moves the frame once the first report is accepted.
+  await repairAction(tab).waitFor({ timeout: 15_000 });
+  const rejection = await click('Async crash', { kind: 'unhandledrejection' }, { kind: 'securitypolicyviolation' });
   const { runtimeErrors } = await inspect(status);
   for (const [kind, message] of [['error', /crash-test-7731/], ['unhandledrejection', /failed to fetch/i],
     ['securitypolicyviolation', /connect-src/i]]) {
@@ -167,13 +200,13 @@ test('showing a web frame keeps its reporting stream connected', timeout, async 
       return send(input, init);
     };
   }));
-  await click('Crash test', row => row.kind === 'error');
+  await click('Crash test', { kind: 'error' });
   assert.ok((await inspect(status)).runtimeErrors.some(row => row.kind === 'error'));
 });
 
 test('workspace.web_logs tails redacted output only for this visible app and window', timeout, async t => {
   const { fx, tab, route, saved, click, inspect } = await fixture(t);
-  for (let n = 1; n <= 5; n++) await click('Record', row => row.message.includes('desk-' + n));
+  for (let n = 1; n <= 5; n++) await click('Record', { kind: 'warn', messageIncludes: 'desk-' + n });
   const current = await inspect(logs);
   assert.equal(current.observed, true);
   assert.equal(current.shownRevision, saved.revision.revisionId);
@@ -201,7 +234,7 @@ test('workspace.web_logs tails redacted output only for this visible app and win
 
 test('reload after a render crash recovers the current preview even if the stream loses its first update', timeout, async t => {
   const { tab, saved, read, click } = await fixture(t);
-  await click('Render crash', row => row.kind === 'render');
+  await click('Render crash', { kind: 'render' });
   await frame(tab).getByTestId('kit-error-boundary').waitFor();
   // Use the supported direct stream, leave its authenticated subscription
   // live on the server and withhold only the browser's initial update bytes.
