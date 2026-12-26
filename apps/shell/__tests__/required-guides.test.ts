@@ -78,6 +78,14 @@ it('teaches core/<feature>/hooks.ts, with no exception for a one-feature app', (
   expect(excerpt).toMatch(/an app's only one too, lives in `core\/<feature>\/`[^\n]*`hooks\.ts`/);
 });
 
+it('routes phone notification requests to package setup from the injected guide', () => {
+  const excerpt = jenziGuideExcerpt(guideFile('skills/how-jenzi-works/SKILL.md'));
+  expect(excerpt).toMatch(/in-app notifications.*@jini-ai\/rn-app-modules.*references\/phone\.json/i);
+  const { inAppNotifications } = JSON.parse(guideFile('skills/how-jenzi-works/references/phone.json'));
+  expect(inAppNotifications.setup).toContain('agent_plugin_expo_rn');
+  expect(inAppNotifications.setup).toContain('https://www.npmjs.com/package/@jini-ai/rn-app-modules/v/0.1.1');
+});
+
 it('injects only the app kinds and routing table of the Jenzi guide, not its admin pages or pitfalls', () => {
   const skill = guideFile('skills/how-jenzi-works/SKILL.md');
   const excerpt = jenziGuideExcerpt(skill);
