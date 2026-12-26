@@ -25,7 +25,7 @@ import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { usePageAppId } from './page-context';
-import { appDisplayName } from '../../composition/app-catalog';
+import { appDisplayName, type AppSummary } from '../../composition/app-catalog';
 import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection, pageTitle } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
@@ -119,6 +119,10 @@ function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
   </KitErrorBoundary> };
 }
 
+function selectedAppLabel(app: AppSummary | undefined, apps: readonly AppSummary[]) {
+  return app && appDisplayName(app, apps);
+}
+
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
@@ -155,8 +159,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const translateNav = useTranslatedNav(sidebarGroupIds);
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
   const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
+  const activeAppLabel = selectedAppLabel(activeApp, apps.apps);
   // A deep link to an unknown or trashed app never falls back to another app.
-  const activeAppLabel = activeApp && appDisplayName(activeApp, apps.apps);
   const unavailable = appNav.status === 'unavailable';
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
@@ -203,7 +207,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
         : <>
-          <Secrets appId={routeApp?.id ?? appRef} appName={routeApp && appDisplayName(routeApp, apps.apps)} />
+          <Secrets appId={routeApp?.id ?? appRef} appName={selectedAppLabel(routeApp, apps.apps)} />
           {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
