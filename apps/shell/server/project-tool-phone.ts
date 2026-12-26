@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { join } from 'node:path';
 import { appFaces, sourceLayout, summaryFaces, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { bindAppDirectory } from './composition/slices/apps.ts';
@@ -11,9 +12,12 @@ type ProjectPhoneContext = {
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'phone' | 'installed' | 'linked'>;
   projects: Pick<ReturnType<typeof createProjects>, 'readSource' | 'readOutputSource' | 'rememberPhone' | 'rememberBuildFailure' | 'lastPhone'>;
   onChanged: (id: string) => void;
+  reporter?: Pick<ErrorReporter, 'record'>;
 };
 
-export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPhoneContext) {
+export function bindProjectPhone({ apps, expo, projects, onChanged, reporter }: ProjectPhoneContext) {
+  const phoneFailed = (error: unknown, step: string) =>
+    reporter?.record({ error: new Error('A phone request failed.', { cause: error }), step, operation: 'jenzi.preview' });
   // Use the same session and redacted device snapshots as the panel. No URL or device address comes from the agent.
   function phoneSnapshot(id: string) {
     const sessionId = expo.phone.sessionId(id);
@@ -43,8 +47,9 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
         throw new BadRequest('The phone disconnected during capture. Reconnect it from Preview and try again.');
       }
     };
-    const result = await runtime.control('capture', target, signal).catch(() => {
+    const result = await runtime.control('capture', target, signal).catch((error: unknown) => {
       requireConnection();
+      phoneFailed(error, 'Capture the phone screen');
       throw new BadRequest('Could not capture the phone. Check the connection in Preview and try again.');
     });
     requireConnection();
@@ -67,8 +72,9 @@ export function bindProjectPhone({ apps, expo, projects, onChanged }: ProjectPho
     if (individual ? !connected() : target !== undefined) {
       throw new BadRequest('Select a connected device for capture or debugging. Omit target for Expo broadcasts.');
     }
-    await runtime.control(action, target, signal).catch(() => {
+    await runtime.control(action, target, signal).catch((error: unknown) => {
       signal.throwIfAborted();
+      phoneFailed(error, 'Control phone preview');
       throw new BadRequest('Could not reach the phone. Check the connection in Expo Go.');
     });
     signal.throwIfAborted();

@@ -18,9 +18,9 @@ async function excerpt(bytes: Uint8Array, label: Extract<AttachmentKind, { kind:
       const result = await pdf(bytes, limit, signal);
       if (result.text.trim()) return result;
       return { text: '', truncated: result.truncated, notice: 'No embedded text found. This may be a scanned PDF.' };
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
-      reporter?.record({ error: new Error('PDF text extraction failed.'), step: 'Read an attached PDF', operation: 'jenzi.chat' });
+      reporter?.record({ error: new Error('PDF text extraction failed.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Read an attached PDF', operation: 'jenzi.chat' });
       return { text: '', truncated: false, notice: 'Cannot extract PDF text. Request a readable or unlocked copy.' };
     }
   }

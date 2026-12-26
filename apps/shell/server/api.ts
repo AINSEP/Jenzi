@@ -222,8 +222,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
   };
   const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
-    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
+    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
+    reporter.record({ error, step: 'Load local guidance', operation: 'jenzi.plugins' });
     return undefined;
   })]);
   plugins.service.onActivationChange(({ id }) => access.pluginAssets.revoke(id));
@@ -277,7 +278,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId, capabilities: agentPermissions(behavior) });
   }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
-  if (warmCliInventory) void scanClis(false, shutdown.signal).catch(() => {});
+  if (warmCliInventory) void scanClis(false, shutdown.signal).catch((error: unknown) => {
+    if (!shutdown.signal.aborted) reporter.record({ error, step: 'Scan local CLIs', operation: 'jenzi.inventory' });
+  });
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
 
@@ -1303,7 +1306,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
               if (connection) return watchView(viewId, connection, () => send({ key: connection.change, source: connection.sourceChange }));
             }
             throw new BadRequest('Invalid workspace subscription.');
-          }, () => openToolStream(response, signal));
+          }, () => openToolStream(response, signal), error => {
+            // A refused subscription is an ordinary answer. Anything else leaves a view silently stale.
+            if (!refusal(error)) reporter.record({ error, step: 'Watch a workspace', operation: 'jenzi.workspace' });
+          });
         }
         const { tool, input: value } = body;
         failedTool = tool;
@@ -1453,8 +1459,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           try {
             const result = await runtime.control(input.action, input.target, signal);
             if (!response.destroyed) json(response, 200, result);
-          } catch {
-            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.'), step: 'Control phone preview', operation: 'jenzi.preview' });
+          } catch (error) {
+            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.', { cause: error }), step: 'Control phone preview', operation: 'jenzi.preview' });
             if (!response.destroyed) json(response, 400, { error: 'Could not reach that phone. Check the connection in Expo Go.' });
           }
           return;

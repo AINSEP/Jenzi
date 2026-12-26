@@ -59,7 +59,10 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
     async installFolder(path) {
       const { readFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
-      const text = await (readFolderManifest ?? (folder => readFile(join(folder, 'plugin.json'), 'utf8').catch(() => undefined)))(path);
+      const text = await (readFolderManifest ?? (folder => readFile(join(folder, 'plugin.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+        return undefined;
+      })))(path);
       assertManifest(text);
       await store.installFolder(path);
       await service.syncLinked();

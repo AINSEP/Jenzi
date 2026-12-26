@@ -157,7 +157,10 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
           // The registry scope and hosted gate both recheck current access, including after approval.
           return execute();
         }
-        await refresh().catch(() => { throw new ToolInputError({ message: 'Installed skills are unavailable.' }); });
+        await refresh().catch((error: unknown) => {
+          reporter.record({ error, operation: 'jenzi.chat', step: 'Refresh installed skills' });
+          throw new ToolInputError({ message: 'Installed skills are unavailable.' }, { cause: error });
+        });
         if (!registry.has({ toolId: args.toolId })) throw new ToolInputError({ message: 'This skill is no longer enabled or installed.' });
         return execute();
       } };

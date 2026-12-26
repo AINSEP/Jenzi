@@ -77,7 +77,7 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
     return row;
   }
 
-  async function restore(rows: Rows, isLiveReact: (id: string) => Promise<boolean>) {
+  async function restore(rows: Rows, isLiveReact: (id: string) => Promise<boolean>, onFailure?: (error: unknown) => void) {
     const seeds = new Map<string, ReactPreviewArtifact | { error: string }>();
     let remaining = maxRetainedBytes;
     const available = await privateDirectory().catch(() => false);
@@ -99,7 +99,10 @@ export function createReactCheckpoints(profile: string, isAppId: (id: string) =>
         const html = row.expandedBytes === undefined ? bytes : await gunzip(bytes, { maxOutputLength: row.expandedBytes });
         if (html.byteLength !== frameSize(row)) throw new Error('React preview expanded size changed.');
         seeds.set(id, { key: row.key, revision: row.revision, html: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(html) });
-      } catch { seeds.set(id, { error: 'The saved React preview is unavailable.' }); }
+      } catch (error) {
+        onFailure?.(new Error('A saved React preview could not be restored.', { cause: error }));
+        seeds.set(id, { error: 'The saved React preview is unavailable.' });
+      }
     }
     return seeds;
   }

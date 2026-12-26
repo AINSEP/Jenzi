@@ -10,7 +10,7 @@ export type Dispatch = {
 
 /** Persist uncertainty before delivery. A lost process or response cannot cause an automatic repeat. */
 export async function dispatch({ plan, requestId }: { plan: Plan; requestId: string },
-  host: Dispatch, open: (revision: string) => Promise<string>, save: (next: State) => Promise<State>, report?: () => void) {
+  host: Dispatch, open: (revision: string) => Promise<string>, save: (next: State) => Promise<State>, report?: (error: unknown) => void) {
   const { state, build, effect } = plan;
   const { buildHash, buildNumber } = build;
   const receipt: Receipt = { appId: state.appId, store: state.store, accountRef: state.credential.accountRef,
@@ -23,8 +23,8 @@ export async function dispatch({ plan, requestId }: { plan: Plan; requestId: str
     if (key) await host.submit(receipt, key);
     else await host.browser(plan, receipt);
     return await save(await observed(pending, host.read));
-  } catch {
-    report?.();
+  } catch (error) {
+    report?.(error);
     return save({ ...pending, evidence: { ...pending.evidence!, outcome: 'unknown' } });
   }
 }

@@ -121,10 +121,10 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
   const unreadable = new Set<string>();
   function tracked<T>(pluginId: string, what: string, path: string, read: Promise<T>, fallback: T): Promise<T> {
     const key = [pluginId, path].join('\n');
-    return read.then(value => { unreadable.delete(key); return value; }, () => {
+    return read.then(value => { unreadable.delete(key); return value; }, (error: unknown) => {
       if (!unreadable.has(key)) {
         unreadable.add(key);
-        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.'), step: 'List installed plugins', operation: 'jenzi.plugins' });
+        reporter?.record({ error: new Error('An installed plugin\'s ' + what + ' could not be read.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'List installed plugins', operation: 'jenzi.plugins' });
       }
       return fallback;
     });

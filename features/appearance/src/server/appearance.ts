@@ -3,6 +3,7 @@ import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import {
   builtInThemes, defaultAppearance, defaultTheme, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
@@ -140,7 +141,8 @@ async function readStoredFile({ dir, file, ...limits }: PackageFileLimits & { di
 }
 
 /** Per-install look: design system, color mode, font, accent and the owner's imported theme.css files. */
-export function createAppearance(dataDir: string) {
+export function createAppearance(dataDir: string, reporter?: Pick<ErrorReporter, 'record'>) {
+  let damagedReported = false;
   const fontBytes = themeFontBudget();
   const themeCount = configuredBudget(process.env.JENZI_THEME_COUNT, 256, 1024);
   const filePath = join(dataDir, 'appearance.json');
@@ -153,7 +155,15 @@ export function createAppearance(dataDir: string) {
       return '{}';
     });
     let raw: Partial<Stored> = {};
-    try { raw = JSON.parse(text); } catch { /* A damaged file falls back to the defaults below. */ }
+    try {
+      raw = JSON.parse(text);
+      damagedReported = false;
+    } catch (error) {
+      // The defaults below replace the look, and the next save overwrites the file. The parser would quote it.
+      if (!damagedReported) reporter?.record({ error: new Error('The saved appearance settings are damaged.', { cause: { name: (error as Error).name } }),
+        step: 'Read appearance settings', operation: 'jenzi.settings' });
+      damagedReported = true;
+    }
     const imported = readImportedThemes(raw.imported);
     const theme = isBuiltInTheme(raw.theme) || imported.some(item => item.id === raw.theme) ? raw.theme! : defaultAppearance.theme;
     return {

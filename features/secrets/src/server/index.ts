@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { randomUUID } from 'node:crypto';
 import { defaultCredentialForProvider } from '@jini-ai/devops/deploy/react/rules';
 import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared.ts';
@@ -42,10 +43,11 @@ function lookup(rows: Row[], name: string, appId?: string) {
 }
 
 /** No route or agent registration can return a plaintext value. Only a server-side consumer can open it. */
-export function createSecrets(dataDir: string, { listProjectIds, isId }: {
+export function createSecrets(dataDir: string, { listProjectIds, isId, reporter }: {
   listProjectIds: () => Promise<readonly string[]>; isId: (value: unknown) => value is string;
+  reporter?: Pick<ErrorReporter, 'record'>;
 }) {
-  const { read, mutate, seal, open } = credentialFile(dataDir, isId);
+  const { read, mutate, seal, open } = credentialFile(dataDir, isId, reporter);
   const requireId = (value: unknown, label: 'secret' | 'app') => isId(value) ? value : fail('Invalid ' + label + ' ID.');
   const active = async () => new Set(await listProjectIds());
   const available = async (appId: string) => isId(appId) && (await active()).has(appId);

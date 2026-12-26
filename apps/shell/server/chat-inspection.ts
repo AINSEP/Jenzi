@@ -43,6 +43,7 @@ type Ports = {
   apps: { list(): Promise<AppSummary[]>; summary(id: string): Promise<AppSummary>; location(id: string): string };
   readWorkspace: (id: string, signal: AbortSignal) => Promise<{ files: Files; assets?: Assets }>;
   recentRuns?: RecentRuns;
+  report?: (error: unknown) => void;
 };
 const manifest = 'deps/package.json';
 const unavailable = () => new ToolInputError({ message: 'This file is unavailable in the selected app. Use apps.inspect to list its saved files.' });
@@ -81,7 +82,7 @@ function selected(requested: unknown, bound?: string) {
   return requested;
 }
 
-async function inspect({ apps, readWorkspace }: Ports, args: Record<string, unknown>, bound: string | undefined, signal: AbortSignal) {
+async function inspect({ apps, readWorkspace, report }: Ports, args: Record<string, unknown>, bound: string | undefined, signal: AbortSignal) {
   const id = selected(args.id, bound);
   const { path, query } = args;
   if (path !== undefined && (!id || typeof path !== 'string' || query !== undefined)) throw unavailable();
@@ -113,8 +114,9 @@ async function inspect({ apps, readWorkspace }: Ports, args: Record<string, unkn
       const assets = Object.entries(snapshot.assets ?? {}).filter(([path]) => !needle || path.toLowerCase().includes(needle))
         .map(([path, { size }]) => ({ path, size }));
       rows.push({ id: target, name: app.name, files: matches.sort(), ...(assets.length ? { assets } : {}) });
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      report?.(new Error('An app could not be read for a code search.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }));
       if (id) throw unavailable();
       // A partial search must not silently report an unreadable app as a negative match.
       rows.push({ id: target, files: [], unavailable: true });
