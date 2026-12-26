@@ -512,7 +512,7 @@ function decodeLegacySnapshot({ key, raw }: { key: string; raw: string }) {
     // The shared storage reader clears invalid entries. Give it only a snapshot so unreadable
     // browser data remains recoverable and the source can only be removed after acknowledgement.
     storage: { getItem: () => raw, setItem: () => {}, removeItem: () => {} },
-    transcriptKey: key, maxMessages: 60, maxBytes: 350_000, validateMessage,
+    transcriptKey: key, maxMessages: Number.MAX_SAFE_INTEGER, maxBytes: Number.MAX_SAFE_INTEGER, validateMessage,
     onFailure: () => { invalid = true; },
   }).load({});
   return invalid ? null : messages;
