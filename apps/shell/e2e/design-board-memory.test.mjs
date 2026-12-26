@@ -33,7 +33,7 @@ test('Design reopens the last viewed board for the app when entered from the sid
 
   await tab.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url => url.pathname === '/workspace', { timeout: 12_000 });
-  const designLink = tab.getByRole('link', { name: 'Design', exact: true });
+  const designLink = tab.getByRole('link', { name: 'Design canvas', exact: true });
   const target = new URL(await designLink.getAttribute('href'), tab.url());
   assert.equal(target.pathname, '/design');
   assert.equal(target.searchParams.has('board'), false);

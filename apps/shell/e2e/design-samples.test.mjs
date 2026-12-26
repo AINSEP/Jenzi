@@ -40,7 +40,7 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
     route => route.request().resourceType() === 'stylesheet'
       ? route.fulfill({ contentType: 'text/css', body: '' }) : route.fallback());
   await tab.setViewportSize({ width: 1840, height: 2180 });
-  await tab.getByRole('heading', { name: 'Design', exact: true }).waitFor();
+  await tab.getByRole('heading', { name: 'Design canvas', exact: true }).waitFor();
   // Excalidraw renders sketch labels to a canvas, not the DOM.
   await tab.evaluate(() => {
     const fillText = CanvasRenderingContext2D.prototype.fillText;

@@ -120,7 +120,7 @@ test('Appearance switches theme, mode and font on Jini components and shell page
     const values = {};
     for (const key of ['sidebar', 'button', 'secretsCard', 'chatDock']) values[key] = await computed(surfaces[key]());
     await appTab.click();
-    await nav.getByRole('link', { name: 'Design', exact: true }).click();
+    await nav.getByRole('link', { name: 'Design canvas', exact: true }).click();
     await toolbar.waitFor();
     values.designToolbar = await computed(toolbar);
     await jenziTab.click();

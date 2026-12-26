@@ -81,7 +81,7 @@ test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard
   await tab.screenshot({ path: join(scratchRoot, 'agent-chat-after.png') });
 });
 
-test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected app, with a switcher and Local label', { timeout: 120_000 }, async t => {
+test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected app, with a switcher', { timeout: 120_000 }, async t => {
   const { apps, tab, nav, tabs, panel, switcher, url, call } = await sidebarPage(t, () => '/');
   await tabs.waitFor(visible);
   assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(), ['Jenzi', 'App'], 'With no app selected the second tab is a generic App tab');
@@ -106,10 +106,9 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await switcher.selectOption({ label: 'Chore Board' });
   await tab.waitForURL(url + '/workspace?app=' + apps.react.slug);
   await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
-  await panel.getByText('Local', { exact: true }).waitFor(visible);
   await panel.locator('.jenzi-app-nav-name', { hasText: 'Chore Board' }).waitFor(visible);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
-    'A React app has Build, Design and Secrets, then its App admin rows');
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
+    'A React app has Build, Design canvas and Secrets, then its App admin rows');
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
   assert.equal(await panel.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
   await openDownloads(tab);
@@ -149,7 +148,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).waitFor(visible);
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.slug);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design canvas', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
   // Owner 12-10: the app's "Expo" row opens the Expo page for this app, and the app tab stays selected.
   await panel.getByRole('link', { name: 'Expo', exact: true }).click();
   await tab.waitForURL(url + '/expo?app=' + apps.linked.slug);

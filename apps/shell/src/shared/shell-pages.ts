@@ -74,7 +74,7 @@ export function shellPage(path: string): PageId {
 }
 
 /** Names for the pages that have no sidebar link of their own. */
-const unlistedPageNames: Partial<Record<PageId, string>> = { workspace: 'Workspace', design: 'Design', expo: 'Expo', 'app-admin': 'App admin' };
+const unlistedPageNames: Partial<Record<PageId, string>> = { workspace: 'Workspace', design: 'Design canvas', expo: 'Expo', 'app-admin': 'App admin' };
 /** The browser tab's title: the open app's name in its workspace, else the page's sidebar name. */
 export function pageTitle(path: string, { navNames, appName, translate }: {
   navNames: Readonly<Record<string, string | undefined>>; appName?: string | undefined; translate: (name: string) => string;

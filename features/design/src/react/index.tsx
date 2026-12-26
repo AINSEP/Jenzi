@@ -41,7 +41,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
   </fieldset>;
 
   return <section className="jini-page new-app design-page">
-    <Header title="Design" description="Plan your app with editable screens, sketches, and your agent." />
+    <Header title="Design canvas" description="Plan your app with editable screens, sketches, and your agent." />
     {!app ? <p>Choose or create an app in Apps to start designing.</p> : <div className="dash-panel design-toolbar" role="group" aria-label="Design actions">
       <label className="design-app-picker">
         <span className="design-control-label">App</span>
