@@ -22,14 +22,14 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.55",
-    "@jini-ai/cms": "0.7.55",
-    "@jini-ai/core": "0.7.55",
-    "@jini-ai/db": "0.7.55",
-    "@jini-ai/integrations": "0.7.55",
-    "@jini-ai/mcp": "0.7.55",
-    "@jini-ai/oauth": "0.7.55",
-    "@jini-ai/platform": "0.7.55",
-    "@jini-ai/ui": "0.7.55"
+    "@jini-ai/admin": "0.7.56",
+    "@jini-ai/cms": "0.7.56",
+    "@jini-ai/core": "0.7.56",
+    "@jini-ai/db": "0.7.56",
+    "@jini-ai/integrations": "0.7.56",
+    "@jini-ai/mcp": "0.7.56",
+    "@jini-ai/oauth": "0.7.56",
+    "@jini-ai/platform": "0.7.56",
+    "@jini-ai/ui": "0.7.56"
   }
 }
