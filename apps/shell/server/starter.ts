@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { addGeneratedReactChecks } from './generated-react-checks.ts';
 import type { Files } from '../src/shared/contracts.ts';
 import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
 import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
@@ -287,7 +288,7 @@ export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escape
   if (files[index] === appFiles['index.html'] || files[index] === appFacesFiles['web/index.html']) {
     files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapedTitle}</title>`);
   }
-  if (!generated) return;
+  if (!generated) return false;
   const manifest = JSON.parse(files['package.json']);
   manifest.name = stem;
   const source = Object.entries(files).filter(([path]) => path !== 'package.json' && path !== 'jenzi-check.mjs');
@@ -303,4 +304,5 @@ export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escape
     if (files[styles] === offlineTodoFiles()['web/src/styles.css'] && !used('styles.css')) delete files[styles];
   }
   files['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
+  return addGeneratedReactChecks(files, index);
 }

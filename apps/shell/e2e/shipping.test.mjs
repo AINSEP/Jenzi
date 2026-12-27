@@ -130,12 +130,22 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   };
   try {
     const files = extract('-Z1').trim().split('\n').sort();
-    assert.deepEqual(files, ['core/ports.ts', 'jenzi-check.mjs', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
+    assert.deepEqual(files, ['.github/workflows/checks.yml', '__tests__/integration/web-entry.test.mjs', 'check-generated.mjs',
+      'core/ports.ts', 'jenzi-check.mjs', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
+    const workflow = extract('-p', '.github/workflows/checks.yml');
+    assert.match(workflow, /on: \[push, pull_request\]/);
+    assert.match(workflow, /persist-credentials: false/);
+    for (const step of ['run check', 'run check:generated', 'test', 'run build']) {
+      assert.ok(workflow.includes('npm --ignore-scripts ' + step + '\n'), step);
+    }
     assert.match(extract('-p', 'web/src/main.jsx'), /Selected app marker/);
     assert.match(extract('-p', 'web/index.html'), /src\/main\.jsx/);
     const pkg = JSON.parse(extract('-p', 'package.json'));
     assert.equal(pkg.dependencies.expo, undefined);
     assert.equal(pkg.scripts.start, undefined);
+    assert.equal(pkg.scripts.check, 'node jenzi-check.mjs');
+    assert.equal(pkg.scripts.test, 'node --test');
+    assert.match(pkg.devDependencies['@jini-ai/devops'], /^\d+\.\d+\.\d+$/);
     assert.match(pkg.dependencies.react, /^\d+\.\d+\.\d+$/);
   } finally {
     await rm(path, { force: true });

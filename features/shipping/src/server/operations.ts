@@ -148,7 +148,7 @@ export type ShippingPorts = {
   trackClient?: (client: HttpClientPort) => HttpClientPort;
   resolveApp(value: unknown, purpose?: 'github-source' | 'source-zip'): Promise<{ id: string; name: string }>;
   readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip',
-    download?: { title: string; stem: string }): Promise<SavedWeb>;
+    download?: { title: string; stem: string }): Promise<SavedWeb & { generatedCi?: boolean }>;
   importedOmission?: (files: Record<string, string>, paths: ReadonlySet<string>, included: ReadonlySet<string>) => Promise<string | undefined>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
@@ -445,9 +445,9 @@ export function createShippingOperations(ports: ShippingPorts) {
     if (tool === 'shipping.download') {
       if (input.webOnly !== undefined && typeof input.webOnly !== 'boolean') return refuse('Choose a source ZIP or a web-only ZIP.');
       const stem = sourceStem(name, id);
-      const { files: source, revision, assetBytes, skipped: omissions } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
+      const { files: source, revision, assetBytes, skipped: omissions, generatedCi } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
       const { archive, skipped } = await packageSource(source, stem + (input.webOnly ? '-web' : ''), assetBytes, omissions,
-        (omitted, included) => checkOmissions(source, omitted, included));
+        (omitted, included) => checkOmissions(source, omitted, included), generatedCi);
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);

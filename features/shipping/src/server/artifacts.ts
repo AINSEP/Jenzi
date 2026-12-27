@@ -24,7 +24,7 @@ function checkedFiles(source: Record<string, string>, assets: AssetBytes = {}, m
   const files = new Set<string>();
   const skipped = [...initial];
   const omitted = new Set(initial.map(({ path }) => path));
-  const entries = [...new Set([...Object.keys(source), ...Object.keys(assets)])].sort().flatMap(path => {
+  const entries = [...new Set([...Object.keys(source), ...Object.keys(assets)])].sort().flatMap<{ path: string; bytes: Uint8Array; sha256?: string }>(path => {
     if (omitted.has(path)) return [];
     const skip = (reason: string) => {
       skipped.push({ path, reason });
@@ -56,10 +56,42 @@ export function sourceStem(name: string, id: string) {
   return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|node-modules|favicon)$/i.test(slug) ? 'jenzi-' + slug : slug;
 }
 
+// jini-first: glue — the exported workflow selects npm's install command based on whether the app has its own lockfile.
+const generatedWorkflow = `name: App checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: |
+          # Use the app's lockfile when it has one. Fresh exports have no lockfile.
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts
+          else
+            npm install --ignore-scripts
+          fi
+      - run: npm --ignore-scripts run check
+      - run: npm --ignore-scripts run check:generated
+      - run: npm --ignore-scripts test
+      - run: npm --ignore-scripts run build
+`;
+
 export async function packageSource(source: Record<string, string>, name: string, assets?: AssetBytes, omissions?: SkippedFile[],
-  check?: (skipped: SkippedFile[], included: ReadonlySet<string>) => Promise<void>) {
+  check?: (skipped: SkippedFile[], included: ReadonlySet<string>) => Promise<void>, generatedCi = false) {
   const { entries, skipped } = checkedFiles(source, assets, undefined, omissions);
   await check?.(skipped, new Set(entries.map(({ path }) => path)));
+  // The workflow is fixed download metadata. Saved project dotfiles still go through the export filter.
+  if (generatedCi) entries.push({ path: '.github/workflows/checks.yml', bytes: Buffer.from(generatedWorkflow) });
   const files = entries.map(({ path, bytes }) => Object.defineProperty(new File([bytes as Uint8Array<ArrayBuffer>], path), 'webkitRelativePath', {
     value: name + '/' + path,
   }));
