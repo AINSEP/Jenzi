@@ -60,6 +60,16 @@ async function fixture(t, options = {}) {
   return { dataDir, origin, client, restart, close, get };
 }
 
+async function profileTraceFixture(t) {
+  // Exercise the owner profile's store, independently of the shared CI artifact.
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  try { return await fixture(t); }
+  finally {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  }
+}
+
 const rawGet = async (url, headers) => {
   const response = await new Promise((resolve, reject) => get(url, { headers }, resolve).on('error', reject));
   const chunks = [];
@@ -309,7 +319,7 @@ test('personal CLI settings default to inherit and survive a shell restart', asy
 });
 
 test('owner timing reads report workspace request percentiles', async t => {
-  const { origin, client, get } = await fixture(t);
+  const { origin, client, get } = await profileTraceFixture(t);
   const created = await client('apps.create', { name: 'Workspace timing fixture', platform: 'vue' });
   assert.equal(created.status, 200);
   const { id } = await created.json();
@@ -333,10 +343,14 @@ test('owner timing reads report workspace request percentiles', async t => {
 });
 
 test('browser observability accepts an authenticated batch', async t => {
-  const { origin } = await fixture(t);
+  const { origin, get } = await profileTraceFixture(t);
   const body = JSON.stringify([{
     type: 'request', input: { method: 'POST', path: '/api/tools/call' },
     outcome: { statusCode: 200, routePattern: '/api/tools/call' },
+  }, {
+    type: 'page_paint',
+    paint: { page: '/workspace?app=fixture', navigation: 'in_app', firstContentMs: 25,
+      largestContentMs: 40, firstByteMs: 10, interactionDelayMs: null, layoutShift: null },
   }]);
   const request = headers => fetch(origin + '/api/admin/v1/telemetry/observability', {
     method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json', ...headers }, body,
@@ -344,7 +358,13 @@ test('browser observability accepts an authenticated batch', async t => {
   assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
   const accepted = await request({ origin });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(await accepted.json(), { accepted: 1, receipts: [] });
+  assert.deepEqual(await accepted.json(), { accepted: 2, receipts: [] });
+  const saved = await get('/api/admin/v1/local-observability/page-paints');
+  assert.equal(saved.status, 200);
+  const { rows } = await saved.json();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].page, '/workspace');
+  assert.equal(rows[0].largestContentMs, 40);
 });
 
 test('system logs reject invalid filters', async t => {

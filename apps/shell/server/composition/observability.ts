@@ -174,7 +174,7 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, traceReader: localTrace?.timings, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, traceReader: localTrace?.timings, traceSignals: localTrace?.signals, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

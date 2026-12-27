@@ -1,6 +1,4 @@
-import express from 'express';
 import { mountObservabilityRoutes } from '@jini-ai/observability/routes';
-import { registerBrowserObservabilityRoute } from '@jini-ai/http-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { browserTelemetryRoute, MAX_TELEMETRY_BODY_BYTES } from '@jini-ai/cms/admin-http/routes/system/browser-telemetry';
 import { observabilityStatusRoute } from '@jini-ai/cms/admin-http/routes/system/observability-status';
@@ -29,10 +27,6 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
   const daemonHost = routeHost(() => Number(new URL(origin).port), reporter);
   const host = { ...daemonHost, context: { ...daemonHost.context, errors: { reporter, observability: outbound } } };
 
-  const browser = express();
-  registerBrowserObservabilityRoute({ app: browser, path: browserObservabilityPath,
-    observability: outbound, adapter: host.context });
-
   // Report unavailable capture as an empty report, separate from a healthy store's empty window.
   const noExamples = async () => [];
   const reader = observability.traceReader ?? {
@@ -45,10 +39,10 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
   mountObservabilityRoutes({
     reader,
     host: { mount(route) {
-      // The shell checks the local session first. This route also requires the owner browser's
-      // provenance and refuses bearer callers, exactly like the existing system reads.
-      if (route.access !== 'read') return;
-      dispatcher.server.route({ ...route, path: observationsPath + route.path, handler: context => {
+      // Mount only reads and browser ingest behind the local session and owner browser checks.
+      if (route.access !== 'read' && route.access !== 'ingest') return;
+      const path = route.access === 'ingest' ? browserObservabilityPath : observationsPath + route.path;
+      dispatcher.server.route({ ...route, path, handler: context => {
         const headers = context.request.headers;
         const from = headers.get('origin');
         if (headers.get('host') !== expectedHost || headers.get('sec-fetch-site') !== 'same-origin'
@@ -58,7 +52,11 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
         return route.handler(context);
       } });
     } },
-  }, { onError: ({ error }) => reporter.record({ error, step: 'Read local timings', operation: 'observability.timings' }) });
+  }, {
+    ingest: { observability: outbound, signals: observability.traceSignals },
+    origin: host.context,
+    onError: ({ error }) => reporter.record({ error, step: 'Handle local telemetry', operation: 'observability.telemetry' }),
+  });
 
   function ports<Deps>(): JsonRoutePorts<Deps, { id: string }> {
     return {
@@ -154,10 +152,6 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
         || (incoming.method === 'POST' && headers.origin !== origin) || headers.authorization !== undefined) {
         return sendWebResponse({ res: out, response: jsonResponse({ status: 403,
           body: { error: 'Observability requires the local Jenzi shell.' } }) });
-      }
-      if (incoming.url?.split('?', 1)[0] === browserObservabilityPath) {
-        browser(incoming, out);
-        return;
       }
       return dispatcher.handle({ incoming, out }, { origin });
     },
