@@ -73,7 +73,7 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   assert.equal(await forward.isDisabled(), true);
   await nav.getByRole('tablist', { name: 'Sidebar sections' }).waitFor();
   await nav.getByText('Administration', { exact: true }).waitFor();
-  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Integrations)(Coming soon|Soon)?$/i });
+  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Connectors|Integrations)(Coming soon|Soon)?$/i });
   assert.deepEqual((await addOns.allTextContents()).map(text => text.replace(/(?:Coming )?Soon$/i, '').trim()),
     ['Plugins', 'Agent plugins', 'Skills', 'Connectors', 'Integrations']);
   const assistant = tab.getByRole('button', { name: 'Toggle assistant' });
@@ -249,7 +249,7 @@ test('Skills Add-ons links and bookmarks preserve the active project dock', { ti
   const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
   await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
   await nav.getByRole('link', { name: 'Plugins', exact: true }).waitFor();
-  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Integrations)(Coming soon|Soon)?$/i });
+  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Connectors|Integrations)(Coming soon|Soon)?$/i });
   assert.deepEqual((await addOns.allTextContents()).map(text => text.replace(/(?:Coming )?Soon$/i, '').trim()),
     ['Plugins', 'Agent plugins', 'Skills', 'Connectors', 'Integrations'], 'Connectors belongs between Skills and Integrations');
   await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
