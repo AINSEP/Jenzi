@@ -420,7 +420,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const daemon = await createAssistantHost({
         ...bindings,
         run: { ...bindings.run, executorOptions: { ...bindings.run.executorOptions, liveChats,
-          personalToolApproval: ports.personalToolApproval?.(input => runScope?.(input) ?? null) } },
+          ...ports.approvals?.(input => runScope?.(input) ?? null) } },
       });
       peerTurnsDb = db;
       return daemon;

@@ -19,7 +19,7 @@ import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
 import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
-import { personalToolApproval } from '../personal-tool-approval.ts';
+import { agentPermissionApprovals } from '../agent-permission-approvals.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { isOpenCodeEvalProfile };
@@ -76,7 +76,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
-    personalToolApproval: scopeOf => personalToolApproval(operator, scopeOf),
+    approvals: scopeOf => agentPermissionApprovals(operator, scopeOf),
     readAlwaysOn: async () => (await chatBehavior.get()).alwaysOn,
     launchOptions,
     installedSkills: installedSkills ? {

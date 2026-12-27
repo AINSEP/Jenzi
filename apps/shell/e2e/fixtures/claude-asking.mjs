@@ -17,16 +17,16 @@ const finish = text => {
   emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: text });
 };
 const waiting = new Map();
-const ask = name => new Promise(resolve => {
+const ask = (name, tool_name = 'mcp__mail__' + name, tool_input = {}) => new Promise(resolve => {
   waiting.set(name, resolve);
   emit({ type: 'control_request', request_id: name, request: { subtype: 'hook_callback', callback_id: 'owner-turn',
-    tool_use_id: name, input: { hook_event_name: 'PreToolUse', tool_name: 'mcp__mail__' + name, tool_input: {} } } });
+    tool_use_id: name, input: { hook_event_name: 'PreToolUse', tool_name, tool_input } } });
 });
 async function answerTurn() {
   const verdicts = [];
-  for (const name of ['list_messages', 'send_message']) {
-    const reply = await ask(name);
-    verdicts.push(name + '=' + (reply.hookSpecificOutput?.permissionDecision ?? 'allow'));
+  for (const call of [['list_messages'], ['send_message'], ['shell_delete', 'Bash', { command: 'rm -rf "$BUILD_DIR"' }]]) {
+    const reply = await ask(...call);
+    verdicts.push(call[0] + '=' + (reply.hookSpecificOutput?.permissionDecision ?? 'allow'));
   }
   finish(verdicts.join(' '));
 }
