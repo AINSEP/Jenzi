@@ -15,9 +15,11 @@ function hookCalls(node, calls = new Set()) {
 function importsHook(statement, target, hook, calls) {
   if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return false;
   if (statement.moduleSpecifier.text.replace(/\.ts$/, '') !== target) return false;
+  // Type-only imports disappear when the screen is bundled.
+  if (statement.importClause?.isTypeOnly) return false;
   const names = statement.importClause?.namedBindings;
   return names && ts.isNamedImports(names) && names.elements.some(name =>
-    (name.propertyName ?? name.name).text === hook && calls.has(name.name.text));
+    !name.isTypeOnly && (name.propertyName ?? name.name).text === hook && calls.has(name.name.text));
 }
 
 function checkSharedImports(files, face, expected) {

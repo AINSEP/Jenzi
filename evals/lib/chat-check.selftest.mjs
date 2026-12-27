@@ -808,6 +808,7 @@ export default function App() { return useCounter(useStep()); }`;
 
   verify({});
   assert.throws(() => verify({ 'web/src/App.tsx': screen.replace('useStep()', '2') }), /Missing call to shared hook/);
+  assert.throws(() => verify({ 'web/src/App.tsx': screen.replace('import { useStep }', 'import type { useStep }') }), /Missing call to shared hook/);
   assert.throws(() => verify({ 'core/counter/hooks.ts': 'export function useCounter() { return 0; }' }), /changed files outside/);
   assert.throws(() => verify({ 'mobile/src/App.tsx': screen + '\n// Changed' }), /changed files outside/);
 });

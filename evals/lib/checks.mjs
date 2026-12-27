@@ -255,8 +255,12 @@ export async function checkCase(context) {
     switch (check) {
       case 'trace': // Checked for every turn by sendTurn.
       case 'no-apps':
-      case 'shared-faces': // Checked at each saved revision before another turn can change it.
       case 'everyday-work': break;
+      case 'shared-faces':
+        // The intermediate checkpoints ran before subsequent turns could rewrite their evidence.
+        assert.equal(turns.length, 3);
+        assert.deepEqual(after.revision, before.revision);
+        break;
       case 'pages-scoped-release':
         checkReleaseTurn(context);
         break;
