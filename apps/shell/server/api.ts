@@ -1577,7 +1577,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           return;
         }
         if (tool === 'workspace.run_tests' && !browserAction) {
-          return json(response, 403, { error: 'Review app tests in Jenzi Workspace.' });
+          return json(response, 403, { error: 'Run app tests from Jenzi Workspace.' });
         }
         if ((tool === 'expo.dev_build' || tool === 'expo.dev_build_usage') && !browserAction) {
           // Only the owner's confirmation dialog in the local shell may start a build that spends Expo quota.

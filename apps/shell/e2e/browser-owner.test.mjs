@@ -97,7 +97,7 @@ for (const mode of ['open', 'locked']) {
       ['settings.chat_edits.set', { enabled: false, previous: true }],
       ['secrets.save', { name: 'BLOCKED_SECRET', value: 'synthetic-only' }],
       ['shipping.cloudflare_connection', { id }], ['shipping.providers', { id }],
-      ['workspace.run_tests', { id, windowId: randomUUID() }], ['workspace.add_code_checks', { id, revision }],
+      ['workspace.run_tests', { id }], ['workspace.add_code_checks', { id, revision }],
       ['expo.dev_build_usage', { id }],
     ];
     const denied = [];

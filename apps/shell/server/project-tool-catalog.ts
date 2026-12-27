@@ -654,13 +654,13 @@ const capabilities = {
   },
   'workspace.run_tests': {
     description:
-      'Run the open app\'s existing saved tests with its declared test runner after one-time owner review.\n' +
+      'Run the open app\'s existing saved tests with its declared test runner.\n' +
       'Use when: the user asks to execute existing tests already saved in the project (never generate tests unless explicitly requested).\n' +
       'Don\'t use when: running static code/type checks — use workspace.check_code instead; compiling the app — use workspace.build instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Test execution result or status ({ status: "unavailable" | "declined", message } when approval cannot proceed or is declined).\n' +
-      'Side effects: Shows an owner confirmation card listing the test script, revision, and test files; if confirmed, runs the app\'s declared test script. Does not edit source files.\n' +
-      'Fails when: no app is open or test review/execution throws an error (ToolInputError).\n' +
+      'Returns: { status, message }, where status is "passed", "failed", "empty", "unsupported" or "busy".\n' +
+      'Side effects: Runs the app\'s declared test script on this computer, on a temporary copy of the app, with network access and no approval card. Does not edit source files.\n' +
+      'Fails when: no app is open or the test run throws an error (ToolInputError).\n' +
       'Keywords: run tests, test app, execute unit tests. Example requests: "Run this app\'s test suite"; "Check if my existing tests pass".',
     risk: 'write', properties: {}, inputExample: {},
   },

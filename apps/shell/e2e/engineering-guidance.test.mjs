@@ -286,7 +286,7 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
   assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
   assert.match(skill, /workspace\.check_code[\s\S]*current revision/);
-  assert.match(skill, /workspace\.run_tests[\s\S]*explicit owner approval/);
+  assert.match(skill, /workspace\.run_tests[\s\S]*no approval card/);
   assert.match(skill, /workspace\.phone_control[\s\S]*capture/);
   assert.match(skill, /workspace\.phone_qr.*without.*approval/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
