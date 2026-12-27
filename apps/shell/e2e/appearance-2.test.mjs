@@ -87,6 +87,38 @@ function mockBuiltin(t, module, key, replacement) {
   return () => { mock.mock.restore(); syncBuiltinESMExports(); };
 }
 
+fixTest('the pre-blurred wallpaper experiment preserves the outside picture and contrast fallback', async t => {
+  const previous = process.env.SHELL_PREBLURRED_WALLPAPER;
+  process.env.SHELL_PREBLURRED_WALLPAPER = '1';
+  t.after(() => {
+    // An unset flag selects live blur for the other appearance checks.
+    if (previous === undefined) delete process.env.SHELL_PREBLURRED_WALLPAPER;
+    else process.env.SHELL_PREBLURRED_WALLPAPER = previous;
+  });
+  const { call, page } = await actionFixture(t, { scratchRoot });
+  await call('appearance.set', { theme: 'glass', mode: 'system' });
+  const tab = await page('/');
+  await tab.emulateMedia({ colorScheme: 'light' });
+  await tab.locator('html[data-preblurred-wallpaper][data-color-scheme="light"]').waitFor({ state: 'attached' });
+  const readLayers = () => tab.locator('.jini-admin-main-col').evaluate(panel => {
+    const sheet = getComputedStyle(panel, '::before');
+    return { sheet: sheet.backgroundImage, filter: sheet.backdropFilter, outside: getComputedStyle(document.body).backgroundImage };
+  });
+
+  const light = await readLayers();
+  assert.match(light.sheet, /day-soft\.webp/);
+  assert.match(light.outside, /day\.webp/);
+  assert.equal(light.filter, 'none');
+  await tab.emulateMedia({ colorScheme: 'dark' });
+  await tab.locator('html[data-color-scheme="dark"]').waitFor({ state: 'attached' });
+  const dark = await readLayers();
+  assert.match(dark.sheet, /night-soft\.webp/);
+  assert.match(dark.outside, /night\.webp/);
+  assert.equal(dark.filter, 'none');
+  await tab.emulateMedia({ contrast: 'more' });
+  assert.deepEqual(await readLayers(), { sheet: 'none', filter: 'none', outside: 'none' });
+});
+
 fixTest('all built-ins import their own export', async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const { effectiveTokens } = await import('@jenzi/appearance/contract');
