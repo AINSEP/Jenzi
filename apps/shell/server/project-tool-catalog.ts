@@ -398,8 +398,8 @@ const capabilities = {
       'Don\'t use when: running tests — use workspace.run_tests instead; checking code — use workspace.check_code instead; starting a local HTTP worker — use workspace.local_server instead.\n' +
       'Arguments: action (required: "open", "close", or "interrupt"). No shell command, cwd, stdin, or output is supported.\n' +
       'Returns: { requested: true, action }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, emits a terminal UI event to the chat\'s window; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
-      'Fails when: the chat has no Jenzi window or no app, action is invalid, or the owner declines confirmation (ToolInputError).\n' +
+      'Side effects: Emits a terminal UI event to the chat\'s window without an approval card; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
+      'Fails when: the chat has no Jenzi window or no app, or action is invalid (ToolInputError).\n' +
       'Keywords: open terminal, close terminal, stop terminal. Example requests: "Open the terminal in my workbench"; "Interrupt whatever is running in the workbench terminal".',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'],
   },
