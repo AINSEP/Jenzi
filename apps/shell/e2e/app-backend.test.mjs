@@ -144,6 +144,26 @@ async function signInOwner(tab, password) {
   await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
+test('managed Vue and Expo apps can opt into private local Admin', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const vue = await fx.call('apps.create', { name: 'Web fixture', platform: 'vue' });
+  const expo = await fx.call('apps.create', { name: 'Mobile fixture', platform: 'expo' });
+
+  const database = await fx.page(appAdmin(vue.id, 'database'));
+  await database.getByRole('button', { name: 'Enable local data', exact: true }).click();
+  const webAdmin = await openAdmin(fx, vue.id, 'database');
+  const password = newPassword();
+  await setOwnerPassword(webAdmin, password);
+  await signInOwner(webAdmin, password);
+  await webAdmin.getByRole('link', { name: 'Manage local data' }).click();
+  await webAdmin.getByRole('button', { name: 'Stop local data', exact: true }).waitFor();
+  assert.deepEqual(await fx.call('workspace.backend_status', { id: expo.id }), { id: expo.id, state: 'disabled' });
+
+  assert.deepEqual(await fx.call('workspace.backend_enable', { id: expo.id }), { id: expo.id, state: 'ready' });
+  const mobileAdmin = await openAdmin(fx, expo.id);
+  await mobileAdmin.getByLabel('Owner password', { exact: true }).waitFor();
+});
+
 test('owner signs in to only their app', { timeout: 120_000 }, async t => {
   const fx = await fixture(t);
   const [a, b] = await Promise.all([makeApp(fx.call, 'Owner A'), makeApp(fx.call, 'Owner B')]);

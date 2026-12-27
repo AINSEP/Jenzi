@@ -275,16 +275,20 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   let peerTurnsDb: DatabaseSync | undefined;
   let initialBrowserTools: Awaited<ReturnType<typeof browserPorts.load>>['tools'] = [];
 
+  function loadBrowser() {
+    return browserPorts.load().catch((error: unknown) => {
+      reporter.record({ error, step: 'Load AINSEP tool catalog', operation: 'jenzi.chat' });
+      return { tools: [], guidance: 'AINSEP could not start. If the user asks to browse, ask them to check the connector and restart Jenzi.' };
+    });
+  }
+
   async function startHost(workDir: string) {
     await mkdir(receipts, { recursive: true, mode: 0o700 });
     // The bridge serves no /api/runs routes, so Jini's start_run/get_run/cancel_run would be dead tools.
     const launch = { ...bridge, args: [...bridge.args, receipts], runManagement: false };
     const fileLock = createFileLockPort({ withFileLock });
     const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
-    const browser = await browserPorts.load().catch((error: unknown) => {
-      reporter.record({ error, step: 'Load AINSEP tool catalog', operation: 'jenzi.chat' });
-      return { tools: [], guidance: 'AINSEP could not start. If the user asks to browse, ask them to check the connector and restart Jenzi.' };
-    });
+    const browser = await loadBrowser();
     initialBrowserTools = browser.tools;
     let runScope: ((input: { runId: string }) => Scope | null) | undefined;
     const extensionApprovalsByRun = new Map<string, ReadonlyMap<string, 'read' | 'edit'>>();
@@ -531,10 +535,14 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       runFailure, cause);
   }
 
-  async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
+  async function closeBrowser(ainsep: B | undefined) {
     await ainsep?.close().catch((error: unknown) => {
       reporter.record({ error, step: 'Close AINSEP run', operation: 'jenzi.chat' });
     });
+  }
+
+  async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
+    await closeBrowser(ainsep);
     timing.completionAt ??= Date.now();
     const receipt = join(receipts, runId);
     const raw = await readFile(receipt, 'utf8').catch(() => '');
@@ -550,9 +558,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return { imageContents: attachments.imageContents, extraAllowedDirs: attachments.extraAllowedDirs };
   }
 
-  function openAttemptBrowser(scope: Scope) {
+  function openAttemptBrowser(scope: Scope, tools = initialBrowserTools) {
     if (scope.readOnlyLobby) return;
-    return browserPorts.openRun(initialBrowserTools, error =>
+    return browserPorts.openRun(tools, error =>
       reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
   }
 
@@ -786,11 +794,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       },
     });
     const installed = scope.readOnlyLobby ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm, message: scope, pluginScope: scope.workspace?.id });
+    const base = [...registry.list({}), ...(installed?.descriptors ?? [])];
+    const ainsep = scope.ainsep;
+    if (ainsep) for (const registration of browserPorts.registrations(scopeOf, operator.id)) registry.register(registration);
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
-      descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
-      execute: ((toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
-        .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal })) satisfies HostedTurn['execute'],
+      descriptors: async () => [...base, ...(await ainsep?.descriptors() ?? [])],
+      execute: (async (toolId, input, requireReadOnly) => {
+        const browserTool = (await ainsep?.descriptors())?.find(tool => tool.id === toolId);
+        const call = browserTool ? browserPorts.route({ ...browserTool, readOnly: requireReadOnly || browserTool.readOnly }, input) : { toolId, input };
+        return (skillIds.has(toolId) ? installed!.executor : executor)
+          .execute({ principal: operator, run: { id: runId }, ...call }, { signal });
+      }) satisfies HostedTurn['execute'],
     };
   }
 
@@ -806,11 +821,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }, { repair: !!scope?.previewRepair, userMessage: scope?.userMessage, message: scope ?? undefined, pluginScope: scope?.workspace?.id }) ?? '';
   }
 
-  async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent']) {
-    if (scope.previewRepair) return repairInstructions(await turnGuidance(scope, onEvent));
+  async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent'], browserGuidance: string) {
+    if (scope.previewRepair) return repairInstructions([await turnGuidance(scope, onEvent), browserGuidance].filter(Boolean).join(' '));
     const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
     return [
-      'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
+      'You are the Jenzi assistant. You do not have native CLI, terminal input, or direct filesystem access.', browserGuidance,
       COMMAND_SURFACE_GUIDANCE, scope.readOnlyLobby ? '' : scopedInstructions,
       ownerApprovalInstruction, scope.readOnlyLobby ? '' : guideInstruction, pageContext, await turnGuidance(scope, onEvent),
       scope.readOnlyLobby ? readOnlyInstructions : scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
@@ -854,6 +869,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   async function runProvider({ turn, credential }: { turn: Omit<Turn, 'selection'>; credential: ResolvedProviderCredential }) {
     const { workspaceId, scope, signal, onEvent, onProgress } = turn;
     signal.throwIfAborted();
+    let ainsep: B | undefined;
     let startRevision: number | undefined;
     try {
       if (workspaceId) {
@@ -869,8 +885,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (tracing) scope.trace = createTurnTrace(tracing, signal, credential.model, turn.conversationId, credential.apiKey);
       const execute = async () => {
         scope.trace?.start(runId, credential.protocol, turn.prompt);
+        const browser = scope.readOnlyLobby ? undefined : await loadBrowser();
+        ainsep = browser && openAttemptBrowser(scope, browser.tools);
+        Object.assign(scope, { ainsep, onToolActivity: onProgress });
         const tools = await bindHostedTools({ runId, scope, signal });
-        const system = await hostedInstructions(scope, onEvent);
+        const system = await hostedInstructions(scope, onEvent, browser?.guidance ?? '');
         const transcript = collectHostedReply({ onEvent, onProgress });
         await runHostedTurn({
           credential, signal, system, ...tools,
@@ -885,6 +904,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       };
       return await (scope.trace ? scope.trace.run(execute) : execute());
     } finally {
+      await closeBrowser(ainsep);
       const active = scope.workspace;
       if (active?.turnId) await captureHostedEdits({ active, turnId: active.turnId, startRevision });
     }

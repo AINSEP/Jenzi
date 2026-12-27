@@ -40,8 +40,8 @@ function People({ request }: { request: AdminRequest }) {
   </>;
 }
 
-function OwnerSession({ app, section, sectionTitle, settings, entry, records, request, Header }: {
-  app: App; section: string; sectionTitle: string; settings: ReactNode; entry?: string; records: RecordsNavigation; request: AdminRequest; Header: Header;
+function OwnerSession({ app, section, sectionTitle, settings, entry, records, request, Header, dataControlsHref }: {
+  app: App; section: string; sectionTitle: string; settings: ReactNode; entry?: string; records: RecordsNavigation; request: AdminRequest; Header: Header; dataControlsHref: string;
 }) {
   const owner = useOwnerAdmin(app.id, request);
   const { locale } = useI18n();
@@ -71,7 +71,9 @@ function OwnerSession({ app, section, sectionTitle, settings, entry, records, re
     {owner.error && <Notice tone="danger">{owner.error}</Notice>}
     {section === 'people' && <People request={request} />}
     {section === 'settings' && settings}
-    {section === 'database' && <Notice>Local data is private to this app.</Notice>}
+    {section === 'database' && <div className="jini-page-actions">
+      <a className="jini-btn-primary" href={dataControlsHref}>Manage local data</a>
+    </div>}
   </section>;
 }
 
@@ -100,11 +102,11 @@ function BackendStatus({ app, section, sectionTitle, settings, controls, Header 
 
 /** Uses the existing App Admin route and sidebar rather than mounting another Admin shell.
  * The host supplies `settings`, because an app's name belongs to its project, not its local data. */
-export function AppAdminPage({ app, section, sectionTitle, settings, local, entry, records, controls, request, Header }: {
+export function AppAdminPage({ app, section, sectionTitle, settings, local, entry, records, controls, request, Header, dataControlsHref }: {
   app: App; section: string; sectionTitle: string; settings: ReactNode; local: boolean; entry?: string; records: RecordsNavigation;
-  controls: BackendControls; request: AdminRequest; Header: Header;
+  controls: BackendControls; request: AdminRequest; Header: Header; dataControlsHref: string;
 }) {
   return local ? <OwnerSession key={app.id} app={app} section={section} sectionTitle={sectionTitle} settings={settings}
-    entry={entry} records={records} request={request} Header={Header} />
+    entry={entry} records={records} request={request} Header={Header} dataControlsHref={dataControlsHref} />
     : <BackendStatus key={`${app.id}:${section}`} app={app} section={section} sectionTitle={sectionTitle} settings={settings} controls={controls} Header={Header} />;
 }

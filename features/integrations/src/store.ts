@@ -20,7 +20,7 @@ import {
   assertCredentialFreeField, assertCredentialToken, CREDENTIAL_MESSAGES, CREDENTIAL_TOKEN_LIMIT,
   CredentialInputError, credentialTokenHint, normalizeCredentialToken,
 } from '@jini-ai/platform/secrets/credential-token';
-import { integrationsSchema, migrateIntegrationsSchema } from './schema.ts';
+import { integrationsSchema, migrateIntegrationsSchema, pluginMcpDismissalSchema } from './schema.ts';
 import { isLanHttpUrl, lanHttpUrlProblem } from './lan-http.ts';
 import { mcpHttpSession } from './mcp-http-session.ts';
 import { createMcpSignIn, mcpSignInPath, type McpSignInLink } from './sign-in.ts';
@@ -52,7 +52,7 @@ export class McpEndpointUnavailable extends ToolInputError {
 class McpSignInRequired extends Error {}
 
 function openRepository(dataDir: string, testOrigin: string | undefined,
-  trackClient: (client: HttpClientPort) => HttpClientPort): { repo: ExternalMcpServerRepoPort; close: () => void } {
+  trackClient: (client: HttpClientPort) => HttpClientPort) {
   const connect = mcpHttpSession(testOrigin, { trackClient });
   const pluginConnect = mcpHttpSession(undefined, { plugin: true, trackClient });
   async function verify(url: string | null, pluginId?: string | null) {
@@ -65,12 +65,17 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
   }
   // These are the last ports before Jini's conditional write. By here Jini
   // has checked the ID, URL, credentials, grants and expected record version.
+  function wasPluginMcpDismissed({ workspaceId, serverId }: { workspaceId: string; serverId: string }, pluginId: string) {
+    return Boolean(db.prepare('SELECT 1 FROM plugin_mcp_dismissals WHERE workspace_id = ? AND server_id = ? AND plugin_id = ?')
+      .get(workspaceId, serverId, pluginId));
+  }
   class CheckedRoster extends SqlExternalMcpServerRepo {
     override async insert(input: Parameters<SqlExternalMcpServerRepo['insert']>[0]) {
       // A sign-in server cannot be checked before the owner has signed in.
       if (input.record.authMode !== 'oauth' && (!input.record.provisionedByPluginId || input.record.enabled)) {
         await verify(input.record.url, input.record.provisionedByPluginId);
       }
+      if (input.record.provisionedByPluginId && wasPluginMcpDismissed(input.record, input.record.provisionedByPluginId)) return false;
       return super.insert(input);
     }
     override async updateIfVersion(input: Parameters<SqlExternalMcpServerRepo['updateIfVersion']>[0]) {
@@ -91,6 +96,7 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
     db.exec(integrationsSchema);
     migrateIntegrationsSchema(db);
+    db.exec(pluginMcpDismissalSchema);
   } catch (error) {
     db.close();
     throw error;
@@ -114,16 +120,16 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
   const vaultRepo = new SqlSecretsVaultRepo({
     kernel: kernel as unknown as ReturnType<typeof sqliteKernel<SecretsVaultDatabase>>,
   });
-  return { repo: new CheckedRoster({ kernel, vaultRepo,
-    tables: { servers: 'external_mcp_servers', vault: 'secrets_vault' }, vaultErrors: ports.vaultErrors }),
-    close: () => db.close() };
+  const repo: ExternalMcpServerRepoPort = new CheckedRoster({ kernel, vaultRepo,
+    tables: { servers: 'external_mcp_servers', vault: 'secrets_vault' }, vaultErrors: ports.vaultErrors });
+  return { repo, wasPluginMcpDismissed, close: () => db.close() };
 }
 
 export function openIntegrationsStore(dataDir: string, testOrigin?: string,
   trackClient: (client: HttpClientPort) => HttpClientPort = client => client,
   { signInLink = ({ callbackUrl, workspaceId, serverId }) => new URL(mcpSignInPath({ workspaceId, serverId }), callbackUrl).href,
     onConnected = () => {} }: { signInLink?: McpSignInLink; onConnected?: () => void | Promise<void> } = {}) {
-  const { repo, close } = openRepository(dataDir, testOrigin, trackClient);
+  const { repo, wasPluginMcpDismissed, close } = openRepository(dataDir, testOrigin, trackClient);
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_INTEGRATIONS_KEY',
     keyFilePath: join(dataDir, '.jenzi-integrations-key'), hkdfSalt: 'jenzi-integrations-v1',
     allowFileFallback: true, allowFileAutoGenerate: true });
@@ -131,7 +137,7 @@ export function openIntegrationsStore(dataDir: string, testOrigin?: string,
   const deps = { ...ports, repo, keyring, sealer, clock: integrationsClock };
   const signIn = createMcpSignIn({ repo, sealer, keyring, storePorts: ports, clock: integrationsClock, testOrigin, trackClient, signInLink, onConnected });
   return {
-    repo, close, keyring, sealer, trackClient, signIn, assertFreeField: ports.assertFreeField,
+    repo, wasPluginMcpDismissed, close, keyring, sealer, trackClient, signIn, assertFreeField: ports.assertFreeField,
     list: ({ workspaceId }: { workspaceId: string }) => listExternalMcpServerViews({ workspaceId, deps }),
     configs: () => readEnabledExternalMcpConfigs({ workspaceId: integrationsWorkspaceId, deps: { ...deps, oauth: signIn.tokenResolver } }),
     delete: (input: { serverId: string; workspaceId: string }) => deleteExternalMcpServer({ repo }, input),

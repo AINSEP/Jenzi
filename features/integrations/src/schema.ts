@@ -48,3 +48,17 @@ DROP TABLE external_mcp_servers_before_sign_in;`);
     throw error;
   }
 }
+
+// jini-first: glue — remember the owner's choice about Jenzi's automatically added plugin connections.
+export const pluginMcpDismissalSchema = `
+CREATE TABLE IF NOT EXISTS plugin_mcp_dismissals (
+  workspace_id TEXT NOT NULL, server_id TEXT NOT NULL, plugin_id TEXT NOT NULL,
+  PRIMARY KEY(workspace_id, server_id, plugin_id)
+);
+CREATE TRIGGER IF NOT EXISTS remember_deleted_plugin_mcp
+AFTER DELETE ON external_mcp_servers
+WHEN OLD.provisioned_by_plugin_id IS NOT NULL
+BEGIN
+  INSERT OR IGNORE INTO plugin_mcp_dismissals VALUES (OLD.workspace_id, OLD.server_id, OLD.provisioned_by_plugin_id);
+END;
+`;

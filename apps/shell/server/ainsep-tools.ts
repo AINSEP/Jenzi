@@ -13,6 +13,10 @@ const handoffWaitMs = 120_000; // Leave headroom for Jenzi's three-minute turn i
 export const releaseRead = (id: unknown) => id === 'store.fixture_status' || id === 'secrets.list';
 export const browserNamespace = 'ainsep.';
 export const browserGate = { read: 'jenzi.bridge_read', action: 'jenzi.bridge_action' } as const;
+export const routeBrowserCall = (tool: Pick<ToolDescriptor, 'id' | 'readOnly'>, input: unknown) => ({
+  toolId: tool.readOnly ? browserGate.read : browserGate.action,
+  input: { id: tool.id, arguments: input },
+});
 export const isBrowserGate = (id: unknown) => id === browserGate.read || id === browserGate.action;
 export const browserObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -191,6 +195,7 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
         return row && descriptor ? { ...row, inputExample: descriptor.inputExample } : null;
       } };
     },
+    async descriptors() { await refreshWork; return [...current.values()]; },
     async descriptor(id: string) { await refreshWork; return current.get(id); },
     async call(id: string, input: unknown, readOnly: boolean, signal: AbortSignal) {
       // Even purportedly read-only tools may wrap clicks or form submission.
