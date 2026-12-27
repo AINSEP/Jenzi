@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { actionFixture } from './action-fixture.mjs';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNkAAAAAgABSK+kcQAAAABJRU5ErkJggg==', 'base64');
 
@@ -75,4 +76,39 @@ test('the Media filter tabs look like tabs and show which one is open', { timeou
   const open = styles.find(style => style.selected === 'true'), closed = styles.find(style => style.selected !== 'true');
   assert.notEqual(open.underline, closed.underline, 'Nothing shows which tab is open');
   if (process.env.JENZI_E2E_SCREENSHOTS) await tab.screenshot({ path: join(process.env.JENZI_E2E_SCREENSHOTS, 'media-tabs.png') });
+});
+
+test('an app chat lists, uploads, replaces, edits and deletes Media, with a card only for delete', { timeout: 120_000 }, async t => {
+  const { call, turn, profile } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const app = await call('apps.create', { name: 'Media chat', platform: 'react' });
+  const file = join(profile, app.id, 'media', 'chat.png');
+  const replacement = Buffer.concat([pixel, Buffer.from('replacement')]);
+  // No approval handler: a card on any of these fails the turn.
+  const { results: [uploaded, replaced, updated, listed] } = await turn([
+    { toolId: 'app_media.upload', input: { filename: 'chat.png', source: { base64: pixel.toString('base64') } } },
+    { toolId: 'app_media.replace', input: { id: 'chat.png', source: { base64: replacement.toString('base64') } } },
+    { toolId: 'app_media.update', input: { id: 'chat.png', metadata: { alt: 'Team photo' } } },
+    { toolId: 'app_media.list', input: {}, read: true },
+  ], app.id);
+  assert.equal(toolOutput(uploaded, 'app_media.upload').id, 'chat.png');
+  assert.equal(toolOutput(replaced, 'app_media.replace').byteSize, replacement.byteLength);
+  assert.equal(toolOutput(updated, 'app_media.update').alt, 'Team photo');
+  assert.deepEqual(toolOutput(listed, 'app_media.list').files.map(row => [row.id, row.alt]), [['chat.png', 'Team photo']]);
+  assert.deepEqual(await readFile(file), replacement);
+
+  const remove = [{ toolId: 'app_media.delete', input: { id: 'chat.png' } }];
+  const denied = await turn(remove, app.id, { onApproval: () => 'deny' });
+  assert.equal(denied.approvals, 1);
+  assert.ok(denied.results[0].isError);
+  assert.deepEqual(await readFile(file), replacement);
+  const allowed = await turn(remove, app.id, { onApproval: card => {
+    assert.match(card.html, /Delete chat\.png from Media chat/);
+    return 'confirm';
+  } });
+  assert.equal(allowed.approvals, 1);
+  assert.equal(toolOutput(allowed.results[0], 'app_media.delete').purged, true);
+  await assert.rejects(readFile(file), { code: 'ENOENT' });
+  for (const tool of ['app_media.list', 'app_media.upload', 'app_media.replace', 'app_media.update', 'app_media.delete']) {
+    proveTool(t, tool, 'workspace');
+  }
 });

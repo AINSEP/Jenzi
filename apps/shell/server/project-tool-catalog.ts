@@ -12,6 +12,7 @@ import { incidentTool } from './delegated-diagnostics.ts';
 import { executionToolCatalog } from './composition/slices/execution.ts';
 import { skillsCapabilities, skillsEffects } from './composition/slices/skills.ts';
 import { pluginsCapabilities, pluginsEffects } from './composition/slices/plugins.ts';
+import { appMediaCapabilities, appMediaEffects } from './app-media-tools.ts';
 import { agentPluginCapabilities, agentPluginEffects } from './composition/slices/agent-plugins.ts';
 import { shippingCapabilities } from './composition/slices/shipping.ts';
 import { appEntryToolCatalog } from './composition/slices/app-backend.ts';
@@ -68,6 +69,7 @@ const capabilities = {
   ...shippingCapabilities,
   ...designCapabilities,
   ...pluginsCapabilities,
+  ...appMediaCapabilities,
   ...agentPluginCapabilities,
   ...skillsCapabilities,
   'settings.local_access.get': {
@@ -709,7 +711,7 @@ type DesignTool = keyof typeof designCapabilities;
 export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'apps.inspect': ['read'], 'chat.run_history': ['read'],
   'apps.move_feature': ['write'],
-  ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
+  ...pluginsEffects, ...agentPluginEffects, ...skillsEffects, ...appMediaEffects,
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
   'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],

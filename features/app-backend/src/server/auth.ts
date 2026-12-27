@@ -61,6 +61,49 @@ function memberDeps(kernel: KyselyKernel<unknown>, identity: ReturnType<typeof b
     orFallbackSync, mailer: { capabilities: noMail, send: noMail, sendBatch: noMail } };
 }
 
+type AddedMember = { kernel: KyselyKernel<unknown>; identity: ReturnType<typeof bindIdentity>; workspaceId: string;
+  callerPrincipalId: string; email: unknown; password: unknown };
+
+/** The People screen's Add member, shared with the assistant: an owner-set password and no mail.
+ * Returns why it was refused, or nothing when the member was added. */
+async function addMember({ kernel, identity, workspaceId, callerPrincipalId, email, password }: AddedMember) {
+  if (typeof email !== 'string' || typeof password !== 'string' || password.length > 512) {
+    return { status: 400, error: 'Enter a member email and password.' };
+  }
+  try {
+    await createMember({ deps: memberDeps(kernel, identity), input: { workspaceId, email } },
+      { ownerProvisioning: { callerPrincipalId, repos: identity.repos, password } });
+  } catch (error) {
+    if (error instanceof MemberConflictError) return { status: 409, error: 'That email is already registered.' };
+    if (error instanceof MemberValidationError) return { status: 400, error: error.message };
+    throw error;
+  }
+}
+
+/** What the assistant needs for one app's People: Jini's member tool ports and the screen's Add member. */
+export function ownerPeople(kernel: KyselyKernel<unknown>, workspaceId: string) {
+  const identity = bindIdentity(kernel);
+  const deps = memberDeps(kernel, identity);
+  const owner = async () => (await identity.repos.users.findByUsername({ workspaceId, username: ownerUsername }))?.principalId;
+  const tools = (ownerId: string) => ({ workspaceId, clock, idGen, memberRepo: deps.members, memberTierRepo: deps.tiers,
+    memberSubscriptionRepo: deps.subscriptions, memberSessionRepo: deps.sessions, magicLinkRepo: deps.magicLinks,
+    principalRepo: deps.principals, mailer: deps.mailer, mailTransport: undefined,
+    // Only Jini's list tool is bound here, so no sign-in link is ever requested.
+    magicLinkPerEmailLimiter: { check: async () => ({ allowed: false as const, retryAfterSeconds: 0 }) },
+    authorize: async (input: { workspaceId: string; principalId: string }) =>
+      ({ allowed: input.workspaceId === workspaceId && input.principalId === ownerId, reason: 'This action requires the app owner.' }),
+  });
+  return {
+    tools,
+    async add(email: unknown, password: unknown) {
+      const callerPrincipalId = await owner();
+      // The screen needs the owner signed in, so an app without an owner has nobody to add members yet.
+      if (!callerPrincipalId) return { status: 409, error: 'This app has no owner yet. The owner sets the first password in App Admin.' };
+      return addMember({ kernel, identity, workspaceId, callerPrincipalId, email, password });
+    },
+  };
+}
+
 export function memberAccess(kernel: KyselyKernel<unknown>, workspaceId: string) {
   const deps = memberDeps(kernel, bindIdentity(kernel));
   return {
@@ -152,18 +195,10 @@ export function ownerRoutes({ workspaceId, kernel, host, writeHeader, clientAddr
         if (!context || context.kind !== 'user') rejectRoute({ status: 401, error: 'Sign in as the app owner.' });
         const members = memberDeps(kernel, deps);
         if (method === 'post') {
-          if (!input || typeof input !== 'object' || !('email' in input) || typeof input.email !== 'string' ||
-              !('password' in input) || typeof input.password !== 'string' || input.password.length > 512) {
-            rejectRoute({ status: 400, error: 'Enter a member email and password.' });
-          }
-          try {
-            await createMember({ deps: members, input: { workspaceId, email: input.email } },
-              { ownerProvisioning: { callerPrincipalId: context.id, repos: deps.repos, password: input.password } });
-          } catch (error) {
-            if (error instanceof MemberConflictError) rejectRoute({ status: 409, error: 'That email is already registered.' });
-            if (error instanceof MemberValidationError) rejectRoute({ status: 400, error: error.message });
-            throw error;
-          }
+          const given = (input && typeof input === 'object' ? input : {}) as { email?: unknown; password?: unknown };
+          const refused = await addMember({ kernel, identity: deps, workspaceId, callerPrincipalId: context.id,
+            email: given.email, password: given.password });
+          if (refused) rejectRoute(refused);
         }
         const emails: string[] = [];
         let cursor: string | null = null;

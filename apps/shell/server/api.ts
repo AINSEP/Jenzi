@@ -1,4 +1,4 @@
-import { AppMediaConflict, AppMediaMissing, maxAppMediaRequestBytes, openAppMedia } from './app-media.ts';
+import { AppMediaConflict, AppMediaMissing, maxAppMediaRequestBytes, readyAppMedia } from './app-media.ts';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -1112,9 +1112,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const input = request.method === 'POST' ? object(await readJson(request, maxAppMediaRequestBytes)) : undefined;
           if (response.destroyed) return;
           await projects.trackSourceWork(id, async () => {
-            const app = await projects.readApp(id);
-            if (app.id !== id || app.facesError) throw new AppMediaMissing('This app does not have a usable workspace.');
-            const library = await openAppMedia(dataDir, id);
+            const library = await readyAppMedia(dataDir, id, projects.readApp);
             const file = new URL(request.url!, origin).searchParams.get('file');
             if (!input && file !== null) {
               const { bytes, headers } = await library.original(file);

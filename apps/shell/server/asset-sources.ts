@@ -71,6 +71,15 @@ function resolve(path: string, source: unknown, context: Context) {
   throw new Error('Send base64 text, {"attachment": "name"} or {"url": "https://..."}.');
 }
 
+/** One file in the forms a write_files asset takes. `name` labels failures and picks the image check for a URL. */
+export async function assetSource(name: string, source: unknown, context: Context): Promise<Uint8Array> {
+  try { return await resolve(name, source, context); }
+  catch (error) {
+    context.signal.throwIfAborted();
+    throw new BadRequest(`${name}: ${(error as Error).message}`);
+  }
+}
+
 /** Every source is read before the caller writes anything, so one bad source fails the whole call. */
 export async function assetFiles(value: unknown, context: Context): Promise<Record<string, Uint8Array>> {
   if (value === undefined) return {};
@@ -78,11 +87,7 @@ export async function assetFiles(value: unknown, context: Context): Promise<Reco
   const files: Record<string, Uint8Array> = {};
   for (const [path, source] of Object.entries(value)) {
     if (!isBinaryAssetPath(path)) throw new BadRequest(`Unsupported asset path: ${path}`);
-    try { files[path] = await resolve(path, source, context); }
-    catch (error) {
-      context.signal.throwIfAborted();
-      throw new BadRequest(`${path}: ${(error as Error).message}`);
-    }
+    files[path] = await assetSource(path, source, context);
   }
   return files;
 }

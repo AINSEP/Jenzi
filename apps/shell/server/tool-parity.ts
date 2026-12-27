@@ -15,7 +15,8 @@ export type UiOnlyControl =
   | 'observability.memory' | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
   | 'plugins.inspect' | 'agent_plugins.inspect' | 'plugins.select' | 'agent_plugins.select'
   | 'agent_plugins.choose_zip' | 'plugins.surface_frame'
-  | 'app_admin.setup' | 'app_admin.sign_in' | 'app_admin.sign_out'
+  | 'app_admin.setup' | 'app_admin.sign_in' | 'app_admin.sign_out' | 'app_admin.people.list' | 'app_admin.people.add'
+  | 'app_media.list' | 'app_media.upload' | 'app_media.replace' | 'app_media.update' | 'app_media.delete'
   | 'skills.open' | 'skills.list' | 'skills.files' | 'skills.github_install' | 'skills.choose_files'
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
@@ -151,6 +152,13 @@ export const parity = {
   'app_admin.setup': { exempt: 'owner-input', reason: 'workspace.backend_admin opens the private setup form. Only the owner types the first password.' },
   'app_admin.sign_in': { exempt: 'owner-input', reason: 'workspace.backend_admin opens the sign-in form. The assistant cannot submit credentials.' },
   'app_admin.sign_out': { exempt: 'owner-input', reason: 'The owner controls the app’s private sign-in session.' },
+  'app_admin.people.list': { tool: 'members_list' },
+  'app_admin.people.add': { tool: 'members_create' },
+  'app_media.list': { tool: 'app_media.list' },
+  'app_media.upload': { tool: 'app_media.upload' },
+  'app_media.replace': { tool: 'app_media.replace' },
+  'app_media.update': { tool: 'app_media.update' },
+  'app_media.delete': { tool: 'app_media.delete' },
   'workspace.board': { tool: 'workspace.board' },
   'workspace.save_file': { tool: 'workspace.write_files' },
   'workspace.preview': transport,
