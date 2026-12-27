@@ -709,7 +709,7 @@ test('assistant chat behavior writes need no card and use the same saved setting
   });
   assert.equal(approvals, 0);
   const output = toolOutput(results.at(-1), 'settings_get_effective');
-  const all = { ...expected, ...permissionsOn };
+  const all = { ...expected, allowDeleteWithoutApproval: false, ...permissionsOn };
   assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), all);
   assert.deepEqual(await read(), all);
   await fixture.restartShell();
