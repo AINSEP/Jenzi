@@ -201,6 +201,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
   const registry = process.env.JENZI_NPM_REGISTRY;
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
+    design,
     apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
     observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts: projects.deletionFacts, callFromAgent,
   });
