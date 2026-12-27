@@ -171,6 +171,9 @@ importers:
       '@jini-ai/node-adapters':
         specifier: 0.7.57
         version: 0.7.57(kysely@0.29.9)
+      '@jini-ai/observability':
+        specifier: 0.7.57
+        version: 0.7.57(kysely@0.29.9)(react@19.3.0)
       '@jini-ai/platform':
         specifier: 0.7.57
         version: 0.7.57(kysely@0.29.9)

@@ -53,6 +53,7 @@
     "@jini-ai/http-kit": "0.7.57",
     "@jini-ai/mcp": "0.7.57",
     "@jini-ai/node-adapters": "0.7.57",
+    "@jini-ai/observability": "0.7.57",
     "@jini-ai/platform": "0.7.57",
     "@jini-ai/plugins": "0.7.57",
     "@jini-ai/provider-plugins": "0.7.57",

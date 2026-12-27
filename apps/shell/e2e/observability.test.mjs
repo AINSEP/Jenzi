@@ -308,6 +308,30 @@ test('personal CLI settings default to inherit and survive a shell restart', asy
   assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false });
 });
 
+test('owner timing reads report workspace request percentiles', async t => {
+  const { origin, client, get } = await fixture(t);
+  const created = await client('apps.create', { name: 'Workspace timing fixture', platform: 'vue' });
+  assert.equal(created.status, 200);
+  const { id } = await created.json();
+  const source = await client('workspace.read_source', { id });
+  assert.equal(source.status, 200);
+  await source.json();
+
+  const path = '/api/admin/v1/local-observability/timings?kinds=http.request&nameContains=workspace.read_source';
+  assert.equal((await fetch(origin + path)).status, 403);
+  assert.equal((await fetch(origin + path, { headers: { ...ownerHeaders, authorization: 'Bearer fixture' } })).status, 403);
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const { rows } = await response.json();
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.name, 'POST /api/tools/call/workspace.read_source');
+  assert.equal(row.count, 1);
+  assert.ok(Number.isFinite(row.p50Ms) && row.p50Ms >= 0);
+  assert.equal(row.p90Ms, row.p50Ms);
+  assert.equal(row.p99Ms, row.p50Ms);
+});
+
 test('browser observability accepts an authenticated batch', async t => {
   const { origin } = await fixture(t);
   const body = JSON.stringify([{
@@ -383,7 +407,8 @@ test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
   const strip = page.locator('.observability-section .jini-tabbed-dialog-sidebar');
   const tabs = strip.locator('.jini-tabbed-dialog-nav-item');
   const tabTops = await tabs.evaluateAll(items => items.map(tab => Math.round(tab.getBoundingClientRect().top)));
-  assert.equal(tabTops.length, 3);
+  assert.equal(tabTops.length, 8);
+  await page.getByText('Server requests', { exact: true }).waitFor();
   const tabStyle = await tabs.first().evaluate(tab => {
     const { borderBottomColor, borderBottomWidth } = getComputedStyle(tab);
     return parseFloat(borderBottomWidth) >= 2 && borderBottomColor !== 'rgba(0, 0, 0, 0)';
