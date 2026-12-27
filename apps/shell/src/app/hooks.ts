@@ -201,7 +201,7 @@ const visibleLayers = {
     [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
 const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash,
-  pagePaths.plugins, pagePaths['agent-plugins'], pagePaths.skills, pagePaths.integrations, '/integrations', pagePaths.observability]);
+  pagePaths.plugins, pagePaths['agent-plugins'], pagePaths.skills, pagePaths.connectors, pagePaths.integrations, '/integrations', pagePaths.observability]);
 
 const pluginRefreshEvent = 'jenzi:plugins-refresh';
 export function subscribePluginRefresh(listener: () => void) {

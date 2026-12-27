@@ -49,6 +49,7 @@ const localCopy: Readonly<Record<string, string>> = {
 };
 
 const spanish: Readonly<Record<string, string>> = {
+  'Try again': 'Volver a intentar',
   'What Jenzi records locally and whether anything is exported.': 'Qué registra Jenzi en este equipo y si se exporta.',
   'Export is off. Traces and incidents are stored locally.': 'La exportación está desactivada. Las trazas y los incidentes se guardan en este equipo.',
   'Export is off. Incidents are stored locally.': 'La exportación está desactivada. Los incidentes se guardan en este equipo.',
@@ -80,13 +81,20 @@ export function bindObservabilityHooks({ request, describeError, replaceRoute }:
   return {
     useObservabilityStatusHook() {
       const copy = useCopy();
-      // Match Tovu's Overview: status is read on mount, while Errors and crashes owns Refresh.
-      const { refresh: _refresh, ...controller } = useObservabilityStatus({ ...copy, port: statusPort, describeError });
+      const controller = useObservabilityStatus({ ...copy, port: statusPort, describeError });
       const capture = controller.status as (typeof controller.status & { capturing?: boolean });
-      return capture?.capturing === false ? {
-        ...controller, t: (key: string) => key === 'OpenTelemetry is OFF (the default) — nothing is being recorded.'
-          ? localize('Export is off. Durable capture is unavailable.', copy.locale) : copy.t(key),
-      } : controller;
+      return {
+        ...controller,
+        // The shared Overview already renders a refresh action. Offer it only after a failed read.
+        refresh: controller.error ? controller.refresh : undefined,
+        t(key: string) {
+          if (key === 'Refresh') return localize('Try again', copy.locale);
+          if (capture?.capturing === false && key === 'OpenTelemetry is OFF (the default) — nothing is being recorded.') {
+            return localize('Export is off. Durable capture is unavailable.', copy.locale);
+          }
+          return copy.t(key);
+        },
+      };
     },
     useRecentServerErrorsHook() {
       const copy = useCopy();

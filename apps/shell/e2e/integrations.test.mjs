@@ -277,9 +277,45 @@ test('MCP AI routes a granted tool through the Antigravity bridge only when ever
   assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
 });
 
+test('connector discovery searches the public registry and has a URL option', timeout, async t => {
+  const { page } = await fixture(t, { withRemote: false });
+  const tab = await page('/addons/connectors?tab=discover', { waitUntil: 'commit' });
+  const registryPath = /^https:\/\/registry\.modelcontextprotocol\.io\/v0\/servers\?/;
+  await tab.route(registryPath, route => {
+    const { searchParams } = new URL(route.request().url());
+    const servers = searchParams.get('search') === 'fixture' ? [{ server: {
+      name: 'dev.example/fixture', title: 'Registry fixture', description: 'Example connector', version: '1.0.0',
+      remotes: [{ type: 'streamable-http', url: 'https://example.test/mcp' }],
+    } }] : [];
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { servers } });
+  });
+
+  await tab.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const dialog = tab.getByRole('dialog');
+  const result = tab.waitForResponse(response => registryPath.test(response.url()) && new URL(response.url()).searchParams.get('search') === 'fixture');
+  await dialog.getByRole('searchbox', { name: 'Search the public registry' }).fill('fixture');
+  assert.equal((await result).status(), 200);
+  await dialog.getByText('Registry fixture', { exact: true }).waitFor();
+  const address = tab.getByRole('textbox', { name: 'Server URL', exact: true });
+  const pasted = 'https://example.test/pasted';
+  await tab.route('**/mcp-servers/mcp-*', route => {
+    const request = route.request();
+    assert.equal(request.method(), 'PUT');
+    const { expectedVersion, url, allowedToolNames, writeAllowedToolNames } = request.postDataJSON();
+    assert.deepEqual({ expectedVersion, url, allowedToolNames, writeAllowedToolNames }, {
+      expectedVersion: 0, url: pasted, allowedToolNames: '', writeAllowedToolNames: '',
+    });
+    const serverId = new URL(request.url()).pathname.split('/').at(-1);
+    return route.fulfill({ json: { server: { serverId, url, enabled: true, authMode: 'none' } } });
+  });
+  await address.fill(pasted);
+  await dialog.locator('form').filter({ has: address }).getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.getByRole('status').filter({ hasText: /^Added$/ }).waitFor();
+});
+
 test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {
   const { page, requests, list } = await fixture(t, { useLoopback: false });
-  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tab = await page('/addons/connectors', { waitUntil: 'commit' });
   await tab.getByRole('button', { name: 'Add server', exact: true }).click();
   const url = tab.getByRole('textbox', { name: /^URL\b/ });
   const key = tab.getByRole('textbox', { name: /^ID\b/ });
@@ -307,7 +343,7 @@ test('owner Add probes anonymous loopback before persistence and a failed initia
   });
   await new Promise((resolve, reject) => remote.once('error', reject).listen(remotePort, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => remote.close(resolve)));
-  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tab = await page('/addons/connectors', { waitUntil: 'commit' });
   await tab.getByRole('button', { name: 'Add server', exact: true }).click();
   const url = tab.getByRole('textbox', { name: /^URL\b/ });
   await tab.getByRole('textbox', { name: /^ID\b/ }).fill(serverId);
@@ -332,11 +368,11 @@ test('owner Add probes anonymous loopback before persistence and a failed initia
 
 test('MCP UI opens the no-sign-in connection form', timeout, async t => {
   const { page, list } = await fixture(t);
-  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tab = await page('/addons/connectors', { waitUntil: 'commit' });
   const snap = name => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
   tab.on('console', message => { if (message.type() === 'error') t.diagnostic(message.text()); });
   tab.on('response', response => { if (response.status() >= 400) t.diagnostic(`${response.status()} ${new URL(response.url()).pathname}`); });
-  await tab.getByRole('heading', { name: 'Integrations', exact: true }).waitFor({ timeout: 55_000 }).catch(async error => {
+  await tab.getByRole('heading', { name: 'Connectors', exact: true }).waitFor({ timeout: 55_000 }).catch(async error => {
     t.diagnostic((await tab.locator('body').innerText()).slice(0, 1000));
     await snap('diagnostic-startup');
     throw error;
@@ -404,7 +440,7 @@ test('Integrations clears diagnostics and restart notice when a server is switch
   const { connections } = await json(200, 'GET', '/admissions');
   assert.ok(connections.some(row => row.connectionId === serverId && row.report.admitted.some(tool => tool.remoteName === lookup)),
     'The fixture tool must be admitted before disabling the server');
-  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tab = await page('/addons/connectors', { waitUntil: 'commit' });
   const toggle = tab.getByRole('checkbox', { name: /^Enable /i, checked: true });
   await toggle.click({ timeout: 25_000 });
   await tab.getByRole('checkbox', { name: /^Enable /i, checked: false }).waitFor({ timeout: 8_000 });
@@ -426,7 +462,7 @@ test('Integrations clears diagnostics and restart notice when a server is switch
 test('polish 2: Integrations Tools sits inside the server row card', timeout, async t => {
   const { page, save } = await fixture(t);
   await save();
-  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tab = await page('/addons/connectors', { waitUntil: 'commit' });
   const tools = tab.getByRole('button', { name: /Open tool permissions/ });
   await tools.waitFor();
   await tab.screenshot({ path: join(scratchRoot, 'shots', `integrations-row-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });

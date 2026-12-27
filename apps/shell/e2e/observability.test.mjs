@@ -60,6 +60,16 @@ async function fixture(t, options = {}) {
   return { dataDir, origin, client, restart, close, get };
 }
 
+async function profileTraceFixture(t) {
+  // Exercise the owner profile's store, independently of the shared CI artifact.
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  try { return await fixture(t); }
+  finally {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  }
+}
+
 const rawGet = async (url, headers) => {
   const response = await new Promise((resolve, reject) => get(url, { headers }, resolve).on('error', reject));
   const chunks = [];
@@ -308,11 +318,39 @@ test('personal CLI settings default to inherit and survive a shell restart', asy
   assert.deepEqual(await (await fetch(url, { headers })).json(), { enabled: false });
 });
 
+test('owner timing reads report workspace request percentiles', async t => {
+  const { origin, client, get } = await profileTraceFixture(t);
+  const created = await client('apps.create', { name: 'Workspace timing fixture', platform: 'vue' });
+  assert.equal(created.status, 200);
+  const { id } = await created.json();
+  const source = await client('workspace.read_source', { id });
+  assert.equal(source.status, 200);
+  await source.json();
+
+  const path = '/api/admin/v1/local-observability/timings?kinds=http.request&nameContains=workspace.read_source';
+  assert.equal((await fetch(origin + path)).status, 403);
+  assert.equal((await fetch(origin + path, { headers: { ...ownerHeaders, authorization: 'Bearer fixture' } })).status, 403);
+  const response = await get(path);
+  assert.equal(response.status, 200);
+  const { rows } = await response.json();
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.name, 'POST /api/tools/call/workspace.read_source');
+  assert.equal(row.count, 1);
+  assert.ok(Number.isFinite(row.p50Ms) && row.p50Ms >= 0);
+  assert.equal(row.p90Ms, row.p50Ms);
+  assert.equal(row.p99Ms, row.p50Ms);
+});
+
 test('browser observability accepts an authenticated batch', async t => {
-  const { origin } = await fixture(t);
+  const { origin, get } = await profileTraceFixture(t);
   const body = JSON.stringify([{
     type: 'request', input: { method: 'POST', path: '/api/tools/call' },
     outcome: { statusCode: 200, routePattern: '/api/tools/call' },
+  }, {
+    type: 'page_paint',
+    paint: { page: '/workspace?app=fixture', navigation: 'in_app', firstContentMs: 25,
+      largestContentMs: 40, firstByteMs: 10, interactionDelayMs: null, layoutShift: null },
   }]);
   const request = headers => fetch(origin + '/api/admin/v1/telemetry/observability', {
     method: 'POST', headers: { ...ownerHeaders, 'content-type': 'application/json', ...headers }, body,
@@ -320,7 +358,13 @@ test('browser observability accepts an authenticated batch', async t => {
   assert.equal((await request({ origin: 'https://foreign.invalid' })).status, 403);
   const accepted = await request({ origin });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(await accepted.json(), { accepted: 1, receipts: [] });
+  assert.deepEqual(await accepted.json(), { accepted: 2, receipts: [] });
+  const saved = await get('/api/admin/v1/local-observability/page-paints');
+  assert.equal(saved.status, 200);
+  const { rows } = await saved.json();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].page, '/workspace');
+  assert.equal(rows[0].largestContentMs, 40);
 });
 
 test('system logs reject invalid filters', async t => {
@@ -383,7 +427,8 @@ test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
   const strip = page.locator('.observability-section .jini-tabbed-dialog-sidebar');
   const tabs = strip.locator('.jini-tabbed-dialog-nav-item');
   const tabTops = await tabs.evaluateAll(items => items.map(tab => Math.round(tab.getBoundingClientRect().top)));
-  assert.equal(tabTops.length, 3);
+  assert.equal(tabTops.length, 8);
+  await page.getByText('Server requests', { exact: true }).waitFor();
   const tabStyle = await tabs.first().evaluate(tab => {
     const { borderBottomColor, borderBottomWidth } = getComputedStyle(tab);
     return parseFloat(borderBottomWidth) >= 2 && borderBottomColor !== 'rgba(0, 0, 0, 0)';
@@ -660,11 +705,11 @@ test('browser relay rejects foreign origin', async t => {
   assert.deepEqual(await incidentRows(dataDir), rows);
 });
 
-test('Overview preserves the server reference exactly once across both route envelopes', { timeout: 75_000 }, async t => {
+test('Overview preserves the server reference and retries in place across both route envelopes', { timeout: 75_000 }, async t => {
   const { page, origin } = await browserFixture(t);
   const reference = 'ERR-ABCD-1234-5678-DEF0';
   let response;
-  await page.route('**/system/observability-status*', route => route.fulfill({ status: 500, json: response }));
+  await page.route('**/system/observability-status*', route => response ? route.fulfill({ status: 500, json: response }) : route.continue());
   for (const body of [
     { error: 'Local telemetry is unavailable.', code: 'INTERNAL_ERROR', errorId: reference },
     { error: { message: 'Local telemetry is unavailable. (error ' + reference + ')', code: 'INTERNAL_ERROR', requestId: reference } },
@@ -674,6 +719,15 @@ test('Overview preserves the server reference exactly once across both route env
     const text = page.getByText(/Local telemetry is unavailable/).first();
     await text.waitFor();
     assert.equal((await text.innerText()).split(reference).length, 2);
+    const retry = page.getByRole('region', { name: 'Observability Overview' }).getByRole('button', { name: 'Try again', exact: true });
+    await retry.waitFor();
+    const recovered = page.waitForResponse(reply => reply.url().includes('/system/observability-status') && reply.ok());
+    response = undefined;
+    await retry.click();
+    await recovered;
+    await text.waitFor({ state: 'hidden' });
+    assert.equal(await retry.count(), 0);
+    assert.equal(page.url(), origin + '/observability');
   }
 });
 

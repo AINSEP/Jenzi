@@ -16,7 +16,7 @@ import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore 
 import type { bindMcpFederation } from './federation.ts';
 
 const workspaceId = integrationsWorkspaceId;
-const copy = { settingsLocation: 'Add-ons → Integrations', listToolName: 'external_mcp_list' };
+const copy = { settingsLocation: 'Add-ons → Connectors', listToolName: 'external_mcp_list' };
 const original = createExternalMcpAgentToolCatalog({ copy });
 const setup = original.find(({ name }) => name === 'external_mcp_save')!;
 // Project the published schema to the remote transport and sign-in modes accepted by the same hosted store.
@@ -38,7 +38,7 @@ export const integrationToolCatalog: readonly AgentToolDefinition[] = [
   {
     ...list,
     description:
-      'List all saved hosted MCP servers, their sign-in status and their current tool grants in Add-ons → Integrations.\n' +
+      'List all saved hosted MCP servers, their sign-in status and their current tool grants in Add-ons → Connectors.\n' +
       'Use when: the user asks which external MCP integrations are configured, enabled, or which server IDs and tool grants are saved.\n' +
       'Don\'t use when: checking live tool discovery or connection failures — use external_mcp_get_admissions instead; testing a live endpoint\'s advertised tools — use external_mcp_probe_connection instead; listing local plugins — use plugins.list instead.\n' +
       'Arguments: None.\n' +
@@ -140,14 +140,14 @@ export function integrationsToolRegistrations({ origin, store, federation, owner
     allowed: auth.principalId === ownerId && auth.workspaceId === workspaceId && auth.permission === 'admin.integrations.manage',
     reason: 'Integration access is limited to the local owner.',
   });
-  const unavailable = () => 'Sign-in is unavailable here. Use Add-ons → Integrations.';
+  const unavailable = () => 'Sign-in is unavailable here. Use Add-ons → Connectors.';
   const registrations = buildExternalMcpRegistrations({
     ...approvals, workspaceId, authorize, clock: integrationsClock, externalMcpServerRepo: store.repo,
     siteAssistantSecretSealer: store.sealer, siteAssistantSecretKeyring: store.keyring,
     externalMcpKnownToolNames: federation.knownToolNames, externalMcpProbe: federation.probe,
     externalMcpAccessSnapshot, ExternalMcpValidationError, applyExternalMcpAccess, parseArgs,
     parseAllowedToolNames, parseWriteAllowedToolNames, readExternalMcpToolGrants, catalog: original,
-    unverifiedAccessMessage: () => 'Review the verified tool list in Add-ons → Integrations before changing access.',
+    unverifiedAccessMessage: () => 'Review the verified tool list in Add-ons → Connectors before changing access.',
     unverifiedConnectionMessage: 'Save the connection without tool grants first.',
     staleApprovalMessage: 'The connection changed. Request a new approval.',
     oauthUnavailableMessage: unavailable, accessErrorCode: 'EXTERNAL_MCP',

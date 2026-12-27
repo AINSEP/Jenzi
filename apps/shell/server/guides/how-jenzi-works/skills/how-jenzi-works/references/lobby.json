@@ -11,7 +11,7 @@
     "chat.run_history": "Use saved terminal runs for questions about previous replies. Distinguish canceled from failed. Report the relevant app or main chat, run ID, time and available error. Incidents alone cannot establish run outcomes.",
     "apps.create": "Create a local app with name and platform: react, vue, expo, or linked.",
     "apps.open": "Offer one link to a validated app and tab in the calling chat. The owner chooses whether to follow it. No caller window means a route only. Use apps.inspect to read another app.",
-    "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page in the calling window.",
+    "shell.open_page": "Use page skills, connectors or integrations to open the corresponding Add-ons page in the calling window.",
     "skills.list": "Find standalone skills, their tool IDs, source and enabled status in this Jenzi profile.",
     "skills.files": "Inspect a standalone skill package using its toolId.",
     "skills_install": "After owner approval, install a standalone skill from one public GitHub URL. The owner picks local files in the Skills page.",
