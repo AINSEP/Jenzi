@@ -1,9 +1,9 @@
 {
   "page": "app-admin",
-  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. Members, generated-app sign-in and member reads are unavailable.",
+  "shows": "An opted-in managed app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. Members, generated-app sign-in and member reads are unavailable.",
   "tools": {
     "workspace.backend_status": "Read this app's local store state without provisioning it.",
-    "workspace.backend_enable": "Opt this React app into private local data. Does not write source or set an owner password.",
+    "workspace.backend_enable": "Opt this managed app into private local data. Does not write source or set an owner password.",
     "workspace.backend_stop": "Stop this app's local data without deleting it.",
     "workspace.backend_admin": "Open local Admin. Use section content for the list, entry an empty string for the new editor, or entry the saved slug to show one record. Ask the owner to enter passwords in Admin, never in chat.",
     "collections_entry_list": "List an app's entries and current versions. Use type records. No Admin sign-in is needed. In main chat pass appId from apps.list.",

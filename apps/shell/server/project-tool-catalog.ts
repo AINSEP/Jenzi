@@ -578,7 +578,7 @@ const capabilities = {
   },
   'workspace.backend_status': {
     description:
-      'Check whether the open React app\'s private local data store is disabled, stopped, or ready.\n' +
+      'Check whether the open app\'s private local data store is disabled, stopped, or ready.\n' +
       'Use when: checking if the app has local persistent storage enabled and running before opening App Admin or using collection entry tools.\n' +
       'Don\'t use when: starting/enabling the local store — use workspace.backend_enable instead; stopping it — use workspace.backend_stop instead; checking a temporary server/worker.ts server — use workspace.local_server instead.\n' +
       'Arguments: None.\n' +
@@ -590,14 +590,14 @@ const capabilities = {
   },
   'workspace.backend_enable': {
     description:
-      'Enable a private local data store for this React web app or restart its existing stopped store.\n' +
-      'Use when: turning on persistent local SQLite storage and App Admin for a React web app.\n' +
+      'Enable a private local data store for this managed app or restart its existing stopped store.\n' +
+      'Use when: turning on persistent local SQLite storage and App Admin for a managed app.\n' +
       'Don\'t use when: stopping the store — use workspace.backend_stop instead; opening App Admin UI — use workspace.backend_admin instead; running a temporary server/worker.ts script — use workspace.local_server instead.\n' +
       'Arguments: None.\n' +
       'Returns: Updated AppBackendStatus.\n' +
       'Side effects: Initializes or starts the app\'s private local store; does not create an owner password/account or modify app source files.\n' +
-      'Fails when: no app is open or the app does not have a React web face (ToolInputError).\n' +
-      'Keywords: enable app backend, turn on local database, start app data. Example requests: "Turn on local data storage for this React app"; "Restart this app\'s local backend".',
+      'Fails when: no app is open or the app is linked or has an invalid layout (ToolInputError).\n' +
+      'Keywords: enable app backend, turn on local database, start app data. Example requests: "Turn on local data storage for this app"; "Restart this app\'s local backend".',
     risk: 'write', properties: {},
   },
   'workspace.backend_stop': {
@@ -614,13 +614,13 @@ const capabilities = {
   },
   'workspace.backend_admin': {
     description:
-      'Open this React web app\'s trusted local Admin page in the calling Jenzi window.\n' +
+      'Open this managed app\'s trusted local Admin page in the calling Jenzi window.\n' +
       'Use when: sending the owner to App Admin (for owner password setup/sign-in, people, or content records — never ask for their password in chat).\n' +
       'Don\'t use when: enabling local data first — call workspace.backend_enable first; opening Jenzi\'s own top-level Settings — use shell.open_page instead; linking to Workspace Code/Preview — use apps.open instead.\n' +
       'Arguments: section (optional App Admin section enum, default "people"); entry (optional, valid only when section is "content": omit for records list, "" for new record, or saved record slug matching ^[\\w-]*$ to open that record).\n' +
       'Returns: { href, queued: boolean }.\n' +
       'Side effects: Queues window navigation to the app\'s local Admin route (unless the owner asked to stay or no window is attached); never creates credentials or edits records.\n' +
-      'Fails when: app lacks a React web face, local data is disabled (enable first), section is invalid, or entry is passed outside "content" or has invalid characters (ToolInputError).\n' +
+      'Fails when: app is linked or has an invalid layout, local data is disabled (enable first), section is invalid, or entry is passed outside "content" or has invalid characters (ToolInputError).\n' +
       'Keywords: app admin, open admin panel, manage app records. Example requests: "Open this app\'s Admin panel so I can sign in"; "Take me to the Content records page in App Admin".',
     risk: 'write', properties: { section: { type: 'string', enum: appAdminSections }, entry: {
       type: 'string', description: 'Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it.',

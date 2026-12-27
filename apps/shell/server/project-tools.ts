@@ -29,7 +29,7 @@ import { dependencyPins, linkedPackageEdits, packageRequest, packageRequests, pa
 import { usedSharedPackages } from './shipping-packages.ts';
 import { ToolInputError } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
-import { appFaces, appKind, appPlatforms, hasReactWeb, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, appKind, appPlatforms, supportsLocalAppBackend, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, pagePaths, pageTabs, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -453,7 +453,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
-        if (!section || !hasReactWeb(app)) throw new BadRequest('Choose a React app Admin section.');
+        if (!section || !supportsLocalAppBackend(app)) throw new BadRequest('Choose an Admin section for a managed app.');
         const entry = input.entry === undefined ? undefined : string(input.entry, 200);
         if (entry !== undefined && (section !== 'content' || !/^[\w-]*$/.test(entry))) throw new BadRequest('Choose a record slug in Content.');
         const status = await appBackend.status(app.id);
@@ -468,7 +468,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         signal.throwIfAborted();
         if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
         if (tool === 'workspace.backend_status') return appBackend.status(app.id, true);
-        if (!hasReactWeb(app)) throw new BadRequest('Local app data is available only for React web apps.');
+        if (!supportsLocalAppBackend(app)) throw new BadRequest('Local data requires a managed app with a valid layout.');
         return appBackend.enable(app.id);
       }
       case 'workspace.board': {
@@ -957,7 +957,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     engineToolCatalog: (workspace: boolean, appEntries?: boolean) =>
       [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
         ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])],
-    appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
+    appEntriesAvailable: async (id: string) => supportsLocalAppBackend(await apps.summary(id)) && await appBackend.available(id),
     expoDownload,
     watchSource: projects.watchSource, trackSourceWork: projects.trackSourceWork, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
     async close() { await managedServer.close(); await projects.close(); },
