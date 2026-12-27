@@ -790,6 +790,29 @@ test('adding a face requires the same app, a successful tool call, a real phone 
   }
 });
 
+test('a web face must call both shared hooks and preserve the saved phone and core source', async () => {
+  const { verifySharedRevision } = await import('./shared-faces.mjs');
+  const screen = `import { useCounter } from '../../core/counter/hooks';
+import { useStep } from '../../core/step/hooks';
+export default function App() { return useCounter(useStep()); }`;
+  const before = { id: 'fixture', revision: { revisionId: 'second' }, files: {
+    'core/counter/hooks.ts': 'export function useCounter(step: number) { return step; }',
+    'core/step/hooks.ts': 'export function useStep() { return 2; }',
+    'mobile/src/App.tsx': screen,
+  } };
+  const app = { id: before.id, platform: 'expo', faces: { web: true, mobile: true } };
+  const turn = { input: { id: before.id }, runs: [{ tools: [{ name: 'apps.add_face', is_error: 0 }] }], events: [] };
+  const files = { ...before.files, 'web/src/App.tsx': screen };
+  const verify = patch => verifySharedRevision({ app, before, turn, index: 2,
+    files: { ...files, ...patch }, revision: { revisionId: 'third' } });
+
+  verify({});
+  assert.throws(() => verify({ 'web/src/App.tsx': screen.replace('useStep()', '2') }), /Missing call to shared hook/);
+  assert.throws(() => verify({ 'web/src/App.tsx': screen.replace('import { useStep }', 'import type { useStep }') }), /Missing call to shared hook/);
+  assert.throws(() => verify({ 'core/counter/hooks.ts': 'export function useCounter() { return 0; }' }), /changed files outside/);
+  assert.throws(() => verify({ 'mobile/src/App.tsx': screen + '\n// Changed' }), /changed files outside/);
+});
+
 test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {
   const { verifyHistory } = await import('./journey.mjs');
   let reloads = 0;
