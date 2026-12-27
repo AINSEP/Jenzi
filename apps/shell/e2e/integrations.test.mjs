@@ -513,7 +513,7 @@ test('MCP AI probes and reads live admissions without calling remote tools', tim
   proveTool(t, 'external_mcp_get_admissions', 'lobby');
 });
 
-test('MCP AI proposes an anonymous connection and grants only after approval', timeout, async t => {
+test('MCP AI cards a new server or address, and saves a rename and tool ticks directly', timeout, async t => {
   const { turn, list, calls, save: ownerSave } = await fixture(t);
   const toolId = 'external_mcp_save';
   const { label, ...fields } = serverFields;
@@ -527,10 +527,14 @@ test('MCP AI proposes an anonymous connection and grants only after approval', t
   assert.deepEqual((await list())[0].allowedToolNames, []);
   const edit = await turn([{ toolId, input: { id: serverId, label } }], undefined, {
     message: 'Propose editing the integration display name.',
-    onApproval: async () => { assert.notEqual((await list())[0].label, label); return 'approve'; },
   });
-  assert.equal(edit.approvals, 1, 'Editing an MCP server must request owner approval');
+  assert.equal(edit.approvals, 0, 'Renaming a saved server needs no card');
   assert.equal((await list())[0].label, label);
+  const moved = { id: serverId, url: 'https://example.org/mcp', allowedToolNames: '', writeAllowedToolNames: '' };
+  const move = await turn([{ toolId, input: moved }], undefined, {
+    message: 'Propose moving the integration to a new address.', onApproval: () => 'deny' });
+  assert.equal(move.approvals, 1, 'A new address must request owner approval');
+  assert.equal((await list())[0].url, remoteUrl);
   // Tovu's verified access port reads Jini's frozen listing. A zero-grant admission closes
   // the session and has no such listing. The owner makes the first selection in Tools.
   const firstGrant = await turn([{ toolId, input: { id: serverId, allowedToolNames: lookup } }]);
@@ -538,9 +542,8 @@ test('MCP AI proposes an anonymous connection and grants only after approval', t
   assert.deepEqual((await list())[0].allowedToolNames, []);
   await ownerSave({ allowedToolNames: lookup });
   const grants = { toolId, input: { id: serverId, allowedToolNames: lookup + ', ' + remove, writeAllowedToolNames: remove } };
-  const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.',
-    onApproval: async () => { assert.deepEqual((await list())[0].allowedToolNames, [lookup]); return 'approve'; } });
-  assert.equal(outcome.approvals, 1, 'Changing grants must request owner approval');
+  const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.' });
+  assert.equal(outcome.approvals, 0, 'Tool ticks need no card');
   assert.ok(toolOutput(outcome.results[0], toolId).saved);
   assert.deepEqual((await list())[0].allowedToolNames, [lookup, remove]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [remove]);
