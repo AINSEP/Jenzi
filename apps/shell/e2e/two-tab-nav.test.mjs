@@ -56,6 +56,23 @@ test('app links use unique readable slugs and old ID links still open the same a
   assert.equal(third.slug, 'pass-around-3', 'A bookmark must not be reassigned when its app is in Trash');
 });
 
+test('sidebar tabs identify their panel when switching by keyboard', { timeout: 120_000 }, async t => {
+  const { tab, tabs, panel } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.slug);
+  const active = tabs.getByRole('tab', { selected: true });
+  const panelId = await panel.getAttribute('id');
+  assert.ok(panelId);
+  assert.equal(await active.getAttribute('aria-controls'), panelId);
+  assert.equal(await panel.getAttribute('aria-labelledby'), await active.getAttribute('id'));
+  const startingTab = await active.getAttribute('id');
+
+  await active.focus();
+  await tab.keyboard.press('ArrowLeft');
+  assert.notEqual(await active.getAttribute('id'), startingTab);
+  assert.equal(await active.getAttribute('aria-controls'), panelId);
+  assert.equal(await panel.getAttribute('aria-labelledby'), await active.getAttribute('id'));
+  assert.equal(await active.evaluate(button => document.activeElement === button), true);
+});
+
 test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard, the top bar and a bookmark', { timeout: 120_000 }, async t => {
   const { tab, nav, tabs, url, page } = await sidebarPage(t, () => '/');
   const main = tab.locator('main');
