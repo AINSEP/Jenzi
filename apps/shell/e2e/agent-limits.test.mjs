@@ -149,3 +149,17 @@ test('GitHub Pages can plan a compiled public page above 4 MiB without uploading
   assert.equal(plan.tip, tip);
   assert.equal(plan.digest, createHash('sha256').update(html).digest('hex'));
 });
+
+for (const words of ['with', 'without']) {
+  test(`a CLI reply that ends at its step limit says so, ${words} text written first`, { timeout: 80_000 }, async t => {
+    const fx = await fixture(t);
+    const response = await fx.request('agent.reply', { prompt: `Fixture step limit ${words} text.`,
+      selection: { agentId: 'claude', model: 'claude-sonnet-fixture' } }, 'text/event-stream');
+    const stream = await response.text();
+    assert.equal(response.status, 200, stream.slice(0, 300));
+    assert.match(stream, /This reply reached its step limit\./, stream.slice(-1500));
+    assert.match(stream, /Ask Jenzi to continue\./);
+    assert.doesNotMatch(stream, /^event: error$/m, stream.slice(-1500));
+    assert.equal(parseEvents(stream).at(-1)?.kind, 'end', stream.slice(-1500));
+  });
+}

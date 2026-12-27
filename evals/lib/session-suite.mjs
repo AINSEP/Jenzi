@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { savedError } from './report.mjs';
 import { readFile } from 'node:fs/promises';
 
 export async function readSuite(file, { cloud, handsets }) {
@@ -27,7 +28,7 @@ async function resetAndVerify(profile) {
   const state = await profile.state();
   const { apps, chats, runs, approvals, previews, previewViews, trash } = state;
   assert.ok(!apps.length && !chats.length && !runs.length && !approvals &&
-    !trash.length && !previewViews.length && !previews.sharedAppIds.length && !previews.owned.length, 'Leftover state: ' + JSON.stringify(state));
+    !trash.length && !previewViews.length && !previews.sharedAppIds.length && !previews.owned.length, 'Leftover state: ' + JSON.stringify(state, (key, value) => value?.id ?? value));
 }
 
 export async function runSession(cases, { openProfile, openBrowser, runCase, onResult }) {
@@ -44,9 +45,9 @@ export async function runSession(cases, { openProfile, openBrowser, runCase, onR
           await runCase({ profile, browser, item, result });
           result.status = result.unverified?.length ? 'unverified' : 'pass';
         } catch (error) {
-          result.error = String(error?.message ?? error).slice(0, 1800);
+          result.error = savedError(error);
           try { await resetAndVerify(profile); }
-          catch (retry) { result.cleanupErrors = [String(retry?.message ?? retry).slice(0, 1800)]; }
+          catch (retry) { result.cleanupErrors = [savedError(retry)]; }
         }
         result.ms = Date.now() - started;
         await onResult(result);

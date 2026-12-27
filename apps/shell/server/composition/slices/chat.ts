@@ -144,7 +144,8 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     },
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
-    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
+    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets,
+    onDeleted: runtime.forgetConversation });
   return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter), async dispatch(tool, input) {
     if (tool === 'chat.behavior.get') return chatBehavior.get();
     if (tool === 'chat.behavior.set') {

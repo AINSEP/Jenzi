@@ -3,14 +3,18 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { seedJenziGuidance } from '../server/agent-guidance.ts';
+import { loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
 import { attachInstalledSkills } from '../server/composition/installed-extension-tools.ts';
 
+vi.mock('../server/agent-guidance.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../server/agent-guidance.ts')>();
+  return { ...actual, loadJenziGuidance: vi.fn(actual.loadJenziGuidance) };
+});
+
 it('refreshes guidance once per chat message and drops a plugin switched off before the next one', async () => {
-  const seeded = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-once-')) });
-  // Jini resolves the plugin references exactly once in each guidance load, so this counts refreshes.
-  const refreshes = vi.fn(seeded.lifecycle.resolveAgentPluginRefs);
-  const seed = { ...seeded, lifecycle: { ...seeded.lifecycle, resolveAgentPluginRefs: refreshes } };
+  const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-once-')) });
+  // Each refresh is one load of the guidance snapshot.
+  const refreshes = vi.mocked(loadJenziGuidance);
   type Parameters_ = Parameters<typeof attachInstalledSkills>;
   const service = { context: {}, withExtensionApprovalPolicy: () => undefined } as unknown as Parameters_[0];
   const store = { repo: {}, configs: async () => ({ configs: [], failures: [] }) } as unknown as Parameters_[3]['store'];

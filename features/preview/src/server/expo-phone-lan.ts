@@ -17,6 +17,7 @@ const phoneStartSteps = {
   metro: 'Start Expo Metro (PHONE_METRO_START_FAILED)',
   bundle: 'Check phone bundles (PHONE_BUNDLE_CHECK_FAILED)',
   share: 'Share the phone preview (PHONE_SHARE_FAILED)',
+  running: 'Keep the phone preview running (PHONE_METRO_STOPPED)',
 } as const;
 
 // Keep the original error identity for bundle classification, cancellation, and existing UI copy.
@@ -225,20 +226,24 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
     let exit = '';
     let metroStartCause = 'Metro did not become ready in time.';
+    let stopped = 'Expo stopped';
     const exited = new Promise<void>((resolve) => {
       child.once('exit', (code, killed) => {
         const reason = killed ? 'Expo stopped on signal ' + killed : 'Expo exited with code ' + code;
         exit = ' (' + reason + '.)';
+        stopped = reason;
         metroStartCause = reason + ' while starting Metro.';
         resolve();
       });
       child.once('error', (error: NodeJS.ErrnoException) => {
         exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)';
         metroStartCause = 'The Expo process could not start.';
+        stopped = 'The Expo process failed';
         resolve();
       });
     }).then(() => stop.abort());
-    return { exited, get log() { return log; }, get exit() { return exit; }, get metroStartCause() { return metroStartCause; } };
+    return { exited, get log() { return log; }, get exit() { return exit; }, get metroStartCause() { return metroStartCause; },
+      get stopped() { return stopped; } };
   }
 
   async function waitForMetro(metroPort: number, cwd: string, status: ReturnType<typeof watchMetro>) {
@@ -334,6 +339,10 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       if (lifetime.aborted) resolve();
       else lifetime.addEventListener('abort', () => resolve(), { once: true });
     });
+    // Only the caller ends a shared preview. Otherwise Metro quit on its own, and returning would hide why.
+    step = 'running';
+    if (!signal.aborted) throw new PhoneStartupError('The phone preview stopped. Open it again.' + status.exit,
+      status.stopped + ' after the QR was shared.');
   } catch (error) {
     if (error instanceof Error && !signal.aborted) phoneStartFailures.set(error, step);
     throw error;

@@ -296,7 +296,11 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       },
     })).catch(error => {
       // Agent stop also works during startup. End the owner's stream normally in that case.
-      if (!controller.signal.aborted || requestSignal.aborted) throw error;
+      if (!controller.signal.aborted || requestSignal.aborted) {
+        // The assistant already has its QR reply, so nothing else will record a preview that dies later.
+        if (assistant && active.link) reporter?.record({ error, step: 'Keep the phone preview running', operation: 'jenzi.preview' });
+        throw error;
+      }
     }).finally(async () => {
       requestSignal.removeEventListener('abort', abort);
       unwatch?.();

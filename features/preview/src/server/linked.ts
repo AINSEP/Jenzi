@@ -362,7 +362,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await Promise.allSettled([api.stop(), assets.stop()]);
       } };
     } catch (error) {
-      await api.stop();
+      await api.stop().catch(cleanup => console.error('Could not stop the Board listener.', cleanup));
       throw error;
     }
   }

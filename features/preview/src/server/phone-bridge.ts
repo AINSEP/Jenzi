@@ -13,9 +13,14 @@ export type PhoneBridge = {
   capture: (id: string, signal: AbortSignal) => Promise<string | undefined>;
 };
 
+/** Outside tool and phone text is shown to the owner and the assistant: no credentials, no account home folders. */
+export function withoutOwnerDetails(value: string) {
+  return redactSecrets({ input: value }).replace(/\/(?:Users|home)\/[^/\s]+|[A-Z]:\\Users\\[^\\\s]+/gi, '~');
+}
+
 function text(value: unknown) {
   if (typeof value !== 'string' || value.length > 16_384) return '';
-  return redactSecrets({ input: value }).replace(/\/(?:Users|home)\/[^/\s]+|[A-Z]:\\Users\\[^\\\s]+/gi, '~');
+  return withoutOwnerDetails(value);
 }
 
 /** Only the public verification key enters the mirror. Each preview signs the

@@ -44,7 +44,7 @@ import { createObservabilityRoutes } from './composition/observability-routes.ts
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { engineToolCatalog, BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
 import type { RecentRuns } from './chat-inspection.ts';
-import { ApprovalExpired } from './tool-approval.ts';
+import { reportingCard, ApprovalExpired } from './tool-approval.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -222,7 +222,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
   };
   const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
-    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
+    (error, step = 'Turn off a plugin before removing it') => reporter.record({ error: error as Error, step, operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     reporter.record({ error, step: 'Load local guidance', operation: 'jenzi.plugins' });
     return undefined;
@@ -744,7 +744,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (threadId && replyId) scope.onAppLink = (route, label) =>
         onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
-      scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
+      scope.onConfirm = reportingCard(workspaceConfirmation(windowId, signal, emit, { scope, replyId }));
     }
     let result: AgentReply = { text: '' };
     let permission: ReturnType<typeof chatEdits.begin> | undefined;
@@ -1040,14 +1040,26 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status, message } = access.admit(request);
-    if (status !== 200) return json(response, status, { error: message ?? (status === 415 ? 'Expected application/json.' : 'Local access denied.') });
+    const { status, location } = access.admit(request);
+    if (location !== undefined) return void response.writeHead(status, { Location: location, 'Cache-Control': 'no-store' }).end();
+    if (status !== 200) {
+      const error = status === 415 ? 'Expected application/json.' : 'Local access denied.';
+      // A person sees a refused page load, so give them a page. Its text is fixed: nothing from the request is echoed.
+      if (request.headers['sec-fetch-mode'] !== 'navigate' || request.headers['sec-fetch-dest'] !== 'document') return json(response, status, { error });
+      return void response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+        .end(`<!doctype html><meta charset="utf-8"><title>Jenzi</title><h1>${error}</h1><p><a href="${origin}/">Open Jenzi</a></p>`);
+    }
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
       && request.headers.authorization === undefined;
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
+    // close() shuts the stores while the listener can still deliver requests.
+    if (shutdown.signal.aborted && path.startsWith('/api/')) {
+      response.setHeader('Connection', 'close');
+      return json(response, 503, { error: 'Jenzi is shutting down.' });
+    }
     if (path === '/api/settings/personal-cli-tools') {
       response.setHeader('Cache-Control', 'no-store');
       if (request.method === 'GET') return json(response, 200, agents.personalCliTools.get());
@@ -1111,8 +1123,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           });
         } catch (error) {
           if (response.destroyed) return;
-          const known = error instanceof BadRequest || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
-          const status = error instanceof BadRequest ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
+          const badInput = error instanceof BadRequest || error instanceof ToolInputError;
+          const known = badInput || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
+          const status = badInput ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
           if (status === 500) reporter.record({ error, step: 'Open app Media', operation: 'jenzi.media' });
           json(response, status, { error: known ? error.message : 'Could not open app Media.' });
         }
@@ -1143,8 +1156,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const task = pluginSurfaceRequest(request, response, path, isAsset).catch((error: unknown) => {
         if (response.destroyed) return;
         if (response.headersSent) { response.destroy(); return; }
-        const invalid = error instanceof BadRequest || error instanceof URIError;
-        json(response, invalid ? 400 : 404, { error: error instanceof BadRequest ? error.message : 'Plugin surface not found.' });
+        if (error instanceof URIError) return json(response, 400, { error: 'Plugin surface not found.' });
+        const refused = refusal(error);
+        json(response, refused?.status ?? 500, refused?.body ??
+          incident(error, 'Open a plugin surface', 'jenzi.plugins', 'Could not open this plugin surface.', 'Try again.'));
       });
       pending.add(task);
       void task.finally(() => pending.delete(task));
@@ -1426,7 +1441,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch (error) {
-            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the publishing destination.' });
+            if (response.destroyed) return;
+            const refused = refusal(error);
+            json(response, refused?.status ?? 500, refused?.body ??
+              incident(error, 'Use the publishing destination', 'jenzi.shipping', 'Could not load or save the publishing destination.', 'Try again.'));
           }
           return;
         }

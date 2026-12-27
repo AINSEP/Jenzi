@@ -126,3 +126,11 @@ it('loads a guide whose content and version differ from the version Jenzi was wr
     warn.mockRestore();
   }
 }, 60_000);
+
+it('lists the guides as available and never presents them as plugins the owner picked', async () => {
+  const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')) });
+  const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
+  const prompt = guidance.prompt(new Set());
+  expect(prompt).not.toContain('<<AGENT_PLUGIN');
+  expect(prompt).toContain(`Available guidance tool IDs: ${guidance.toolIds.join(', ')}.`);
+}, 60_000);

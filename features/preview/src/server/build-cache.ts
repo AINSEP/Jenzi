@@ -150,7 +150,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         throw error;
       }
     } catch (error) {
-      await output?.reservation?.release();
+      await output?.reservation?.release().catch(cleanup => console.error('Could not release the preview build.', cleanup));
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
       if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true, ...(skipped && { skipped }) };

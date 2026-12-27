@@ -27,7 +27,7 @@ import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isL
   object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
 import type { AgentToolScope } from './project-tools.ts';
 import { isSourcePath } from './projects.ts';
-import { reviewTool } from './tool-approval.ts';
+import { approvalReport, reviewTool } from './tool-approval.ts';
 import { whileToolRuns } from './turn-limit.ts';
 
 export type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure' | 'danger'> & {
@@ -246,7 +246,8 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
       async handler(input, options) {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        const result = await whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
+        const result = await whileToolRuns(scope.onToolActivity, async () => approvalReport.run(options?.onApprovalStateChange,
+          () => registration.handler(input, options)));
         if (registration.descriptor.id === 'settings_set_value') scope.onExecutionSettingsChanged?.();
         return result;
       },
@@ -312,7 +313,10 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
                 signal.throwIfAborted();
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }
-              return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal, danger));
+              if (isSkillsTool(tool)) return await skillsTools.execute(tool, context);
+              // The test review changes no files and is meant to wait beside a second review, so it blocks no write.
+              return await approvalReport.run(tool === 'workspace.run_tests' ? undefined : options?.onApprovalStateChange,
+                () => callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);
             }

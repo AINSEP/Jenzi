@@ -65,3 +65,25 @@ test('a preview reuses its cached build without reading the asset bytes again', 
   expect(byteReads).toEqual([true, false, true, true]);
   expect(build.mock.calls.map(call => call[4])).toEqual([assetBytes, assetBytes, assetBytes]);
 });
+
+test('a failed reservation release does not replace why the preview failed', async () => {
+  const cache = createPreviewBuildCache({
+    signal: new AbortController().signal,
+    validateApp: () => {},
+    pendingWrite: () => undefined,
+    readSource: async () => ({ platform: 'react', files: {}, revision: { revisionId: 'first', generation: 1 } }),
+    onChanged: () => {},
+    waitForWork: work => work,
+  }, {
+    faces: () => ({ web: true, mobile: false }),
+    build: async () => ({ preview: 'first', reservation: { webUrl: '', api: '', linked: {},
+      activate: async () => { throw new Error('the first failure'); },
+      release: async () => { throw new Error('release failed'); } } }) as never,
+    assertExpoInstalled: async () => {},
+    linkedPhoneInstalled: async () => true,
+    isSetupRequired: (_error): _error is Error => false,
+  });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  try { expect(await cache.readPreview('app')).toMatchObject({ error: 'the first failure' }); }
+  finally { vi.restoreAllMocks(); }
+});

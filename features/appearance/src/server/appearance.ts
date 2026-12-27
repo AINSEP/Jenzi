@@ -314,8 +314,9 @@ export function createAppearance(dataDir: string, reporter?: Pick<ErrorReporter,
         signal.throwIfAborted();
         return await save(stored);
       } catch (error) {
-        try { if (staging) await deleteFontDir(staging); }
-        finally { if (destination) await deleteFontDir(destination); }
+        for (const dir of [staging, destination]) {
+          if (dir) await deleteFontDir(dir).catch(cleanup => console.error('Could not remove the unfinished theme files.', cleanup));
+        }
         throw error;
       }
     } });

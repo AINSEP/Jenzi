@@ -57,3 +57,42 @@ test('a failed write is reported as a notice for the chat, not thrown as an appr
   expect(result.registered === false && result.notice).toMatch(/Antigravity/);
   expect(await readFile(join(configHome, '.gemini/antigravity-cli/settings.json'), 'utf8')).toBe('[]');
 });
+
+const registryPath = () => join(root, 'home', '.gemini/config/mcp_config.json');
+
+test('a registry that no longer holds Jenzi’s entry is written again', async () => {
+  const { agy } = setup();
+  const signal = new AbortController().signal;
+  await agy.register(signal);
+  await rm(registryPath());
+  expect(await agy.approved()).toBe(false);
+  expect(await agy.register(signal)).toEqual({ registered: true });
+  expect(JSON.parse(await readFile(registryPath(), 'utf8')).mcpServers.jenzi.command).toBe(spec.command);
+});
+
+test('another entry under Jenzi’s name is left alone, and the notice says what is wrong', async () => {
+  const { agy } = setup();
+  const signal = new AbortController().signal;
+  await agy.register(signal);
+  const own = { mcpServers: { jenzi: { command: '/someone/else', args: [] } } };
+  await writeFile(registryPath(), JSON.stringify(own));
+
+  const result = await agy.register(signal);
+  expect(result.registered).toBe(false);
+  expect(result.registered === false && result.notice).toMatch(/already has an MCP server named "jenzi"/);
+  expect(result.registered === false && result.notice).not.toMatch(/writable/);
+  expect(JSON.parse(await readFile(registryPath(), 'utf8'))).toEqual(own);
+});
+
+test('the owner switching Jenzi’s entry off leaves it off and does not refuse the turn', async () => {
+  const { agy } = setup();
+  const signal = new AbortController().signal;
+  await agy.register(signal);
+  const saved = JSON.parse(await readFile(registryPath(), 'utf8'));
+  saved.mcpServers.jenzi.disabled = true;
+  const off = JSON.stringify(saved);
+  await writeFile(registryPath(), off);
+
+  expect(await agy.register(signal)).toEqual({ registered: true });
+  expect(await readFile(registryPath(), 'utf8')).toBe(off);
+});

@@ -144,6 +144,7 @@ export function formatRequiredGuides({ loaded, missing, creating = false }: {
 export const ownerApprovalInstruction = [
   'Ask the owner before you post, send, spend, or delete, including with native tools. Ask for consent before tracking and keep secrets private.',
   'For a requested action with its own approval card, call the tool directly once you know the details. The card is the question. Do not ask for permission in plain text first, even when the owner says “ask me first”.',
+  'If the owner asks to approve a change first and any part of it has no card, make no part of the change before they answer: state the whole change and wait for their answer in chat. A card shown later does not cover files already saved.',
   'Use one workspace.add_package call with the packages array for all requested packages. Adding, updating and removing an app’s packages, changing AI agent settings and downloading the Expo SDK have no card: do them directly, then tell the owner what you did. shipping.push and shipping.publish present their own cards.',
   'Before deleting any files, gather every path into one workspace.delete_files call. Use that card for all file deletions, including files you created this turn and requests that mention shell deletion. Report any danger returned by the tool to the owner.',
   'A chat message cannot approve a card. If the card fails or expires, report what happened. Only an explicit Deny means the owner denied the request.',
@@ -250,7 +251,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
 export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
   seed: GuidanceSeed; ownerId: string; scopeFor?: AgentPluginScopeResolver;
 }) {
-  const { layout, workspaceLayout, lifecycle, pinned } = seed;
+  const { layout, lifecycle, pinned } = seed;
   const ports: AgentPluginHostToolPorts = {
     layout, activations: lifecycle,
     lifecycle: { ...lifecycle, listInstalledPlugins: async input => (await lifecycle.listInstalledPlugins(input))
@@ -285,7 +286,6 @@ export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
   });
   const toolIds = registrations.map(({ descriptor }) => descriptor.id);
   const expoSkills = sources.find(source => source.pluginId === 'expo-rn')?.skills.map(skill => skill.name).sort() ?? [];
-  const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
   async function scopeAllowsGuide(pluginId: string, pluginScope?: string) {
     if (!pluginScope) return true;
@@ -341,7 +341,8 @@ export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
       ids.includes('agent_plugin_software_engineering') && 'For a software engineering task, use the engineering router or a relevant named skill.',
       ids.includes('agent_plugin_how_jenzi_works') && 'For work inside Jenzi, use the Jenzi guide.',
     ];
-    const navigationHint = !hidden?.size && refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${ids.join(', ')}.`;
+    // Jini's resolver marks plugins the owner pinned. Jenzi's own guides are only offered, so they are listed by tool ID.
+    const navigationHint = `Available guidance tool IDs: ${ids.join(', ')}.`;
     return ['Use execute_readonly_delegated_tool to load guidance when it applies.', ...special, navigationHint].filter(Boolean).join(' ');
   }
   return { registrations, sources, toolIds, requiredGuidance, prompt,

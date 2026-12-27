@@ -107,7 +107,7 @@ export function createManagedServer(portPlan: PortPlan, lanAddress = localServer
       changed?.(id);
       return status(session);
     } catch (error) {
-      await stop(session);
+      await stop(session).catch(cleanup => console.error('Could not stop the local server.', cleanup));
       if (error instanceof ToolInputError || signal.aborted) throw error;
       throw new ToolInputError({ message: 'Could not open the local server. Check the network and available Jenzi ports.' });
     } finally {

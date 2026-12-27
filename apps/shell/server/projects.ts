@@ -698,7 +698,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
-          await projectPreview.reservation?.release();
+          await projectPreview.reservation?.release().catch(cleanup => console.error('Could not release the preview build.', cleanup));
           throw error;
         }
       });

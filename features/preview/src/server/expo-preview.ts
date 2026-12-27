@@ -149,11 +149,18 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const expoDownload = { start: startDownload, status: downloadStatus, current: (kind: ExpoKind) => downloads.get(kind) };
 
   async function removeApp(id: string, permanent: boolean) {
+    let failed = false;
     try { await phone.stop(id); }
+    catch (error) { failed = true; throw error; }
     finally {
-      linked.revoke(id, permanent);
-      await cache.removeApp(id);
-      if (permanent) await phone.removeCache(id);
+      try {
+        linked.revoke(id, permanent);
+        await cache.removeApp(id);
+        if (permanent) await phone.removeCache(id);
+      } catch (cleanup) {
+        if (!failed) throw cleanup;
+        console.error('Could not clear the preview of a removed app.', cleanup);
+      }
     }
   }
 

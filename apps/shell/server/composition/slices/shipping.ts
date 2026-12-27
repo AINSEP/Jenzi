@@ -86,7 +86,8 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
       response.destroy();
     }
     finally {
-      try { await reader.cancel(); }
+      // After a failed read, cancel rejects with that same failure; the response is already closed.
+      try { await reader.cancel().catch(() => {}); }
       finally { reader.releaseLock(); }
     }
   }

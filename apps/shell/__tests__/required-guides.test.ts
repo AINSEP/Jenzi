@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { expoSkillMenu, formatRequiredGuides, jenziGuideExcerpt, requiredGuideReads } from '../server/agent-guidance.ts';
+import { expoSkillMenu, formatRequiredGuides, jenziGuideExcerpt, ownerApprovalInstruction, requiredGuideReads } from '../server/agent-guidance.ts';
 
 const ids = (platform?: string) => requiredGuideReads({ platform }).map(([plugin, skill]) => `${plugin}/${skill}`);
 
@@ -95,4 +95,8 @@ it('injects only the app kinds and routing table of the Jenzi guide, not its adm
   for (const dropped of ['## Pitfalls', '## Local access', '**Sidebar tabs.**', '**Administration.**']) expect(excerpt).not.toContain(dropped);
   expect(excerpt.length).toBeLessThan(skill.length * 0.6);
   expect(jenziGuideExcerpt('No known headings here.')).toBe('No known headings here.');
+});
+
+it('tells the assistant to change nothing before an asked-for approval, even the parts that have no card', () => {
+  expect(ownerApprovalInstruction).toContain('If the owner asks to approve a change first and any part of it has no card, make no part of the change before they answer');
 });

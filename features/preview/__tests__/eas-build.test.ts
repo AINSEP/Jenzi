@@ -46,6 +46,15 @@ function gate<T>() {
 }
 
 describe('Expo cloud development build', () => {
+  it('keeps other credentials and home folders out of the error EAS produced', async () => {
+    const stderr = 'API_KEY=plainsecret999 in /Users/dana/code/app/eas.json and /home/dana/.expo with ' + token;
+    const run = fake(() => ({ ok: false, stderr }));
+    const error = await builds(run).start({ id: 'a1', files: mobile, signal }).catch((error: unknown) => error) as Error;
+    expect(error).toBeInstanceOf(EasBuildInputError);
+    expect(error.message).toContain('eas.json');
+    for (const hidden of ['plainsecret999', 'dana', token]) expect(error.message).not.toContain(hidden);
+  });
+
   it('selects the app credential on both start and status', async () => {
     const calls: string[] = [];
     const service = createEasBuilds({ dataDir: dir, run: fake(), openToken: async id => { calls.push(id); return token; } });

@@ -7,6 +7,7 @@ import { execFileBuffered } from '@jini-ai/platform/shell';
 import { linkedLayout } from './composition/linked-layout.ts';
 import linkedStarter from '../../../examples/linked-task-list/package.json' with { type: 'json' };
 import { expoDependencies } from './starter.ts';
+import { describeChildExit } from '@jini-ai/core/redaction';
 import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
@@ -222,7 +223,8 @@ export async function refreshPhoneOutputLock(directory: string, signal: AbortSig
     signal.throwIfAborted();
     if (!result.ok) {
       const unavailable = /\b(?:EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTCACHED|E50[234])\b/.test(result.stderr);
-      throw new PhoneLockInstallError(unavailable, redactSecrets({ input: result.stderr }).slice(-700));
+      const exit = describeChildExit({ exitCode: typeof result.code === 'number' ? result.code : undefined, signal: result.error?.signal });
+      throw new PhoneLockInstallError(unavailable, `npm ${exit}. ` + redactSecrets({ input: result.stderr }).slice(-700));
     }
     const lock = await readFile(path, 'utf8');
     await verifyPhoneAdditions(directory, lock, additions, registry, signal);
@@ -410,8 +412,10 @@ export function changePackages(app: string, change: PackageChange, registry: str
         // An editor can race npm even while the in-process writer is reserved.
         await savePins(Object.fromEntries(local.map(({ name }) => [name, remove ? undefined : direct[name]])));
       } catch (error) {
-        if (swapped) await rename(live, staging);
-        if (manifest !== undefined) await rename(previous, live);
+        try {
+          if (swapped) await rename(live, staging);
+          if (manifest !== undefined) await rename(previous, live);
+        } catch (restore) { console.error('Could not put the earlier packages back.', restore); }
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});

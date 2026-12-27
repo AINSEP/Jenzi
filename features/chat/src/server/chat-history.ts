@@ -160,7 +160,7 @@ async function openDatabase(dataDir: string, cleanReply: CleanReply) {
 
 
 export async function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
-  isAppId, invalidInput, object, string, workspace, cleanReply,
+  isAppId, invalidInput, object, string, workspace, cleanReply, onDeleted,
 }: {
   isAppId: (value: string) => boolean;
   invalidInput: (message: string) => Error;
@@ -168,6 +168,8 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
   string: (value: unknown, max: number) => string;
   /** The host's secret clean-up for replies that a restart interrupted. */
   cleanReply: CleanReply;
+  /** Told after the owner's delete, so the host can remove what else it kept for that chat. */
+  onDeleted?: (chatId: string) => void;
   workspace?: { root: (id: string) => Promise<string>; readSource: (id: string) => Promise<{ files: object }> };
 }) {
   function chatId(value: unknown) {
@@ -209,7 +211,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     const db = database();
     db.exec('BEGIN IMMEDIATE');
     try { const value = work(db); db.exec('COMMIT'); return value; }
-    catch (error) { db.exec('ROLLBACK'); throw error; }
+    catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
   }
   function lookup(key: { owner: string; scope: string; thread: string; replyId: string }) {
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')
@@ -379,6 +381,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         if (db.prepare("SELECT 1 FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND status IN ('queued','running')")
           .get(owner, scopeId, id)) throw invalidInput('Wait for the reply to finish or stop it before deleting this chat.');
         await store.delete({ id });
+        onDeleted?.(id);
         return {};
       }
       case 'chat.save': {

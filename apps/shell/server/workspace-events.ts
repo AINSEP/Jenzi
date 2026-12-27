@@ -46,7 +46,10 @@ export async function watchWorkspaceEvents(raw: unknown, signal: AbortSignal, wa
     }));
     if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
   } finally {
-    for (const close of cleanup) close();
+    for (const close of cleanup) {
+      try { close(); }
+      catch (error) { console.warn('[Jenzi] Could not release a workspace watcher.', error); }
+    }
     await stream.close();
   }
 }

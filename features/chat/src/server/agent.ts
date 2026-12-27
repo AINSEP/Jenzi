@@ -35,6 +35,7 @@ import { chatEvent } from './chat-event.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createReplyText } from './reply-text.ts';
 import { mergeRunFailure, nativeRunError, noReplyCause, replyError } from './run-failure.ts';
+import { createCodexTranscripts } from './codex-transcripts.ts';
 import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -92,6 +93,16 @@ const discoveryNames = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'V
 
 // Preserve only the selected adapter's staged profile and bridge settings. Credentials for
 // hosted turns never enter this port, and OpenCode's isolated key is added after selection.
+// Jini prepares these for a run: the Codex one holds this run's tool bridge and the app's own sessions.
+const runHomeNames = ['CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
+
+/** The owner's login environment over the run's own, except the engine homes this run was given. */
+export function withLoginEnvironment(runEnv: NodeJS.ProcessEnv, loginEnv: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...runEnv, ...loginEnv, PATH: [loginEnv.PATH, runEnv.PATH].filter(Boolean).join(delimiter) };
+  for (const name of runHomeNames) if (runEnv[name]) env[name] = runEnv[name];
+  return env;
+}
+
 function adapterNames(id: string | undefined, env: NodeJS.ProcessEnv) {
   // Antigravity reads its tool bridge from the CLI's own environment (env-passthrough). Without the
   // per-run JINI_ variables the bridge exits at once and the turn has no Jenzi tools.
@@ -163,7 +174,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   try {
     if (JSON.parse(readFileSync(settingsPath, 'utf8')).cliIsolation === 'app') cliIsolation = 'app';
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      // The owner may have turned personal tools off, so a file that can't be read never turns them on.
+      // It stays on disk until the owner saves the setting again.
+      cliIsolation = 'app';
+      reporter.record({ error: error as Error, step: 'Read personal CLI settings', operation: 'jenzi.chat' });
+    }
   }
   let savedSettings = Promise.resolve();
   const personalCliTools: PersonalCliToolsSettings = {
@@ -192,6 +208,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
   const conversations = createJsonConversationStore<ChatMessage>({ file, now: Date.now, newId: randomUUID });
   const sessions = createAgentSessions(stateDir);
+  const codexTranscripts = createCodexTranscripts({ dataDir, stateDir });
   const receipts = join(stateDir, 'mcp-ready');
   const { bridge, legacyAgy } = ports.connectors;
   const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
@@ -285,8 +302,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             const baseEnv = selectAgentExecutorHostEnv({ env: launchEnv,
               hostEnvNames: adapterNames(timing?.agentId, launchEnv) });
             // The "Login environment" switch: the CLI sees what the owner's terminal would.
-            const childEnv = timing?.loginEnv ? { ...baseEnv, ...timing.loginEnv,
-              PATH: [timing.loginEnv.PATH, baseEnv.PATH].filter(Boolean).join(delimiter) } : baseEnv;
+            const childEnv = timing?.loginEnv ? withLoginEnvironment(baseEnv, timing.loginEnv) : baseEnv;
             // The SubQ key and the OpenCode permission config reach only the
             // selected OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
@@ -446,13 +462,14 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
   }
 
-  function collectNativeOutput({ timing, turn: { onEvent, scope }, onToolActivity }: {
+  function collectNativeOutput({ timing, turn: { onEvent, scope, conversationId }, onToolActivity }: {
     timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
     const reply = createReplyText(onEvent);
     let failure = '';
     let stderr = '';
     let sessionRef: string | undefined;
+    let cutShort: AgentEvent | null = null;
     let runFailure: ReturnType<typeof mergeRunFailure>;
     function recordText({ chunk, ts }: { chunk: string; ts: number }) {
       timing.firstTextAt ??= ts;
@@ -470,6 +487,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
+      try { codexTranscripts.observe({ agentId: timing.agentId, conversationId }, event); }
+      catch (error) { reporter.record({ error: error as Error, step: 'Record Codex thread', operation: 'jenzi.chat' }); }
       runFailure = mergeRunFailure(runFailure, event);
       if (kind === 'agent') {
         // The daemon already emits the delegated bridge’s tool_use and tool_result here.
@@ -480,11 +499,15 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (kind === 'end') {
         sessionRef = extractSessionRefFromEndEvent({ event });
         timing.completionAt = event.ts;
+        // A CLI that stops at its turn ceiling still succeeds, so say why the reply ends here.
+        const { reason } = payload as { reason?: string };
+        cutShort = reason ? terminalReasonNotice({ reason, notice: stepLimitNotice }) : null;
+        if (cutShort) onEvent(cutShort);
       }
       if (kind === 'error' && payload.message) failure = payload.message;
       if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
     }
-    return { record, read: () => ({ text: reply.text(), sessionRef, failure, stderr, runFailure }) };
+    return { record, read: () => ({ text: reply.text(), cutShort, sessionRef, failure, stderr, runFailure }) };
   }
 
   async function concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork, agentId }: {
@@ -493,14 +516,16 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }) {
     const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
     signal.throwIfAborted();
-    const { text, sessionRef, failure, stderr, runFailure } = output.read();
+    const { text, cutShort, sessionRef, failure, stderr, runFailure } = output.read();
     if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
+    // Capped before it wrote anything: the notice is the reply, not an engine failure.
+    if (status.state === 'succeeded' && cutShort) return { text: `${stepLimitNotice.label} ${stepLimitNotice.detail}`, sessionRef };
     // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
     if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
       return { retry: true } as const;
     }
     const detail = nativeRunError({ failure: runFailure?.vendorMessage || failure, stderr: runFailure?.stderrTail || stderr }, opencodeCredential);
-    const cause = detail || status.detail || noReplyCause(runFailure);
+    const cause = detail || (status.detail && redactSecrets({ input: status.detail })) || noReplyCause(runFailure);
     throw replyError(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${cause || `No reply (${status.state}).`}`,
       runFailure, cause);
   }
@@ -570,9 +595,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
     const output = collectNativeOutput({ timing, turn, onToolActivity }, { observeNativeTool });
+    let failed = false;
     try {
       return await streamAttempt(daemon, runId, onProgress, output, () =>
         concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId }));
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       signal.removeEventListener('abort', cancel);
       if (signal.aborted) {
@@ -582,7 +611,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       await closeAttempt({ ainsep, runId, timing });
       // A successful reply is not a successful shutdown. Join this exact
       // child (kept by handle, not reused PID) before returning.
-      await joinAttemptChild(timing);
+      await joinAttemptChild(timing).catch((error: unknown) => {
+        if (!failed) throw error;
+        // The turn already has its own reason. Record the leftover child beside it.
+        reporter.record({ error, step: 'Join the OpenCode child', operation: 'jenzi.chat' });
+      });
     }
   }
 
@@ -856,7 +889,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  return { inventory, run, runProvider, personalCliTools: profileCliTools, agySetup, joinNativeChildren,
+  /** The owner deleted this chat. A failure here is recorded; the chat itself is already gone. */
+  function forgetConversation(chatId: string) {
+    try { codexTranscripts.remove(chatId); }
+    catch (error) { reporter.record({ error: error as Error, step: 'Delete Codex transcripts', operation: 'jenzi.chat' }); }
+  }
+
+  return { inventory, run, runProvider, forgetConversation, personalCliTools: profileCliTools, agySetup, joinNativeChildren,
     listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
     finally {

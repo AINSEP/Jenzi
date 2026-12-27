@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -52,4 +52,27 @@ test('long native errors disclose the cut after masking credentials and web addr
   expect(notice).not.toMatch(/example\.invalid|fixture_exact/);
   expect(notice).toMatch(/\n\[Cut here\. The rest is not shown\.\]$/);
   expect(nativeRunError({ failure: 'Too busy', stderr: '' })).toBe('Too busy');
+});
+
+test('a damaged personal CLI settings file keeps the runtime starting with personal tools off', async () => {
+  const data = await mkdtemp(join(tmpdir(), 'jenzi-cli-settings-'));
+  const file = join(data, 'agent', 'cli-settings.json');
+  const record = vi.fn();
+  const connector = { command: process.execPath, args: [], env: {} };
+  const ports = { guidance: { ownerApprovalInstruction: '', guideInstruction: '' },
+    connectors: { bridge: connector, legacyAgy: connector }, reporter: { record } } as unknown as Parameters<typeof createAgentRuntime>[2];
+  try {
+    await mkdir(join(data, 'agent'));
+    for (const damaged of ['', '{"cliIsolation":"inh', 'null']) {
+      await writeFile(file, damaged);
+      record.mockClear();
+      const runtime = createAgentRuntime(data, process.cwd(), ports);
+      try {
+        // Never widen access because a file could not be read.
+        expect(runtime.personalCliTools.get()).toEqual({ enabled: false });
+        expect(record).toHaveBeenCalledOnce();
+        expect(await readFile(file, 'utf8')).toBe(damaged);
+      } finally { await runtime.dispose(); }
+    }
+  } finally { await rm(data, { recursive: true, force: true }); }
 });
