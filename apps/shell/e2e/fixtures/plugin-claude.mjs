@@ -1,28 +1,27 @@
 #!/usr/bin/env node
 // Deterministic Claude-compatible fixture. Jenzi still launches its real Jini engine and MCP host.
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { ownerTurns } from './claude-live.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.100 (Claude Code)'); process.exit(); }
-if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config'); process.exit(); }
+if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config --name --replay-user-messages'); process.exit(); }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(); }
 if (!args.includes('--output-format')) process.exit();
-const stdin = createInterface({ input: process.stdin });
-const line = await new Promise(resolve => stdin.once('line', resolve));
-stdin.close();
-process.stdin.pause();
-const envelope = JSON.parse(line);
-// Jini discovers Claude models through a separate stream-json initialization probe.
-if (envelope.type === 'control_request' && envelope.request?.subtype === 'initialize') process.exit(0);
-const prompt = JSON.stringify(envelope.message);
-const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
-const session = resume ?? randomUUID();
+const resumed = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
+const session = resumed ?? randomUUID();
+let turns = 0;
 const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');
-record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
+// One iteration per owner turn.
+for await (const { envelope, servers } of ownerTurns(args, session)) {
+const prompt = JSON.stringify(envelope.message);
+// A later turn in the same process continues the session it already holds.
+const resume = turns++ ? session : resumed;
+record({ args, prompt, resume, session, cwd: process.cwd() });
 emit({ type: 'system', subtype: 'init', session_id: session });
 const requests = prompt.includes('Fixture load design guidance') ? [['ui-ux-design', 'interface-design']]
   : prompt.includes('Fixture load engineering guidance') ? [['expo-rn', 'expo-router']]
@@ -68,9 +67,7 @@ async function skillEnvelope(result, call) {
 
 if (requests.length) {
   try {
-    const configArg = args[args.indexOf('--mcp-config') + 1];
-    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
-    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const server = Object.values(servers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
     const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let stderr = '';
     mcp.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-1000); });
@@ -107,3 +104,4 @@ emit({ type: 'assistant', session_id: session, message: {
   content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
 } });
 emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: answer });
+}

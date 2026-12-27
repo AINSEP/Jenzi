@@ -36,10 +36,11 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
 export type CodeCitation = { path: string; start?: number; end?: number };
 /** The switches under Chat settings, plus the Agent permissions switches. */
-export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean } & NativeCapabilities;
+export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean;
+  allowDeleteWithoutApproval: boolean } & NativeCapabilities;
 
 export function agentPermissions({ alwaysOn: _alwaysOn, historyCompaction: _historyCompaction, stopOnExit: _stopOnExit,
-  ...capabilities }: ChatBehavior): NativeCapabilities {
+  allowDeleteWithoutApproval: _allowDeleteWithoutApproval, ...capabilities }: ChatBehavior): NativeCapabilities {
   return capabilities;
 }
 export type ChatOperations = {

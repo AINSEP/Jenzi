@@ -614,7 +614,7 @@ test('Appearance audit validates agent inputs and keeps owner-only operations of
   assert.equal(owner.mode, valid.mode);
   assert.equal(owner.font, valid.font);
   for (const result of results.slice(-2)) {
-    assert.ok(result.isError && /HTTP 404: UNKNOWN_TOOL:/.test(JSON.stringify(result)),
+    assert.ok(result.isError && result.structuredContent?.code === 'UNKNOWN_TOOL',
       'Owner-only tool reachable through the agent bridge: ' + JSON.stringify(result));
   }
   assert.deepEqual(owner.imported.map(theme => theme.name), ['Agent import']);

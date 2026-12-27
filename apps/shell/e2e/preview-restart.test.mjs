@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import { Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -80,6 +80,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   if (scriptedStatus) {
     const script = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
     await writeFile(join(data, 'discovery-bin', 'claude'), script.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+    await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(data, 'discovery-bin', 'claude-live.mjs'));
     await mkdir(fixtureRepo);
   }
   // Restart exercises a fully provisioned Both app. The locked starter alone now leaves Phone awaiting setup.

@@ -39,7 +39,8 @@ export function useChatBehavior(invoke: ChatInvoke) {
       settings.onChange({ ...settings.value, ...Object.fromEntries(keys.map(name => [name, enabled])) });
     },
   };
-  return { alwaysOn: port('alwaysOn'), historyCompaction: port('historyCompaction'), stopOnExit: port('stopOnExit'), permissions };
+  return { alwaysOn: port('alwaysOn'), historyCompaction: port('historyCompaction'), stopOnExit: port('stopOnExit'),
+    allowDeleteWithoutApproval: port('allowDeleteWithoutApproval'), permissions };
 }
 
 export function useStopChatOnExit({ open, on, composerHandle }: {

@@ -1,7 +1,7 @@
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -24,6 +24,7 @@ async function fixture(t) {
   const fixture = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
   const launches = join(root, 'launches.jsonl');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+  await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(bin, 'claude-live.mjs'));
   const keys = { HOME: home, PATH: bin + ':' + process.env.PATH, CODEX_HOME: join(home, '.codex') };
   const original = Object.fromEntries(Object.keys(keys).map(key => [key, process.env[key]]));
   Object.assign(process.env, keys);

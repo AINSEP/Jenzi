@@ -30,8 +30,9 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
 const chatBehaviorNamespace = 'core.chat';
 // Agent permissions start on: the assistant has the same access as the owner's own CLI.
 const permissions = LOCAL_HOST_DEFAULT_PERMISSIONS.capabilities;
-const chatBehaviorDefaults: Record<'alwaysOn' | 'historyCompaction' | 'stopOnExit' | keyof typeof permissions, boolean> =
-  { alwaysOn: true, historyCompaction: true, stopOnExit: false, ...permissions };
+const chatBehaviorDefaults: Record<'alwaysOn' | 'historyCompaction' | 'stopOnExit' | 'allowDeleteWithoutApproval'
+  | keyof typeof permissions, boolean> =
+  { alwaysOn: true, historyCompaction: true, stopOnExit: false, allowDeleteWithoutApproval: false, ...permissions };
 type ChatBehaviorKey = keyof typeof chatBehaviorDefaults;
 const chatBehaviorKeys = Object.keys(chatBehaviorDefaults) as ChatBehaviorKey[];
 const chatBehaviorDefinitions = chatBehaviorKeys.map((key): SettingDefinitionSpec => ({
@@ -201,6 +202,9 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
           authorize: deps.authorize, workspaceId, clock, idGen: ids,
           settingsReady: ready, settingsUiTabsReady: ready, settingsRepo: repo, principalRepo: principals,
           confirmationSettings: [{ namespace: EXECUTION_NAMESPACE, reason: 'Changes the runtime or model used for the next Jenzi turn.' },
+            // Turning this on lets deletes run when no card can be shown, so it is delete consent.
+            { namespace: chatBehaviorNamespace, key: 'allowDeleteWithoutApproval',
+              reason: 'Changes whether the assistant can delete without asking.' },
             // The assistant may ask to change its own access; the owner approves it on a card.
             ...Object.keys(permissions).map(key => ({ namespace: chatBehaviorNamespace, key,
               reason: 'Changes what the assistant can do on this computer.' }))],

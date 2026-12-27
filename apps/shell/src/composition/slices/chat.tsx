@@ -62,6 +62,8 @@ export function AssistantDock({ onReply, ...props }: Omit<ComponentProps<typeof 
   return <Dock {...props} onResult={onResult} />;
 }
 
+export { useChatBehavior } from '@jenzi/chat/react';
+
 export function ShellToolConfirmation(props: Omit<ComponentProps<typeof ToolConfirmationCard>, 'transport'>) {
   return <ToolConfirmationCard {...props} transport={transport} />;
 }
