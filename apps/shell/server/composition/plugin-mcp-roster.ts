@@ -13,6 +13,7 @@ export function provisionPluginMcp({ store, ownerId, reporter }: {
       const endpoint = new URL(server.url);
       if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) continue;
       const key = { workspaceId: integrationsWorkspaceId, serverId: server.connectionId };
+      if (store.wasPluginMcpDismissed(key, pluginId)) continue;
       const saved = await store.repo.findByServerId(key);
       // Every later save raises the version, so an off switch still at version 1 is Jenzi's own, not the owner's.
       if (saved && (saved.enabled || saved.version !== 1 || saved.provisionedByPluginId !== pluginId)) continue;
@@ -28,7 +29,7 @@ export function provisionPluginMcp({ store, ownerId, reporter }: {
           if (!saved) await save(false);
         }
       } catch (error) {
-        if (!await store.repo.findByServerId(key)) reporter.record({
+        if (!await store.repo.findByServerId(key) && !store.wasPluginMcpDismissed(key, pluginId)) reporter.record({
           error: new Error('Unable to provision an Agent plugin MCP connection.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Provision plugin MCP', operation: 'jenzi.integrations',
         });
       }
