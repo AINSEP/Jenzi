@@ -280,18 +280,21 @@ test('MCP AI routes a granted tool through the Antigravity bridge only when ever
 test('connector discovery searches the public registry and has a URL option', timeout, async t => {
   const { page } = await fixture(t, { withRemote: false });
   const tab = await page('/addons/connectors?tab=discover', { waitUntil: 'commit' });
-  await tab.route('https://registry.modelcontextprotocol.io/v0/servers?*', route => {
+  const registryPath = /^https:\/\/registry\.modelcontextprotocol\.io\/v0\/servers\?/;
+  await tab.route(registryPath, route => {
     const { searchParams } = new URL(route.request().url());
     const servers = searchParams.get('search') === 'fixture' ? [{ server: {
       name: 'dev.example/fixture', title: 'Registry fixture', description: 'Example connector', version: '1.0.0',
       remotes: [{ type: 'streamable-http', url: 'https://example.test/mcp' }],
     } }] : [];
-    return route.fulfill({ json: { servers } });
+    return route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { servers } });
   });
 
   await tab.getByRole('button', { name: 'Add connector', exact: true }).click();
   const dialog = tab.getByRole('dialog');
+  const result = tab.waitForResponse(response => registryPath.test(response.url()) && new URL(response.url()).searchParams.get('search') === 'fixture');
   await dialog.getByRole('searchbox', { name: 'Search the public registry' }).fill('fixture');
+  assert.equal((await result).status(), 200);
   await dialog.getByText('Registry fixture', { exact: true }).waitFor();
   await dialog.getByRole('textbox', { name: 'Server URL', exact: true }).waitFor();
 });
