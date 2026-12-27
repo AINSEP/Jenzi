@@ -537,6 +537,22 @@ test('chats read and write an app’s records without a local Admin sign-in', { 
   assert.deepEqual(titles(foreign), ['Chat record']);
 });
 
+test('chats add and list an app’s members without an approval card', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const id = await makeApp(fx.call, 'Chat people');
+  await newOwner(fx, id, 'people');
+  const email = 'reader@example.test';
+  // No approval handler: a card on either call fails the turn.
+  const { results: [added, listed] } = await fx.turn([
+    { toolId: 'members_create', input: { email, password: newPassword() } },
+    { toolId: 'members_list', input: {}, read: true },
+  ], id);
+  assert.deepEqual(toolOutput(added, 'members_create'), { added: email });
+  assert.deepEqual(toolOutput(listed, 'members_list').members.map(member => member.email), [email]);
+  proveTool(t, 'members_create', 'opted-in entries');
+  proveTool(t, 'members_list', 'opted-in entries');
+});
+
 test('the approval to change a published record lists the new values by field', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const id = await makeApp(fx.call, 'Readable approval');

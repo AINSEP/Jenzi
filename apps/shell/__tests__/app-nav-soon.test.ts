@@ -6,8 +6,12 @@ const app = (platform: AppSummary['platform']) => ({ id: 'a1', name: 'Chore Boar
 const adminRows = (summary: AppSummary) => appSections(summary, '/workspace', new URLSearchParams())
   .filter(section => section.admin).map(({ label, soon }) => [label, soon]);
 
-it.each(['react', 'expo', 'linked'] as const)('marks the unfinished app admin rows Soon for a %s app', platform => {
+it.each(['expo', 'linked'] as const)('marks the unfinished app admin rows Soon for a %s app', platform => {
   expect(adminRows(app(platform))).toEqual([['Media', undefined], ['People', true], ['Content', true], ['Database', true], ['App settings', false]]);
+});
+
+it('shows no Soon tag on a React web app, whose local Admin works', () => {
+  expect(adminRows(app('react'))).toEqual([['Media', undefined], ['People', false], ['Content', false], ['Database', false], ['App settings', false]]);
 });
 
 it('keeps the non-admin rows free of the Soon tag', () => {

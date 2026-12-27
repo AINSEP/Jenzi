@@ -1,0 +1,12 @@
+{
+  "budget": { "codex": 600, "claude": 600, "antigravity": 600 },
+  "cases": [{
+    "id": "phone-adds-web",
+    "turns": [
+      { "say": "Create one phone-only Expo app for counting items. Implement the count state and increment action as useCounter in core/counter/hooks.ts and import the hook in mobile/src/App.tsx. Start at zero and add one when the user taps Add. Use the app tools to save, build and link to Preview. Leave the phone preview start to me." },
+      { "say": "Add a second feature to this same phone app: a Use step 2 control that switches the increment from one to two. Export them from a useStep hook in core/step/hooks.ts, and connect the existing counter hook to the step. The phone screen should import both hooks and show Total: followed by the number. Save the feature without adding a web face yet." },
+      { "say": "Add a web face to this same app using apps.add_face with the real web/src/App.tsx. The web screen must import both existing hooks, show Total: 0 initially, and offer buttons labelled Add and Use step 2. Keep core/ and mobile/ untouched, then build and link to Web Preview." }
+    ],
+    "checks": ["trace", "shared-faces", "ios-bundle", "android-bundle"]
+  }]
+}

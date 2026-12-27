@@ -248,18 +248,13 @@ test('Skills AI lists installed skills and inspects files', { timeout: 120_000 }
   assert.deepEqual(await list(), [installed]);
 });
 
-test('Skills AI install waits for owner approval before fetching', { timeout: 120_000 }, async t => {
+test('Skills AI install has no approval card', { timeout: 120_000 }, async t => {
   const github = githubFixture();
   const { turn, list } = await fixture(t, { skillFetch: github.skillFetch });
   const { results, approvals } = await turn([{ toolId: 'skills_install', input: { githubUrl } }], undefined, {
     message: 'Install the skill from this GitHub URL.',
-    async onApproval() {
-      assert.deepEqual(github.calls, []);
-      assert.deepEqual(await list(), []);
-      return 'approve';
-    },
   });
-  assert.equal(approvals, 1, 'The skill install must request owner approval');
+  assert.equal(approvals, 0, 'A download has no approval card');
   toolOutput(results[0], 'skills_install');
   assert.deepEqual((await list())[0].source, { githubUrl, commit });
   proveTool(t, 'skills_install', 'lobby');

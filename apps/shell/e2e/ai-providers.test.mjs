@@ -669,7 +669,8 @@ test('assistant chat behavior writes need no card and use the same saved setting
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const namespace = 'core.chat';
   const read = () => fixture.call('chat.behavior.get', {});
-  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false, ...permissionsOn });
+  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false,
+    allowDeleteWithoutApproval: false, ...permissionsOn });
   const tab = await fixture.page();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.getByRole('button', { name: 'Settings', exact: true }).click(visible);
@@ -678,7 +679,7 @@ test('assistant chat behavior writes need no card and use the same saved setting
   await dialog.getByRole('tab', { name: 'Agent behavior' }).click(visible);
   assert.equal(await dialog.getByRole('switch', { name: 'Always on' }).isChecked(), true);
   assert.equal(await dialog.getByRole('switch', { name: 'Compact chat history' }).isChecked(), true);
-  const stopOnExit = dialog.getByRole('switch', { name: 'Stop AI chat when you exit chat assistant' });
+  const stopOnExit = dialog.getByRole('switch', { name: 'Stop the AI when I close the chat' });
   assert.equal(await stopOnExit.isChecked(), false);
   const toolResponse = tool => tab.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.tool === tool, visible);
@@ -708,7 +709,7 @@ test('assistant chat behavior writes need no card and use the same saved setting
   });
   assert.equal(approvals, 0);
   const output = toolOutput(results.at(-1), 'settings_get_effective');
-  const all = { ...expected, ...permissionsOn };
+  const all = { ...expected, allowDeleteWithoutApproval: false, ...permissionsOn };
   assert.deepEqual(Object.fromEntries(output.data.map(({ key, value }) => [key, value])), all);
   assert.deepEqual(await read(), all);
   await fixture.restartShell();

@@ -68,7 +68,8 @@ export async function currentWeb(page, app, source) {
 
 export async function verifyLanding({ page, result }, turn, { id, platform, faces }, expectedScope) {
   assert.equal(turn.input.id, expectedScope);
-  const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
+  const phoneOnly = faces ? faces.mobile && !faces.web : platform === 'expo';
+  const route = '/workspace?app=' + id + '&tab=preview' + (phoneOnly ? '&phone=1' : '');
   await followAppLink(page, turn.events, turn.originalUrl, route);
   await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
   result.evidence.push('Eval clicked the assistant link and reached ' + route);

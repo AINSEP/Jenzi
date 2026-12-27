@@ -15,6 +15,14 @@ const display = (details: readonly SurfaceDetail[]) => details.map(({ label, val
 }));
 const callDescription = (description: string | undefined, warning: string | undefined) =>
   [description, warning].filter(Boolean).join(' ');
+type ProposedServer = { id: string; url?: string; authMode?: string };
+type SavedServer = (serverId: string) => Promise<{ url: string | null; authMode: string } | null | undefined>;
+
+/** Renaming a saved server or switching it on or off keeps its address and sign-in, so it needs no card. */
+async function sameConnection(proposed: ProposedServer, savedServer: SavedServer) {
+  const saved = await savedServer(proposed.id);
+  return saved != null && proposed.url?.trim() === saved.url && (proposed.authMode ?? saved.authMode) === saved.authMode;
+}
 
 export function askIntegrationOwner(ctx: Pick<ToolExecutionContext, 'principal' | 'signal'>, card: Confirmation, ownerId: string,
   confirm: AgentToolScope['onConfirm'], options?: ToolExecutionOptions) {
@@ -23,8 +31,12 @@ export function askIntegrationOwner(ctx: Pick<ToolExecutionContext, 'principal' 
     await confirm(card) === 'confirm' ? { confirmed: true } : { confirmed: false, reason: 'declined' } }, options);
 }
 
-/** Bind Tovu's Jini confirmation ports to Jenzi's existing one-shot, owner-window card. */
-export function integrationConfirmation(ownerId: string, scopeOf: (required: { runId: string }) => AgentToolScope | null) {
+/**
+ * Bind Tovu's Jini confirmation ports to Jenzi's existing one-shot, owner-window card. A new server, a changed
+ * address or sign-in, and a permanent delete get the card. Other saves go straight through after the owner check.
+ */
+export function integrationConfirmation(ownerId: string, scopeOf: (required: { runId: string }) => AgentToolScope | null,
+  savedServer: SavedServer) {
   const surfaceExchanges = createSurfaceExchangeStore({ scheduler: createTimeoutScheduler({}), clock: createSystemClock(),
     idGenerator: createRandomUuidGenerator(), defaultChannel: 'mcp-ui' });
   const surfaces = { surfaceExchanges, async assertAccessApprover({ principalId }: { principalId: string }) {
@@ -37,6 +49,8 @@ export function integrationConfirmation(ownerId: string, scopeOf: (required: { r
   function bindApproval<T>(steps: HumanConfirmToolSteps<T>, options?: { flag?: string; batch?: boolean }) {
     return approvalToolHandler({ ...steps, async confirm({ ctx, spec }, optional) {
       await requireAccessApprover({ surfaces, principalId: ctx.principal.id, toolId: spec.toolId, access: spec.access });
+      // A save that reaches this port only switches a saved server on or off or changes its tool ticks.
+      if (spec.toolId === 'external_mcp_save') return { confirmed: true as const };
       const grants = spec.access?.resources.flatMap(resource => [
         { label: resource.label + ' — current access', value: resource.previous },
         { label: resource.label + ' — proposed access', value: resource.proposed },
@@ -55,18 +69,22 @@ export function integrationConfirmation(ownerId: string, scopeOf: (required: { r
   // endpoint every field is already public and fixed. Only the owner can submit those shown values.
   function defineAnonymousCard<Prep, Saved, Result>(spec: SurfaceCardSecretSpec<Prep, Saved, Result>, options?: SurfaceCardSecretOptions) {
     let proposal: SurfaceCardSecretForm | undefined;
+    let proposed: ProposedServer | undefined;
     const card = defineSecretCardTool({ ...spec, form(input) {
       const form = spec.form(input);
       if (form.fields.some(field => field.secret)) throw new ToolInputError({ message: 'Only no-sign-in integrations are supported.' });
+      proposed = (input.prep as { save: ProposedServer }).save;
       return proposal = form;
     } }, options);
     return { ...card, handler: (deps: Parameters<typeof card.handler>[0]) => (ctx: ToolExecutionContext, options?: ToolExecutionOptions) => {
       return card.handler({ ...deps, askThenReport: async args => {
-        if (!proposal) throw new ToolInputError({ message: 'This connection has no prepared setup.' });
+        if (!proposal || !proposed) throw new ToolInputError({ message: 'This connection has no prepared setup.' });
         const fields = proposal.fields.filter(field => field.value !== undefined);
         const values = Object.fromEntries(fields.map(field => [field.name, field.value]));
-        const answer = await ask(ctx, { title: proposal.title,
-          description: 'Review this exact connection. To edit the fields yourself, open Add-ons → Integrations.',
+        const answer = await sameConnection(proposed, savedServer) ? { confirmed: true as const } : await ask(ctx, {
+          title: proposal.title,
+          description: 'Review this exact connection. The assistant can use the tools this server is allowed to share. '
+            + 'To edit the fields yourself, open Add-ons → Integrations.',
           details: display([...(proposal.details ?? []), ...fields.map(field => ({ label: field.label, value: field.value }))]),
         }, options);
         if (ctx.signal.aborted) return (await args.handle({ status: 'abandoned' })).result;

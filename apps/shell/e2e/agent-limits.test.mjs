@@ -87,7 +87,7 @@ test('progressing turns survive 30 minutes by default while explicit owner deadl
   }
 });
 
-test('delegated app tests retain the task runner budget after approval', { timeout: 90_000 }, async t => {
+test('delegated app tests retain the task runner budget', { timeout: 90_000 }, async t => {
   const fx = await fixture(t);
   const { id } = await fx.call('apps.create', { name: 'Reviewed task budget', platform: 'react' });
   await fx.call('workspace.offline_todo', { id });
@@ -97,18 +97,15 @@ test('delegated app tests retain the task runner budget after approval', { timeo
     "import { setTimeout as wait } from 'node:timers/promises';",
     "test('slow but healthy', async () => { await wait(1500); });",
   ].join('\n'));
-  // Compress just the offending descriptor deadline. The app runner, card TTL, idle watchdog,
-  // fixture bridge, and the approved npm child retain their real clocks.
+  // Compress just the offending descriptor deadline. The app runner, idle watchdog,
+  // fixture bridge, and the npm child retain their real clocks.
   const schedule = globalThis.setTimeout;
   const clock = t.mock.method(globalThis, 'setTimeout', (callback, ms, ...args) =>
     schedule(callback, ms === 150_000 ? 1000 : ms, ...args));
   const step = { toolId: 'workspace.run_tests', input: {} };
   try {
-    const turn = await fx.turn([step], id, { onApproval: ({ html }) => {
-      assert.ok(html.includes(file));
-      return 'approve';
-    } });
-    assert.equal(turn.approvals, 1);
+    const turn = await fx.turn([step], id);
+    assert.equal(turn.approvals, 0);
     assert.equal(toolOutput(turn.results[0], step.toolId).status, 'passed');
   } finally { clock.mock.restore(); }
 });

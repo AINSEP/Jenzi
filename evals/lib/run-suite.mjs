@@ -18,6 +18,7 @@ import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, waitForPersis
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { observePhoneSetup } from './phone-setup.mjs';
 import { captureOriginalWeb, checkpoint, verifyHistory } from './journey.mjs';
+import { checkpointSharedFaces } from './shared-faces.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report, savedError } from './report.mjs';
 import { openTrace } from './trace.mjs';
@@ -108,6 +109,14 @@ async function runPrompt(context, { before, everyday, turns, ...options }) {
   return finished;
 }
 
+async function captureFaceCheckpoint(context, turn, index, before) {
+  const { checks } = context.item;
+  // Capture each saved revision before the next turn can rewrite it.
+  if (checks.includes('shared-faces')) return checkpointSharedFaces(context, turn, index, before);
+  if (checks.includes('added-phone') && index === 0) return captureOriginalWeb(context, turn);
+  return before;
+}
+
 export async function exercise(context) {
   const { item, engine, agents, result } = context;
   const selections = planSelections({ engine, agents, item, requestedModel: context.requestedModel });
@@ -124,7 +133,7 @@ export async function exercise(context) {
       before, everyday, turns, turn, selection: selections[index], delayed, guidance, index, snapshots,
     });
     if (engine === 'opencode') await recordModelReceipt(context, finished);
-    if (item.checks.includes('added-phone') && index === 0) before = await captureOriginalWeb(context, finished);
+    before = await captureFaceCheckpoint(context, finished, index, before);
     if (item.checks.includes('created-filled-landed')) await checkpointTurn(context, finished, snapshots);
   }
   await checkCase({ ...context, before, turns, snapshots });

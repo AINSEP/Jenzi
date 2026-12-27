@@ -16,5 +16,5 @@
     "workspace.remove_package": "Check imports before requesting removal of one listed package by name. Jenzi removes the direct pin from editable package manifests and leaves imports in place. Shared SDK packages cannot be removed or updated here.",
     "apps.open": "Use appId and tab Preview for a visual result after saving and checking the build."
   },
-  "approval": "Viewing or building from installed tools needs no approval. Adding, updating and removing packages and downloading the Expo SDK need no approval: say what you did. React Preview resolves only its built-in React imports and packages listed for this app. Vue uses the approved vue package when present and the bundled runtime otherwise. Follow the entry in index.html. Ask before any other downloads. Say what you actually verified. Browser Preview is not a native phone run."
+  "approval": "Viewing or building from installed tools needs no approval. Adding, updating and removing packages and downloads need no approval: say what you did. React Preview resolves only its built-in React imports and packages listed for this app. Vue uses the approved vue package when present and the bundled runtime otherwise. Follow the entry in index.html. Say what you actually verified. Browser Preview is not a native phone run."
 }

@@ -17,8 +17,9 @@ export function launchOptions(preferSubagents: boolean | undefined, agentId: str
 }
 
 // Keep existing aliases for callers that use the older effect vocabulary.
-export const approvalEffects = ['download', 'publish', 'send', 'spend', 'delete', 'ad_spend', 'post', 'destructive'] as const;
-export type ToolEffect = 'read' | 'write' | typeof approvalEffects[number];
+// A download has no card (owner decision). It stays an effect so tool catalogs stay truthful.
+export const approvalEffects = ['publish', 'send', 'spend', 'delete', 'ad_spend', 'post', 'destructive'] as const;
+export type ToolEffect = 'read' | 'write' | 'download' | typeof approvalEffects[number];
 
 export function needsApproval(effects: readonly ToolEffect[]) {
   return approvalEffects.some((effect) => effects.includes(effect));

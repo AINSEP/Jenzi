@@ -56,11 +56,8 @@ test('owner Stop during a running delegated command is cancellation, not an inci
     dock.getByRole('button', { name: 'Send', exact: true }).click()]);
   assert.equal(start.status(), 202);
   const { threadId, replyId } = start.request().postDataJSON().input;
-  const card = tab.locator('[data-card-id]');
-  await card.getByRole('radio', { name: 'Allow once', exact: true }).click();
   const prior = new Set((await incidentLog(fx)).map(row => row.errorId));
   try {
-    await card.getByRole('button', { name: 'Continue', exact: true }).click();
     const deadline = Date.now() + 12_000;
     while (Date.now() < deadline && !await readFile(marker, 'utf8').catch(() => '')) await tab.waitForTimeout(100);
     assert.equal(await readFile(marker, 'utf8'), 'running');

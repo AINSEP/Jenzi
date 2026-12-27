@@ -1,4 +1,4 @@
-import { answerApproval, approvalOption } from './fixtures/chat-approval.mjs';
+import { approvalCard } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { realpath } from 'node:fs/promises';
@@ -100,12 +100,8 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
   }, id, visible);
   await closed(app.id);
   const toolId = 'workspace.terminal';
-  const opening = sendTurn(tab, [{ toolId, input: { action: 'open' } }], 'Open the terminal for this app.');
-  const allow = approvalOption(tab, 'Allow once');
-  await Promise.race([allow.waitFor(), opening.then(() => assert.fail('Terminal request finished without approval'))]);
-  assert.equal((await list(app.id)).filter(row => row.status === 'running').length, 0);
-  await answerApproval(tab, 'Allow once');
-  const { events, results } = await opening;
+  const { events, results } = await sendTurn(tab, [{ toolId, input: { action: 'open' } }], 'Open the terminal for this app.');
+  assert.equal(await approvalCard(tab).count(), 0, 'Opening the terminal must not ask for approval');
   assert.deepEqual(toolOutput(results[0], toolId), { requested: true, action: 'open' });
   assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal').map(row => row.data),
     [{ type: 'terminal', action: 'open', appId: app.id }]);

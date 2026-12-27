@@ -21,7 +21,7 @@ const workspaceId = guidanceWorkspaceId;
 export const jiniPins = [
   { pluginId: 'software-engineering', version: '0.4.5' },
   { pluginId: 'react', version: '0.1.2' },
-  { pluginId: 'expo-rn', version: '0.1.5' },
+  { pluginId: 'expo-rn', version: '0.1.6' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
   { pluginId: 'operations', version: '0.1.1' },
@@ -32,7 +32,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.24' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.27' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);

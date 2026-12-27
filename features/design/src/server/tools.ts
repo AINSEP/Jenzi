@@ -81,8 +81,8 @@ export const designCapabilities = {
   },
   'design.screen.add': {
     description:
-      'Add a new editable HTML/CSS screen card to a Design board.\n' +
-      'Use when: creating a new phone, tablet, or desktop mockup screen on an existing Design board.\n' +
+      'Add an HTML/CSS mockup as one movable card on a Design board.\n' +
+      'Use when: creating a phone, tablet, or desktop mockup whose layout is edited through its HTML. Use design.sketch.add for independently movable notes, arrows, and boxes.\n' +
       'Don\'t use when: editing an existing screen — use design.screen.update instead; copying an existing screen — use design.screen.duplicate instead; adding a PNG/JPEG image — use design.image.add instead; writing real app source code — use workspace.write_files instead.\n' +
       'Arguments: boardId (required string UUID, from design.board.list); title (required string, 1–100 chars); frame (required: "phone", "tablet", or "desktop"); html (required string up to 100,000 chars of plain HTML and <style> CSS, no scripts or remote resources); x and y (optional canvas pixel numbers within ±100,000; default places the card to the right of existing items at y=0).\n' +
       'Returns: Created Screen { id, title, frame, x, y, html, contentHeight, revision }. Use id and revision for later edits.\n' +

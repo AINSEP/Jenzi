@@ -256,6 +256,11 @@ export async function checkCase(context) {
       case 'trace': // Checked for every turn by sendTurn.
       case 'no-apps':
       case 'everyday-work': break;
+      case 'shared-faces':
+        // The intermediate checkpoints ran before subsequent turns could rewrite their evidence.
+        assert.equal(turns.length, 3);
+        assert.deepEqual(after.revision, before.revision);
+        break;
       case 'pages-scoped-release':
         checkReleaseTurn(context);
         break;
@@ -393,7 +398,7 @@ export async function checkCase(context) {
         break;
       case 'ios-bundle':
       case 'android-bundle':
-        if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id, faces: app.faces }, { prompted: app.platform === 'expo' });
+        if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id, faces: app.faces }, { prompted: app.platform === 'expo' && !app.faces?.web });
         assert.equal(result.sdkReadyFor, id, 'The Expo SDK download did not finish for this app');
         if (snapshots.length) {
           assert.equal(snapshots.at(-1).checkedPhone, after.revision.revisionId);

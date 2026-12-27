@@ -12,6 +12,7 @@ import { incidentTool } from './delegated-diagnostics.ts';
 import { executionToolCatalog } from './composition/slices/execution.ts';
 import { skillsCapabilities, skillsEffects } from './composition/slices/skills.ts';
 import { pluginsCapabilities, pluginsEffects } from './composition/slices/plugins.ts';
+import { appMediaCapabilities, appMediaEffects } from './app-media-tools.ts';
 import { agentPluginCapabilities, agentPluginEffects } from './composition/slices/agent-plugins.ts';
 import { shippingCapabilities } from './composition/slices/shipping.ts';
 import { appEntryToolCatalog } from './composition/slices/app-backend.ts';
@@ -68,6 +69,7 @@ const capabilities = {
   ...shippingCapabilities,
   ...designCapabilities,
   ...pluginsCapabilities,
+  ...appMediaCapabilities,
   ...agentPluginCapabilities,
   ...skillsCapabilities,
   'settings.local_access.get': {
@@ -396,8 +398,8 @@ const capabilities = {
       'Don\'t use when: running tests — use workspace.run_tests instead; checking code — use workspace.check_code instead; starting a local HTTP worker — use workspace.local_server instead.\n' +
       'Arguments: action (required: "open", "close", or "interrupt"). No shell command, cwd, stdin, or output is supported.\n' +
       'Returns: { requested: true, action }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, emits a terminal UI event to the chat\'s window; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
-      'Fails when: the chat has no Jenzi window or no app, action is invalid, or the owner declines confirmation (ToolInputError).\n' +
+      'Side effects: Emits a terminal UI event to the chat\'s window without an approval card; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
+      'Fails when: the chat has no Jenzi window or no app, or action is invalid (ToolInputError).\n' +
       'Keywords: open terminal, close terminal, stop terminal. Example requests: "Open the terminal in my workbench"; "Interrupt whatever is running in the workbench terminal".',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'],
   },
@@ -652,13 +654,13 @@ const capabilities = {
   },
   'workspace.run_tests': {
     description:
-      'Run the open app\'s existing saved tests with its declared test runner after one-time owner review.\n' +
+      'Run the open app\'s existing saved tests with its declared test runner.\n' +
       'Use when: the user asks to execute existing tests already saved in the project (never generate tests unless explicitly requested).\n' +
       'Don\'t use when: running static code/type checks — use workspace.check_code instead; compiling the app — use workspace.build instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Test execution result or status ({ status: "unavailable" | "declined", message } when approval cannot proceed or is declined).\n' +
-      'Side effects: Shows an owner confirmation card listing the test script, revision, and test files; if confirmed, runs the app\'s declared test script. Does not edit source files.\n' +
-      'Fails when: no app is open or test review/execution throws an error (ToolInputError).\n' +
+      'Returns: { status, message }, where status is "passed", "failed", "empty", "unsupported" or "busy".\n' +
+      'Side effects: Runs the app\'s declared test script on this computer, on a temporary copy of the app, with network access and no approval card. Does not edit source files.\n' +
+      'Fails when: no app is open or the test run throws an error (ToolInputError).\n' +
       'Keywords: run tests, test app, execute unit tests. Example requests: "Run this app\'s test suite"; "Check if my existing tests pass".',
     risk: 'write', properties: {}, inputExample: {},
   },
@@ -709,7 +711,7 @@ type DesignTool = keyof typeof designCapabilities;
 export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'apps.inspect': ['read'], 'chat.run_history': ['read'],
   'apps.move_feature': ['write'],
-  ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
+  ...pluginsEffects, ...agentPluginEffects, ...skillsEffects, ...appMediaEffects,
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
   'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],

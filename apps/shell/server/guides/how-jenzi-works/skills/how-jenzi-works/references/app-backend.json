@@ -1,6 +1,6 @@
 {
   "page": "app-admin",
-  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. People lists the app's members and adds one with a password.",
+  "shows": "An opted-in managed app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. People lists the app's members and adds one with a password.",
   "tools": {
     "workspace.backend_status": "Read this app's local store state without provisioning it.",
     "workspace.backend_enable": "Opt this managed app into private local data. Does not write source or set an owner password.",

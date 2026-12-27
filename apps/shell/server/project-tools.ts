@@ -5,7 +5,7 @@ import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
+import { maxSourcePathLength } from '../src/shared/contracts.ts';
 import { planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -47,6 +47,7 @@ import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEn
 
 import { bindProjectToolPolicy, deletionPaths, type Confirmation } from './project-tool-policy.ts';
 import { bindProjectPhone } from './project-tool-phone.ts';
+import { bindAppMediaTools, isAppMediaTool } from './app-media-tools.ts';
 
 export { BadRequest, engineToolCatalog, isLocalModelSelection, object, serverLogsToolId, string } from './project-tool-catalog.ts';
 
@@ -167,7 +168,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return linked ? { linked, packages: edits, replacePackages: Object.keys(edits), phonePackages: shared }
       : { packages: { ...pins, ...shared } };
   };
-  const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
+  const testApp = createAppTests({ readSource: projects.readSource, root: apps.root });
   const appearance = createAppearance(dataDir, observability.reporter);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
@@ -200,8 +201,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     finally { timer.abort(); }
   }
   const registry = process.env.JENZI_NPM_REGISTRY;
+  const appMedia = bindAppMediaTools({ profile: dataDir, trackSourceWork: projects.trackSourceWork, readApp: apps.summary });
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
-    design,
+    design, appMedia,
     apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
     observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts: projects.deletionFacts, callFromAgent,
   });
@@ -485,14 +487,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { ...preview, ...(phone && { lastGoodPhoneRevision: phone.revision }), ...(serverOrigin && { serverOrigin }) };
       }
       case 'workspace.save_file': return save(input, signal, true);
-      case 'workspace.run_tests': {
-        const id = string(input.id, 36);
-        const windowId = string(input.windowId, 36);
-        if (input.token === undefined) return appTests.review(id, signal, windowId);
-        const token = string(input.token, 36);
-        if (input.cancel === true) return appTests.cancel(id, token, windowId);
-        return appTests.execute(id, token, signal, windowId);
-      }
+      case 'workspace.run_tests': return testApp(string(input.id, 36), signal);
       case 'workspace.build':
       case 'workspace.refresh_preview': {
         const id = string(input.id, 36);
@@ -670,6 +665,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
     if (tool === 'apps.add_face') return addFaceFromAgent(input, workspace, signal);
+    if (isAppMediaTool(tool)) return appMedia.run(tool, args, { appId: workspace?.id, files: scope.chatFiles, signal });
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
@@ -833,24 +829,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         ...turn, changes: changes.map(({ path, interleaved, unverified }) => ({ path, interleaved, unverified })),
       }));
     }
-    if (tool === 'workspace.run_tests') {
-      const id = workspace.id;
-      const windowId = scope.windowId ?? '';
-      const review = await appTests.review(id, signal, windowId);
-      if (review.status !== 'approval') return review;
-      try {
-        if (!scope.windowId || !scope.onConfirm) {
-          return { status: 'unavailable', message: 'Test approval is unavailable without an active app chat. Open the app chat and try again.' };
-        }
-        if (await scope.onConfirm({
-          title: 'Run this app’s tests?', description: appTestWarning, toolSignal: signal,
-          binding: { operation: tool, appId: id, revision: review.revision, review: review.token },
-          details: [{ label: 'App', value: review.app }, { label: 'Version', value: review.revision },
-            { label: 'Test command', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
-        }) !== 'confirm') return { status: 'declined', message: 'Test approval declined.' };
-        return await appTests.execute(id, review.token, signal, scope.windowId);
-      } finally { appTests.cancel(id, review.token, windowId); }
-    }
+    if (tool === 'workspace.run_tests') return testApp(workspace.id, signal);
     if (tool === 'workspace.undo_turn') {
       const turnId = designId(args.turnId, 'turn');
       let result = await projects.undoTurn(workspace.id, turnId, signal, workspace.turnId);
