@@ -205,3 +205,9 @@ export type Operations = DesignOperations & ChatOperations & {
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,
 ) => Promise<Operations[K]['output']>;
+
+/** The local store follows a managed project, independently of its renderer.
+ * Linked projects still use their own backend and invalid face manifests need repair first. */
+export function supportsLocalAppBackend(app: Pick<AppSummary, 'platform' | 'facesError'>) {
+  return !app.facesError && app.platform !== 'linked';
+}

@@ -6,7 +6,7 @@ import { useT } from '@jini-ai/ui';
 import { subscribePluginRefresh } from '../../app/hooks';
 import { PageHeader } from '@jini-ai/admin/react/shell';
 import { invoke } from '../../shared/api';
-import { hasReactWeb, type AppSummary } from '../../shared/contracts';
+import { supportsLocalAppBackend, type AppSummary } from '../../shared/contracts';
 import { appAdminPath, appAdminSections, type AppAdminSection } from '../../shared/shell-pages';
 import { adminSectionCopy } from './app-admin-sections';
 
@@ -23,12 +23,12 @@ export function AppAdminPage({ app, section = appAdminSections[0], local, entry,
 }) {
   const t = useT();
   const pluginSwitches = <AppAgentPluginSwitches key={app.id} appId={app.id} port={appAgentPlugins} />;
-  if (!hasReactWeb(app)) {
+  if (!supportsLocalAppBackend(app)) {
     if (section === 'settings') return <section className="jini-page">
       <PageHeader title={t('App settings')} description={app.name} />{pluginSwitches}
     </section>;
     return <BeingBuiltPage copy={adminSectionCopy[section]} scope={app.name}
-      note="Local app data and sign-in are available for React web apps." />;
+      note="Local data requires a managed app with a valid layout." />;
   }
   const id = app.id;
   return <BackendAdminPage app={app} section={section} sectionTitle={adminSectionCopy[section].title}
@@ -36,7 +36,7 @@ export function AppAdminPage({ app, section = appAdminSections[0], local, entry,
       <div className="dash-panel-head"><h2 className="dash-panel-title">App name</h2></div>
       <div className="dash-panel-body"><AppName app={app} renameApp={renameApp} as="div" /></div>
     </div>{pluginSwitches}</>}
-    local={local} entry={entry}
+    local={local} entry={entry} dataControlsHref={appAdminPath(id, 'database')}
     records={{ href: record => appAdminPath(id, 'content', true, record), navigate }} Header={PageHeader}
     controls={{ status: signal => invoke('workspace.backend_status', { id }, signal),
       enable: () => invoke('workspace.backend_enable', { id }), stop: () => invoke('workspace.backend_stop', { id }),
