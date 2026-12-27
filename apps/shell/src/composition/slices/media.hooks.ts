@@ -1,7 +1,6 @@
 // jini-first: glue — supplies the authorized Jenzi app route to Jini's media module.
-import { useEffect, useMemo } from 'react';
 import { createAdmin } from '@jini-ai/admin/core/module';
-import { reactModuleUi } from '@jini-ai/admin/core/react';
+import { reactModuleUi, useController } from '@jini-ai/admin/core/react';
 import { queryMedia, type MediaApiPort, type MediaAsset } from '@jini-ai/admin/media';
 import { media } from '@jini-ai/admin/media/react';
 import { createOverlayController } from '@jini-ai/admin/react/overlays';
@@ -33,17 +32,22 @@ function appMediaApi(appId: string): MediaApiPort {
   };
 }
 
+function createAppMedia(appId: string) {
+  const overlays = createOverlayController({});
+  const feature = media({ overlays, ui: reactModuleUi });
+  const admin = createAdmin({ modules: [feature], ports: {
+    mediaApi: appMediaApi(appId),
+    embedPolicy: { allowedAttributeNames: EMBED_HTML_ATTRIBUTE_ALLOWED_NAMES,
+      isAllowedAttributeName: isAllowedEmbedHtmlAttributeName, parseAttributes: parseEmbedHtmlAttributes },
+  } }, { permissions: ['media.read', 'media.upload', 'media.update', 'media.delete.force'] });
+  return { overlays, feature, admin, description: admin.describe().pages[0]!,
+    // Nothing to publish: these two let Jini's useController own the lifetime.
+    subscribe: () => () => {}, getSnapshot: () => null,
+    dispose: () => { admin.dispose(); overlays.dispose(); },
+  };
+}
+
+/** Null until the first commit. A disposed admin cannot be read again, so each effect run builds its own. */
 export function useAppMedia(appId: string) {
-  const scope = useMemo(() => {
-    const overlays = createOverlayController({});
-    const feature = media({ overlays, ui: reactModuleUi });
-    const admin = createAdmin({ modules: [feature], ports: {
-      mediaApi: appMediaApi(appId),
-      embedPolicy: { allowedAttributeNames: EMBED_HTML_ATTRIBUTE_ALLOWED_NAMES,
-        isAllowedAttributeName: isAllowedEmbedHtmlAttributeName, parseAttributes: parseEmbedHtmlAttributes },
-    } }, { permissions: ['media.read', 'media.upload', 'media.update', 'media.delete.force'] });
-    return { overlays, feature, admin, description: admin.describe().pages[0]! };
-  }, [appId]);
-  useEffect(() => () => { scope.admin.dispose(); scope.overlays.dispose(); }, [scope]);
-  return scope;
+  return useController({ create: () => createAppMedia(appId), dependencies: [appId] }).controller;
 }

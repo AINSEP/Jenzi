@@ -5,7 +5,9 @@ import '@jini-ai/admin/media/react/media.css';
 import { useAppMedia } from './media.hooks';
 
 export function AppMediaPage({ appId }: { appId: string }) {
-  const { overlays, feature, admin, description } = useAppMedia(appId);
+  const scope = useAppMedia(appId);
+  if (!scope) return <p role="status">Loading media…</p>;
+  const { overlays, feature, admin, description } = scope;
   const { Page, tabs } = feature.react.pages.library;
   return <FetchQueryProvider><feature.react.Provider admin={admin}>
     <Suspense fallback={<p role="status">Loading media…</p>}>
