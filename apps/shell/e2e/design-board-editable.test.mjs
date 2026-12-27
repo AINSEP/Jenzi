@@ -146,6 +146,37 @@ test('dragging one screen saves only its position, and the move survives reload'
   assert.deepEqual(errors, []);
 });
 
+async function dragOnBoard(tab, x, y, dx, dy) {
+  await tab.mouse.move(x, y);
+  await tab.mouse.down();
+  await tab.mouse.move(x + dx, y + dy, { steps: 8 });
+  await tab.mouse.up();
+}
+
+test('two drawn elements move independently', { timeout: 120_000 }, async t => {
+  const { call, id, boardId, tab, errors } = await openBoard(t, []);
+  const canvas = tab.locator('.design-canvas .excalidraw');
+  const tool = name => canvas.locator('label').filter({ has: tab.getByTestId('toolbar-' + name) });
+  await tool('rectangle').waitFor();
+  const { x, y } = await box(canvas);
+  await tool('rectangle').click();
+  await dragOnBoard(tab, x + 80, y + 160, 100, 60);
+  await tool('rectangle').click();
+  await dragOnBoard(tab, x + 280, y + 160, 100, 60);
+
+  const before = await settledBoard(call, id, boardId, board => board.drawing?.length === 2);
+  assert.equal(before.drawing?.length, 2, 'Both shapes were saved');
+  const [first, second] = before.drawing;
+  // Start on the outline so selection works for a transparent shape.
+  await tool('selection').click();
+  await dragOnBoard(tab, x + 130, y + 160, 42, 84);
+  const after = await settledBoard(call, id, boardId, board => board.drawing?.find(element => element.id === first.id)?.y > first.y);
+  const moved = after.drawing.find(element => element.id === first.id);
+  assert.ok(moved.x > first.x && moved.y > first.y, 'The first shape moved');
+  assert.deepEqual(after.drawing.find(element => element.id === second.id), second, 'The second shape stayed in place');
+  assert.deepEqual(errors, []);
+});
+
 test('opening a board while its screens are measured does not report a conflict', { timeout: 120_000 }, async t => {
   // A first open saves the notes as drawing while each tall screen's measured height lands.
   // Those measurements are not the owner's edits, so no "board changed" notice may appear.

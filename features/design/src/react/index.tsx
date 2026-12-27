@@ -23,7 +23,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function DesignHeader({ Header, appLabel, app }: {
   Header: DesignHost['Header']; appLabel?: string; app?: { name: string };
 }) {
-  return <Header title="Design canvas" kicker={appLabel ?? app?.name} description="Plan your app with editable screens, sketches, and your agent." />;
+  return <Header title="Design canvas" kicker={appLabel ?? app?.name} description="Arrange screen mockups and edit shapes and text directly on the board." />;
 }
 
 export default function Design({ apps, id, appLabel, route, boardId, screenId, navigate, replaceRoute, openDraft, host }: {
@@ -86,7 +86,7 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
     {missingBoard && <p className="page-error" role="alert">This board is no longer available.{!empty && ' Select another board from the switcher.'}</p>}
     {empty && <div className="dash-panel empty-state design-empty">
       <h2>No boards yet</h2>
-      <p>Start a new board, or explore twelve editable mobile screens in three black-and-white styles.</p>
+      <p>Start a new board, or explore twelve mobile mockups in three black-and-white styles.</p>
     </div>}
     {board && <div className="design-workbench">
       {design.canvas && <BoardCanvas key={board.id} board={board} canvas={design.canvas} referenceImageUrl={transport.referenceImageUrl} />}
@@ -109,6 +109,7 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
               }} /></label>
           </div>
           <details open data-escape="keep"><summary>Screens <span>{board.screens.length}</span></summary>
+            <p>Drag mockups as whole cards. Edit their HTML here, or use the board tools to add shapes and text you can move separately.</p>
             {screen ? <>
               <Field label="Selected screen"><select className="jini-input" value={screen.id} onChange={event => design.setSelection(event.target.value)}>
                 {board.screens.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
