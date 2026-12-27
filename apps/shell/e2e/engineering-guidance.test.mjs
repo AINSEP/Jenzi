@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -49,6 +49,7 @@ async function startFixture(t, { badPayload } = {}) {
   await mkdir(bin);
   const fixture = await readFile(new URL('./fixtures/plugin-claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launchLog)), { mode: 0o700 });
+  await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(bin, 'claude-live.mjs'));
   process.env.PATH = `${bin}:${process.env.PATH}`;
   process.env.JENZI_PORT = process.env.JENZI_PLUGIN_TEST_PORT ?? prior.PORT ?? '5415';
   assert.ok(/^(?:54(?:1[5-9]|2[1-9])|551[0-9])$/.test(process.env.JENZI_PORT));

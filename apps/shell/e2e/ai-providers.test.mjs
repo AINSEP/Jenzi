@@ -679,7 +679,7 @@ test('assistant chat behavior writes need no card and use the same saved setting
   await dialog.getByRole('tab', { name: 'Agent behavior' }).click(visible);
   assert.equal(await dialog.getByRole('switch', { name: 'Always on' }).isChecked(), true);
   assert.equal(await dialog.getByRole('switch', { name: 'Compact chat history' }).isChecked(), true);
-  const stopOnExit = dialog.getByRole('switch', { name: 'Stop AI chat when you exit chat assistant' });
+  const stopOnExit = dialog.getByRole('switch', { name: 'Stop the AI when I close the chat' });
   assert.equal(await stopOnExit.isChecked(), false);
   const toolResponse = tool => tab.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
     response.request().method() === 'POST' && response.request().postDataJSON()?.tool === tool, visible);

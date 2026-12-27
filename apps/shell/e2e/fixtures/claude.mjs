@@ -7,40 +7,31 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
+import { ownerTurns } from './claude-live.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.100 (Claude Code)'); process.exit(); }
-if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config'); process.exit(); }
+if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config --name --replay-user-messages'); process.exit(); }
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(); }
 if (!args.includes('--output-format')) process.exit();
-const stdin = createInterface({ input: process.stdin });
-const line = await new Promise(resolve => stdin.once('line', resolve));
-stdin.close();
-process.stdin.pause();
-const envelope = JSON.parse(line);
-// Jini also invokes stream-json for model discovery. It is not an assistant turn.
-if (envelope.type === 'control_request' && envelope.request?.subtype === 'initialize') process.exit(0);
-const prompt = JSON.stringify(envelope.message);
-const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
-const session = resume ?? randomUUID();
+const resumed = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
+const session = resumed ?? randomUUID();
+let turns = 0;
 const launchLog = '__LAUNCH_LOG__';
 const record = (row) => appendFileSync(launchLog, JSON.stringify(row) + '\n');
-record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
+// One iteration per owner turn. The body is not indented: tests patch these lines by their exact text.
+for await (const { envelope, servers } of ownerTurns(args, session)) {
+const prompt = JSON.stringify(envelope.message);
+// A later turn in the same process continues the session it already holds.
+const resume = turns++ ? session : resumed;
+record({ args, prompt, resume, session, cwd: process.cwd() });
 emit({ type: 'system', subtype: 'init', session_id: session });
 const current = envelope.message.content;
 const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
 if (rosterTarget) {
   try {
     const { listMcpRoster } = await import('./mcp-tool-roster.mjs');
-    const servers = {};
-    for (const [index, flag] of args.entries()) {
-      if (flag !== '--mcp-config') continue;
-      for (const config of args.slice(index + 1)) {
-        if (config.startsWith('-')) break;
-        Object.assign(servers, JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8')).mcpServers);
-      }
-    }
     const onBrowserUse = prompt.includes('Fixture uses connector ' + rosterTarget) ? () => {
       emit({ type: 'assistant', session_id: session, message: {
         id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
@@ -97,9 +88,7 @@ const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at
 if (scripted || repairSteps) {
   const steps = scripted ? JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8')) : repairSteps;
   try {
-    const configArg = args[args.indexOf('--mcp-config') + 1];
-    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
-    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const server = Object.values(servers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
     const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
     try {
       const inbox = new Map();
@@ -194,9 +183,7 @@ if (scripted || repairSteps) {
 }
 if (prompt.includes('Fixture call rename tool')) {
   try {
-    const configArg = args[args.indexOf('--mcp-config') + 1];
-    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
-    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const server = Object.values(servers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
     const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
     try {
       const responses = createInterface({ input: mcp.stdout });
@@ -240,4 +227,5 @@ if (stepLimit === 'without') {
     content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
   } });
   emit({ type: 'result', subtype: stepLimit ? 'error_max_turns' : 'success', is_error: false, session_id: session, result: answer });
+}
 }

@@ -45,7 +45,7 @@ async function fixture(t) {
     const inheritedGitHub = ['GH_TOKEN', 'GITHUB_TOKEN'].some(key => process.env[key]?.startsWith('fixture-native-policy-'));
     const ambientDeploy = ${JSON.stringify(ambientDeployKeys)}.filter(key => process.env[key]?.startsWith('fixture-native-policy-'));
     const hostKeys = ${JSON.stringify(privateKeys)}.filter(key => Object.hasOwn(process.env, key));
-    record({ args, prompt, resume, session, inheritedGitHub, ambientDeploy, hostKeys });`));
+    record({ args, prompt, resume, session, bridge: Object.keys(servers), inheritedGitHub, ambientDeploy, hostKeys });`));
   await setPermissions(fx.call, false);
   return { fx, github };
 }
@@ -75,34 +75,30 @@ function scopedClaudeSettings(args) {
   return settings;
 }
 
+// A current CLI is launched reusable: Jini's owner-turn guard, and its tool servers sent over stdin.
 function assertBounded(launch) {
   assert.ok(launch, 'No fixture CLI launch');
-  assert.ok(launch.args.includes('--mcp-config'));
+  assert.ok(launch.args.includes('--replay-user-messages'));
+  assert.ok(!launch.args.includes('--mcp-config'), 'A reusable child must not pin the first run’s MCP configuration');
+  assert.deepEqual(launch.bridge, ['jini'], 'The scoped bridge must be the only tool server');
   const settings = scopedClaudeSettings(launch.args);
-  assert.equal(settings.hooks, undefined, 'Jenzi may not inject CLI hooks');
+  assert.equal(settings.crossSessionInbound, 'accept');
+  const command = settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command;
+  assert.match(command, /^test -f \/(?:private\/)?var\/tmp\/jini-[a-zA-Z0-9]{6}\/owner-turn \|\| exit 2$/);
+  assert.deepEqual(settings.hooks, { PreToolUse: [{ hooks: [{ type: 'command', command, timeout: 5 }] }] },
+    'Jenzi may not inject CLI hooks');
   assert.equal(settings.disableAllHooks, undefined, 'Jini must be able to add its owner-turn guard');
   assert.equal(launch.inheritedGitHub, false, 'An ambient GitHub token reached the model CLI');
   assert.deepEqual(launch.ambientDeploy, [], 'Owner login credentials or helpers reached the model CLI');
   assert.deepEqual(launch.hostKeys, [], 'Session messaging or shell credentials reached the model CLI');
 }
 
+// The shipped strategy takes these scoped settings only with its marker in a private folder of its own.
 function assertWarmGuard(prepare, argv) {
-  // Reuse the actual one-shot launch from the shell. Only simulate the two
-  // extra CLI capabilities and a canonical runtime directory. No marker is written.
-  const runtimeTemp = '/private/var/tmp/jini-Fx723a';
-  const mcpPath = argv[argv.indexOf('--mcp-config') + 1];
-  const input = { command: 'claude', argv, name: 'fixture-chat', mcpPath, runtimeTemp,
+  const input = { command: 'claude', argv, name: 'fixture-chat', runtimeTemp: '/private/var/tmp/jini-Fx723a',
     capabilities: { sessionName: true, replayUserMessages: true } };
-  const warm = prepare(input);
-  assert.ok(warm, 'The shipped live-chat strategy declined the scoped Claude settings');
-  assert.ok(warm.args.includes('--replay-user-messages'));
-  assert.ok(!warm.args.includes('--mcp-config') && !warm.args.includes(mcpPath),
-    'A reusable child must not pin the first run’s MCP configuration');
-  assert.deepEqual(scopedClaudeSettings(warm.args), {
-    ...scopedClaudeSettings(argv), crossSessionInbound: 'accept',
-    hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'test -f ' + runtimeTemp + '/owner-turn || exit 2', timeout: 5 }] }] },
-  });
-  for (const unsafe of ['/tmp/owner-controlled', runtimeTemp + '/other', runtimeTemp + ' extra']) {
+  assert.ok(prepare(input), 'The shipped live-chat strategy declined the scoped Claude settings');
+  for (const unsafe of ['/tmp/owner-controlled', input.runtimeTemp + '/other', input.runtimeTemp + ' extra']) {
     assert.equal(prepare({ ...input, runtimeTemp: unsafe }), undefined);
   }
 }
@@ -111,41 +107,9 @@ test('two turns in one chat reuse a single native CLI and shutdown reaps it', ti
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const cli = join(fx.scratch, 'bin', 'claude');
   const source = await readFile(cli, 'utf8');
-  const stdin = "const line = await new Promise(resolve => stdin.once('line', resolve));";
-  assert.ok(source.includes(stdin));
-  await writeFile(cli, source
-    .replace('--add-dir --model --effort --mcp-config', '--add-dir --model --effort --mcp-config --name --replay-user-messages')
-    .replace(stdin, `{
-      const warm = args.includes('--replay-user-messages');
-      const session = randomUUID();
-      const record = row => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\\n');
-      const emit = payload => console.log(JSON.stringify(payload));
-      let spawned = false;
-      for await (const line of stdin) {
-        const frame = JSON.parse(line);
-        if (frame.type === 'control_request') {
-          if (!warm) break;
-          emit({ type: 'control_response', response: {
-            subtype: 'success', request_id: frame.request_id, response: { errors: {} },
-          } });
-          continue;
-        }
-        if (frame.type !== 'user') continue;
-        if (!spawned) {
-          record({ reuseFixtureSpawn: process.pid });
-          spawned = true;
-        }
-        if (warm) emit(frame);
-        emit({ type: 'system', subtype: 'init', session_id: session });
-        emit({ type: 'assistant', session_id: session, message: {
-          id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
-          content: [{ type: 'text', text: 'Fixture reply.' }],
-        } });
-        emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'Fixture reply.' });
-        if (!warm) break;
-      }
-      process.exit(0);
-    }`.replace("'__LAUNCH_LOG__'", /^const launchLog = (.+);$/m.exec(source)[1])));
+  const launch = 'record({ args, prompt, resume, session, cwd: process.cwd() });';
+  assert.equal(source.split(launch).length, 2);
+  await writeFile(cli, source.replace(launch, launch + '\nrecord({ turnPid: process.pid });'));
 
   const { id: appId } = await fx.call('apps.create', { name: 'Live CLI', platform: 'react' });
   const { id: threadId } = await fx.call('chat.create', { appId });
@@ -155,12 +119,13 @@ test('two turns in one chat reuse a single native CLI and shutdown reaps it', ti
       threadId, previousReplyId, replyId: previousReplyId ? randomUUID() : first, message: 'Reply to this turn.',
     });
     assert.ok(!events.some(event => event.kind === 'error'), JSON.stringify(events.slice(-5)));
-    assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.kind === 'text' && data.text === 'Fixture reply.'),
+    assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.kind === 'text' && data.text === 'Fixture engine replied.'),
       JSON.stringify(events.slice(-5)));
   }
-  const spawns = (await fx.log()).filter(row => row.reuseFixtureSpawn);
-  assert.equal(spawns.length, 1, 'Expected one assistant process across both turns');
-  const pid = spawns[0].reuseFixtureSpawn;
+  const turns = (await fx.log()).filter(row => row.turnPid);
+  assert.equal(turns.length, 2);
+  const pid = turns[0].turnPid;
+  assert.equal(turns[1].turnPid, pid, 'Expected one assistant process across both turns');
   assert.doesNotThrow(() => process.kill(pid, 0));
   await fx.restartShell();
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
