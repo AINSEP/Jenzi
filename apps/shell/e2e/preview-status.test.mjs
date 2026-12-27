@@ -81,6 +81,14 @@ test('Preview script redacts before posting across the frame boundary', () => {
   assert.equal(posted[0].kind, 'warn');
   assert.equal(posted[0].message, 'Request failed desk-1 session=[redacted]');
   assert.equal(posted[0].message, redactPreviewMessage(text, 500));
+  for (const [message, expected] of [
+    ['session=fixture-value', 'session=[redacted]'],
+    ['"user_session": "fixture value"', '"user_session": [redacted]'],
+  ]) {
+    console.warn(message);
+    assert.equal(posted.at(-1).message, expected);
+    assert.equal(redactPreviewMessage(message, 500), expected);
+  }
 });
 
 test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {
