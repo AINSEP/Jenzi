@@ -1254,7 +1254,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
           if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
-            { error: error instanceof BadRequest ? error.message : 'Could not save execution settings.' });
+            { error: error instanceof BadRequest ? error.message
+              : request.method === 'GET' ? 'Could not load execution settings.' : 'Could not save execution settings.' });
         }
       })();
       pending.add(task);
