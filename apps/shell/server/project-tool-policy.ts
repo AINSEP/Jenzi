@@ -7,6 +7,7 @@ import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini
 import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shared/contracts.ts';
 import type { OpenBoard } from '../src/shared/design.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
+import type { bindAppMediaTools } from './app-media-tools.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { appEntryRegistrations, type bindAppBackend } from './composition/slices/app-backend.ts';
@@ -58,6 +59,7 @@ type ProjectToolPolicyContext = {
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
   design: Pick<DesignTools, 'dispatch'>;
   trash: Pick<ReturnType<typeof bindTrash>, 'describe'>;
+  appMedia: Pick<ReturnType<typeof bindAppMediaTools>, 'removalCard'>;
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'sharedPackages'>;
   expoBuild: Pick<ReturnType<typeof bindExpoBuild>, 'usage'>;
   plugins: Pick<Awaited<ReturnType<typeof bindPlugins>>, 'removeConfirmation'>;
@@ -75,7 +77,7 @@ type ProjectToolPolicyContext = {
 
 const isDesignRemoval = (tool: string) => tool === 'design.board.remove' || tool === 'design.screen.remove';
 
-export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
+export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash, appMedia, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
   integrations, observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts, callFromAgent }: ProjectToolPolicyContext) {
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
 
@@ -136,7 +138,8 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
     return risks.length ? 'Danger: ' + risks.join('. ') + '.' : undefined;
   }
 
-  async function confirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
+  async function confirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string, appId?: string): Promise<Confirmation | undefined> {
+    if (tool === 'app_media.delete') return appMedia.removalCard(object(args), appId);
     if (isSkillsTool(tool)) return skillsTools.confirmation(tool, object(args));
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
@@ -285,7 +288,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
           timeoutMs: tool === 'workspace.run_tests' ? undefined
             : tool === 'workspace.phone_qr' ? 360_000
             : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
-            : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
+            : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool.startsWith('app_media.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
@@ -309,7 +312,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
               const danger = tool === 'workspace.delete_files' ? deletionDanger(app, deletionPaths(object(input).paths)) : undefined;
               if (review) {
                 await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => isDesignRemoval(id) && app
-                  ? designRemovalConfirmation(id, app.id, args, reviewSignal) : confirmation(id, args, reviewSignal, danger));
+                  ? designRemovalConfirmation(id, app.id, args, reviewSignal) : confirmation(id, args, reviewSignal, danger, app?.id));
                 signal.throwIfAborted();
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }

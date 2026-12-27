@@ -21,7 +21,7 @@ mock.module(new URL('../server/composition/slices/shipping.ts', import.meta.url)
     return { ...shipping.bindShipping(ports), ownerDispatch: async () => { throw new Error('publishing records cannot be read'); } };
   } } });
 mock.module(new URL('../server/app-media.ts', import.meta.url).href, { namedExports: { ...appMedia,
-  openAppMedia: async () => { throw new ToolInputError({ message: 'This app is being removed.' }); } } });
+  readyAppMedia: async () => { throw new ToolInputError({ message: 'This app is being removed.' }); } } });
 const { createApi } = await import('../server/api.ts');
 const { createPortPlan, listenTcp } = await import('../server/port-plan.ts');
 

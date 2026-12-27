@@ -76,6 +76,13 @@ function mediaName(op: ReturnType<typeof mediaOperation>, input: Record<string, 
   return filename(op === 'upload' && upload && typeof upload === 'object' ? Reflect.get(upload, 'filename') : input.id);
 }
 
+/** The library of a usable app, for the Media screen's route and the assistant's tools. */
+export async function readyAppMedia(profile: string, id: string, readApp: (id: string) => Promise<{ id: string; facesError?: unknown }>) {
+  const app = await readApp(id);
+  if (app.id !== id || app.facesError) throw new AppMediaMissing('This app does not have a usable workspace.');
+  return openAppMedia(profile, id);
+}
+
 export async function openAppMedia(profile: string, id: string) {
   const home = await realpath(profile);
   const appRoot = join(home, id);

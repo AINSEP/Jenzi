@@ -47,6 +47,7 @@ import { BadRequest, catalogEntry, domainCatalogEntry, engineToolCatalog, fileEn
 
 import { bindProjectToolPolicy, deletionPaths, type Confirmation } from './project-tool-policy.ts';
 import { bindProjectPhone } from './project-tool-phone.ts';
+import { bindAppMediaTools, isAppMediaTool } from './app-media-tools.ts';
 
 export { BadRequest, engineToolCatalog, isLocalModelSelection, object, serverLogsToolId, string } from './project-tool-catalog.ts';
 
@@ -200,8 +201,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     finally { timer.abort(); }
   }
   const registry = process.env.JENZI_NPM_REGISTRY;
+  const appMedia = bindAppMediaTools({ profile: dataDir, trackSourceWork: projects.trackSourceWork, readApp: apps.summary });
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
-    design,
+    design, appMedia,
     apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
     observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts: projects.deletionFacts, callFromAgent,
   });
@@ -670,6 +672,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
     if (tool === 'apps.add_face') return addFaceFromAgent(input, workspace, signal);
+    if (isAppMediaTool(tool)) return appMedia.run(tool, args, { appId: workspace?.id, files: scope.chatFiles, signal });
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);

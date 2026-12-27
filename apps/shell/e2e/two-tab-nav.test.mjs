@@ -226,10 +226,10 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   ];
   for (const [label, id] of sections) {
     const row = sectionRow(panel, label);
-    // App settings already works: it holds this app's plugin switches.
-    assert.equal(await row.getAttribute('data-soon'), id === 'settings' ? null : 'Soon');
+    // Chore Board is a React web app, so its local Admin works and no row says Soon.
+    assert.equal(await row.getAttribute('data-soon'), null);
     assert.equal(await panel.getByRole('link', { name: label, exact: true }).count(), 1,
-      `The Soon badge must leave the ${label} link's accessible name unchanged`);
+      `The ${label} link keeps its plain accessible name`);
     await row.click();
     await tab.waitForURL(url + '/app-admin?app=' + apps.react.slug + '&section=' + id);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
@@ -248,6 +248,10 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   await main.getByRole('heading', { name: 'App settings', exact: true }).waitFor(visible);
   await main.getByRole('region', { name: 'Agent plugins', exact: true }).waitFor(visible);
   assert.equal(await sectionRow(panel, 'App settings').getAttribute('aria-current'), 'page');
+  // A linked app has no local Admin yet, so its People row still says Soon without renaming the link.
+  assert.equal(await sectionRow(panel, 'People').getAttribute('data-soon'), 'Soon');
+  assert.equal(await panel.getByRole('link', { name: 'People', exact: true }).count(), 1,
+    'The Soon badge must leave the People link’s accessible name unchanged');
 });
 
 test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows Soon', { timeout: 120_000 }, async t => {
