@@ -32,3 +32,36 @@ test('an SDK setup requirement does not cache an earlier artifact under the new 
   expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
   expect(build).toHaveBeenCalledTimes(3);
 });
+
+test('a preview reuses its cached build without reading the asset bytes again', async () => {
+  const assetBytes = { 'assets/hero.png': new Uint8Array([1]) };
+  const byteReads: boolean[] = [];
+  let revisionId = 'first';
+  const build = vi.fn(async (..._args: unknown[]) => ({ preview: revisionId }));
+  const cache = createPreviewBuildCache({
+    signal: new AbortController().signal,
+    validateApp: () => {},
+    pendingWrite: () => undefined,
+    readSource: async (_id, _signal, needsAssetBytes) => {
+      const needed = needsAssetBytes?.(revisionId) ?? true;
+      byteReads.push(needed);
+      return { platform: 'react', files: {}, revision: { revisionId, generation: 1 }, assetBytes: needed ? assetBytes : {} };
+    },
+    onChanged: () => {},
+    waitForWork: work => work,
+  }, {
+    faces: () => ({ web: true, mobile: false }),
+    build,
+    assertExpoInstalled: async () => {},
+    linkedPhoneInstalled: async () => true,
+    isSetupRequired: (_error): _error is Error => false,
+  });
+
+  await cache.readPreview('app');
+  expect((await cache.readPreview('app')).artifact?.revision).toBe('first');
+  revisionId = 'second';
+  expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
+  await cache.readPreview('app', { force: true });
+  expect(byteReads).toEqual([true, false, true, true]);
+  expect(build.mock.calls.map(call => call[4])).toEqual([assetBytes, assetBytes, assetBytes]);
+});

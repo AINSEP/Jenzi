@@ -82,7 +82,7 @@ export type WorkspacePreviewHost = {
   validateApp: (id: string) => void;
   hasMobile: (id: string) => Promise<boolean>;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
+  readSource: (id: string, signal: AbortSignal, needsAssetBytes?: (revisionId: string) => boolean) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
   onChanged: (id: string, source?: { generation?: number }) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
   explainFailure: (failure: { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) => Promise<unknown>;
@@ -165,7 +165,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const turns = createTurnChanges(location, reporter);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
-    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
+    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal, needsAssetBytes) => readSavedSource(id, signal, needsAssetBytes ?? true), onChanged, waitForWork,
     explainFailure: failure => explainSkippedImport(importedOmission, failure),
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
@@ -319,7 +319,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return bytes;
   }
 
-  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean, publishing = false) {
+  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean | ((revisionId: string) => boolean), publishing = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       try {
@@ -335,7 +335,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           }
           const assets = savedAssets(saved);
           appFaces(platform, files);
-          const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
+          const assetBytes = (typeof includeBytes === 'function' ? includeBytes(revision.revisionId) : includeBytes) ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
           return { files, assets, assetBytes, platform, revision, changes: [], ...await skippedFiles(project, skipped), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
