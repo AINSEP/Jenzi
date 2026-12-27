@@ -296,7 +296,21 @@ test('connector discovery searches the public registry and has a URL option', ti
   await dialog.getByRole('searchbox', { name: 'Search the public registry' }).fill('fixture');
   assert.equal((await result).status(), 200);
   await dialog.getByText('Registry fixture', { exact: true }).waitFor();
-  await dialog.getByRole('textbox', { name: 'Server URL', exact: true }).waitFor();
+  const address = dialog.getByRole('textbox', { name: 'Server URL', exact: true });
+  const pasted = 'https://example.test/pasted';
+  await tab.route('**/mcp-servers/mcp-*', route => {
+    const request = route.request();
+    assert.equal(request.method(), 'PUT');
+    const { expectedVersion, url, allowedToolNames, writeAllowedToolNames } = request.postDataJSON();
+    assert.deepEqual({ expectedVersion, url, allowedToolNames, writeAllowedToolNames }, {
+      expectedVersion: 0, url: pasted, allowedToolNames: '', writeAllowedToolNames: '',
+    });
+    const serverId = new URL(request.url()).pathname.split('/').at(-1);
+    return route.fulfill({ json: { server: { serverId, url, enabled: true, authMode: 'none' } } });
+  });
+  await address.fill(pasted);
+  await dialog.locator('form').filter({ has: address }).getByRole('button', { name: 'Connect', exact: true }).click();
+  await dialog.getByRole('status').getByText('Added', { exact: true }).waitFor();
 });
 
 test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {

@@ -52,7 +52,8 @@ async function getOrAdd(url: string, label: string) {
   const serverId = 'mcp-' + suffix;
   try {
     const { server } = await api.saveExternalMcpServer({ serverId, body: {
-      label: label.slice(0, 80), url, transport: 'streamable_http', enabled: true,
+      // Require creation so a simultaneous Add cannot clear an existing row’s grants.
+      expectedVersion: 0, label: label.slice(0, 80), url, transport: 'streamable_http', enabled: true,
       command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
     } });
     return server;
