@@ -131,8 +131,8 @@ async function failedTurn({ page, url, trace }, id) {
     if (body?.tool !== 'agent.reply.start') return route.fallback();
     if (body.input.id !== id || intercepted) return route.abort();
     intercepted = true;
-    // The real attachment validator rejects this over-limit request after admission, before provider dispatch.
-    body.input.folders = Array(17).fill('');
+    // The real attachment validator rejects this missing folder after admission, before provider dispatch.
+    body.input.folders = [''];
     return route.continue({ postData: JSON.stringify(body) });
   };
   await page.route(target, failBeforeDispatch);
@@ -145,7 +145,7 @@ async function failedTurn({ page, url, trace }, id) {
     const events = parseEvents(await page.evaluate(() => window.__fixtureReply));
     const end = events.findLast(event => event.kind === 'end');
     assert.equal(end?.data.status, 'failed');
-    const reason = 'Choose up to 16 folders.';
+    const reason = 'Choose an existing folder on this computer.';
     assert.equal(end.data.error, reason);
     await assistant.getByText(reason, { exact: false }).first().waitFor();
     await assistant.getByText(/Try again, or ask for one smaller step/).first().waitFor();
