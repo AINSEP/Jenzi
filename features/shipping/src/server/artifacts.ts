@@ -80,10 +80,14 @@ jobs:
           else
             npm install --ignore-scripts
           fi
-      - run: npm --ignore-scripts run check
-      - run: npm --ignore-scripts run check:generated
-      - run: npm --ignore-scripts test
-      - run: npm --ignore-scripts run build
+      - if: \${{ !cancelled() }}
+        run: npm --ignore-scripts run check
+      - if: \${{ !cancelled() }}
+        run: npm --ignore-scripts run check:generated
+      - if: \${{ !cancelled() }}
+        run: npm --ignore-scripts test
+      - if: \${{ !cancelled() }}
+        run: npm --ignore-scripts run build
 `;
 
 export async function packageSource(source: Record<string, string>, name: string, assets?: AssetBytes, omissions?: SkippedFile[],
