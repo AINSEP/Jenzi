@@ -660,11 +660,11 @@ test('browser relay rejects foreign origin', async t => {
   assert.deepEqual(await incidentRows(dataDir), rows);
 });
 
-test('Overview preserves the server reference exactly once across both route envelopes', { timeout: 75_000 }, async t => {
+test('Overview preserves the server reference and retries in place across both route envelopes', { timeout: 75_000 }, async t => {
   const { page, origin } = await browserFixture(t);
   const reference = 'ERR-ABCD-1234-5678-DEF0';
   let response;
-  await page.route('**/system/observability-status*', route => route.fulfill({ status: 500, json: response }));
+  await page.route('**/system/observability-status*', route => response ? route.fulfill({ status: 500, json: response }) : route.continue());
   for (const body of [
     { error: 'Local telemetry is unavailable.', code: 'INTERNAL_ERROR', errorId: reference },
     { error: { message: 'Local telemetry is unavailable. (error ' + reference + ')', code: 'INTERNAL_ERROR', requestId: reference } },
@@ -674,6 +674,15 @@ test('Overview preserves the server reference exactly once across both route env
     const text = page.getByText(/Local telemetry is unavailable/).first();
     await text.waitFor();
     assert.equal((await text.innerText()).split(reference).length, 2);
+    const retry = page.getByRole('region', { name: 'Observability Overview' }).getByRole('button', { name: 'Try again', exact: true });
+    await retry.waitFor();
+    const recovered = page.waitForResponse(reply => reply.url().includes('/system/observability-status') && reply.ok());
+    response = undefined;
+    await retry.click();
+    await recovered;
+    await text.waitFor({ state: 'hidden' });
+    assert.equal(await retry.count(), 0);
+    assert.equal(page.url(), origin + '/observability');
   }
 });
 
