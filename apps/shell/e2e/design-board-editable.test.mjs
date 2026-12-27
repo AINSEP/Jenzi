@@ -161,12 +161,18 @@ test('two drawn elements move independently', { timeout: 120_000 }, async t => {
   const { x, y } = await box(canvas);
   await tool('rectangle').click();
   await dragOnBoard(tab, x + 80, y + 160, 100, 60);
+  // Wait for the first save to settle before the next gesture.
+  const firstSave = await settledBoard(call, id, boardId, board => board.drawing?.length === 1);
+  assert.equal(firstSave.drawing?.length, 1, 'The first shape was saved');
   await tool('rectangle').click();
+  assert.equal(await canvas.getByTestId('toolbar-rectangle').isChecked(), true, 'The rectangle tool is active for the second shape');
   await dragOnBoard(tab, x + 280, y + 160, 100, 60);
 
   const before = await settledBoard(call, id, boardId, board => board.drawing?.length === 2);
   assert.equal(before.drawing?.length, 2, 'Both shapes were saved');
-  const [first, second] = before.drawing;
+  const [first] = firstSave.drawing;
+  const second = before.drawing.find(element => element.id !== first.id);
+  assert.ok(second, 'The second shape has a different ID');
   // Start on the outline so selection works for a transparent shape.
   await tool('selection').click();
   await dragOnBoard(tab, x + 130, y + 160, 42, 84);
