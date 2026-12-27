@@ -54,7 +54,7 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
         <dt><code>images/</code></dt>
         <dd>{t('Optional pictures behind the whole app: WebP, PNG or JPEG, up to 2 MB each. Name one for light and one for dark in manifest.json, as "backdrop": {"light": "images/day.webp", "dark": "images/night.webp"}. Add "layout": {"navigation": "pill", "topbar": "separate"} for an icon menu and a separate top bar.')}</dd>
       </dl>
-      <p>{t('Required tokens are marked and must be set for both light and dark. Put shared values in :root, or set them separately in each mode. Optional tokens fall back to Glide, then to Jini. You can also define additional custom properties for use in your theme.')}</p>
+      <p>{t('Required tokens are marked and must be set for both light and dark. Put shared values in :root, or set them separately in each mode. Optional tokens fall back to Glide, then to the built-in defaults. You can also define additional custom properties for use in your theme.')}</p>
       {tokenGroups.map(group => <section key={group} className="appearance-guide-group">
         <h3>{t(group)}</h3>
         <ul>

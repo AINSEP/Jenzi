@@ -3,6 +3,19 @@ import { ToolInputError, type ToolApprovalDecision, type ToolHandler, type ToolR
 import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
 import type { bindEntries } from './entries.ts';
 
+/** One approval-card row per record field, so the person approving reads names and values, not the
+ * stored wrapper. Anything that is not just that wrapper is shown whole: the card never drops input. */
+function newFieldDetails(fieldsJson: unknown): { label: string; value: string }[] {
+  const { ext, ...outside } = fieldsJson as { ext?: { site?: Record<string, unknown> } };
+  const { site, ...beside } = ext ?? {};
+  const fields = Object.entries(site ?? {});
+  if (!fields.length || Object.keys(outside).length || Object.keys(beside).length) {
+    return [{ label: 'New fields', value: JSON.stringify(fieldsJson) }];
+  }
+  return fields.map(([name, value]) => ({ label: `New ${name}`,
+    value: typeof value === 'string' ? value : JSON.stringify(value) }));
+}
+
 export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps']) => Promise<T>) => Promise<T>;
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
 type Scope = { appId?: string; entries: (appId: string) => OwnerEntriesAccess;
@@ -71,7 +84,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
         const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];
         if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
-        if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson) });
+        if (action === 'update' && input.fieldsJson) details.push(...newFieldDetails(input.fieldsJson));
         options?.onApprovalStateChange?.({ pending: true });
         let decision: ToolApprovalDecision = 'abandoned';
         try {

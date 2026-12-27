@@ -33,8 +33,10 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Agent plugin sections')} activeId={view.tab} onChange={view.selectTab}
       tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
-    <div className="jenzi-plugins-body" role="tabpanel" aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
-      {view.error && <p className="page-error" role="alert">{view.error}</p>}
+    <div className="jenzi-plugins-body" role="tabpanel" tabIndex={0} aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
+      {view.unread ? <LoadFailureNotice message={t('Could not load agent plugins.')} detail={view.error} onRetry={view.refresh}
+        retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />
+        : view.error && <p className="page-error" role="alert">{view.error}</p>}
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>
         <TextField label={t('Plugin folder or ZIP path')} value={view.folder} onValueChange={({ value }) => view.setFolder(value)}
           placeholder="/path/to/agent-plugin" disabled={view.busyId !== null} />
@@ -46,7 +48,7 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
         </div>
       </form> : <>
         <p className="agent-plugins-lede">{t('Agent plugins package skills. Jenzi’s assistant can currently use only the reviewed guidance that ships with Jenzi.')}</p>
-        {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.rows.length === 0 ? <p className="plugin-panel-status">{t(view.tab === 'downloaded' ? 'Nothing downloaded yet.' : 'No plugins installed yet.')}</p>
+        {view.loading ? <p className="plugin-panel-status" role="status">{t('Loading…')}</p> : view.unread ? null : view.rows.length === 0 ? <p className="plugin-panel-status">{t(view.tab === 'downloaded' ? 'Nothing downloaded yet.' : 'No plugins installed yet.')}</p>
           : <ul className="agent-plugin-rows">{view.rows.map(row => <JiniAgentPluginRow key={`${row.pluginId}:${row.archiveDigest}`}
               plugin={toListRow(row)} t={t} locale={locale} expanded={view.expanded === row.pluginId} busy={view.busyId !== null}
               onToggleExpanded={() => view.toggleExpanded(row.pluginId)} onInspect={() => view.inspect(row)}

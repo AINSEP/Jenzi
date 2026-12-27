@@ -50,7 +50,7 @@ function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
   const { section, select } = useExpoSection();
   return <>
     <TabBar tabs={tabs} activeId={section} ariaLabel="Expo tools" onChange={select} />
-    <section className="expo-section" role="tabpanel" aria-label={tabs.find(tab => tab.id === section)?.label}>
+    <section className="expo-section" role="tabpanel" tabIndex={0} aria-label={tabs.find(tab => tab.id === section)?.label}>
       {section === 'account' && <ExpoPhoneBody app={app} host={host} />}
       {section !== 'account' && <AppChecks key={section} app={app} host={host} section={section} draft={draft} />}
       {section === 'development' && <>
@@ -168,7 +168,11 @@ function BuildProfile({ profile }: { profile: ExpoProfile }) {
     <h3>Prepare the EAS Build profile</h3>
     <p>Review and merge the sample into your mobile project’s eas.json. Keep your existing profiles and exclude private files from the upload.</p>
     <label>Check your existing eas.json locally
-      <input type="file" accept=".json" onChange={event => void review(event.currentTarget.files?.[0])} />
+      <input type="file" accept=".json" onChange={event => {
+        void review(event.currentTarget.files?.[0]);
+        // Cleared so picking the same file again, after editing it, checks it again.
+        event.currentTarget.value = '';
+      }} />
     </label>
     {message && <p role="status">{message}</p>}
     <details><summary>Example for build.{profile}</summary><pre>{JSON.stringify(buildProfiles[profile], null, 2)}</pre></details>

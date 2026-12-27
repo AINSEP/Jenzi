@@ -10,6 +10,16 @@ import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type Desig
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The Design action failed.';
 
+/** The key of a design form. It moves with the server's revision only while the person has typed
+ * nothing, so a change made elsewhere never replaces a draft. `stale` says one is being held back. */
+export function useDraftForm(id: string, revision: number) {
+  const [held, setHeld] = useState({ id, revision, dirty: false });
+  if (held.id !== id || (!held.dirty && held.revision !== revision)) setHeld({ id, revision, dirty: false });
+  return { key: held.id + ':' + held.revision, stale: held.id === id && held.revision !== revision,
+    touch: () => setHeld(current => current.dirty ? current : { ...current, dirty: true }),
+    saved: () => setHeld(current => ({ ...current, dirty: false })) };
+}
+
 export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute, openDraft, host }: {
   host: DesignHost; id?: string; route: string; boardId?: string; screenId?: string; navigate: (path: string) => void;
   replaceRoute: (path: string) => void; openDraft: (id: string, text: string) => void;
@@ -17,6 +27,8 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const { tools: invoke, designPath, usePageDetails, transport } = host;
   const [data, setData] = useState<{ id: string; list: BoardSummary[]; board?: DesignBoard }>();
   const [error, setError] = useState('');
+  // A failed background read has its own message: it must not replace why an action failed.
+  const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const loaded = useRef<{ appId: string; board: DesignBoard }>(undefined);
@@ -28,7 +40,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const board = hasBoard && appData?.board?.id === boardId ? appData?.board : undefined;
   const empty = appData !== undefined && !list.length;
   const missingBoard = !!boardId && appData !== undefined && !hasBoard;
-  const opening = !!id && !board && !error && (!appData || hasBoard);
+  const opening = !!id && !board && !error && !readError && (!appData || hasBoard);
   const pendingScreenId = boardId ? undefined : screenId;
   const screen = board?.screens.find(item => item.id === (screenId ?? selection)) ?? board?.screens[0];
   usePageDetails(route, { appId: id, boardId: board?.id, screenId: screen?.id,
@@ -75,14 +87,25 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     const visit = { entering: true };
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try { await refresh(controller.signal, visit); }
-      catch (error) { if (!controller.signal.aborted) setError(message(error)); }
+      try {
+        await refresh(controller.signal, visit);
+        if (!controller.signal.aborted) setReadError('');
+      }
+      catch (error) { if (!controller.signal.aborted) setReadError(message(error)); }
       if (!controller.signal.aborted) timer = setTimeout(poll, 1500);
     };
     setError('');
+    setReadError('');
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [refresh]);
+
+  async function retryRead() {
+    const signal = activePoll.current;
+    if (!signal) return;
+    try { await refresh(signal); if (!signal.aborted) setReadError(''); }
+    catch (error) { if (!signal.aborted) setReadError(message(error)); }
+  }
 
   async function perform(action: () => Promise<unknown>) {
     const signal = activePoll.current;
@@ -131,7 +154,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     });
   }
 
-  function saveScreen(event: FormEvent<HTMLFormElement>, previous?: Screen) {
+  function saveScreen(event: FormEvent<HTMLFormElement>, previous?: Screen, saved?: () => void) {
     event.preventDefault();
     if (!id || !board) return;
     const fields = new FormData(event.currentTarget);
@@ -141,6 +164,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       const next = previous
         ? await invoke('design.screen.update', { id, boardId: board.id, screenId: previous.id, revision: previous.revision, ...values })
         : await invoke('design.screen.add', { id, boardId: board.id, ...values });
+      saved?.();
       setSelection(next.id);
     });
   }
@@ -199,7 +223,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const canvas: DesignCanvasHost | undefined = id ? { appId: id, invoke, reload, select: setSelection, upload, warn: setNotice } : undefined;
 
   return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, focusBoardName,
-    addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
+    addSampleBoard, removeBoard, readError, retryRead, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
 }
 
 export const boardHeaderHeight = 32;

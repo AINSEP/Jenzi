@@ -153,8 +153,23 @@ export function useWorkspaceTerminal({ appId, port }: { appId: string; port: Ter
   const expanded = !!session && !collapsed;
 
   function openTerminal() { setCollapsed(false); void open(); }
-  function toggle() { if (session) setCollapsed(hidden => !hidden); else openTerminal(); }
+  // Opening disables the toggle and closing removes its button; either would drop focus on the page.
+  const dock = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<'.terminal-toggle' | '.terminal-prompt input'>(undefined);
+  function toggle() {
+    if (session) { setCollapsed(hidden => !hidden); return; }
+    focusNext.current = '.terminal-prompt input';
+    openTerminal();
+  }
   function closeTerminal() { setCommand(''); void close(); }
+  function closeFromButton() { focusNext.current = '.terminal-toggle'; closeTerminal(); }
+  useEffect(() => {
+    const wanted = focusNext.current;
+    if (!wanted || busy || (wanted === '.terminal-toggle') === !!session) return;
+    focusNext.current = undefined;
+    const active = document.activeElement;
+    if (active === document.body || dock.current?.contains(active)) dock.current?.querySelector<HTMLElement>(wanted)?.focus();
+  }, [busy, session]);
   function interrupt() { void send('\x03'); }
   function submit() {
     if (!running || busy) return;
@@ -172,7 +187,7 @@ export function useWorkspaceTerminal({ appId, port }: { appId: string; port: Ter
     if (scrollback.current) scrollback.current.scrollTop = scrollback.current.scrollHeight;
   }, [output, expanded]);
 
-  return { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal, interrupt, submit };
+  return { session, busy, error, output, expanded, toggle, command, setCommand, scrollback, running, closeTerminal: closeFromButton, interrupt, submit, dock };
 }
 
 export type TerminalAction = 'open' | 'close' | 'interrupt';

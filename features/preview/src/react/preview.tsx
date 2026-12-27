@@ -139,7 +139,7 @@ function PreviewExpoDownload({ id, face, preview, host }: { id: string; face: Pr
 export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const { app, active, host } = input;
   const model = useWorkspacePreviewState(input);
-  const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
+  const pane = <div className="workbench-body preview-pane" role="tabpanel" tabIndex={0} aria-label="Preview" hidden={!active}>
     <PreviewToolbar input={input} model={model} />
     <SkippedPreviewFiles files={model.preview.skipped} />
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}

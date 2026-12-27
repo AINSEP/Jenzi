@@ -25,3 +25,5 @@
 .jenzi-settings .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
 .jenzi-settings .jini-ui-tab-bar-icon { display: inline-flex; }
 .jenzi-settings-body { min-width: 0; max-width: 760px; }
+/* The execution block is not a section like the cards above it, so it gets their gap here. */
+.jenzi-settings-body > .jini-settings-section + .jini-settings-execution { margin-block-start: 14px; }

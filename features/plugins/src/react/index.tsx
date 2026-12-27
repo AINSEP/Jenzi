@@ -1,3 +1,4 @@
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PluginRow } from '@jini-ai/admin/screens/plugins/PluginRow';
 import { AgentPluginSurfaceFrame } from '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame';
 import { createPluginRules } from '@jini-ai/admin/screens/plugins/rules';
@@ -21,8 +22,11 @@ export function PluginsPage(options: PluginsPanelOptions) {
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Plugin sections')} activeId={view.tab} onChange={view.selectTab}
       tabs={pluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
-    <div className="jenzi-plugins-body" role="tabpanel" aria-label={t(pluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
-      {view.error && <p className="page-error" role="alert">{view.error}</p>}
+    <div className="jenzi-plugins-body" role="tabpanel" tabIndex={0} aria-label={t(pluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
+      {view.status === 'error' && !view.plugins.length
+        ? <LoadFailureNotice message={t('Could not load plugins.')} detail={view.error ?? undefined} onRetry={view.refresh}
+            retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />
+        : view.error && <p className="page-error" role="alert">{view.error}</p>}
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>
         <TextField label={t('Plugin folder')} value={view.folder} onValueChange={({ value }) => view.setFolder(value)}
           placeholder="/path/to/plugin-folder" disabled={view.busyId !== null} />

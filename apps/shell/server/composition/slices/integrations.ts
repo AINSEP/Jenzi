@@ -102,7 +102,9 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
     try { return await work(); }
     catch (error) {
       const reply = externalMcpErrorStatus({ error, deps: mcpSignInErrorClasses }, { reporter });
-      if (reply) throw new RouteRefusalError(reply);
+      // The person gets the sentence written for them; the reporter above keeps the technical detail.
+      const action = error instanceof mcpSignInErrorClasses.oauth ? error.operatorAction : undefined;
+      if (reply) throw new RouteRefusalError(action ? { ...reply, body: { ...(reply.body as Record<string, unknown>), error: action } } : reply);
       throw error;
     }
   }
