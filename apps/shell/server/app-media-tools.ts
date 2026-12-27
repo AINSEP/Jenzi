@@ -1,5 +1,5 @@
 // jini-first: glue — the assistant's form of the app Media screen. Jini's media tools bind its CMS store, not an app's folder.
-import type { CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
+import type { CapabilityDef, CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import type { ToolEffect } from '../src/shared/engine-policy.ts';
 import { AppMediaConflict, AppMediaMissing, readyAppMedia } from './app-media.ts';
 import { assetSource, type ChatFile } from './asset-sources.ts';
@@ -14,7 +14,7 @@ const source = { type: 'object',
 const metadata = { type: 'object',
   description: 'Any of title, alt, caption, credit, description, cssClass, htmlAttributes and slug (text), and width and height (positive integers or null).' };
 
-export const appMediaCapabilities: Record<AppMediaTool, { description: string; risk: 'read' | 'write'; inputExample?: Record<string, unknown> }
+export const appMediaCapabilities: Record<AppMediaTool, { description: string; risk: 'read' | 'write'; inputExample?: CapabilityDef['inputExample'] }
   & Omit<CapabilityInputSchema, 'type'>> = {
   'app_media.list': {
     description: 'List the files in one app’s Media library.\n' +

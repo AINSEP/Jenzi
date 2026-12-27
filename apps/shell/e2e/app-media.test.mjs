@@ -103,7 +103,7 @@ test('an app chat lists, uploads, replaces, edits and deletes Media, with a card
   assert.deepEqual(await readFile(file), replacement);
   const allowed = await turn(remove, app.id, { onApproval: card => {
     assert.match(card.html, /Delete chat\.png from Media chat/);
-    return 'confirm';
+    return 'approve';
   } });
   assert.equal(allowed.approvals, 1);
   assert.equal(toolOutput(allowed.results[0], 'app_media.delete').purged, true);
