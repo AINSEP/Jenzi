@@ -153,7 +153,7 @@ export const parity = {
   'app_admin.sign_in': { exempt: 'owner-input', reason: 'workspace.backend_admin opens the sign-in form. The assistant cannot submit credentials.' },
   'app_admin.sign_out': { exempt: 'owner-input', reason: 'The owner controls the app’s private sign-in session.' },
   'app_admin.people.list': { tool: 'members_list' },
-  'app_admin.people.add': { tool: 'members_create' },
+  'app_admin.people.add': { exempt: 'owner-input', reason: 'workspace.backend_admin opens People. Only the owner types a member’s password.' },
   'app_media.list': { tool: 'app_media.list' },
   'app_media.upload': { tool: 'app_media.upload' },
   'app_media.replace': { tool: 'app_media.replace' },

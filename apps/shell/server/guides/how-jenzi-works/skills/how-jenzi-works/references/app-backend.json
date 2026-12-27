@@ -1,13 +1,12 @@
 {
   "page": "app-admin",
-  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. People lists the app's members and adds one with a password.",
+  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. People lists the app's members. To add one, open People with workspace.backend_admin; only the owner types the password.",
   "tools": {
     "workspace.backend_status": "Read this app's local store state without provisioning it.",
     "workspace.backend_enable": "Opt this React app into private local data. Does not write source or set an owner password.",
     "workspace.backend_stop": "Stop this app's local data without deleting it.",
     "workspace.backend_admin": "Open local Admin. Use section content for the list, entry an empty string for the new editor, or entry the saved slug to show one record. Ask the owner to enter their own owner password in Admin, never in chat.",
     "members_list": "List the app's members. In main chat pass appId from apps.list.",
-    "members_create": "Add a member with the email and password the owner gave. Never invent a password. The app needs its owner set up first.",
     "collections_entry_list": "List an app's entries and current versions. Use type records. No Admin sign-in is needed. In main chat pass appId from apps.list.",
     "collections_entry_create": "Create a draft with type records, slug, title and fieldsJson. Set the integer quantity at fieldsJson.ext.site.quantity. Do not pass bodyJson.",
     "collections_entry_update": "Pass entry id and expectedVersion from the list plus the changed title or full fieldsJson. Saving a published record requires owner approval.",
