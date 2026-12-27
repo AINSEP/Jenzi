@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { pageMessageRedactorSource, redactPageMessage } from '@jini-ai/observability/redaction/secrets-only';
 import { plainPreviewMessage, previewErrorScript, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -68,6 +69,38 @@ test('Preview replaces each ASCII control and preserves non-ASCII text and redac
   assert.equal(redactPreviewMessage(message, 500), 'Before' + ' '.repeat(33) + suffix + ' token=[redacted]');
   assert.equal(redactPreviewMessage('🚀' + controls + 'after', 4), '🚀  ');
   assert.match(plainPreviewMessage('CSP blocked media-src'), /blocked a sound or video/);
+});
+
+test('Preview message redactors compare masking on the same inputs', async t => {
+  const limit = 500;
+  const redactInPage = runInNewContext(pageMessageRedactorSource());
+  const cases = [
+    ['URL credentials and query token', 'Fetch https://fixture-user:fixture-password@example.test/path?token=fixture-query failed',
+      'Fetch [URL] failed', 'Fetch [REDACTED] failed'],
+    ['Expo URL', 'Open exp://example.test:8081 failed', 'Open [URL] failed', 'Open [REDACTED] failed'],
+    ['Expo URL without slashes', 'Open exp:fixture-preview failed', 'Open [URL] failed', 'Open exp:fixture-preview failed'],
+    ['WebSocket URL without slashes', 'Open wss:fixture-socket failed', 'Open [URL] failed', 'Open wss:fixture-socket failed'],
+    ['Unix and Windows paths', 'Open /fixture-root/preview.js and D:\\fixture-root\\preview.js',
+      'Open [path] and [path]', 'Open [REDACTED] and [REDACTED]'],
+    ['Quoted label and value', '"api_key": "fixture value"', '"api_key": [redacted]', '[REDACTED]'],
+    ['Unquoted label and value', 'token=fixture-token', 'token=[redacted]', '[REDACTED]'],
+    ['Cookie', 'cookie=fixture-cookie', 'cookie=[redacted]', '[REDACTED]'],
+    ['Session', 'session=fixture-value', 'session=[redacted]', 'session=[REDACTED]'],
+    ['Quoted session label', '"user_session": "fixture value"', '"user_session": [redacted]', '"user_session": [REDACTED]'],
+    ['Authorization header', 'Authorization: Bearer fixture-authorization', 'Authorization: [redacted]', '[REDACTED]'],
+    ['Bearer', 'Bearer fixture-bearer', '[redacted]', '[REDACTED]'],
+    ['GitHub and API key formats', 'ghp_fixturekey1234567890 github_pat_fixturekey1234567890 sk-fixturekey1234567890',
+      '[redacted] [redacted] [redacted]', '[REDACTED] [REDACTED] [REDACTED]'],
+    ['Multiline value', 'First line\n api_key="fixture\nvalue"\nLast line',
+      'First line  api_key=[redacted] Last line', 'First line [REDACTED] Last line'],
+  ];
+  for (const [name, text, local, shared] of cases) {
+    await t.test(name, () => {
+      assert.equal(redactPreviewMessage(text, limit), local);
+      assert.equal(redactPageMessage({ text, limit }), shared);
+      assert.equal(redactInPage({ text, limit }), shared);
+    });
+  }
 });
 
 test('Preview script redacts before posting across the frame boundary', () => {
