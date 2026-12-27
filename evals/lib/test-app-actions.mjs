@@ -48,7 +48,9 @@ async function webZip({ page, url }, id, source) {
     { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })).stdout;
   const paths = (await extract('-Z1')).trim().split('\n');
   assert.ok(paths.includes('web/index.html') && paths.includes('package.json'));
-  assert.ok(!paths.some(path => /^(?:mobile\/|jenzi\.json$|\.)/.test(path)));
+  const workflow = '.github/workflows/checks.yml';
+  assert.equal(paths.includes(workflow), paths.includes('check-generated.mjs'));
+  assert.ok(!paths.some(path => path !== workflow && /^(?:mobile\/|jenzi\.json$|\.)/.test(path)));
   const web = await extract('-p', 'web/src/App.jsx');
   assert.equal(web, source.files['web/src/App.jsx']);
   assert.equal(await extract('-p', 'core/counter.ts'), source.files['core/counter.ts']);
