@@ -2,7 +2,7 @@
 import { AdminApiError } from '@jini-ai/core/admin-runtime';
 import { createIntegrationsApi } from '@jini-ai/admin/screens/integrations/api/integrations-api';
 import { PageHeader } from '@jini-ai/admin/react/shell';
-import { curatedFromConfig, listingFromUrl } from '@jini-ai/connectors/catalog';
+import { listingFromUrl, readCuratedConfig } from '@jini-ai/connectors/catalog';
 import type { ConnectorInstaller, ConnectorsCopy, InstalledConnector } from '@jini-ai/connectors/ports';
 import { ConnectorCard, ConnectorsPage as ConnectorBrowser, connectorsTab, type ConnectorCardProps, type ConnectorsTab } from '@jini-ai/connectors/react';
 import { Dialog, Switch } from '@jini-ai/ui-kit/react';
@@ -10,8 +10,8 @@ import { integrationsWorkspaceId } from '@jenzi/integrations/scope';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { bindIntegrationsPanel } from '@jenzi/integrations/react';
 import { adminRequest } from '../../shared/api';
-import { connectorTabs, pagePaths } from '../../shared/shell-pages';
-import directory from './connector-directory.json';
+import { connectorContentTabs, connectorTabs, pagePaths } from '../../shared/shell-pages';
+import directory from '../../shared/connector-directory.json';
 import '@jini-ai/connectors/react/styles.css';
 
 const request: Parameters<typeof createIntegrationsApi>[0]['request'] = ({ path }, { init } = {}) => adminRequest({
@@ -33,8 +33,8 @@ const copy: ConnectorsCopy = {
   loadingState: 'Loading…', errorState: 'Could not load connectors.', invalidUrl: 'Enter an HTTPS address.',
 };
 const kit = { Dialog, Switch };
-const marketplace = {};
-const curated = curatedFromConfig(directory);
+const marketplace = { fetchEndpoint: globalThis.fetch.bind(globalThis) };
+const { listings: curated, problems } = readCuratedConfig(directory);
 
 function asInstalled(server: Server & { url: string }): InstalledConnector {
   const auth = server.authMode === 'oauth' ? 'oauth' : 'none';
@@ -94,6 +94,9 @@ function ManageCard(props: ConnectorCardProps) {
 const tabs: readonly ConnectorsTab[] = [
   { id: connectorTabs.external, label: 'External MCP', render: () => <FetchQueryProvider><ExternalMcp /></FetchQueryProvider> },
   { ...connectorsTab, id: connectorTabs.discover, label: 'Find connectors' },
+  ...connectorContentTabs.map(({ id, label, title, content }) => ({
+    id, label, render: () => <section><h2>{title}</h2><p>{content}</p></section>,
+  })),
 ];
 const components = { Card: ManageCard };
 
@@ -101,7 +104,7 @@ export function ConnectorsPage({ tab, onTabChange }: { tab: string | null; onTab
   return <section className="jini-page integrations-page">
     <PageHeader kicker="Add-ons" title="Connectors" />
     <ConnectorBrowser tabs={tabs} tabId={tab ?? connectorTabs.external} onTabChange={onTabChange}
-      copy={copy} kit={kit} curated={curated} marketplace={marketplace} installer={installer} components={components}
+      copy={copy} kit={kit} curated={curated} curatedProblems={problems} marketplace={marketplace} installer={installer} components={components}
       showTitle={false} showSettingsLink={false} />
   </section>;
 }

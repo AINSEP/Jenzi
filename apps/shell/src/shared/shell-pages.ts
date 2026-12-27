@@ -1,3 +1,4 @@
+import connectorDirectory from './connector-directory.json';
 import { workspacePath } from './paths.ts';
 
 export const workbenchTabs = ['Code', 'Diff', 'Preview'] as const;
@@ -31,9 +32,12 @@ export type SettingsTab = typeof settingsTabs[number];
 export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
 /** The `?tab=` ids each Jenzi page reads, in page order. shell.open_page offers these, so keep them the same as the page's own tabs. */
 export const connectorTabs = { external: 'external-mcp', discover: 'discover' } as const;
+type ConnectorContentTab = { id: string; label: string; title: string; content: string };
+export const connectorContentTabs: readonly ConnectorContentTab[] = connectorDirectory.tabs;
+
 export const pageTabs: Partial<Record<PageId, readonly string[]>> = {
   settings: settingsTabs, appearance: ['ui', 'themes', 'files'], plugins: ['installed', 'downloaded', 'add'],
-  'agent-plugins': ['installed', 'downloaded', 'add'], skills: ['skills', 'add'], connectors: Object.values(connectorTabs),
+  'agent-plugins': ['installed', 'downloaded', 'add'], skills: ['skills', 'add'], connectors: [...Object.values(connectorTabs), ...connectorContentTabs.map(({ id }) => id)],
 };
 export type PageSelection = { type: 'file' | 'board' | 'screen'; id: string };
 export type PageContext = {
