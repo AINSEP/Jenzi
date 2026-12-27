@@ -73,9 +73,9 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   assert.equal(await forward.isDisabled(), true);
   await nav.getByRole('tablist', { name: 'Sidebar sections' }).waitFor();
   await nav.getByText('Administration', { exact: true }).waitFor();
-  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Integrations)(Coming soon|Soon)?$/i });
+  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Connectors|Integrations)(Coming soon|Soon)?$/i });
   assert.deepEqual((await addOns.allTextContents()).map(text => text.replace(/(?:Coming )?Soon$/i, '').trim()),
-    ['Plugins', 'Agent plugins', 'Skills', 'Integrations']);
+    ['Plugins', 'Agent plugins', 'Skills', 'Connectors', 'Integrations']);
   const assistant = tab.getByRole('button', { name: 'Toggle assistant' });
   await assistant.click();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
@@ -249,9 +249,9 @@ test('Skills Add-ons links and bookmarks preserve the active project dock', { ti
   const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
   await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
   await nav.getByRole('link', { name: 'Plugins', exact: true }).waitFor();
-  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Integrations)(Coming soon|Soon)?$/i });
+  const addOns = nav.getByRole('link').filter({ hasText: /^(Plugins|Agent plugins|Skills|Connectors|Integrations)(Coming soon|Soon)?$/i });
   assert.deepEqual((await addOns.allTextContents()).map(text => text.replace(/(?:Coming )?Soon$/i, '').trim()),
-    ['Plugins', 'Agent plugins', 'Skills', 'Integrations'], 'Skills belongs between Agent plugins and Integrations');
+    ['Plugins', 'Agent plugins', 'Skills', 'Connectors', 'Integrations'], 'Connectors belongs between Skills and Integrations');
   await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   const composer = tab.getByRole('complementary', { name: 'Assistant' }).locator('textarea.jini-composer-input');
   await composer.fill('Keep this project draft on Add-ons');
@@ -266,7 +266,7 @@ test('Skills Add-ons links and bookmarks preserve the active project dock', { ti
   const direct = await page('/addons/skills', startNavigation);
   await direct.getByRole('heading', { name: 'Skills', exact: true }).waitFor();
   const legacy = await page('/integrations', startNavigation);
-  await legacy.waitForURL(url + '/addons/integrations');
-  await legacy.getByRole('heading', { name: 'Integrations', exact: true }).waitFor();
+  await legacy.waitForURL(url + '/addons/connectors?tab=external-mcp');
+  await legacy.getByRole('heading', { name: 'Connectors', exact: true }).waitFor();
   assert.equal(await legacy.getByRole('button', { name: 'Go back', exact: true }).isDisabled(), true);
 });

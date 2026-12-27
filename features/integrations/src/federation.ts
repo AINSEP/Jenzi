@@ -14,7 +14,7 @@ import { McpSignInNeeded } from './sign-in.ts';
 import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore } from './store.ts';
 
 type Store = ReturnType<typeof openIntegrationsStore>;
-const settings = '/addons/integrations';
+const settings = '/addons/connectors';
 const messages = defaultFederationMessages;
 const authError = () => new McpSignInNeeded();
 
@@ -45,7 +45,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
   const gate = createHostedMcpConnectionGate({ workspaceId, repo: store.repo, isPluginEnabled: isPluginEnabled ?? (async () => false), scopeFor,
     reauthRequired: authError,
     revoked: () => new ToolInputError({ message: 'This integration or its tool access changed. Nothing was sent. Do not retry.' }),
-    recovery: { accessHint: () => 'Review allowed tools in Add-ons → Integrations.', pluginOff: () => 'This integration is not enabled.' },
+    recovery: { accessHint: () => 'Review allowed tools in Add-ons → Connectors.', pluginOff: () => 'This integration is not enabled.' },
     logUnreadableRow: reportFailure,
   });
   const deps: FederationDeps = {

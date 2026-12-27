@@ -30,10 +30,12 @@ import { usePreviewShots } from '../composition/slices/preview-shots';
 import { navigation } from './history.hooks';
 import { workspaceLandingPath } from '../shared/shell-pages';
 import { livePreviewRoute } from '../shared/paths';
-import { installRendererTelemetry, rendererReporter } from './browser-telemetry';
+import { installPageMeasurements, installRendererTelemetry, rendererReporter } from './browser-telemetry';
 
 // React render failures are owned by the recovery mount. Tovu's listener binding covers the rest.
 installRendererTelemetry();
+const stopPageMeasurements = installPageMeasurements();
+if (import.meta.hot) import.meta.hot.dispose(stopPageMeasurements);
 
 // Mark the bundled font styles so Jini skips its runtime URL lookup in Vite's dependency cache.
 const iconStyles = document.createElement('style');

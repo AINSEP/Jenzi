@@ -12,7 +12,7 @@ export const assistantIcon = 'sparkling-2-line';
 export const navIcons: Readonly<Record<string, string>> = {
   design: 'palette-line', apps: 'apps-2-line', chat: 'chat-3-line', workspace: 'code-box-line', expo: 'smartphone-line',
   dashboard: 'dashboard-line', settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
-  observability: 'pulse-line', plugins: 'plug-line', 'agent-plugins': 'box-3-line', skills: 'file-list-3-line', integrations: 'links-line',
+  observability: 'pulse-line', plugins: 'plug-line', 'agent-plugins': 'box-3-line', skills: 'file-list-3-line', connectors: 'links-line', integrations: 'settings-3-line',
 };
 /**
  * Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. "Soon" rows get

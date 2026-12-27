@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { createAdminShellNavigation } from '@jini-ai/admin/browser/shell-navigation';
 import { resolveAddonsRoute } from '@jini-ai/admin/shell/lib/addons-routes';
-import { addonsPaths } from '../shared/shell-pages';
+import { addonsPaths, connectorTabs } from '../shared/shell-pages';
 
 export type HistoryDirection = 'back' | 'forward';
 
@@ -39,7 +39,17 @@ export const navigation = createAdminShellNavigation({
     dispatchEvent: window.dispatchEvent.bind(window), addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window) },
 });
-export const addonsRoute = (routePath: string) => resolveAddonsRoute({ routePath, policy: { section: 'addons', panelPaths: addonsPaths } });
+export function addonsRoute(routePath: string) {
+  const [path, search] = routePath.split('?');
+  const query = new URLSearchParams(search);
+  // Old bookmarks for connector management keep their destination after the split.
+  const oldConnectorTab = [connectorTabs.external, 'always-allow'].includes(query.get('tab') ?? '');
+  if (path === '/integrations' || (path === addonsPaths.integrations && oldConnectorTab)) {
+    query.set('tab', connectorTabs.external);
+    return { matchPath: '/connectors', redirectPath: addonsPaths.connectors + '?' + query };
+  }
+  return resolveAddonsRoute({ routePath, policy: { section: 'addons', panelPaths: addonsPaths } });
+}
 export const panelNavigation: typeof navigation = {
   ...navigation,
   readRoute: args => addonsRoute(navigation.readRoute(args)).matchPath,
