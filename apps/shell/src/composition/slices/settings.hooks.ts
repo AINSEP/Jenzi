@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { invoke, toolActionNotice } from '../../shared/api';
 import type { LocalAccessSession } from '../../shared/contracts';
@@ -48,7 +49,8 @@ export function useLocalAccessSettings() {
       setWriteError(toolActionNotice(cause, 'Could not change local access.', 'LOCAL_ACCESS_WRITE_FAILED'));
     } finally {
       changing.current = false;
-      setBusy(false);
+      // Commit now: a frame can run before React re-enables the button, and a disabled button refuses focus.
+      flushSync(() => setBusy(false));
       publishSettingsRefresh(['local-access']);
       requestAnimationFrame(() => { if (document.activeElement === document.body) opener?.focus(); });
     }
