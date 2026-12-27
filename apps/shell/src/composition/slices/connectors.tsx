@@ -11,7 +11,7 @@ import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { bindIntegrationsPanel } from '@jenzi/integrations/react';
 import { adminRequest } from '../../shared/api';
 import { connectorContentTabs, connectorTabs, pagePaths } from '../../shared/shell-pages';
-import directory from '../../shared/connector-directory.json';
+import directory from '../../shared/connector-directory.json' with { type: 'json' };
 import '@jini-ai/connectors/react/styles.css';
 
 const request: Parameters<typeof createIntegrationsApi>[0]['request'] = ({ path }, { init } = {}) => adminRequest({

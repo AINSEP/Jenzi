@@ -1,4 +1,4 @@
-import connectorDirectory from './connector-directory.json';
+import connectorDirectory from './connector-directory.json' with { type: 'json' };
 import { workspacePath } from './paths.ts';
 
 export const workbenchTabs = ['Code', 'Diff', 'Preview'] as const;
