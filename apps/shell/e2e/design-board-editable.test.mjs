@@ -98,6 +98,7 @@ test('dragging one screen saves only its position, and the move survives reload'
   const { tab, call, id, boardId, errors, added: [welcome, signIn] } = await openBoard(t, [['Welcome', 0, 0], ['Sign in', 480, 0]]);
   await tab.locator('.design-canvas').getByRole('button', { name: 'Fit board', exact: true }).click();
   await tab.waitForTimeout(300);
+  await card(tab, 'Welcome').getByText('Static mockup', { exact: false }).waitFor();
   const before = { welcome: await box(card(tab, 'Welcome')), signIn: await box(card(tab, 'Sign in')) };
   const zoom = before.welcome.width / phoneWidth;
   const start = { x: before.welcome.x + before.welcome.width / 2, y: before.welcome.y + before.welcome.height / 2 };
