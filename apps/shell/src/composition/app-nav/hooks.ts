@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { appByRoute, appDisplayName } from '../../../composition/app-catalog';
-import { appKind, appKindLabels, hasReactWeb, platformFaces, type AppSummary } from '../../shared/contracts';
+import { appKind, appKindLabels, platformFaces, supportsLocalAppBackend, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
 import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, shippingPath, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
@@ -37,8 +37,8 @@ export function appSections(app: AppSummary, pathname: string, query: URLSearchP
     icon: 'image-line', active: pathname === pagePaths.media, admin: true });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
-  // People, Content and Database work where local Admin does (React web apps); elsewhere they are still being built.
-  const unbuilt = !hasReactWeb(app);
+  // People, Content and Database work where local Admin does (managed apps); elsewhere they are still being built.
+  const unbuilt = !supportsLocalAppBackend(app);
   for (const [section, label, icon] of adminRows) {
     sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(ref, section, localAdmin), icon,
       active: adminSection === section, admin: true, soon: unbuilt && section !== 'settings' });
