@@ -56,7 +56,7 @@ function localCss(css: string) {
 /** A screen card on the board. Build in app lives in the inspector: the board editor owns pointer input on cards. */
 export function ScreenFrame({ screen }: { screen: Screen }) {
   return <article className="design-screen">
-    <header><strong>{screen.title}</strong><span>{screen.frame} · {frames[screen.frame].width} px</span></header>
+    <header><strong>{screen.title}</strong><span>{screen.frame} · {frames[screen.frame].width} px · Static mockup</span></header>
     <iframe title={screen.title} sandbox="" srcDoc={screenDocument(screen.html)}
       width={frames[screen.frame].width} height={screen.contentHeight} tabIndex={-1} />
   </article>;

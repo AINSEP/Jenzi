@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { followAppLink } from './fixtures/app-link.mjs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
@@ -57,13 +55,9 @@ async function decide(tab, label) {
 }
 
 test('a stalled radio answer unlocks the same ticket without submitting a decision automatically', timeout, async t => {
-  const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
+  const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Stalled decision', platform: 'vue' });
-  const root = join(fx.profile, id, 'files');
-  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  manifest.scripts.test = 'node src/verify.js';
-  await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
-  await writeFile(join(root, 'src/verify.js'), 'throw Error("Test was never authorized");\n');
+  const spare = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
   const tab = await browserTab(fx, workspace(id));
   const release = Promise.withResolvers();
   const attempts = [];
@@ -74,8 +68,8 @@ test('a stalled radio answer unlocks the same ticket without submitting a decisi
     await release.promise;
     await route.abort();
   });
-  const step = { toolId: 'workspace.run_tests', input: {} };
-  const { results } = await reviewTurn(fx, tab, [step], 'Ask before running tests.', async () => {
+  const step = { toolId: 'apps.trash', input: { id: spare.id } };
+  const { results } = await reviewTurn(fx, tab, [step], 'Ask before deleting the spare app.', async () => {
     const panel = card(tab);
     const deny = panel.getByRole('radio', { name: 'Deny', exact: true });
     try {
@@ -90,40 +84,36 @@ test('a stalled radio answer unlocks the same ticket without submitting a decisi
     assert.equal(attempts.length, 2);
     await panel.waitFor({ state: 'detached', ...wait });
   });
-  assert.equal(toolOutput(results[0], step.toolId).status, 'declined');
+  assert.match(JSON.stringify(results[0]), /denied|declined/i);
+  assert.ok((await fx.call('apps.list', {})).some(row => row.id === spare.id));
 });
 
-test('test approval reaches every surface of its app, survives reload and runs once in the initiating turn', timeout, async t => {
-  const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
-  const { id } = await fx.call('apps.create', { name: 'Pending test review', platform: 'vue' });
+test('delete approval reaches every surface of its app, survives reload and runs once in the initiating turn', timeout, async t => {
+  const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Pending delete review', platform: 'vue' });
   const other = await fx.call('apps.create', { name: 'Unrelated app', platform: 'react' });
-  const root = join(fx.profile, id, 'files');
-  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  manifest.scripts.test = 'node src/verify.js';
-  await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
-  const marker = join(fx.scratch, 'approved-runs');
-  await writeFile(join(root, 'src/verify.js'),
-    `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(marker)}, 'ran');\n`);
+  const spare = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
+  const listed = async () => (await fx.call('apps.list', {})).some(row => row.id === spare.id);
   const caller = await browserTab(fx, workspace(id));
   const sibling = await fx.sibling(caller, '/secrets?app=' + id);
   const launcher = await fx.page(workspace(id));
   const unrelated = await fx.sibling(caller, workspace(other.id));
   const follows = await withoutChat(sibling);
   const desktopFollows = await withoutChat(launcher);
-  const steps = [{ toolId: 'workspace.run_tests', input: {} }, { toolId: 'apps.open', input: { appId: id, tab: 'Diff' } }];
-  const { results, events } = await reviewTurn(fx, caller, steps, 'Run the saved tests and open Diff.', async originWindow => {
+  const steps = [{ toolId: 'apps.trash', input: { id: spare.id } }, { toolId: 'apps.open', input: { appId: id, tab: 'Diff' } }];
+  const { results, events } = await reviewTurn(fx, caller, steps, 'Delete the spare app and open Diff.', async originWindow => {
     for (const tab of [caller, sibling, launcher]) {
-      await card(tab).getByText(/node src\/verify\.js/).first().waitFor(wait);
+      await card(tab).getByText(/Spare app/).first().waitFor(wait);
       assert.equal(await card(tab).count(), 1);
       assert.equal(await card(tab).getByRole('button', { name: 'Continue' }).isDisabled(), true);
     }
     assert.equal(await card(unrelated).count(), 0);
     assert.deepEqual([...follows, ...desktopFollows], []);
     await sibling.reload();
-    await card(sibling).getByText(/node src\/verify\.js/).first().waitFor(wait);
+    await card(sibling).getByText(/Spare app/).first().waitFor(wait);
     assert.equal(await sibling.getByRole('complementary', { name: 'Assistant' }).isVisible(), false);
     assert.deepEqual(follows, []);
-    await assert.rejects(readFile(marker), { code: 'ENOENT' });
+    assert.ok(await listed());
     const request = await decide(sibling, 'Allow once');
     await assertBrowserRequest(request);
     const { input } = request.postDataJSON();
@@ -132,9 +122,9 @@ test('test approval reaches every surface of its app, survives reload and runs o
     assert.equal((await fx.request(answer, { ...input, decision: 'deny' })).status, 400);
     assert.equal((await fx.request(answer, input)).status, 400);
   });
-  assert.equal(toolOutput(results[0], steps[0].toolId).status, 'passed');
+  toolOutput(results[0], steps[0].toolId);
   assert.deepEqual([...follows, ...desktopFollows], []);
-  assert.equal(await readFile(marker, 'utf8'), 'ran');
+  assert.equal(await listed(), false);
   const diff = '/workspace?app=' + id + '&tab=diff';
   for (const other of [sibling, launcher, unrelated]) {
     assert.equal(await other.locator('[data-agent-element="chat-transcript"] a[href="' + diff + '"]').count(), 0);
@@ -145,14 +135,14 @@ test('test approval reaches every surface of its app, survives reload and runs o
   assert.equal(unrelated.url(), fx.url + workspace(other.id));
 });
 
-test('a lobby creation shares terminal review with the newly bound app only and respects the launcher denial', timeout, async t => {
+test('a lobby creation shares delete review with the newly bound app only and respects the launcher denial', timeout, async t => {
   const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
   const other = await fx.call('apps.create', { name: 'Other project', platform: 'react' });
   const caller = await browserTab(fx, '/chat');
   const unrelated = await fx.sibling(caller, workspace(other.id));
   const steps = [{ toolId: 'apps.create', input: { name: 'New project', platform: 'react' } },
-    { toolId: 'workspace.terminal', input: { action: 'open' } }];
-  const { results, events } = await reviewTurn(fx, caller, steps, 'Create New project and open its terminal.', async windowId => {
+    { toolId: 'apps.trash', input: { id: other.id } }];
+  const { results } = await reviewTurn(fx, caller, steps, 'Create New project and delete Other project.', async windowId => {
     await card(caller).waitFor(wait);
     const app = (await fx.call('apps.list', {})).find(row => row.id !== other.id);
     assert.ok(app);
@@ -167,5 +157,5 @@ test('a lobby creation shares terminal review with the newly bound app only and 
   });
   assert.ok(toolOutput(results[0], steps[0].toolId).id);
   assert.match(JSON.stringify(results[1]), /denied|declined/i);
-  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
+  assert.ok((await fx.call('apps.list', {})).some(row => row.id === other.id));
 });

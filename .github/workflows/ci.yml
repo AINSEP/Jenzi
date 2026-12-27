@@ -46,7 +46,7 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == 0 }}
         # Normally about three minutes. A hung self-test ends here, keeps its log and lets the other checks run.
         timeout-minutes: 15
-        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/everyday-work.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
+        run: node --test --test-timeout=600000 development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/everyday-work.selftest.mjs evals/lib/test-app.selftest.mjs evals/lib/session-suite.selftest.mjs evals/lib/subq-lock.selftest.mjs
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: bash development/ci/check-source.sh
       - name: Jini CI workflow guard

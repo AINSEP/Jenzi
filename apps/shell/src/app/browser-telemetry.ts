@@ -3,6 +3,9 @@ import { UNAVAILABLE_ERROR_ID, type ActionFailureReporter } from '@jini-ai/core/
 import { createRendererFaultRelay, type IngressReceipt } from '@jini-ai/diagnostics/observability';
 import { livePreviewRoute, rendererFaultPath } from '../shared/paths';
 import { pagePaths } from '../shared/shell-pages';
+import { createPagePaintRecorder, createPageTimings } from '@jini-ai/observability/browser';
+import { browserObservability } from '../shared/api';
+import { navigation } from './history.hooks';
 
 // jini-first: glue — Bind the relay to the local Jenzi shell's route and templates.
 const shellPaths = new Set<string>([...Object.values(pagePaths), livePreviewRoute]);
@@ -48,4 +51,24 @@ export const rendererReporter: ActionFailureReporter = {
 export function installRendererTelemetry() {
   collector.setSignedIn(true); // The receiving Node route independently enforces local-owner provenance.
   return installBrowserErrorListeners({ target: window, telemetry: { reportError } });
+}
+
+/** Only fixed page templates are sent. Workspace IDs are used locally to see when the app changes. */
+export function installPageMeasurements() {
+  const readView = () => {
+    const url = new URL(navigation.readRoute({ base: '' }), window.location.origin);
+    const page = shellPaths.has(url.pathname) ? url.pathname : '/';
+    return { page, app: page === pagePaths.workspace ? url.searchParams.get('app') : null };
+  };
+  let view = readView();
+  const timings = createPageTimings({ observability: browserObservability });
+  const paints = createPagePaintRecorder({ page: view.page, signals: browserObservability });
+  const unsubscribe = navigation.subscribe({ base: '', onChange: () => {
+    const next = readView();
+    // Settings tabs and other query-only changes do not open another page.
+    if (next.page === view.page && next.app === view.app) return;
+    view = next;
+    paints.moved({ page: view.page });
+  } });
+  return () => { unsubscribe(); timings.dispose(); paints.dispose(); };
 }

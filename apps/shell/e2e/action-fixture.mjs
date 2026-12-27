@@ -116,7 +116,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   await mkdir(bin);
   const fixture = await readFile(new URL('./fixtures/' + claudeFixture, import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
-  for (const name of ['mcp-tool-roster.mjs', ...(probeCodex ? ['codex'] : [])]) {
+  for (const name of ['claude-live.mjs', 'mcp-tool-roster.mjs', ...(probeCodex ? ['codex-live.mjs', 'codex'] : [])]) {
     const source = await readFile(new URL('./fixtures/' + name.replace(/^codex$/, 'codex.mjs'), import.meta.url), 'utf8');
     await writeFile(join(bin, name), source.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
   }

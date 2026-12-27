@@ -28,7 +28,7 @@ import { integrationsWorkspaceId } from './scope.ts';
 
 export { integrationsWorkspaceId } from './scope.ts';
 export const integrationsClock = { nowMs: Date.now };
-const settingsLink = 'Add-ons → Integrations';
+const settingsLink = 'Add-ons → Connectors';
 const ports: HostedMcpStorePorts = {
   vault: { createService: deps => new SecretsVaultService(deps), createMemoryRepo: () => new InMemoryVaultRepo({}) },
   vaultErrors: { create: ({ code }) => new VaultError({ code }) },
@@ -144,11 +144,16 @@ export function openIntegrationsStore(dataDir: string, testOrigin?: string,
       try {
         // A new server starts without sign-in; an edit that names no mode keeps the saved one.
         const existing = await repo.findByServerId({ workspaceId: input.workspaceId, serverId: input.serverId });
-        const next = input.authMode !== undefined || existing ? input : { ...input, authMode: 'none' };
+        // Jini's tool picker keeps write '*' after an untick, and Jini's own save check refuses that pair. Writes
+        // never reach past the allowed list, so name the allowed tools instead.
+        // jini-first: glue — until Jini's picker or save check accepts the pair.
+        const wanted = input.writeAllowedToolNames?.trim() === '*' && input.allowedToolNames.trim() !== '*'
+          ? { ...input, writeAllowedToolNames: input.allowedToolNames } : input;
+        const next = input.authMode !== undefined || existing ? wanted : { ...wanted, authMode: 'none' };
         try { return await saveExternalMcpServer(deps, next); }
         catch (error) {
           if (!(error instanceof McpSignInRequired)) throw error;
-          return await saveExternalMcpServer(deps, { ...input, authMode: 'oauth' });
+          return await saveExternalMcpServer(deps, { ...wanted, authMode: 'oauth' });
         }
       }
       catch (error) {

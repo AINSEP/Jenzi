@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -49,6 +49,7 @@ async function startFixture(t, { badPayload } = {}) {
   await mkdir(bin);
   const fixture = await readFile(new URL('./fixtures/plugin-claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launchLog)), { mode: 0o700 });
+  await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(bin, 'claude-live.mjs'));
   process.env.PATH = `${bin}:${process.env.PATH}`;
   process.env.JENZI_PORT = process.env.JENZI_PLUGIN_TEST_PORT ?? prior.PORT ?? '5415';
   assert.ok(/^(?:54(?:1[5-9]|2[1-9])|551[0-9])$/.test(process.env.JENZI_PORT));
@@ -74,10 +75,11 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     assert.equal(envelope.output.pluginVersion, guideVersions['expo-rn']);
     proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
-  for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
+  for (const effect of ['publish', 'send', 'spend', 'delete']) {
     await t.test(`${effect} requires owner approval`, () => assert.equal(needsApproval([effect]), true, `${effect} is not classified as approval-required`));
   }
   assert.equal(needsApproval(['write']), false);
+  assert.equal(needsApproval(['download']), false, 'A download has no card');
 });
 
 for (const [name, badPayload] of [
@@ -180,7 +182,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const needle of exclude) assert.ok(!overlay.includes(`### ${needle}\\n`), `${platform}: the prompt carries ${needle}`);
     // Only the Jenzi guide's app kinds and routing table travel in the prompt; its pitfalls stay a tool read away.
     assert.match(overlay, /workspace\.check_code[\s\S]*current revision/);
-    assert.match(overlay, /workspace\.run_tests[^\n]*requires explicit owner approval[^\n]*For existing apps, add tests when the owner asks/);
+    assert.match(overlay, /workspace\.run_tests[^\n]*It shows no approval card[^\n]*Never generate tests unless the owner explicitly requests them/);
     assert.match(overlay, /Excerpt of the Jenzi guide/, `${platform}: the Jenzi guide is not the excerpt`);
     assert.doesNotMatch(overlay, /## Pitfalls/, `${platform}: the whole Jenzi guide is in the prompt`);
     assert.doesNotMatch(overlay, /read its structure guidance:/, `${platform}: the prompt still asks to re-read guides it carries`);
@@ -278,13 +280,13 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.25');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.28');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
   assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
   assert.match(skill, /workspace\.check_code[\s\S]*current revision/);
-  assert.match(skill, /workspace\.run_tests[\s\S]*explicit owner approval/);
+  assert.match(skill, /workspace\.run_tests[\s\S]*no approval card/);
   assert.match(skill, /workspace\.phone_control[\s\S]*capture/);
   assert.match(skill, /workspace\.phone_qr.*without.*approval/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.

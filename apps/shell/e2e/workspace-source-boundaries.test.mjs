@@ -47,7 +47,7 @@ test('Check code reports type errors in saved Expo Router paths', { timeout: 90_
   assert.ok(result.output.includes(route + ':1 error TS2322'), result.output);
 });
 
-test('Run tests stages saved route groups and dynamic paths intact after approval', { timeout: 90_000 }, async t => {
+test('Run tests stages saved route groups and dynamic paths intact without a card', { timeout: 90_000 }, async t => {
   const { fx, id, write, root } = await workspace(t, 'expo', true);
   const fallback = 'mobile/app/+not-found.tsx';
   await write({ ...classic, [route]: screen, [fallback]: screen });
@@ -58,11 +58,8 @@ test('Run tests stages saved route groups and dynamic paths intact after approva
     `assert.equal(readFileSync('${fallback}', 'utf8'), ${JSON.stringify(screen)});`,
   ].join('\n'));
   const toolId = 'workspace.run_tests';
-  const outcome = await fx.turn([{ toolId, input: {} }], id, { onApproval: ({ html }) => {
-    assert.match(html, /routes\.test\.mjs/);
-    return 'approve';
-  } });
-  assert.equal(outcome.approvals, 1);
+  const outcome = await fx.turn([{ toolId, input: {} }], id);
+  assert.equal(outcome.approvals, 0);
   const result = toolOutput(outcome.results[0], toolId);
   assert.equal(result.status, 'passed', result.message);
 });

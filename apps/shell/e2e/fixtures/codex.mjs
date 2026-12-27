@@ -3,10 +3,12 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { listMcpRoster } from './mcp-tool-roster.mjs';
+import { serveAppServer } from './codex-live.mjs';
 
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('codex-cli 0.172.0'); process.exit(); }
 if (args[0] === 'login') { console.log('Logged in using ChatGPT'); process.exit(); }
+if (args[0] === 'app-server') { await serveAppServer(args); process.exit(); }
 if (!args.includes('exec')) process.exit();
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);

@@ -9,6 +9,7 @@ export type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, Ag
 export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
 
 const Skills = lazy(() => import('./slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
+const Connectors = lazy(() => import('./slices/connectors').then(({ ConnectorsPage }) => ({ default: ConnectorsPage })));
 const Integrations = lazy(() => import('./slices/integrations').then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
 const group = 'Add-ons';
 
@@ -20,6 +21,7 @@ const tabWriter = (path: string) => (tab: string) => {
   query.set('tab', tab);
   navigation.navigate({ base: '', routePath: path + '?' + query }, { replace: true });
 };
+const writeConnectorsTab = tabWriter(pagePaths.connectors);
 const writePluginsTab = tabWriter(pagePaths.plugins);
 const writeAgentPluginsTab = tabWriter(pagePaths['agent-plugins']);
 
@@ -36,8 +38,11 @@ export function buildAddOnPanels({ focusedPlugin, requestedTab, onRefresh, loadi
     { id: 'skills', description: 'Manage the skills available to your agents',
       nav: { label: 'Skills', group, order: 42 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Skills /></Suspense> },
-    { id: 'integrations', description: 'Manage remote MCP servers and their tool access',
-      nav: { label: 'Integrations', group, order: 43 },
+    { id: 'connectors', description: 'Find connectors and manage their tool access',
+      nav: { label: 'Connectors', group, order: 43 },
+      render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Connectors tab={requestedTab} onTabChange={writeConnectorsTab} /></Suspense> },
+    { id: 'integrations', description: 'Manage application integrations',
+      nav: { label: 'Integrations', group, order: 44 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Integrations /></Suspense> },
   ];
 }

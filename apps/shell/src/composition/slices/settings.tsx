@@ -1,10 +1,12 @@
 import type { ComponentProps } from 'react';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useT } from '@jini-ai/ui';
+import { AGENT_BEHAVIOR_SWITCHES } from '@jini-ai/core/settings';
 import { Button, Notice, Switch } from '@jini-ai/ui-kit/react';
 import { SettingsExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
 import { Settings } from '@jenzi/settings/react';
-import { ShellToolConfirmation } from './chat';
+import { ShellToolConfirmation, useChatBehavior } from './chat';
+import { invoke } from '../../shared/api';
 import { useChatEditSettings, useExecutionSettingsRetry, useLocalAccessSettings } from './settings.hooks';
 import { version } from '../../../package.json';
 import { PageHeader } from '@jini-ai/admin/react/shell';
@@ -56,6 +58,20 @@ function ChatEditSettings() {
   </section>;
 }
 
+const deleteSwitchLabel = AGENT_BEHAVIOR_SWITCHES.find(({ key }) => key === 'allowDeleteWithoutApproval')!.label;
+
+function DeleteApprovalSetting() {
+  const t = useT();
+  const { on, busy, error, onChange } = useChatBehavior(invoke).allowDeleteWithoutApproval;
+  return <section className="jini-settings-section" aria-label={t('Delete approval')}>
+    <div className="jini-settings-section-card jini-field-block">
+      <Switch label={t(deleteSwitchLabel)} checked={on} disabled={busy}
+        onCheckedChange={({ checked }) => onChange({ on: checked })} />
+      {error && <Notice>{t(error)}</Notice>}
+    </div>
+  </section>;
+}
+
 function ExecutionSettings({ retry }: { retry: () => void }) {
   const t = useT();
   const settings = useExecutionSettings();
@@ -73,6 +89,7 @@ function LocalAgents() {
   return <>
     <LocalAccessSettings />
     <ChatEditSettings />
+    <DeleteApprovalSetting />
     <ExecutionSettings key={attempt} retry={retry} />
   </>;
 }

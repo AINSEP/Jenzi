@@ -111,7 +111,7 @@ function RoutedPanel({ panel, args }: { panel: AdminShellPanel; args: AdminShell
   return panel.render(args);
 }
 
-const lazyPanels = new Set(['design', 'skills', 'integrations', 'observability', 'media']);
+const lazyPanels = new Set(['design', 'skills', 'connectors', 'integrations', 'observability', 'media']);
 
 function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
   return { ...panel, render: args => <KitErrorBoundary key={panel.id} recoverLoad={lazyPanels.has(panel.id)} appName="Jenzi"

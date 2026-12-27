@@ -6,13 +6,10 @@ import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/previe
 import { previewHost } from './preview';
 import { PublishedLinks, SourceDownloads } from './shipping';
 import { useLocalAppServer } from './local-server.hooks';
-import { appTestWarning, hasReactWeb, summaryFaces } from '../../shared/contracts';
-import { invoke, shellWindowId } from '../../shared/api';
+import { hasReactWeb, summaryFaces } from '../../shared/contracts';
+import { invoke } from '../../shared/api';
 
-const tests: WorkspaceTestPort = {
-  warning: appTestWarning,
-  request: input => invoke('workspace.run_tests', { ...input, windowId: shellWindowId() }),
-};
+const tests: WorkspaceTestPort = { request: input => invoke('workspace.run_tests', input) };
 
 /** The running handler's address for the status bar. Its Stop button is in the header menu. */
 function LocalAppServer({ panel, error }: ReturnType<typeof useLocalAppServer>) {

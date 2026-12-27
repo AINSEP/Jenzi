@@ -11,19 +11,19 @@
     "chat.run_history": "Use saved terminal runs for questions about previous replies. Distinguish canceled from failed. Report the relevant app or main chat, run ID, time and available error. Incidents alone cannot establish run outcomes.",
     "apps.create": "Create a local app with name and platform: react, vue, expo, or linked.",
     "apps.open": "Offer one link to a validated app and tab in the calling chat. The owner chooses whether to follow it. No caller window means a route only. Use apps.inspect to read another app.",
-    "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page in the calling window.",
+    "shell.open_page": "Use page skills, connectors or integrations to open the corresponding Add-ons page in the calling window.",
     "skills.list": "Find standalone skills, their tool IDs, source and enabled status in this Jenzi profile.",
     "skills.files": "Inspect a standalone skill package using its toolId.",
-    "skills_install": "After owner approval, install a standalone skill from one public GitHub URL. The owner picks local files in the Skills page.",
+    "skills_install": "Install a standalone skill from one public GitHub URL, with no approval card: tell the owner what you installed. The owner picks local files in the Skills page.",
     "skills.set_enabled": "Enable or disable a standalone skill by toolId.",
     "skills.remove": "Request owner approval to remove the installed standalone skill by toolId.",
     "external_mcp_list": "Find hosted MCP connections, their sign-in state and their saved grants.",
-    "external_mcp_save": "Propose one hosted connection (authMode oauth when the server needs sign-in), edit its details or change verified tool access. The owner confirms every save. Start with zero grants and use the Integrations Tools picker for initial access.",
+    "external_mcp_save": "Propose one hosted connection (authMode oauth when the server needs sign-in), edit its details or change verified tool access. The owner confirms a new server, a new address or a sign-in change; renames, on/off and tool access save directly. Leave grants empty when first adding a server; tool names can be picked once it has connected.",
     "external_mcp_oauth_connect": "Start sign-in for a saved server that needs it. Give the owner the returned link or code; never ask them for a password or token.",
     "external_mcp_oauth_poll_device": "After a code sign-in, check whether the owner finished.",
     "external_mcp_probe_connection": "Test the saved server live and list its tools without invoking any.",
     "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
     "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
-  "approval": "When main chat edits are off, use apps.inspect and chat.run_history. Ask the owner to edit in app chat. Offer links without switching pages. Ask before publication, deletion or downloads other than app packages and the Expo SDK."
+  "approval": "When main chat edits are off, use apps.inspect and chat.run_history. Ask the owner to edit in app chat. Offer links without switching pages. Ask before publication or deletion."
 }

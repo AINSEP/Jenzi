@@ -98,6 +98,7 @@ test('dragging one screen saves only its position, and the move survives reload'
   const { tab, call, id, boardId, errors, added: [welcome, signIn] } = await openBoard(t, [['Welcome', 0, 0], ['Sign in', 480, 0]]);
   await tab.locator('.design-canvas').getByRole('button', { name: 'Fit board', exact: true }).click();
   await tab.waitForTimeout(300);
+  await card(tab, 'Welcome').getByText('Static mockup', { exact: false }).waitFor();
   const before = { welcome: await box(card(tab, 'Welcome')), signIn: await box(card(tab, 'Sign in')) };
   const zoom = before.welcome.width / phoneWidth;
   const start = { x: before.welcome.x + before.welcome.width / 2, y: before.welcome.y + before.welcome.height / 2 };
@@ -142,6 +143,48 @@ test('dragging one screen saves only its position, and the move survives reload'
   assert.ok(Math.abs((reloaded.welcome.x - reloaded.signIn.x) / reloadZoom - (moved.x - still.x)) < 6
     && Math.abs((reloaded.welcome.y - reloaded.signIn.y) / reloadZoom - (moved.y - still.y)) < 6,
   'The moved layout survives reload: ' + JSON.stringify(reloaded));
+  assert.deepEqual(errors, []);
+});
+
+async function dragOnBoard(tab, x, y, dx, dy) {
+  await tab.mouse.move(x, y);
+  await tab.mouse.down();
+  await tab.mouse.move(x + dx, y + dy, { steps: 8 });
+  await tab.mouse.up();
+}
+
+test('two drawn elements move independently', { timeout: 120_000 }, async t => {
+  const { call, id, boardId, tab, errors } = await openBoard(t, []);
+  const canvas = tab.locator('.design-canvas .excalidraw');
+  const tool = name => canvas.locator('label').filter({ has: tab.getByTestId('toolbar-' + name) });
+  await tool('rectangle').waitFor();
+  const { x, y, width, height } = await box(canvas);
+  // Draw clear of the toolbar and the properties panel on the left.
+  const firstX = x + width * 0.4;
+  const secondX = x + width * 0.7;
+  const drawY = y + height * 0.55;
+  await tool('rectangle').click();
+  assert.equal(await canvas.getByTestId('toolbar-rectangle').isChecked(), true, 'The rectangle tool is active for the first shape');
+  await dragOnBoard(tab, firstX, drawY, 100, 60);
+  // Wait for the first save to settle before the next gesture.
+  const firstSave = await settledBoard(call, id, boardId, board => board.drawing?.length === 1);
+  assert.equal(firstSave.drawing?.length, 1, 'The first shape was saved');
+  await tool('rectangle').click();
+  assert.equal(await canvas.getByTestId('toolbar-rectangle').isChecked(), true, 'The rectangle tool is active for the second shape');
+  await dragOnBoard(tab, secondX, drawY, 100, 60);
+
+  const before = await settledBoard(call, id, boardId, board => board.drawing?.length === 2);
+  assert.equal(before.drawing?.length, 2, 'Both shapes were saved');
+  const [first] = firstSave.drawing;
+  const second = before.drawing.find(element => element.id !== first.id);
+  assert.ok(second, 'The second shape has a different ID');
+  // Start on the outline so selection works for a transparent shape.
+  await tool('selection').click();
+  await dragOnBoard(tab, firstX + 50, drawY, 42, 84);
+  const after = await settledBoard(call, id, boardId, board => board.drawing?.find(element => element.id === first.id)?.y > first.y);
+  const moved = after.drawing.find(element => element.id === first.id);
+  assert.ok(moved.x > first.x && moved.y > first.y, 'The first shape moved');
+  assert.deepEqual(after.drawing.find(element => element.id === second.id), second, 'The second shape stayed in place');
   assert.deepEqual(errors, []);
 });
 

@@ -1,4 +1,4 @@
-import { createBrowserObservabilityPort } from '@jini-ai/diagnostics/observability';
+import { createBrowserObservabilityPort } from '@jini-ai/observability';
 import { browserObservabilityPath } from './paths';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { createHttpTransport } from '@jini-ai/admin/core';
@@ -6,7 +6,7 @@ import { isNonArrayRecord } from '@jini-ai/core/records';
 import { createTracedFetch } from '@jini-ai/ui/browser';
 import type { Invoke } from './contracts';
 
-const browserObservability = createBrowserObservabilityPort({ path: browserObservabilityPath });
+export const browserObservability = createBrowserObservabilityPort({ path: browserObservabilityPath });
 // Adds a trace header to every request, so use it only for paths on Jenzi's own server.
 const tracedFetch = createTracedFetch({ observability: browserObservability });
 

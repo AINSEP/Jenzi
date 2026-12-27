@@ -1,7 +1,7 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -39,6 +39,7 @@ before(async () => {
   await mkdir(bin);
   const fixture = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+  await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(bin, 'claude-live.mjs'));
   process.env.PATH = bin + ':' + process.env.PATH;
   if (out) await mkdir(out, { recursive: true });
   const host = process.env.JENZI_DOCK_E2E_IPV6 ? '::1' : '127.0.0.1';

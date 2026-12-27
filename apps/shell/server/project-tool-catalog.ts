@@ -40,7 +40,7 @@ export function isLocalModelSelection(value: unknown): value is string {
 }
 
 /** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
-export const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
+export const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'connectors', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const packageFields = { name: { type: 'string' }, version: { type: 'string' } } as const;
 const packagesInput = { type: 'array', minItems: 1,
@@ -152,9 +152,9 @@ const capabilities = {
   'shell.open_page': {
     description:
       'Navigate the calling Jenzi window to a top-level shell page, and optionally one of its tabs, after the turn finishes.\n' +
-      'Use when: the user asks to open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations, or Observability.\n' +
+      'Use when: the user asks to open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Connectors, Integrations, or Observability.\n' +
       'Don\'t use when: opening a specific app\'s Workspace, Preview, Design board, or app Secrets — use apps.open instead; going back or forward in history — use shell.back or shell.forward instead.\n' +
-      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "integrations", or "observability"); tab (optional; omit for the page\'s first tab): ' +
+      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "connectors", "integrations", or "observability"); tab (optional; omit for the page\'s first tab): ' +
       Object.entries(pageTabs).map(([page, tabs]) => `${page}: ${tabs.join(', ')}`).join('; ') + '. In settings, interface is User interface and agents is AI agent. In appearance, files is Theme files.\n' +
       'Returns: { route, page, queued: boolean } (queued is false if the user asked to stay or no window is attached).\n' +
       'Side effects: Queues one window navigation event to route when the turn ends (unless the user asked to stay); does not modify settings or app data.\n' +
@@ -398,8 +398,8 @@ const capabilities = {
       'Don\'t use when: running tests — use workspace.run_tests instead; checking code — use workspace.check_code instead; starting a local HTTP worker — use workspace.local_server instead.\n' +
       'Arguments: action (required: "open", "close", or "interrupt"). No shell command, cwd, stdin, or output is supported.\n' +
       'Returns: { requested: true, action }.\n' +
-      'Side effects: Shows an owner confirmation card and, if approved, emits a terminal UI event to the chat\'s window; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
-      'Fails when: the chat has no Jenzi window or no app, action is invalid, or the owner declines confirmation (ToolInputError).\n' +
+      'Side effects: Emits a terminal UI event to the chat\'s window without an approval card; an open from another page lands on the app Workbench when the turn ends (unless the user asked to stay). Never executes arbitrary shell commands.\n' +
+      'Fails when: the chat has no Jenzi window or no app, or action is invalid (ToolInputError).\n' +
       'Keywords: open terminal, close terminal, stop terminal. Example requests: "Open the terminal in my workbench"; "Interrupt whatever is running in the workbench terminal".',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'],
   },
@@ -654,13 +654,13 @@ const capabilities = {
   },
   'workspace.run_tests': {
     description:
-      'Run the open app\'s existing saved tests with its declared test runner after one-time owner review.\n' +
+      'Run the open app\'s existing saved tests with its declared test runner.\n' +
       'Use when: the user asks to execute existing tests already saved in the project (never generate tests unless explicitly requested).\n' +
       'Don\'t use when: running static code/type checks — use workspace.check_code instead; compiling the app — use workspace.build instead.\n' +
       'Arguments: None.\n' +
-      'Returns: Test execution result or status ({ status: "unavailable" | "declined", message } when approval cannot proceed or is declined).\n' +
-      'Side effects: Shows an owner confirmation card listing the test script, revision, and test files; if confirmed, runs the app\'s declared test script. Does not edit source files.\n' +
-      'Fails when: no app is open or test review/execution throws an error (ToolInputError).\n' +
+      'Returns: { status, message }, where status is "passed", "failed", "empty", "unsupported" or "busy".\n' +
+      'Side effects: Runs the app\'s declared test script on this computer, on a temporary copy of the app, with network access and no approval card. Does not edit source files.\n' +
+      'Fails when: no app is open or the test run throws an error (ToolInputError).\n' +
       'Keywords: run tests, test app, execute unit tests. Example requests: "Run this app\'s test suite"; "Check if my existing tests pass".',
     risk: 'write', properties: {}, inputExample: {},
   },

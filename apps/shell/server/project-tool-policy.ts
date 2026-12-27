@@ -178,11 +178,6 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
   async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?', danger: true,
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
-    if (tool === 'workspace.terminal') {
-      const action = string(object(args).action, 12);
-      return { title: 'Allow this terminal action?', description: 'This acts on the app Workbench terminal. An open from another page shows that Workbench when the reply ends.',
-        details: [{ label: 'Action', value: action }] };
-    }
     if (tool === 'expo.dev_build') {
       const target = buildTarget(object(args));
       if (!target) throw new ToolInputError({ message: buildTargetChoices });
@@ -276,7 +271,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
       // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
       // their catalog effects stay truthful and authorizePackages still checks them.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&
-        (tool === 'workspace.terminal' || isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
+        (isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => scopeOf({ runId });
       return {
         descriptor: { id: tool, description: capability.description,
@@ -284,7 +279,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
           inputSchema: agentCatalogEntry(tool).capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // A share can wait for an Expo SDK download, Metro startup and both native bundle checks.
-          // Test review and npm already have separate deadlines. A shared descriptor timer cuts into the runner's budget.
+          // Tests and npm already have their own deadlines. A shared descriptor timer cuts into the runner's budget.
           timeoutMs: tool === 'workspace.run_tests' ? undefined
             : tool === 'workspace.phone_qr' ? 360_000
             : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
@@ -317,8 +312,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }
               if (isSkillsTool(tool)) return await skillsTools.execute(tool, context);
-              // The test review changes no files and is meant to wait beside a second review, so it blocks no write.
-              return await approvalReport.run(tool === 'workspace.run_tests' ? undefined : options?.onApprovalStateChange,
+              return await approvalReport.run(options?.onApprovalStateChange,
                 () => callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);

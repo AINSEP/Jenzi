@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
@@ -73,10 +73,12 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
   const { collapsed } = useSidebar();
   const showApp = !collapsed && nav.tab === 'app';
   const appLabel = t(nav.appLabel);
+  const panelId = useId();
+  // Both tabs control the same panel because the workshop preferences and footer stay mounted.
   const tabs = [
     { id: 'jenzi', label: 'Jenzi', icon: <RemixIcon name="code-s-slash-line" size={15} /> },
     { id: 'app', label: appLabel, icon: <RemixIcon name={nav.status === 'unavailable' ? 'error-warning-line' : 'apps-2-line'} size={15} /> },
-  ];
+  ].map(tab => ({ ...tab, tabId: panelId + '-' + tab.id, ariaControls: panelId }));
   return <div className="jenzi-app-nav" data-app-status={nav.status} data-app-tab={showApp || undefined} ref={node => {
     // Jini 0.7.8's TabBar does not expose a title prop for individual buttons.
     const appTab = node?.querySelector<HTMLButtonElement>(':scope > [role="tablist"] > [role="tab"]:last-child');
@@ -84,8 +86,8 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
   }}>
     {!collapsed && <TabBar tabs={tabs} activeId={nav.tab} ariaLabel={t('Sidebar sections')}
       onChange={(id) => nav.selectTab(id as SidebarTab)} />}
-    <div className="jenzi-app-nav-panel" role={collapsed ? undefined : 'tabpanel'}
-      aria-label={collapsed ? undefined : showApp ? appLabel : 'Jenzi'}>
+    <div className="jenzi-app-nav-panel" id={panelId} role={collapsed ? undefined : 'tabpanel'}
+      aria-labelledby={collapsed ? undefined : panelId + '-' + nav.tab}>
       {showApp && <AppPanel nav={nav} />}
       {/* Keep the workshop preference binding and footer mounted across tabs and rail changes. */}
       {jenzi}

@@ -2,7 +2,7 @@ import { pageTool } from './shell-tools.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -52,6 +52,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   for (const path of ['node_modules', 'apps/shell/node_modules']) await symlink(join(repo, path), join(old, path), 'dir');
   const fixture = await readFile(new URL('./fixtures/plugin-claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(toolLog)), { mode: 0o700 });
+  await copyFile(new URL('./fixtures/claude-live.mjs', import.meta.url), join(bin, 'claude-live.mjs'));
   const { startShell } = await import(pathToFileURL(join(old, 'apps/shell/server/start.mjs')).href);
   let ownerPage;
   async function call(tool, input) {

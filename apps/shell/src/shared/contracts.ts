@@ -20,12 +20,11 @@ import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackage
 import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
 import type { MemorySnapshot } from '../../server/composition/observability.ts';
 
-import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.ts';
-export type { AppTestReview, AppTestOutcome };
+import type { AppTestOutcome } from '../features/workspace/ports.ts';
+export type { AppTestOutcome };
 
 export type Files = Record<string, string>;
 export type Assets = Record<string, { sha256: string; size: number }>;
-export const appTestWarning = 'Only run code you trust. Tests run on this computer, on a temporary copy of the app, and can use the network. They are not walled off from your other files.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|vue|css|json|svg)$/;
 // Tests and server modules are project source independent of either client face.
@@ -195,7 +194,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.expo_download': { input: { id: string; action: ExpoDownloadAction }; output: ExpoDownloadStatus };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
-  'workspace.run_tests': { input: { id: string; windowId: string; token?: string; cancel?: true }; output: AppTestReview | AppTestOutcome };
+  'workspace.run_tests': { input: { id: string }; output: AppTestOutcome };
   'expo.dev_build': { input: { id: string; acknowledged?: string; platform?: ExpoBuildStarted['platform']; profile?: ExpoBuildStarted['profile'] }; output: ExpoBuildStarted };
   'expo.dev_build_usage': { input: { id: string }; output: { used: number; pending?: string; hasTests: boolean } };
   'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };

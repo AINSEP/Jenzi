@@ -8,6 +8,10 @@ import { composeThemeCss } from '../shared/theme-package';
 import { themePackages, type ThemeLayout } from '../themes';
 import { localFontCss } from '../themes/fonts';
 import { jiniFallbackCss } from '../themes/jini-fallback';
+import softDay from '../themes/glass/images/day-soft.webp';
+import softNight from '../themes/glass/images/night-soft.webp';
+
+declare const __PREBLURRED_WALLPAPER__: boolean;
 
 /**
  * Applies the look outside React so it can paint before the first render, on the preview
@@ -93,6 +97,7 @@ function apply(look: AppearanceState) {
   if (navigation) root.dataset.nav = navigation; else delete root.dataset.nav;
   if (topbar) root.dataset.topbar = topbar; else delete root.dataset.topbar;
   root.dataset.jenziTheme = look.theme;
+  applyWallpaperExperiment(look.theme);
   applyFonts(custom?.fonts?.length ? custom.id : '');
 
   const font = fonts.find(item => item.id === look.font && item.family);
@@ -115,8 +120,18 @@ function apply(look: AppearanceState) {
   }
 }
 
-const backdropCss = (picture: { light: string; dark: string } | undefined) => picture ? `:root { --canvas-image: url(${JSON.stringify(picture.light)}); }
-:root[data-color-scheme="dark"] { --canvas-image: url(${JSON.stringify(picture.dark)}); }` : '';
+const backdropCss = (picture: { light: string; dark: string } | undefined, property = '--canvas-image') => picture
+  ? `:root { ${property}: url(${JSON.stringify(picture.light)}); }
+:root[data-color-scheme="dark"] { ${property}: url(${JSON.stringify(picture.dark)}); }` : '';
+
+function applyWallpaperExperiment(theme: string) {
+  const enabled = typeof __PREBLURRED_WALLPAPER__ !== 'undefined' && __PREBLURRED_WALLPAPER__;
+  const element = sheet('shell-wallpaper-experiment');
+  // Custom themes can change the source picture and filter values. Only the built-in assets match this raster.
+  const css = enabled && theme === 'glass' ? backdropCss({ light: softDay, dark: softNight }, '--preblurred-wallpaper-image') : '';
+  if (element.textContent !== css) element.textContent = css;
+  document.documentElement.toggleAttribute('data-preblurred-wallpaper', Boolean(css));
+}
 
 /** A theme's CSS may not hold url(), so its picture arrives here. A package's own is fetched once per theme. */
 const pictures = new Map<string, Promise<string>>();

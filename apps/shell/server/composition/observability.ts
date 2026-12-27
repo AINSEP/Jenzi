@@ -85,12 +85,13 @@ export async function createObservability(dataDir: string) {
   const host = createPluginProviderHost({ contributions: createPluginContributionRegistry({}),
     contracts: defaultObservabilityProviderContracts });
   let enabled = false;
+  let localTrace: ReturnType<typeof openDefaultLocalTrace>;
   const bound = await bindDefaultObservabilityProviders({ appName: 'jenzi', dataDir, host,
     openLocalTrace(required, options) {
       if (override && (!path || (process.env.JENZI_TRACE_SCENARIO && !tagged))) return;
       const local = tagged
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
-        : openDefaultLocalTrace(required, options);
+        : (localTrace = openDefaultLocalTrace(required, { ...options, onFailure: ({ error }) => onFailure(error) }));
       enabled = local !== undefined;
       return local;
     },
@@ -173,7 +174,7 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, traceReader: localTrace?.timings, traceSignals: localTrace?.signals, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }

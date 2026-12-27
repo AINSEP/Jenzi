@@ -122,7 +122,8 @@ test('Skills parity maps the owner controls and shell.open_page lands only in th
   await tab.locator('textarea.jini-composer-input').waitFor();
   const other = await page('/apps', { waitUntil: 'commit' });
   for (const [id, destination, heading] of [
-    ['skills', '/addons/skills', 'Skills'], ['integrations', '/addons/integrations', 'Integrations'],
+    ['skills', '/addons/skills', 'Skills'], ['connectors', '/addons/connectors', 'Connectors'],
+    ['integrations', '/addons/integrations', 'Integrations'],
   ]) {
     const { results } = await send(tab, [{ toolId: 'shell.open_page', input: { page: id } }], 'Open ' + heading + '.');
     toolOutput(results[0], 'shell.open_page');

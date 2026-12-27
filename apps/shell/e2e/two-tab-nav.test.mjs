@@ -56,6 +56,23 @@ test('app links use unique readable slugs and old ID links still open the same a
   assert.equal(third.slug, 'pass-around-3', 'A bookmark must not be reassigned when its app is in Trash');
 });
 
+test('sidebar tabs identify their panel when switching by keyboard', { timeout: 120_000 }, async t => {
+  const { tab, tabs, panel } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.slug);
+  const active = tabs.getByRole('tab', { selected: true });
+  const panelId = await panel.getAttribute('id');
+  assert.ok(panelId);
+  assert.equal(await active.getAttribute('aria-controls'), panelId);
+  assert.equal(await panel.getAttribute('aria-labelledby'), await active.getAttribute('id'));
+  const startingTab = await active.getAttribute('id');
+
+  await active.focus();
+  await tab.keyboard.press('ArrowLeft');
+  assert.notEqual(await active.getAttribute('id'), startingTab);
+  assert.equal(await active.getAttribute('aria-controls'), panelId);
+  assert.equal(await panel.getAttribute('aria-labelledby'), await active.getAttribute('id'));
+  assert.equal(await active.evaluate(button => document.activeElement === button), true);
+});
+
 test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard, the top bar and a bookmark', { timeout: 120_000 }, async t => {
   const { tab, nav, tabs, url, page } = await sidebarPage(t, () => '/');
   const main = tab.locator('main');
@@ -86,7 +103,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tabs.waitFor(visible);
   assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(), ['Jenzi', 'App'], 'With no app selected the second tab is a generic App tab');
   assert.equal(await selectedTab(tabs), 'Jenzi');
-  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Chat', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
+  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Chat', 'Plugins', 'Agent plugins', 'Skills', 'Connectors', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
     'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
   await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
@@ -264,7 +281,8 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows
     ['Agent plugins', '/agent-plugins', () => main.getByRole('listitem', { name: 'How Jenzi works', exact: true })],
     ['Skills', '/addons/skills', () => main.getByRole('complementary', { name: 'Skills sections', exact: true })
       .getByRole('button', { name: 'Add a skill', exact: true })],
-    ['Integrations', '/addons/integrations', () => main.getByRole('button', { name: 'Add server', exact: true })],
+    ['Connectors', '/addons/connectors', () => main.getByRole('button', { name: 'Add server', exact: true })],
+    ['Integrations', '/addons/integrations', () => main.getByRole('link', { name: 'Manage MCP connectors' })],
   ];
   for (const [label, path, control] of pages) {
     const row = sectionRow(panel, label);
@@ -281,7 +299,7 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows
     assert.equal(await selectedTab(tabs), 'Jenzi', 'Add-ons pages keep the Jenzi tab');
   }
   const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
-  assert.match(guide, /Plugins, Agent plugins, Skills and Integrations/);
+  assert.match(guide, /Plugins, Agent plugins, Skills, Connectors and Integrations/);
 });
 
 test('two-tab sidebar: an unknown or trashed app ID shows an unavailable state and never falls back to the last app', { timeout: 120_000 }, async t => {
