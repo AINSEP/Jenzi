@@ -20,10 +20,10 @@ test('Jenzi pages explain themselves without the library name or developer words
   const section = tab.locator('.observability-section');
   await section.getByText('AI', { exact: true }).click();
   await tab.getByRole('region', { name: 'Tool gaps' }).waitFor();
-  seen.ai = await section.innerText();
+  seen.ai = await tab.locator('main').innerText();
   await section.getByText('Errors and crashes', { exact: true }).first().click();
   await tab.getByRole('region', { name: 'Recent server errors' }).waitFor();
-  seen.errors = await section.innerText();
+  seen.errors = await tab.locator('main').innerText();
   await tab.goto(fx.url + '/secrets?app=' + app.id);
   const pages = tab.getByRole('region', { name: 'Cloudflare Pages', exact: true });
   await pages.getByLabel('Account ID', { exact: true }).waitFor();

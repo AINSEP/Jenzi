@@ -42,6 +42,10 @@ const localCopy: Readonly<Record<string, string>> = {
     'Errors and crashes are available locally without a provider.',
   'Bash and file-edit tool gaps, plus other native CLI tool use.':
     'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.',
+  // Jenzi records no timings, so these two page descriptions must not promise them.
+  'How long the assistant and its tools take, and where it fell back.':
+    'Where the assistant had to work without a Jenzi tool.',
+  'How each launch ended, and the newest errors the server logged.': 'The newest errors Jenzi has logged.',
 };
 
 const spanish: Readonly<Record<string, string>> = {
@@ -59,6 +63,8 @@ const spanish: Readonly<Record<string, string>> = {
   'Errors and crashes are available locally without a provider.': 'Los errores y cierres están disponibles en este equipo sin un proveedor.',
   'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.':
     'Veces que el asistente ejecutó un comando de terminal o editó un archivo en lugar de usar una herramienta de Jenzi.',
+  'Where the assistant had to work without a Jenzi tool.': 'Dónde el asistente tuvo que trabajar sin una herramienta de Jenzi.',
+  'The newest errors Jenzi has logged.': 'Los errores más recientes que Jenzi ha registrado.',
 };
 const localize = (text: string, locale: string) => locale.startsWith('es') ? spanish[text] ?? text : text;
 
