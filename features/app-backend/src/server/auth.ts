@@ -80,6 +80,11 @@ export function memberAccess(kernel: KyselyKernel<unknown>, workspaceId: string)
 
 type Host = Parameters<typeof hostedJsonRoute>[0]['host'];
 
+/** The app's owner principal, once the owner has set a password. */
+export async function appOwnerId(kernel: KyselyKernel<unknown>, workspaceId: string) {
+  return (await bindIdentity(kernel).repos.users.findByUsername({ workspaceId, username: ownerUsername }))?.principalId;
+}
+
 /** Rebind Tovu's Jini password, me and logout specs to one app's private store and cookie. */
 export function ownerRoutes({ workspaceId, kernel, host, writeHeader, clientAddress, limiter }: {
   workspaceId: string; kernel: KyselyKernel<unknown>; host: Host;

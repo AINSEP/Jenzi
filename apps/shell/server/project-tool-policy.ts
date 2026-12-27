@@ -10,7 +10,7 @@ import type { OpenBoard } from '../src/shared/design.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
-import { appEntryRegistrations } from './composition/slices/app-backend.ts';
+import { appEntryRegistrations, type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindAppDirectory } from './composition/slices/apps.ts';
 import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import type { ExecutionSettings } from './composition/slices/execution.ts';
@@ -55,6 +55,7 @@ const isPackageChange = (tool: string): tool is PackageChange =>
 
 type ProjectToolPolicyContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'summary' | 'location'>;
+  appBackend: Pick<ReturnType<typeof bindAppBackend>, 'ownerEntries'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
   design: Pick<DesignTools, 'dispatch'>;
   trash: Pick<ReturnType<typeof bindTrash>, 'describe'>;
@@ -75,7 +76,7 @@ type ProjectToolPolicyContext = {
 
 const isDesignRemoval = (tool: string) => tool === 'design.board.remove' || tool === 'design.screen.remove';
 
-export function bindProjectToolPolicy({ apps, secrets, design, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
+export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
   integrations, observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts, callFromAgent }: ProjectToolPolicyContext) {
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
 
@@ -268,10 +269,10 @@ export function bindProjectToolPolicy({ apps, secrets, design, trash, expo, expo
         return whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
       },
     }));
+    const entries = (appId: string) => appBackend.ownerEntries(appId, principalId);
     const entryTools = appEntryRegistrations(runId => {
       const scope = scopeOf({ runId });
-      if (!scope?.appEntries || !scope.workspace || !scope.ownerEntries) return;
-      return { entries: scope.ownerEntries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity };
+      return scope ? { appId: scope.workspace?.id, entries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity } : undefined;
     }, principalId);
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];

@@ -32,7 +32,7 @@ it('shows every new field on the approval card for a published record', async ()
   const entry = { id: 'entry', version: 1, status: 'published', title: 'Keyboard' };
   const entries = (run: (ownerId: string, deps: never) => unknown) =>
     run('owner', { workspaceId: 'app', entryRepo: { findById: async () => entry } } as never);
-  const update = appEntryRegistrations(() => ({ entries: entries as never, onConfirm: confirm }), 'owner')
+  const update = appEntryRegistrations(() => ({ appId: 'app', entries: () => entries as never, onConfirm: confirm }), 'owner')
     .find(({ descriptor }) => descriptor.id === 'collections_entry_update')!;
   const fieldsJson = { note: 'x'.repeat(600), last: 'visible' };
   await update.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
