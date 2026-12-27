@@ -908,6 +908,7 @@ function buildReplyInput({ ports, config, input, message }: {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair,
+    ...(!previewRepair && historyOmitted && { historyOmitted: true }),
     previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
     retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: previewRepair ? undefined : input.folders,

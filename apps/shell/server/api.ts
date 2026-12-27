@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, engineUnsupportedReason, getAgentDef, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, engineUnsupportedReason, getAgentDef, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -785,6 +785,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const turn = { workspaceId: id ?? retry?.appId, prompt: prompt + (continuation ? '\n\n' + continuation : '') + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
+      if (!repair && input.historyOmitted === true) {
+        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Some earlier chat did not fit and was left out.' });
+      }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {

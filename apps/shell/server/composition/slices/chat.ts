@@ -23,7 +23,7 @@ import { personalToolApproval } from '../personal-tool-approval.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { isOpenCodeEvalProfile };
-export { agentPermissions } from '@jenzi/chat';
+export { agentPermissions, historyOmittedCode } from '@jenzi/chat';
 export { engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };
