@@ -37,13 +37,13 @@ export const skillsCapabilities = {
   [SKILLS_INSTALL_TOOL_ID]: {
     properties: githubSchema.properties, required: githubSchema.required,
     description:
-      'Download and install a standalone skill from a public GitHub URL after owner confirmation.\n' +
+      'Download and install a standalone skill from a public GitHub URL.\n' +
       'Use when: the user shares a public https://github.com/... skill URL and asks to install it into this Jenzi profile.\n' +
       'Don\'t use when: installing a local folder or .zip Agent plugin — use agent_plugins.install instead; installing a local HTML/JS plugin — use plugins.install instead; enabling an already-installed skill — use skills.set_enabled instead.\n' +
       'Arguments: githubUrl (required string): public HTTPS GitHub URL (https://github.com/...) with no credentials, query string, or fragment, plus any schema-supported optional fields.\n' +
       'Returns: Installation result with the installed skill\'s metadata and pinned commit provenance.\n' +
-      'Side effects: Prompts the owner with a download confirmation card and, if approved, writes the pinned commit\'s skill files into this Jenzi profile; installation runs no code.\n' +
-      'Fails when: githubUrl is missing or not a clean public https://github.com URL (ToolInputError), input fails schema validation (ToolInputNormalizationError), owner declines confirmation, fetch or package validation fails (ToolInputError).\n' +
+      'Side effects: Writes the pinned commit\'s skill files into this Jenzi profile, with no approval card; installation runs no code.\n' +
+      'Fails when: githubUrl is missing or not a clean public https://github.com URL (ToolInputError), input fails schema validation (ToolInputNormalizationError), fetch or package validation fails (ToolInputError).\n' +
       'Keywords: install github skill, download skill, add skill from url. Example requests: "Install this skill from GitHub"; "Download the release notes skill from this GitHub link".',
     risk: 'write', inputExample: { githubUrl: 'https://github.com/example/example-skills/tree/main/skills/release-notes' },
   },
@@ -80,7 +80,7 @@ export const skillsEffects = {
   'skills.set_enabled': ['write'], 'skills.remove': ['delete'],
 } as const;
 
-// Like Tovu's tool-catalog-manifest, use Jini's GitHub contributor. Download/delete confirmation
+// Like Tovu's tool-catalog-manifest, use Jini's GitHub contributor. Delete confirmation
 // is supplied by the shell's existing ToolExecutor delegate, before these handlers see a call.
 export function bindSkillsTools(service: Awaited<ReturnType<typeof createSkillsService>>, ownerId: string) {
   const [install] = contributeSkillsInstallTools().build({
@@ -117,14 +117,6 @@ export function bindSkillsTools(service: Awaited<ReturnType<typeof createSkillsS
       }
     },
     async confirmation(tool: string, input: Record<string, unknown>) {
-      if (tool === SKILLS_INSTALL_TOOL_ID) {
-        const url = typeof input.githubUrl === 'string' ? URL.parse(input.githubUrl) : null;
-        if (!url || url.origin !== 'https://github.com' || url.username || url.password || url.search || url.hash) {
-          throw new ToolInputError({ message: 'Provide the public HTTPS GitHub URL of the skill.' });
-        }
-        return { title: 'Download this GitHub skill?', description: 'Jenzi installs the files at one pinned repository commit. Installation runs no code.',
-          details: [{ label: 'Source', value: url.href }] };
-      }
       if (tool !== 'skills.remove') return;
       const skill = (await service.list()).find(({ toolId }) => toolId === input.toolId);
       if (skill) return { title: 'Remove this skill?', description: 'The skill and its bundled files will be removed from this profile.', danger: true,
