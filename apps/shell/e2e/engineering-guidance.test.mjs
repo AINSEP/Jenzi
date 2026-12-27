@@ -180,7 +180,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const needle of exclude) assert.ok(!overlay.includes(`### ${needle}\\n`), `${platform}: the prompt carries ${needle}`);
     // Only the Jenzi guide's app kinds and routing table travel in the prompt; its pitfalls stay a tool read away.
     assert.match(overlay, /workspace\.check_code[\s\S]*current revision/);
-    assert.match(overlay, /workspace\.run_tests[\s\S]*Never generate tests unless the owner explicitly requests them/);
+    assert.match(overlay, /workspace\.run_tests[^\n]*requires explicit owner approval[^\n]*For existing apps, add tests when the owner asks/);
     assert.match(overlay, /Excerpt of the Jenzi guide/, `${platform}: the Jenzi guide is not the excerpt`);
     assert.doesNotMatch(overlay, /## Pitfalls/, `${platform}: the whole Jenzi guide is in the prompt`);
     assert.doesNotMatch(overlay, /read its structure guidance:/, `${platform}: the prompt still asks to re-read guides it carries`);
