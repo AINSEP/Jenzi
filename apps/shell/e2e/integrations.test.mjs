@@ -95,7 +95,7 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   return { ...app, json, save, list, calls, messages, requests };
 }
 
-test('installing a plugin provisions remote MCP metadata without granting access', timeout, async t => {
+test('a plugin MCP server that cannot be reached is kept in Connectors, switched off', timeout, async t => {
   const { call, list, restartShell } = await fixture(t, { withRemote: false, useLoopback: false });
   const pluginId = 'fixture-mcp-plugin';
   const zip = await pluginArchive(pluginId, { mcpServers: {

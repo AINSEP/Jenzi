@@ -1,9 +1,10 @@
 import { PluginError } from '@jenzi/plugins';
 import { AgentPluginError, type PluginMcpRoster } from '@jenzi/agent-plugins';
-import { integrationsWorkspaceId, mcpSignInPath, openIntegrationsStore } from '@jenzi/integrations';
+import { mcpSignInPath, openIntegrationsStore } from '@jenzi/integrations';
 import { attachInstalledSkills } from './installed-extension-tools.ts';
 import { bindIntegrations } from './slices/integrations.ts';
 import type { ShellObservability } from './observability.ts';
+import { provisionPluginMcp } from './plugin-mcp-roster.ts';
 import { timedClients } from './call-timings.ts';
 
 export function describePluginRefusal(error: unknown) {
@@ -26,25 +27,7 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
   const installedSkills = attachInstalledSkills(skills, ownerId, observability.reporter, { store, testOrigin, isPluginEnabled, scopeActivations }, guidance);
   const integrations = bindIntegrations({ origin, ownerId, observability, store, federation: installedSkills.federation });
   const mcpRoster: PluginMcpRoster = {
-    async provision(pluginId, servers) {
-      for (const server of servers) {
-        if (server.authMode !== 'none' || !URL.canParse(server.url)) continue;
-        const endpoint = new URL(server.url);
-        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) continue;
-        const key = { workspaceId: integrationsWorkspaceId, serverId: server.connectionId };
-        if (await store.repo.findByServerId(key)) continue;
-        try {
-          // Metadata-only install. An owner must enable the endpoint and grant tool access.
-          await store.save({ ...key, url: endpoint.href, transport: 'streamable_http', authMode: 'none',
-            enabled: false, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
-            expectedVersion: 0, principalId: ownerId, provisionedByPluginId: pluginId });
-        } catch (error) {
-          if (!await store.repo.findByServerId(key)) observability.reporter.record({
-            error: new Error('Unable to provision an Agent plugin MCP connection.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Provision plugin MCP', operation: 'jenzi.integrations',
-          });
-        }
-      }
-    },
+    provision: provisionPluginMcp({ store, ownerId, reporter: observability.reporter }),
     async refresh() { await installedSkills.federation.refreshPluginRoster(); },
   };
   return { integrations, installedSkills, mcpRoster, closeIntegrationsStore: () => store.close() };

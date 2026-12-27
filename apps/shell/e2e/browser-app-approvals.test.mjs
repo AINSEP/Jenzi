@@ -135,14 +135,14 @@ test('delete approval reaches every surface of its app, survives reload and runs
   assert.equal(unrelated.url(), fx.url + workspace(other.id));
 });
 
-test('a lobby creation shares terminal review with the newly bound app only and respects the launcher denial', timeout, async t => {
+test('a lobby creation shares delete review with the newly bound app only and respects the launcher denial', timeout, async t => {
   const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
   const other = await fx.call('apps.create', { name: 'Other project', platform: 'react' });
   const caller = await browserTab(fx, '/chat');
   const unrelated = await fx.sibling(caller, workspace(other.id));
   const steps = [{ toolId: 'apps.create', input: { name: 'New project', platform: 'react' } },
-    { toolId: 'workspace.terminal', input: { action: 'open' } }];
-  const { results, events } = await reviewTurn(fx, caller, steps, 'Create New project and open its terminal.', async windowId => {
+    { toolId: 'apps.trash', input: { id: other.id } }];
+  const { results } = await reviewTurn(fx, caller, steps, 'Create New project and delete Other project.', async windowId => {
     await card(caller).waitFor(wait);
     const app = (await fx.call('apps.list', {})).find(row => row.id !== other.id);
     assert.ok(app);
@@ -157,5 +157,5 @@ test('a lobby creation shares terminal review with the newly bound app only and 
   });
   assert.ok(toolOutput(results[0], steps[0].toolId).id);
   assert.match(JSON.stringify(results[1]), /denied|declined/i);
-  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
+  assert.ok((await fx.call('apps.list', {})).some(row => row.id === other.id));
 });

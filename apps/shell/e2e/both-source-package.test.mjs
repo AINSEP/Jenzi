@@ -69,9 +69,10 @@ test('add, update and remove keep exact install pins in both saved manifests acr
 test('a package request cannot overwrite a revision saved after the turn read the app', timeout, async t => {
   const { fx, id, deps, read, requests } = await bothApp(t);
   const initial = await read();
+  const victim = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
   let newer;
-  // The terminal card pauses the turn so another save can land before the package step.
-  const { results: [, failure], approvals } = await fx.turn([{ toolId: 'workspace.terminal', input: { action: 'close' } },
+  // The delete card pauses the turn so another save can land before the package step.
+  const { results: [, failure], approvals } = await fx.turn([{ toolId: 'apps.trash', input: { id: victim.id } },
     { toolId: add, input: { name, version: versions[0] } }], id, {
     onApproval: async () => {
       await fx.call('workspace.write_files', { id, revision: initial.revision, files: { 'core/edited.ts': 'export const value = 7;' } });
