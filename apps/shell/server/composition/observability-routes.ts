@@ -1,5 +1,4 @@
-import express from 'express';
-import { registerBrowserObservabilityRoute } from '@jini-ai/http-kit';
+import { mountObservabilityRoutes } from '@jini-ai/observability/routes';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { browserTelemetryRoute, MAX_TELEMETRY_BODY_BYTES } from '@jini-ai/cms/admin-http/routes/system/browser-telemetry';
 import { observabilityStatusRoute } from '@jini-ai/cms/admin-http/routes/system/observability-status';
@@ -12,7 +11,7 @@ import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/r
 import { createNoopTracker, handleRendererFaultV1 } from '@jini-ai/diagnostics/observability';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { parseServerLogFilters, readServerLogs, ServerLogFilterError } from '@jini-ai/diagnostics/server-logs/read-server-logs';
-import { browserObservabilityPath, livePreviewRoute, rendererFaultPath } from '../../src/shared/paths.ts';
+import { browserObservabilityPath, livePreviewRoute, observationsPath, rendererFaultPath } from '../../src/shared/paths.ts';
 import { pagePaths } from '../../src/shared/shell-pages.ts';
 import { routeHost } from '../daemon-http.ts';
 import type { ShellObservability } from './observability.ts';
@@ -28,9 +27,36 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
   const daemonHost = routeHost(() => Number(new URL(origin).port), reporter);
   const host = { ...daemonHost, context: { ...daemonHost.context, errors: { reporter, observability: outbound } } };
 
-  const browser = express();
-  registerBrowserObservabilityRoute({ app: browser, path: browserObservabilityPath,
-    observability: outbound, adapter: host.context });
+  // Report unavailable capture as an empty report, separate from a healthy store's empty window.
+  const noExamples = async () => [];
+  const reader = observability.traceReader ?? {
+    readTimings: async () => ({ rows: [], truncated: false, recording: false }),
+    readExamples: noExamples,
+    readSlowest: noExamples,
+    readTraceSpans: async () => ({ spans: [], truncated: false }),
+    readLaunches: async () => ({ launches: [], truncated: false, recording: false }),
+  };
+  mountObservabilityRoutes({
+    reader,
+    host: { mount(route) {
+      // Mount only reads and browser ingest behind the local session and owner browser checks.
+      if (route.access !== 'read' && route.access !== 'ingest') return;
+      const path = route.access === 'ingest' ? browserObservabilityPath : observationsPath + route.path;
+      dispatcher.server.route({ ...route, path, handler: context => {
+        const headers = context.request.headers;
+        const from = headers.get('origin');
+        if (headers.get('host') !== expectedHost || headers.get('sec-fetch-site') !== 'same-origin'
+            || headers.has('authorization') || (from !== null && from !== origin)) {
+          return jsonResponse({ status: 403, body: { error: 'Use the local shell to read timings.' } });
+        }
+        return route.handler(context);
+      } });
+    } },
+  }, {
+    ingest: { observability: outbound, signals: observability.traceSignals },
+    origin: host.context,
+    onError: ({ error }) => reporter.record({ error, step: 'Handle local telemetry', operation: 'observability.telemetry' }),
+  });
 
   function ports<Deps>(): JsonRoutePorts<Deps, { id: string }> {
     return {
@@ -118,7 +144,7 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
   }));
 
   return {
-    matches: (path: string) => path === browserObservabilityPath || path === browserTelemetryRoute.path || path === rendererFaultPath || /^\/api\/admin\/v1\/workspaces\/[^/]+\/system\/(server-logs|observability-status|tool-gaps)$/.test(path),
+    matches: (path: string) => path.startsWith(observationsPath + '/') || path === browserObservabilityPath || path === browserTelemetryRoute.path || path === rendererFaultPath || /^\/api\/admin\/v1\/workspaces\/[^/]+\/system\/(server-logs|observability-status|tool-gaps)$/.test(path),
     handle(incoming: IncomingMessage, out: ServerResponse) {
       const headers = incoming.headers;
       if (headers.host !== expectedHost || headers['sec-fetch-site'] !== 'same-origin'
@@ -126,10 +152,6 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
         || (incoming.method === 'POST' && headers.origin !== origin) || headers.authorization !== undefined) {
         return sendWebResponse({ res: out, response: jsonResponse({ status: 403,
           body: { error: 'Observability requires the local Jenzi shell.' } }) });
-      }
-      if (incoming.url?.split('?', 1)[0] === browserObservabilityPath) {
-        browser(incoming, out);
-        return;
       }
       return dispatcher.handle({ incoming, out }, { origin });
     },

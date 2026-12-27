@@ -1,5 +1,5 @@
 import { useAdminKitValues } from '@jini-ai/admin/react/kit';
-import { Observability as Screen } from '@jini-ai/admin/screens/observability/Observability';
+import { Observability as Screen, type ObservabilityProps } from '@jini-ai/admin/screens/observability/Observability';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/admin/screens/observability/observability.css';
@@ -15,11 +15,11 @@ const layoutClassNames = {
   section: 'settings-ui-section settings-ui-section--page-flow observability-section',
 };
 
-export function bindObservability(host: Parameters<typeof bindObservabilityHooks>[0]) {
+export function bindObservability(host: Parameters<typeof bindObservabilityHooks>[0] & { readSpeed?: ObservabilityProps['readSpeed'] }) {
   const hooks = bindObservabilityHooks(host);
   return function Observability({ tabId }: { tabId?: string | null }) {
     return <FetchQueryProvider>
-      <Screen {...hooks} tabId={tabId} productName="Jenzi" layoutClassNames={layoutClassNames}
+      <Screen {...hooks} readSpeed={host.readSpeed} tabId={tabId} productName="Jenzi" layoutClassNames={layoutClassNames}
         QueryCachePanel={() => null} useAdminKitValuesHook={useAdminKitValues} useAdminThemeBoundaryHook={() => ({})} />
     </FetchQueryProvider>;
   };

@@ -9,8 +9,9 @@ async function terminalRequest<T>({ path, method }: { path: string; method: 'POS
     method, keepalive: method === 'DELETE', headers: { 'Content-Type': 'application/json' },
     body: value === undefined ? undefined : JSON.stringify(value),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error?.message ?? 'The terminal request failed.');
+  // A broken answer is reported like any other failure, not as a JSON parsing error.
+  const result = await response.json().catch(() => undefined);
+  if (!response.ok || result === undefined) throw new Error(result?.error?.message ?? 'The terminal request failed.');
   return result;
 }
 

@@ -1,10 +1,11 @@
+import connectorDirectory from './connector-directory.json' with { type: 'json' };
 import { workspacePath } from './paths.ts';
 
 export const workbenchTabs = ['Code', 'Diff', 'Preview'] as const;
 type WorkbenchTab = typeof workbenchTabs[number];
 export type WorkbenchTabId = Lowercase<WorkbenchTab>;
 
-export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/integrations' } as const;
+export const addonsPaths = { skills: '/addons/skills', connectors: '/addons/connectors', integrations: '/addons/integrations' } as const;
 
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', chat: '/chat', workspace: '/workspace',
@@ -30,9 +31,13 @@ export const settingsTabs = ['language', 'interface', 'agents', 'about'] as cons
 export type SettingsTab = typeof settingsTabs[number];
 export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
 /** The `?tab=` ids each Jenzi page reads, in page order. shell.open_page offers these, so keep them the same as the page's own tabs. */
+export const connectorTabs = { external: 'external-mcp', discover: 'discover' } as const;
+type ConnectorContentTab = { id: string; label: string; title: string; content: string };
+export const connectorContentTabs: readonly ConnectorContentTab[] = connectorDirectory.tabs;
+
 export const pageTabs: Partial<Record<PageId, readonly string[]>> = {
   settings: settingsTabs, appearance: ['ui', 'themes', 'files'], plugins: ['installed', 'downloaded', 'add'],
-  'agent-plugins': ['installed', 'downloaded', 'add'], skills: ['skills', 'add'],
+  'agent-plugins': ['installed', 'downloaded', 'add'], skills: ['skills', 'add'], connectors: [...Object.values(connectorTabs), ...connectorContentTabs.map(({ id }) => id)],
 };
 export type PageSelection = { type: 'file' | 'board' | 'screen'; id: string };
 export type PageContext = {
@@ -69,7 +74,7 @@ export function lineSelection(source: string, lines: string) {
 }
 
 export function shellPage(path: string): PageId {
-  if (path === '/integrations') return 'integrations';
+  if (path === '/integrations') return 'connectors';
   return (Object.keys(pagePaths) as PageId[]).find(page => pagePaths[page] === path) ?? 'dashboard';
 }
 

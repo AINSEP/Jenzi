@@ -1,15 +1,9 @@
-import { bindIntegrationsPanel } from '@jenzi/integrations/react';
-import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
-import { adminRequest } from '../../shared/api';
 import { PageHeader } from '@jini-ai/admin/react/shell';
-
-const Panel = bindIntegrationsPanel(({ path }, { init } = {}) => adminRequest({
-  path, method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
-}));
+import { pagePaths } from '../../shared/shell-pages';
 
 export function IntegrationsPage() {
   return <section className="jini-page integrations-page">
     <PageHeader kicker="Add-ons" title="Integrations" />
-    <FetchQueryProvider><Panel /></FetchQueryProvider>
+    <a className="text-link" href={pagePaths.connectors}>Manage MCP connectors</a>
   </section>;
 }

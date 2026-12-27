@@ -111,7 +111,10 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
-    define: { '__JENZI_STORE_FIXTURE__': JSON.stringify(Boolean(storeFixture)) },
+    define: {
+      '__JENZI_STORE_FIXTURE__': JSON.stringify(Boolean(storeFixture)),
+      '__PREBLURRED_WALLPAPER__': JSON.stringify(process.env.SHELL_PREBLURRED_WALLPAPER === '1'),
+    },
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },

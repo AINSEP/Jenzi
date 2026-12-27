@@ -160,6 +160,26 @@
   [data-backdrop][data-nav="pill"] .cms-nav.is-rail .cms-foot { margin: 0; padding: 0; }
 }
 
+/* Experimental sheets sample a second, viewport-aligned image. The gaps still show the original.
+   The two WebP derivatives bake in the built-in filters at 1440×900 (26px on screen, 41.6px at source size).
+   Menus, dialogs and the narrow drawer cover live content, so they still use their floating filter. */
+@media (min-width: 901px) and (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) {
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root:root[data-backdrop][data-preblurred-wallpaper] {
+      --shell-filter: none;
+      --wallpaper-layer: var(--preblurred-wallpaper-image) center / cover no-repeat fixed;
+      --wallpaper-tint: linear-gradient(var(--jini-theme-shell-bg), var(--jini-theme-shell-bg));
+    }
+    [data-preblurred-wallpaper][data-backdrop] .cms-nav {
+      background: linear-gradient(var(--nav-bg), var(--nav-bg)), var(--wallpaper-tint), var(--wallpaper-layer);
+    }
+    [data-preblurred-wallpaper][data-backdrop] :is(.jini-admin-main-col, .admin-chat-dock:not(.is-page))::before,
+    [data-preblurred-wallpaper][data-backdrop][data-topbar="separate"] .jini-admin-topbar::before {
+      background: var(--wallpaper-tint), var(--wallpaper-layer);
+    }
+  }
+}
+
 /* Layers that cover other content need a denser fill than a card, but share the card's --surface.
    Give them the theme's floating colour under every name they read it by. */
 [data-backdrop] :is(dialog, [role="dialog"], [role="menu"], [role="listbox"], [role="tooltip"], .settings-dialog,
