@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
 
@@ -111,4 +113,22 @@ test('cards still being read say so instead of guessing', { timeout: 120_000 }, 
   for (const release of held) release();
   await tab.getByRole('button', { name: 'Lock local access', exact: true }).waitFor();
   await tab.getByRole('region', { name: 'Chat permissions', exact: true }).getByRole('status').waitFor({ state: 'hidden' });
+});
+
+test('failed reads are described as reads, in words', { timeout: 120_000 }, async t => {
+  const { page, call, url, profile } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const app = await call('apps.create', { name: 'Read wording', platform: 'react' });
+  const tab = await page('/workspace?app=' + app.slug);
+  await tab.route('**/api/terminals', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad gateway</html>' }));
+  await tab.getByRole('button', { name: 'Open terminal', exact: true }).click();
+  await tab.getByRole('alert').filter({ hasText: 'The terminal request failed.' }).waitFor({ timeout: 8000 });
+
+  const db = new DatabaseSync(join(profile, 'execution-settings.sqlite'));
+  db.exec('DROP TABLE setting_values_global; DROP TABLE setting_values_user; DROP TABLE setting_values_workspace;');
+  db.close();
+  const response = await tab.evaluate(async address => {
+    const answer = await fetch(address);
+    return [answer.status, await answer.json()];
+  }, url + '/api/ai-providers/settings');
+  assert.deepEqual(response, [500, { error: 'Could not load execution settings.' }]);
 });
