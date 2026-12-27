@@ -296,7 +296,7 @@ test('connector discovery searches the public registry and has a URL option', ti
   await dialog.getByRole('searchbox', { name: 'Search the public registry' }).fill('fixture');
   assert.equal((await result).status(), 200);
   await dialog.getByText('Registry fixture', { exact: true }).waitFor();
-  const address = dialog.getByRole('textbox', { name: 'Server URL', exact: true });
+  const address = tab.getByRole('textbox', { name: 'Server URL', exact: true });
   const pasted = 'https://example.test/pasted';
   await tab.route('**/mcp-servers/mcp-*', route => {
     const request = route.request();
@@ -310,7 +310,7 @@ test('connector discovery searches the public registry and has a URL option', ti
   });
   await address.fill(pasted);
   await dialog.locator('form').filter({ has: address }).getByRole('button', { name: 'Connect', exact: true }).click();
-  await dialog.getByRole('status').getByText('Added', { exact: true }).waitFor();
+  await dialog.getByRole('status').filter({ hasText: /^Added$/ }).waitFor();
 });
 
 test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {
