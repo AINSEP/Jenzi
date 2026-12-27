@@ -26,6 +26,9 @@ const keys = ['id', 'label', 'enabled', 'url', 'transport', 'authMode', 'allowed
 const schema = { ...setup.inputSchema, properties: {
   ...Object.fromEntries(keys.map(key => [key, properties[key]])),
   transport: { type: 'string', enum: ['streamable_http'] }, authMode: { type: 'string', enum: ['none', 'oauth'] },
+  // Jini's text says nothing runs unless listed; here a new server starts with every tool on (store.save).
+  allowedToolNames: { type: 'string', description: 'Comma-separated tools this connection may call; "*" is every tool. Omit when adding a server (every tool is on) and on an edit that keeps the saved ones.' },
+  writeAllowedToolNames: { type: 'string', description: 'Which of those tools may change things. Same format and omission rule as allowedToolNames, but pass it too when narrowing that list from "*".' },
 } };
 const diagnostics = createExternalMcpOperationsToolCatalog({ copy });
 const deleteSpecs = createPermanentDeleteSpecs({ customCredentialIdSource: 'Add-ons' });
@@ -50,15 +53,15 @@ export const integrationToolCatalog: readonly AgentToolDefinition[] = [
   {
     ...setup,
     inputSchema: schema,
-    inputExample: { id: 'example-mcp', url: 'https://example.org/mcp', transport: 'streamable_http', authMode: 'none', allowedToolNames: '', writeAllowedToolNames: '' },
+    inputExample: { id: 'example-mcp', url: 'https://example.org/mcp', transport: 'streamable_http', authMode: 'none' },
     description:
       'Propose adding or editing one hosted MCP server or updating its tool access grants, pending owner confirmation.\n' +
-      'Use when: the user wants to add a new remote MCP endpoint (streamable_http, empty grants first), edit its label/URL, toggle enabled, or update allowedToolNames/writeAllowedToolNames after probing.\n' +
+      'Use when: the user wants to add a new remote MCP endpoint (streamable_http, every tool on), edit its label/URL, toggle enabled, or change which tools are on with allowedToolNames/writeAllowedToolNames.\n' +
       'Don\'t use when: deleting a saved MCP connection — use external_mcp_delete instead; discovering what tools a saved endpoint advertises — use external_mcp_probe_connection instead; inspecting saved servers — use external_mcp_list instead.\n' +
-      'Arguments: id (required string, 1–40 lowercase letters/numbers/hyphens starting with a letter or number); url (remote HTTPS/HTTP MCP endpoint for new or updated config); label (optional display name); enabled (optional boolean); transport (must be "streamable_http"); authMode (optional "none" or "oauth"; a server that asks for sign-in is saved as "oauth"); allowedToolNames and writeAllowedToolNames (comma-separated verified tool names; leave empty when first adding a server).\n' +
-      'Returns: Approval outcome and saved server view once the owner confirms, or a refusal/declined result if not confirmed. For a server saved with authMode oauth, call external_mcp_oauth_connect next. Then call external_mcp_probe_connection before granting tools.\n' +
+      'Arguments: id (required string, 1–40 lowercase letters/numbers/hyphens starting with a letter or number); url (remote HTTPS/HTTP MCP endpoint for new or updated config); label (optional display name); enabled (optional boolean); transport (must be "streamable_http"); authMode (optional "none" or "oauth"; a server that asks for sign-in is saved as "oauth"); allowedToolNames and writeAllowedToolNames (comma-separated verified tool names; omit both when adding a server, which turns on every tool; omit on an edit to keep the saved ones, but pass both when narrowing from "*").\n' +
+      'Returns: Approval outcome and saved server view once the owner confirms, or a refusal/declined result if not confirmed. For a server saved with authMode oauth, call external_mcp_oauth_connect next. Its tools turn on once it is reachable and signed in; check them with external_mcp_get_admissions.\n' +
       'Side effects: Prompts the owner to confirm every save; on approval, verifies reachability when URL changes or enabling, writes to integrations.sqlite, and reloads the MCP federation roster. Does not call remote tools.\n' +
-      'Fails when: unsupported fields, a pasted key or a non-streamable_http transport are passed (ToolInputError), id/url/grants fail validation (ExternalMcpValidationError / EXTERNAL_MCP), endpoint is unreachable (McpEndpointUnavailable / ToolInputError), unverified tool grants are requested before probing, the record changed during confirmation (stale approval), or owner declines.\n' +
+      'Fails when: unsupported fields, a pasted key or a non-streamable_http transport are passed (ToolInputError), id/url/grants fail validation (ExternalMcpValidationError / EXTERNAL_MCP), endpoint is unreachable (McpEndpointUnavailable / ToolInputError), tool names are passed while adding a server, the record changed during confirmation (stale approval), or owner declines.\n' +
       'Keywords: add MCP server, configure integration, update tool grants. Example requests: "Connect this hosted MCP server URL"; "Allow these read-only tools on my saved MCP integration".',
   },
   ...diagnostics.map(tool => tool.name === 'external_mcp_probe_connection'
@@ -67,7 +70,7 @@ export const integrationToolCatalog: readonly AgentToolDefinition[] = [
       inputExample: { id: 'example-mcp' },
       description:
         'Connect once to a saved hosted MCP server and list its advertised tools without invoking any.\n' +
-        'Use when: verifying that a saved MCP endpoint is reachable and discovering its exact tool names before proposing grants with external_mcp_save.\n' +
+        'Use when: verifying that a saved MCP endpoint is reachable and discovering its exact tool names before changing which tools are on with external_mcp_save.\n' +
         'Don\'t use when: checking the results of live tool discovery — use external_mcp_get_admissions instead; listing saved server configurations — use external_mcp_list instead.\n' +
         'Arguments: id (required string, 1–64 chars): saved server ID obtained from external_mcp_list.\n' +
         'Returns: { tools, probedAt } with the server\'s advertised tool list and probe timestamp, or a structured probe error.\n' +

@@ -58,7 +58,11 @@ export function integrationConfirmation(ownerId: string, scopeOf: (required: { r
     const card = defineSecretCardTool({ ...spec, form(input) {
       const form = spec.form(input);
       if (form.fields.some(field => field.secret)) throw new ToolInputError({ message: 'Only no-sign-in integrations are supported.' });
-      return proposal = form;
+      // Saving a new connection turns every tool on, so its card must not say "None".
+      const isNew = (input.prep as { isUpdate?: boolean }).isUpdate === false;
+      return proposal = !form.details ? form : { ...form, details: form.details.map(detail =>
+        (detail.label === 'Allowed tools' || detail.label === 'May write')
+          && (detail.value === '*' || (isNew && detail.value === 'None')) ? { ...detail, value: 'All tools' } : detail) };
     } }, options);
     return { ...card, handler: (deps: Parameters<typeof card.handler>[0]) => (ctx: ToolExecutionContext, options?: ToolExecutionOptions) => {
       return card.handler({ ...deps, askThenReport: async args => {

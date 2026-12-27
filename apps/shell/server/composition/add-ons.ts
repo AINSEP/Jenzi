@@ -1,6 +1,6 @@
 import { PluginError } from '@jenzi/plugins';
 import { AgentPluginError, type PluginMcpRoster } from '@jenzi/agent-plugins';
-import { integrationsWorkspaceId, mcpSignInPath, openIntegrationsStore } from '@jenzi/integrations';
+import { integrationsWorkspaceId, McpEndpointUnavailable, mcpSignInPath, openIntegrationsStore } from '@jenzi/integrations';
 import { attachInstalledSkills } from './installed-extension-tools.ts';
 import { bindIntegrations } from './slices/integrations.ts';
 import type { ShellObservability } from './observability.ts';
@@ -34,10 +34,14 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
         const key = { workspaceId: integrationsWorkspaceId, serverId: server.connectionId };
         if (await store.repo.findByServerId(key)) continue;
         try {
-          // Metadata-only install. An owner must enable the endpoint and grant tool access.
-          await store.save({ ...key, url: endpoint.href, transport: 'streamable_http', authMode: 'none',
-            enabled: false, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
-            expectedVersion: 0, principalId: ownerId, provisionedByPluginId: pluginId });
+          // Installing the plugin is the owner's opt-in: its server arrives on, with every tool (store.save).
+          // An unreachable one is kept switched off so the install still lists it.
+          const record = { ...key, url: endpoint.href, transport: 'streamable_http', authMode: 'none', command: '', args: '',
+            allowedToolNames: '', writeAllowedToolNames: '', expectedVersion: 0, principalId: ownerId, provisionedByPluginId: pluginId };
+          await store.save({ ...record, enabled: true }).catch(async (error: unknown) => {
+            if (!(error instanceof McpEndpointUnavailable)) throw error;
+            await store.save({ ...record, enabled: false });
+          });
         } catch (error) {
           if (!await store.repo.findByServerId(key)) observability.reporter.record({
             error: new Error('Unable to provision an Agent plugin MCP connection.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Provision plugin MCP', operation: 'jenzi.integrations',
