@@ -13,7 +13,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
-import { ainsepRegistrations, ainsepRun, loadAinsepTools } from '../../ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, loadAinsepTools, routeBrowserCall } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { withoutReplySecrets } from '../reply-secrets.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
@@ -103,7 +103,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
       { toolCallJsonMaxBytes, knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
-    browser: { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations },
+    browser: { load: loadAinsepTools, openRun: ainsepRun, registrations: ainsepRegistrations, route: routeBrowserCall },
     tools: {
       catalogForScope: projects.engineToolCatalog,
       registrations: projects.registrations,
@@ -111,11 +111,11 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,
       finishTurn: projects.finishTurn, appEntriesAvailable: projects.appEntriesAvailable },
-    runHostedTurn: ({ descriptors, execute, ...turn }) => {
-      const caller = { execute };
-      const surface = bindCommands<typeof caller>(descriptors, {
+    runHostedTurn: async ({ descriptors, execute, ...turn }) => {
+      const caller = { execute, requireReadOnly: false };
+      const bindSurface = (tools: Awaited<ReturnType<typeof descriptors>>) => bindCommands<typeof caller>(tools, {
         async dispatch({ toolId, input }, context) {
-          const result = await context.execute(toolId, input);
+          const result = await context.execute(toolId, input, context.requireReadOnly);
           if (result.status === 'confirmation-denied') {
             return { isError: true, content: [{ type: 'text', text: 'The owner did not confirm this action.' }] };
           }
@@ -123,9 +123,9 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
           return { isError, content: typeof content === 'string' ? [{ type: 'text', text: content }] : content };
         },
       });
-      return runHostedTurn({ ...turn, adapters: providerAdapters, tools: surface.providerTools,
+      return runHostedTurn({ ...turn, adapters: providerAdapters, tools: bindSurface(await descriptors()).providerTools,
         executeTool: async ({ name, input }) => ({
-          ...await surface.executeTool({ name, input, signal: turn.signal }, { context: caller }),
+          ...await bindSurface(await descriptors()).executeTool({ name, input, signal: turn.signal }, { context: { ...caller, requireReadOnly: name === META_TOOLS.executeReadonly } }),
           publicContract: name === META_TOOLS.search || name === META_TOOLS.describe,
         }),
         // The trusted memory read returns metrics/opaque IDs, not unrestricted text.

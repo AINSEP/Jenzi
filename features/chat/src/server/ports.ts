@@ -12,7 +12,7 @@ import type { AssistantHostRequired, PreparedToolView } from '@jini-ai/daemon/ho
 import type { createRunLifecycle, ToolExecutionResult } from '@jini-ai/daemon';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
-export type BrowserSession = { close: () => Promise<void> };
+export type BrowserSession = { close: () => Promise<void>; descriptors: () => Promise<ToolDescriptor[]> };
 export type Snapshot = {
   platform: string;
   revision: { generation: number; revisionId?: string };
@@ -72,6 +72,7 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
     load: () => Promise<{ tools: ToolDescriptor[]; guidance: string }>;
     openRun: (tools: ToolDescriptor[], onError: (error: unknown) => void) => B;
     registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
+    route: (tool: ToolDescriptor, input: unknown) => { toolId: string; input: unknown };
   };
   tools: {
     catalogForScope: (workspace: boolean, appEntries?: boolean, repair?: boolean) => { tool: string }[];
@@ -96,8 +97,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
     credential: ResolvedProviderCredential;
     messages: readonly ProviderChatMessage[];
     system: string;
-    descriptors: readonly ToolDescriptor[];
-    execute: (toolId: string, input: unknown) => Promise<ToolExecutionResult>;
+    descriptors: () => Promise<readonly ToolDescriptor[]>;
+    execute: (toolId: string, input: unknown, requireReadOnly: boolean) => Promise<ToolExecutionResult>;
     onEvent: (event: ProviderTurnEvent) => void;
     signal: AbortSignal;
   }) => Promise<void>;

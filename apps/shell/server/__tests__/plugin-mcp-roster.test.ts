@@ -35,3 +35,29 @@ it('switches plugin MCP servers on, including ones saved off before, but not one
     .toEqual({ new: true, 'signs-in': true, down: false, before: true, 'owner-off': false });
   expect(errors).toEqual([]);
 });
+
+it('keeps an owner-deleted plugin connection absent when provisioning runs again', async t => {
+  const data = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'plugin-mcp-roster-'));
+  t.onTestFinished(() => rm(data, { recursive: true, force: true }));
+  const key = { workspaceId: integrationsWorkspaceId, serverId: 'removed' };
+  const server = { connectionId: key.serverId, serverKey: key.serverId, url: 'https://removed.example.test/',
+    authMode: 'none' as const, acceptsAccessToken: false };
+  const open = () => {
+    const store = openIntegrationsStore(data);
+    return { store, provision: provisionPluginMcp({ store, ownerId: 'owner',
+      reporter: { record: () => ({ errorId: 'recorded' }) } }) };
+  };
+  const first = open();
+  try {
+    await first.provision('fixture', [server]);
+    expect(await first.store.repo.findByServerId(key)).toMatchObject({ enabled: true });
+    await first.store.delete(key);
+    expect(await first.store.repo.findByServerId(key)).toBeFalsy();
+  } finally { first.store.close(); }
+
+  const restarted = open();
+  try {
+    await restarted.provision('fixture', [server]);
+    expect(await restarted.store.repo.findByServerId(key)).toBeFalsy();
+  } finally { restarted.store.close(); }
+});
