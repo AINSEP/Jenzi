@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./scope": "./src/scope.ts",
     "./react": "./src/react/index.tsx",
     "./tools": "./src/tools.ts"
   },

@@ -6,7 +6,7 @@ import { curatedFromConfig, listingFromUrl } from '@jini-ai/connectors/catalog';
 import type { ConnectorInstaller, ConnectorsCopy, InstalledConnector } from '@jini-ai/connectors/ports';
 import { ConnectorCard, ConnectorsPage as ConnectorBrowser, connectorsTab, type ConnectorCardProps, type ConnectorsTab } from '@jini-ai/connectors/react';
 import { Dialog, Switch } from '@jini-ai/ui-kit/react';
-import { integrationsWorkspaceId } from '@jenzi/integrations';
+import { integrationsWorkspaceId } from '@jenzi/integrations/scope';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { bindIntegrationsPanel } from '@jenzi/integrations/react';
 import { adminRequest } from '../../shared/api';
