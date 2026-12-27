@@ -136,7 +136,8 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
     assert.match(workflow, /on: \[push, pull_request\]/);
     assert.match(workflow, /persist-credentials: false/);
     for (const step of ['run check', 'run check:generated', 'test', 'run build']) {
-      assert.ok(workflow.includes('npm --ignore-scripts ' + step + '\n'), step);
+      // Each check runs even after an earlier one fails, so one run reports every failure.
+      assert.ok(workflow.includes('if: ${{ !cancelled() }}\n        run: npm --ignore-scripts ' + step + '\n'), step);
     }
     assert.match(extract('-p', 'web/src/main.jsx'), /Selected app marker/);
     assert.match(extract('-p', 'web/index.html'), /src\/main\.jsx/);
