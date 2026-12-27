@@ -6,6 +6,7 @@ export type { ChatDockPorts } from './ports';
 export { DockConversationList } from './kit';
 export { clearAppChatQueue } from './hooks';
 export { ToolConfirmationCard } from './tool-confirmation';
+export { useChatBehavior } from './behavior/hooks';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { useAssistantPromptRequests } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';

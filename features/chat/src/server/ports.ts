@@ -4,6 +4,7 @@ import type { RuntimeAgentDef, RuntimeBuildOptions } from '@jini-ai/core/contrac
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
 import type { AgentPermissionApprovals } from '@jini-ai/mcp/federation/approvals';
+import type { AgentBehaviorSettings } from '@jini-ai/core/settings';
 import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import type { ProviderChatMessage, ProviderTurnEvent } from '@jini-ai/agent-runtime/providers/tool-turn';
@@ -56,6 +57,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   /** Cards for the CLI's own send, post, spend and delete tools. */
   approvals?: (scopeOf: ScopeLookup<Scope>) => AgentPermissionApprovals;
   readAlwaysOn?: () => Promise<boolean>;
+  /** The owner's behavior switches; Jini reads allowDeleteWithoutApproval when no delete card can be shown. */
+  readAgentBehavior?: () => Promise<AgentBehaviorSettings>;
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;

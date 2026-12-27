@@ -669,7 +669,8 @@ test('assistant chat behavior writes need no card and use the same saved setting
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const namespace = 'core.chat';
   const read = () => fixture.call('chat.behavior.get', {});
-  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false, ...permissionsOn });
+  assert.deepEqual(await read(), { alwaysOn: true, historyCompaction: true, stopOnExit: false,
+    allowDeleteWithoutApproval: false, ...permissionsOn });
   const tab = await fixture.page();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.getByRole('button', { name: 'Settings', exact: true }).click(visible);
