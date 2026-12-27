@@ -5,7 +5,7 @@ import { appStoreExists, openAppStore } from './store.ts';
 
 import { serveMembers, type MemberHost } from './member-site.ts';
 
-export { ownerRoutes } from './auth.ts';
+export { appOwnerId, ownerRoutes } from './auth.ts';
 export { bindEntries, entryRoutes } from './entries.ts';
 export type { AppBackendStatus } from '../index.ts';
 
