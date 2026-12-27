@@ -517,20 +517,19 @@ test('chats read and write an app’s records without a local Admin sign-in', { 
   assert.deepEqual(titles(foreign), ['Chat record']);
 });
 
-test('a chat lists the members the owner added on People', { timeout: 150_000 }, async t => {
+test('chats add and list an app’s members without an approval card', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const id = await makeApp(fx.call, 'Chat people');
-  const admin = await newOwner(fx, id, 'people');
+  await newOwner(fx, id, 'people');
   const email = 'reader@example.test';
-  await admin.getByRole('link', { name: 'People', exact: true }).click();
-  await admin.getByRole('button', { name: 'Add member', exact: true }).click();
-  const form = admin.getByRole('dialog', { name: 'Add member', exact: true });
-  await form.getByLabel('Email', { exact: true }).fill(email);
-  await form.getByLabel('Password', { exact: true }).fill(newPassword());
-  await form.getByRole('button', { name: 'Add member', exact: true }).click();
-  await admin.getByText(email, { exact: true }).waitFor();
-  const { results: [listed] } = await fx.turn([{ toolId: 'members_list', input: {}, read: true }], id);
+  // No approval handler: a card on either call fails the turn.
+  const { results: [added, listed] } = await fx.turn([
+    { toolId: 'members_create', input: { email, password: newPassword() } },
+    { toolId: 'members_list', input: {}, read: true },
+  ], id);
+  assert.deepEqual(toolOutput(added, 'members_create'), { added: email });
   assert.deepEqual(toolOutput(listed, 'members_list').members.map(member => member.email), [email]);
+  proveTool(t, 'members_create', 'opted-in entries');
   proveTool(t, 'members_list', 'opted-in entries');
 });
 

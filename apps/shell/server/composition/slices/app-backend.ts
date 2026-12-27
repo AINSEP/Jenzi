@@ -75,11 +75,11 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
       return async run => {
         if (!appIdPattern.test(id)) throw new ToolInputError({ message: 'Choose an app ID from apps.list.' });
         const result = await (await service()).use(id, async ({ kernel, outbox }) => {
-          const { appOwnerId, bindEntries, ownerMemberPorts } = await import('@jenzi/app-backend/server');
+          const { appOwnerId, bindEntries, ownerPeople } = await import('@jenzi/app-backend/server');
           const ownerId = await appOwnerId(kernel, id) ?? localOwnerId;
           const { deps, seed } = bindEntries({ workspaceId: id, kernel, outbox, ownerId: () => ownerId });
           await seed();
-          return { value: await run(ownerId, deps, ownerMemberPorts(kernel, id, ownerId)) };
+          return { value: await run(ownerId, deps, ownerPeople(kernel, id)) };
         });
         if (!result) throw new ToolInputError({ message: 'Start this app’s local data before using its entry tools.' });
         return result.value;

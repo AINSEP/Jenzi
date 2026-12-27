@@ -3,7 +3,7 @@ import { NEUTRAL_HOST_READ_VOCABULARY, ToolInputError, type ToolApprovalDecision
 import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
 import { membersAgentToolCatalog } from '@jini-ai/user-management/members/agent-tools';
 import { buildMembersRegistrations, membersDerivedRisk } from '@jini-ai/user-management/members/tool-registrations';
-import type { ownerMemberPorts } from './auth.ts';
+import type { ownerPeople } from './auth.ts';
 import type { bindEntries } from './entries.ts';
 
 /** One approval-card row per record field, so the person approving reads names and values, not the
@@ -20,7 +20,7 @@ function newFieldDetails(fieldsJson: unknown): { label: string; value: string }[
 }
 
 export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps'],
-  people: ReturnType<typeof ownerMemberPorts>) => Promise<T>) => Promise<T>;
+  people: ReturnType<typeof ownerPeople>) => Promise<T>) => Promise<T>;
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
 type Scope = { appId?: string; entries: (appId: string) => OwnerEntriesAccess;
   onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
@@ -38,16 +38,32 @@ const entryTools = ownerEntryTools.map(tool => {
   const { bodyJson: _unsupported, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
   return { ...tool, inputSchema: { ...tool.inputSchema, properties }, inputExample: { type: 'article', slug: 'example', title: 'Example' } };
 });
-// Jini's member list tool, in the People screen's terms. It has no add tool: only the owner types a member's password.
-const peopleTools = membersAgentToolCatalog.filter(tool => tool.name === 'members_list').map(tool => ({ ...tool,
-  description: `List the members who can sign in to one app (App Admin, People).
+// Jini's member tools, in the People screen's terms: it lists members and adds one with an owner-set password.
+const peopleText: Record<string, string> = {
+  members_list: `List the members who can sign in to one app (App Admin, People).
 Use when: Reading who the app’s members are.
-Don't use when: Adding a member; open People with workspace.backend_admin so the owner types the password.
+Don't use when: Adding a member (use members_create).
 Arguments: appId (optional in an app chat), and optional limit and cursor.
 Returns: {members} with id, email, status and dates. Passwords are never returned.
 Side effects: None.
 Fails when: The app has no local backend (workspace.backend_enable).
 Keywords: people, users, members, accounts. Example requests: "Who can sign in to this app?"`,
+  members_create: `Add a member who can sign in to one app (App Admin, People).
+Use when: The owner asks to add a member and has given their email and password.
+Don't use when: Only listing members (use members_list).
+Arguments: email, password (the one the owner gave; never invent one), and optional appId.
+Returns: {added} with the email.
+Side effects: Creates an active member with that password. Sends no mail.
+Fails when: The app has no owner yet, the email is already registered, or the password is too weak.
+Keywords: add member, new user, create account. Example requests: "Add sam@example.test as a member."`,
+};
+const peopleTools = membersAgentToolCatalog.filter(tool => tool.name in peopleText).map(tool => ({ ...tool,
+  description: peopleText[tool.name]!,
+  ...(tool.name === 'members_create' && {
+    inputExample: { email: 'reader@example.test', password: 'the password the owner gave' },
+    inputSchema: { type: 'object', additionalProperties: false, required: ['email', 'password'],
+      properties: { email: { type: 'string' }, password: { type: 'string', maxLength: 512 } } },
+  }),
 }));
 const withApp = <T extends { inputSchema?: object }>(tools: readonly T[]) => tools.map(tool => ({ ...tool, inputSchema: {
   ...tool.inputSchema, properties: { ...(tool.inputSchema as { properties?: Record<string, unknown> }).properties, appId: appIdProperty },
@@ -119,14 +135,24 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
     active.onToolActivity?.();
     return active.entries(async (ownerId, _deps, people) => {
       ctx.signal.throwIfAborted();
-      const registration = buildMembersRegistrations({ ...people, catalog: membersAgentToolCatalog,
+      const registration = buildMembersRegistrations({ ...people.tools(ownerId), catalog: membersAgentToolCatalog,
         hostReads: NEUTRAL_HOST_READ_VOCABULARY }).find(({ descriptor }) => descriptor.id === 'members_list')!;
       return registration.handler({ ...ctx, principal: { ...ctx.principal, id: ownerId }, input: active.input }, options);
     });
   };
+  const addMember: ToolHandler = ctx => {
+    const active = scope(ctx);
+    active.onToolActivity?.();
+    return active.entries(async (_ownerId, _deps, people) => {
+      ctx.signal.throwIfAborted();
+      const refused = await people.add(active.input.email, active.input.password);
+      if (refused) throw new ToolInputError({ message: refused.error });
+      return { added: active.input.email };
+    });
+  };
   const people = buildDomainRegistrations({ domain: 'members', catalogModule: '@jini-ai/user-management/members/agent-tools',
     catalog: indexCatalogById({ catalog: peopleCatalog }), derivedRisk: membersDerivedRisk,
-    handlers: { members_list: listMembers },
+    handlers: { members_list: listMembers, members_create: addMember },
   });
   return [...people, ...buildDomainRegistrations({ domain: 'entries', catalogModule: '@jini-ai/cms/entries',
     catalog: indexCatalogById({ catalog: withApp(entryTools) }), derivedRisk: entriesDerivedRisk,
