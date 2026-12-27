@@ -39,7 +39,7 @@ export function isLocalModelSelection(value: unknown): value is string {
 }
 
 /** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
-export const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
+export const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'connectors', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const packageFields = { name: { type: 'string' }, version: { type: 'string' } } as const;
 const packagesInput = { type: 'array', minItems: 1,
@@ -150,9 +150,9 @@ const capabilities = {
   'shell.open_page': {
     description:
       'Navigate the calling Jenzi window to a top-level shell page, and optionally one of its tabs, after the turn finishes.\n' +
-      'Use when: the user asks to open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations, or Observability.\n' +
+      'Use when: the user asks to open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Connectors, Integrations, or Observability.\n' +
       'Don\'t use when: opening a specific app\'s Workspace, Preview, Design board, or app Secrets — use apps.open instead; going back or forward in history — use shell.back or shell.forward instead.\n' +
-      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "integrations", or "observability"); tab (optional; omit for the page\'s first tab): ' +
+      'Arguments: page (required: "settings", "appearance", "secrets", "trash", "plugins", "agent-plugins", "skills", "connectors", "integrations", or "observability"); tab (optional; omit for the page\'s first tab): ' +
       Object.entries(pageTabs).map(([page, tabs]) => `${page}: ${tabs.join(', ')}`).join('; ') + '. In settings, interface is User interface and agents is AI agent. In appearance, files is Theme files.\n' +
       'Returns: { route, page, queued: boolean } (queued is false if the user asked to stay or no window is attached).\n' +
       'Side effects: Queues one window navigation event to route when the turn ends (unless the user asked to stay); does not modify settings or app data.\n' +

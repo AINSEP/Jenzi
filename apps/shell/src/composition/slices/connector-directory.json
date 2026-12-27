@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "name": "app.linear/linear",
+      "title": "Linear",
+      "description": "Work with issues and projects.",
+      "version": "1.0.0",
+      "remotes": [{ "type": "streamable-http", "url": "https://mcp.linear.app/mcp" }]
+    },
+    {
+      "name": "com.notion/notion",
+      "title": "Notion",
+      "description": "Work with workspace pages and databases.",
+      "version": "1.0.0",
+      "remotes": [{ "type": "streamable-http", "url": "https://mcp.notion.com/mcp" }]
+    }
+  ]
+}

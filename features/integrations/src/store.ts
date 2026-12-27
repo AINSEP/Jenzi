@@ -28,7 +28,7 @@ import { integrationsWorkspaceId } from './scope.ts';
 
 export { integrationsWorkspaceId } from './scope.ts';
 export const integrationsClock = { nowMs: Date.now };
-const settingsLink = 'Add-ons → Integrations';
+const settingsLink = 'Add-ons → Connectors';
 const ports: HostedMcpStorePorts = {
   vault: { createService: deps => new SecretsVaultService(deps), createMemoryRepo: () => new InMemoryVaultRepo({}) },
   vaultErrors: { create: ({ code }) => new VaultError({ code }) },

@@ -260,7 +260,8 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows
     ['Agent plugins', '/agent-plugins', () => main.getByRole('listitem', { name: 'How Jenzi works', exact: true })],
     ['Skills', '/addons/skills', () => main.getByRole('complementary', { name: 'Skills sections', exact: true })
       .getByRole('button', { name: 'Add a skill', exact: true })],
-    ['Integrations', '/addons/integrations', () => main.getByRole('button', { name: 'Add server', exact: true })],
+    ['Connectors', '/addons/connectors', () => main.getByRole('button', { name: 'Add server', exact: true })],
+    ['Integrations', '/addons/integrations', () => main.getByRole('link', { name: 'Manage MCP connectors' })],
   ];
   for (const [label, path, control] of pages) {
     const row = sectionRow(panel, label);
@@ -277,7 +278,7 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows
     assert.equal(await selectedTab(tabs), 'Jenzi', 'Add-ons pages keep the Jenzi tab');
   }
   const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
-  assert.match(guide, /Plugins, Agent plugins, Skills and Integrations/);
+  assert.match(guide, /Plugins, Agent plugins, Skills, Connectors and Integrations/);
 });
 
 test('two-tab sidebar: an unknown or trashed app ID shows an unavailable state and never falls back to the last app', { timeout: 120_000 }, async t => {

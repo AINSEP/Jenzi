@@ -23,12 +23,12 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 import { formatAad, type AesGcmSecretSealer, type EnvOrFileKeyring } from '@jini-ai/platform/secrets';
 import { integrationsWorkspaceId } from './scope.ts';
 
-export const signInRequiredMessage = 'This MCP server needs you to sign in. Open Add-ons → Integrations and choose Connect.';
+export const signInRequiredMessage = 'This MCP server needs you to sign in. Open Add-ons → Connectors and choose Connect.';
 
 /** The one "sign in again" error, shared by the sign-in service, the chat tools and the settings routes. */
 export class McpSignInNeeded extends ToolInputError {
   readonly code = 'EXTERNAL_MCP_REAUTH_REQUIRED';
-  readonly settingsLink = 'Add-ons → Integrations';
+  readonly settingsLink = 'Add-ons → Connectors';
   constructor(cause?: unknown) { super({ message: signInRequiredMessage }, cause === undefined ? {} : { cause }); this.name = 'McpSignInNeeded'; }
 }
 

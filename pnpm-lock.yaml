@@ -141,6 +141,9 @@ importers:
       '@jini-ai/cms':
         specifier: 0.7.57
         version: 0.7.57(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@jini-ai/connectors':
+        specifier: 0.7.57
+        version: 0.7.57(@jini-ai/mcp@0.7.57(@jini-ai/daemon@0.7.57(better-sqlite3@13.2.0)(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.0)(zod@4.6.7))(react@19.3.0)
       '@jini-ai/core':
         specifier: 0.7.57
         version: 0.7.57
@@ -1741,6 +1744,17 @@ packages:
       react-dom:
         optional: true
       sharp:
+        optional: true
+
+  '@jini-ai/connectors@0.7.57':
+    resolution: {integrity: sha512-CyFFZrdQ8VKOzmr1PKRAatvJ4DwDcTLyHI8GgOeOgpt46dYxc71DLoD4RVAW18ubXbVemjKLj8RZ9T4EHF4F7g==}
+    peerDependencies:
+      '@jini-ai/mcp': ^0.7.57
+      react: 19.3.0
+    peerDependenciesMeta:
+      '@jini-ai/mcp':
+        optional: true
+      react:
         optional: true
 
   '@jini-ai/core@0.7.57':
@@ -6174,6 +6188,14 @@ snapshots:
       react-dom: 19.3.0(react@19.3.0)
     transitivePeerDependencies:
       - '@napi-rs/canvas'
+
+  '@jini-ai/connectors@0.7.57(@jini-ai/mcp@0.7.57(@jini-ai/daemon@0.7.57(better-sqlite3@13.2.0)(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.0)(zod@4.6.7))(react@19.3.0)':
+    dependencies:
+      '@jini-ai/core': 0.7.57
+      zod: 4.6.7
+    optionalDependencies:
+      '@jini-ai/mcp': 0.7.57(@jini-ai/daemon@0.7.57(better-sqlite3@13.2.0)(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3))(kysely@0.29.9)(react@19.3.0)(zod@4.6.7)
+      react: 19.3.0
 
   '@jini-ai/core@0.7.57':
     dependencies:

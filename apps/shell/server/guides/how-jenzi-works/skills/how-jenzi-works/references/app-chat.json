@@ -19,7 +19,7 @@
     "shipping.push": "Use the planId in the same app and window to open a fresh owner approval card. Never submit an approval flag or token. Only report a commit when the tool returns its SHA and link. This does not deploy to Pages.",
     "workspace.rename_app": "Save the current app's displayed name without rebuilding or moving its files.",
     "apps.open": "After a rename, offer a link to the updated workspace. Use appId and tab Code or Preview as appropriate.",
-    "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page without leaving this project's chat.",
+    "shell.open_page": "Use page skills, connectors or integrations to open the corresponding Add-ons page without leaving this project's chat.",
     "skills.list": "List profile-wide standalone skills and their tool IDs and enabled status.",
     "skills.files": "Inspect the installed package by toolId. To use enabled guidance, call the skill's own tool and pass file for a bundled reference.",
     "skills_install": "Install from a public GitHub URL after the owner approves the download. Only the owner can select local files.",
