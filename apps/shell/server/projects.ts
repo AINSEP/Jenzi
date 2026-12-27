@@ -435,6 +435,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         download && !faces.mobile && (isProjectModule(name) || isAppTestPath(name) || name === checkEntry ||
           name === 'tsconfig.json' || name === 'oxlint.json'))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
+      let generatedCi = false;
       if (download) {
         // A Both app's web-only package is synthesized. Preserve an existing
         // single-face owner manifest unless it is exactly our generated copy.
@@ -442,10 +443,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const generated = faces.mobile || web[checkEntry] === scaffold[checkEntry] && (saved === undefined ||
           saved === scaffold['package.json'] || saved === manifestPatch(scaffold, pins, false, true)['package.json']);
         if (!generated) web['package.json'] = manifestPatch(files, pins, false, true)['package.json'] ?? saved;
-        prepareWebArchive(web, { escapedTitle: escapeHtml({ text: download.title }), stem: download.stem },
+        generatedCi = prepareWebArchive(web, { escapedTitle: escapeHtml({ text: download.title }), stem: download.stem },
           { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
       }
-      return { files: web, revision: revision.revisionId, ...binary, ...(publish === 'assets'
+      return { files: web, revision: revision.revisionId, ...binary, generatedCi, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web, assetBytes) } : publish === true && { html: await preview.staticWeb(id, web, assetBytes) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
