@@ -125,7 +125,7 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   assert.deepEqual(await call('secrets.list', {}), []);
 });
 
-test('the agent secret catalog lists metadata only in the calling chat scope', { timeout: 120_000 }, async t => {
+test('every chat lists all saved secret metadata and never a value', { timeout: 120_000 }, async t => {
   const { page, call, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const first = await call('apps.create', { name: 'First secret project', platform: 'react' });
   const second = await call('apps.create', { name: 'Second secret project', platform: 'react' });
@@ -134,14 +134,13 @@ test('the agent secret catalog lists metadata only in the calling chat scope', {
   await call('secrets.save', { name: 'FIRST_TOKEN', appId: first.id, value });
   await call('secrets.save', { name: 'SECOND_TOKEN', appId: second.id, value });
   const metadata = (rows) => rows.map(({ name, appId }) => [name, appId ?? null]).sort(([a], [b]) => a.localeCompare(b));
-  assert.deepEqual(metadata(await call('secrets.list', {})), [
-    ['FIRST_TOKEN', first.id], ['GLOBAL_TOKEN', null], ['SECOND_TOKEN', second.id],
-  ], 'The owner vault still shows all active project metadata');
+  const all = [['FIRST_TOKEN', first.id], ['GLOBAL_TOKEN', null], ['SECOND_TOKEN', second.id]];
+  assert.deepEqual(metadata(await call('secrets.list', {})), all, 'The owner vault shows all active project metadata');
 
-  for (const [label, route, expected] of [
-    ['global chat', '/agent-chat', [['GLOBAL_TOKEN', null]]],
-    ['first workspace', '/workspace?app=' + first.id, [['FIRST_TOKEN', first.id], ['GLOBAL_TOKEN', null]]],
-    ['second workspace', '/workspace?app=' + second.id, [['GLOBAL_TOKEN', null], ['SECOND_TOKEN', second.id]]],
+  for (const [label, route] of [
+    ['global chat', '/agent-chat'],
+    ['first workspace', '/workspace?app=' + first.id],
+    ['second workspace', '/workspace?app=' + second.id],
   ]) {
     await t.test(label, async () => {
       const tab = await page(route);
@@ -149,22 +148,32 @@ test('the agent secret catalog lists metadata only in the calling chat scope', {
         if (route.startsWith('/workspace')) await tab.getByRole('heading', { name: route.endsWith(first.id) ? first.name : second.name, exact: true }).waitFor();
         const read = await send(tab, [{ toolId: 'secrets.list', input: {}, read: true }]);
         assert.ok(!JSON.stringify(read).includes(value));
-        assert.deepEqual(metadata(toolOutput(read.results[0], 'secrets.list')), expected, `${label} should only see its own and global metadata`);
+        assert.deepEqual(metadata(toolOutput(read.results[0], 'secrets.list')), all, `${label} should see every saved name and scope`);
       } finally { await tab.context().close(); }
     });
   }
 });
 
-test('a known sibling secret ID cannot prompt for deletion in another app or the global chat', { timeout: 120_000 }, async t => {
+test('another app or the global chat can ask to delete an app’s secret, and only approval deletes it', { timeout: 120_000 }, async t => {
   const { call, turn } = await actionFixture(t, { sandbox: true });
   const app = await call('apps.create', { name: 'Secret owner', platform: 'react' });
   const other = await call('apps.create', { name: 'Other project', platform: 'react' });
-  const saved = await call('secrets.save', { name: 'SIBLING_ONLY', appId: app.id, value: 'private-scope-fixture' });
+  const value = 'private-scope-fixture';
+  const saved = await call('secrets.save', { name: 'SIBLING_ONLY', appId: app.id, value });
+  const ask = async (id, decision) => {
+    const result = await turn([{ toolId: 'secrets.delete', input: { id: saved.id } }], id, { onApproval: review => {
+      assert.ok(JSON.stringify(review).includes('Secret owner'), 'The card names the app that owns the secret');
+      assert.ok(!JSON.stringify(review).includes(value));
+      return decision;
+    } });
+    assert.equal(result.approvals, 1);
+    assert.ok(!JSON.stringify(result).includes(value));
+    return result;
+  };
   for (const id of [other.id, undefined]) {
-    const result = await turn([{ toolId: 'secrets.delete', input: { id: saved.id } }], id, { onApproval: () => 'deny' });
-    assert.equal(result.approvals, 0, 'Out-of-scope secrets must not reach an approval surface');
-    assert.ok(result.results[0].isError);
-    assert.ok(!JSON.stringify(result).includes('SIBLING_ONLY'));
+    assert.ok((await ask(id, 'deny')).results[0].isError);
     assert.deepEqual(await call('secrets.list', {}), [saved]);
   }
+  toolOutput((await ask(other.id, 'approve')).results[0], 'secrets.delete');
+  assert.deepEqual(await call('secrets.list', {}), []);
 });
