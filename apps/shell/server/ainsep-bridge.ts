@@ -3,7 +3,7 @@ import type { StoreFixtureHost } from './composition/slices/store-publishing.ts'
 import { jsonErrorResponse, readJsonBody, sameOriginRefusal, type ServerRoute } from '@jini-ai/core/contracts/server';
 import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { toolCatalogRoutes, type DaemonRouteHost, type ToolCatalogSearchHit } from '@jini-ai/daemon/http';
-import { browserGate, browserNamespace, browserObject, isBrowserGate, releaseRead, ainsepRun } from './ainsep-tools.ts';
+import { routeBrowserCall, browserNamespace, browserObject, isBrowserGate, releaseRead, ainsepRun } from './ainsep-tools.ts';
 
 type Authenticate = Parameters<AssistantBridgeAppPort['prepare']>[0]['authenticate'];
 type ScopeFor = (input: { runId: string }) => { ainsep?: ReturnType<typeof ainsepRun> } | null | undefined;
@@ -79,8 +79,7 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
           if (body.requireReadOnly === true && !tool.readOnly) return jsonErrorResponse({ error: {
             code: 'TOOL_OPERATION_DENIED', message: 'This browser tool is not read-only.',
           } });
-          body = { ...body, toolId: tool.readOnly ? browserGate.read : browserGate.action,
-            input: { id, arguments: body.input } };
+          body = { ...body, ...routeBrowserCall(tool, body.input) };
         }
       }
     }

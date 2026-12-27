@@ -53,14 +53,18 @@ async function profile(t, options = {}) {
   } });
 }
 
-test('Advertised tools are discoverable and scripted calls execute', timeout, async t => {
-  const f = await profile(t, { readMemorySnapshot: async () => snapshot });
+async function installBrowserFixture(f) {
   const browser = join(f.isolated.home, '.local/share/ainsep');
   await mkdir(browser, { recursive: true });
   const entry = join(browser, 'companion.mjs');
   await copyFile(new URL('./fixtures/ainsep-bridge-companion.mjs', import.meta.url), entry);
   await copyFile(new URL('./fixtures/ainsep-bridge-descriptors.json', import.meta.url), join(browser, 'catalog.json'));
   await writeFile(join(browser, 'companion.json'), JSON.stringify({ schema: 1, node: process.execPath, entry }));
+}
+
+test('Advertised tools are discoverable and scripted calls execute', timeout, async t => {
+  const f = await profile(t, { readMemorySnapshot: async () => snapshot });
+  await installBrowserFixture(f);
   const { id } = await f.call('apps.create', { name: 'Tool proof', platform: 'react' });
   const { revision } = await f.call('workspace.read_source', { id });
   const source = "document.getElementById('root').textContent = 'tool proof';\n// " + 'proof'.repeat(4000);
@@ -232,7 +236,7 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
 });
 
 test('Hosted tools use the actual provider projection and execute without a native bridge', timeout, async t => {
-  let tools, actual, listedApps;
+  let tools, actual, listedApps, browserResult;
   const hosted = [];
   const memoryId = 'diagnostics.memory.get';
   const expected = [memoryId, 'apps.list', 'collections_entry_list', 'settings_set_value'];
@@ -254,6 +258,15 @@ test('Hosted tools use the actual provider projection and execute without a nati
           hosted.push(id);
         }
         assert.deepEqual(options.getTools().map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+        assert.match(options.system, /For browser work, use search_tools/);
+        assert.match(options.system, /terminal input, or direct filesystem access/);
+        const browser = await options.executeTool({ id: 'find-browser', name: META_TOOLS.search, input: { query: 'ainsep.browser_snapshot' } });
+        assert.ok(JSON.parse(browser.content).some(row => row.id === 'ainsep.browser_snapshot'));
+        const switched = await options.executeTool({ id: 'switch-browser', name: META_TOOLS.execute,
+          input: { toolId: 'ainsep.switch_browser', input: { browser: 'firefox' } } });
+        assert.ok(!switched.isError, JSON.stringify(switched));
+        browserResult = await options.executeTool({ id: 'read-browser', name: META_TOOLS.executeReadonly,
+          input: { toolId: 'ainsep.browser_firefox_fixture', input: {} } });
         actual = await options.executeTool({ id: 'fixture-memory', name: META_TOOLS.executeReadonly, input: { toolId: memoryId, input: {} } });
         listedApps = await options.executeTool({ id: 'fixture-apps', name: META_TOOLS.executeReadonly, input: { toolId: 'apps.list', input: {} } });
         required.onEvent({ type: 'text_delta', delta: 'Fixture hosted reply' });
@@ -264,6 +277,7 @@ test('Hosted tools use the actual provider projection and execute without a nati
       }
     },
   } });
+  await installBrowserFixture(f);
   const { id } = await f.call('apps.create', { name: 'Hosted coverage', platform: 'react' });
   const headers = { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' };
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
@@ -282,6 +296,8 @@ test('Hosted tools use the actual provider projection and execute without a nati
   assert.match(sse, /^event: end$/m);
   assert.doesNotMatch(sse, /^event: error$/m);
   assert.equal((await f.log()).filter(row => row.args).length, before);
+  assert.ok(browserResult && !browserResult.isError, JSON.stringify(browserResult));
+  assert.match(JSON.stringify(browserResult.content), /stub:browser_firefox_fixture/);
   assert.ok(!actual.isError);
   const content = typeof actual.content === 'string' ? actual.content : actual.content[0].text;
   assert.deepEqual(JSON.parse(content), snapshot);
