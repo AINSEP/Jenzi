@@ -22,5 +22,5 @@
     "apps.open": "Use appId, tab Design, boardId and screenId from the saved result. For a new board with no screen, omit screenId."
   },
   "buildInApp": "The control drafts an app-chat request. After the owner sends it, read the screen and build editable native components under src/design or under both linked apps' src/design folders. Use placeholders for images and no WebView. Mount into existing navigation only when requested.",
-  "approval": "Local Design edits need no extra approval. The owner picks local reference files and sends any Build in app draft. Ask first before downloading, publishing or deleting."
+  "approval": "Local Design edits need no extra approval. The owner picks local reference files and sends any Build in app draft. Ask first before publishing or deleting."
 }

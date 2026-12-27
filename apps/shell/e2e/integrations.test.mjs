@@ -45,7 +45,7 @@ function signInProvider(req, res, grant) {
   return true;
 }
 
-async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = false, agyConfigHome, signIn } = {}) {
+async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = false, agyConfigHome, signIn, extraTools = [] } = {}) {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to the MCP scratch directory');
   const repoRoot = join(scratchRoot, 'fixture-checkout');
   await mkdir(repoRoot, { recursive: true });
@@ -65,7 +65,7 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
       let result;
       if (method === 'initialize') result = { protocolVersion: params.protocolVersion,
         serverInfo: { name: 'round-b-fixture', version: '1' }, capabilities: { tools: {} } };
-      if (method === 'tools/list') result = { tools: [descriptor(lookup, true), descriptor(remove, false)] };
+      if (method === 'tools/list') result = { tools: [descriptor(lookup, true), descriptor(remove, false), ...extraTools] };
       if (method === 'tools/call') {
         calls.push(params);
         result = { content: [{ type: 'text', text: 'fixture:' + params.arguments.item }] };
@@ -123,8 +123,11 @@ test('MCP HTTP saves no grants, probes, changes access and survives restart', ti
   assert.deepEqual(probe.tools.map(tool => tool.remoteName), [lookup, remove]);
   const admissions = await json(200, 'GET', '/admissions');
   assert.ok(admissions.connections.some(row => row.connectionId === serverId), JSON.stringify(admissions));
-  await save({ allowedToolNames: lookup });
+  await save({ allowedToolNames: '*', writeAllowedToolNames: '*' });
+  // After an untick the tool picker sends write '*' back with the narrowed list.
+  await save({ allowedToolNames: lookup, writeAllowedToolNames: '*' });
   assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
@@ -216,8 +219,13 @@ test('MCP AI discovers a newly granted tool and calls it exactly once', timeout,
 });
 
 test('MCP AI enforces per-call protected approval and stale revocation', timeout, async t => {
-  const { save, turn, calls } = await fixture(t);
-  await save({ allowedToolNames: remove, writeAllowedToolNames: remove });
+  const buy = 'buy_fixture';
+  const { save, turn, calls } = await fixture(t, { extraTools: [descriptor(buy, false)] });
+  const both = buy + ', ' + remove;
+  await save({ allowedToolNames: both, writeAllowedToolNames: both });
+  const bought = await turn([invoke(buy, 'spend')], undefined, { onApproval: () => 'deny' });
+  assert.equal(bought.approvals, 1, 'A spending external tool must request owner approval');
+  assert.deepEqual(calls, []);
   const declines = [
     { decision: 'deny', before: async () => {} },
     { decision: 'approve', before: async () => { await save({ enabled: false }); } },
@@ -508,7 +516,7 @@ test('MCP AI probes and reads live admissions without calling remote tools', tim
   proveTool(t, 'external_mcp_get_admissions', 'lobby');
 });
 
-test('MCP AI proposes an anonymous connection and grants only after approval', timeout, async t => {
+test('MCP AI cards a new server or address, and saves a rename and tool ticks directly', timeout, async t => {
   const { turn, list, calls, save: ownerSave } = await fixture(t);
   const toolId = 'external_mcp_save';
   const { label, ...fields } = serverFields;
@@ -522,10 +530,14 @@ test('MCP AI proposes an anonymous connection and grants only after approval', t
   assert.deepEqual((await list())[0].allowedToolNames, []);
   const edit = await turn([{ toolId, input: { id: serverId, label } }], undefined, {
     message: 'Propose editing the integration display name.',
-    onApproval: async () => { assert.notEqual((await list())[0].label, label); return 'approve'; },
   });
-  assert.equal(edit.approvals, 1, 'Editing an MCP server must request owner approval');
+  assert.equal(edit.approvals, 0, 'Renaming a saved server needs no card');
   assert.equal((await list())[0].label, label);
+  const moved = { id: serverId, url: 'https://example.org/mcp', allowedToolNames: '', writeAllowedToolNames: '' };
+  const move = await turn([{ toolId, input: moved }], undefined, {
+    message: 'Propose moving the integration to a new address.', onApproval: () => 'deny' });
+  assert.equal(move.approvals, 1, 'A new address must request owner approval');
+  assert.equal((await list())[0].url, remoteUrl);
   // Tovu's verified access port reads Jini's frozen listing. A zero-grant admission closes
   // the session and has no such listing. The owner makes the first selection in Tools.
   const firstGrant = await turn([{ toolId, input: { id: serverId, allowedToolNames: lookup } }]);
@@ -533,9 +545,8 @@ test('MCP AI proposes an anonymous connection and grants only after approval', t
   assert.deepEqual((await list())[0].allowedToolNames, []);
   await ownerSave({ allowedToolNames: lookup });
   const grants = { toolId, input: { id: serverId, allowedToolNames: lookup + ', ' + remove, writeAllowedToolNames: remove } };
-  const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.',
-    onApproval: async () => { assert.deepEqual((await list())[0].allowedToolNames, [lookup]); return 'approve'; } });
-  assert.equal(outcome.approvals, 1, 'Changing grants must request owner approval');
+  const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.' });
+  assert.equal(outcome.approvals, 0, 'Tool ticks need no card');
   assert.ok(toolOutput(outcome.results[0], toolId).saved);
   assert.deepEqual((await list())[0].allowedToolNames, [lookup, remove]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [remove]);

@@ -75,10 +75,11 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     assert.equal(envelope.output.pluginVersion, guideVersions['expo-rn']);
     proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
-  for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
+  for (const effect of ['publish', 'send', 'spend', 'delete']) {
     await t.test(`${effect} requires owner approval`, () => assert.equal(needsApproval([effect]), true, `${effect} is not classified as approval-required`));
   }
   assert.equal(needsApproval(['write']), false);
+  assert.equal(needsApproval(['download']), false, 'A download has no card');
 });
 
 for (const [name, badPayload] of [
@@ -279,13 +280,13 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.25');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.26');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
   assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
   assert.match(skill, /workspace\.check_code[\s\S]*current revision/);
-  assert.match(skill, /workspace\.run_tests[\s\S]*explicit owner approval/);
+  assert.match(skill, /workspace\.run_tests[\s\S]*no approval card/);
   assert.match(skill, /workspace\.phone_control[\s\S]*capture/);
   assert.match(skill, /workspace\.phone_qr.*without.*approval/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.

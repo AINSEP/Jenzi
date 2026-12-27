@@ -6,8 +6,8 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 const messages = defaultFederationMessages;
 
 // Tovu's pinned outbound policy, connected to Jini's fetch projection and MCP exchange. Private and loopback
-// addresses are allowed (owner 2026-12-16): Jenzi runs on the owner's computer, the owner confirms every saved
-// server. Jini's save rule requires https off loopback, except credential-free http to a local network address
+// addresses are allowed (owner 2026-12-16): Jenzi runs on the owner's computer, the owner confirms every new
+// server and address. Jini's save rule requires https off loopback, except credential-free http to a local network address
 // (lan-http.ts). No redirects, size and time limits stay.
 export function mcpHttpSession(testOrigin?: string,
   { plugin = false, trackClient = (client: HttpClientPort): HttpClientPort => client } = {}): ExternalMcpProbeSessionFactory {

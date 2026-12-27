@@ -153,7 +153,8 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
   } } }) });
   return {
     registrations(scopeOf: Parameters<typeof integrationConfirmation>[1]) {
-      const approvals = integrationConfirmation(ownerId, scopeOf);
+      const approvals = integrationConfirmation(ownerId, scopeOf,
+        serverId => store.repo.findByServerId({ workspaceId, serverId }));
       return integrationsToolRegistrations({ store, federation, origin, ownerId, approvals, surfaces: approvals.surfaces, deleteServer,
         createProbeLimiter: () => limiter });
     },

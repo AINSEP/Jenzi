@@ -39,29 +39,28 @@ it('stages only safe relative inputs without inheriting the shell environment an
 function fixture(script: string | null = 'node --test') {
   const files = addAppTestLayout({ 'package.json': JSON.stringify({ scripts: script === null ? {} : { test: script }, devDependencies: { vitest: '4' } }) });
   const run = vi.fn(async () => ({ status: 'passed' as const, message: 'passed' }));
-  const actions = createAppTests({
-    readSource: async () => ({ files, revision: { generation: 1, revisionId: 'r1' } }),
-    summary: async () => ({ name: 'My app' }), root: async () => '/fixture', run,
-  });
-  return { actions, files, run };
+  const testApp = createAppTests({ readSource: async () => ({ files }), root: async () => '/fixture', run });
+  return { testApp, files, run };
 }
 
-// Owner 2026-12-16: the app's own `npm test` runs, whatever it says, after the owner sees the script on the card.
-it('offers the app\'s own test script for review, and never launches without tests, a script or approval', async () => {
+// Owner 2026-12-16: the app's own `npm test` runs, whatever it says. Owner 2026-12-27: with no approval card.
+it('runs the app\'s own test script, and never launches without tests or a script', async () => {
   for (const starter of [appFiles, appFacesFiles, expoAppFiles, expoFacesFiles, vueAppFiles]) {
     expect(JSON.parse(starter['package.json']!).scripts.test).toBe('node --test');
   }
   for (const script of ['node --test && echo ok', 'vitest --run --coverage', 'node --test --import ./setup.mjs', 'jest --ci', 'npm run lint && node --test']) {
-    const { actions, files, run } = fixture(script);
-    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'empty', message: 'No tests yet' });
-    files[path] = 'example';
-    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'approval', script });
+    const { testApp, files, run } = fixture(script);
+    expect(await testApp('a', signal)).toMatchObject({ status: 'empty', message: 'No tests yet' });
     expect(run).not.toHaveBeenCalled();
+    files[path] = 'example';
+    expect(await testApp('a', signal)).toMatchObject({ status: 'passed' });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ runner: { script }, tests: [path] }));
   }
   for (const script of ['', 'echo "Error: no test specified" && exit 1', null]) {
-    const { actions, files } = fixture(script);
+    const { testApp, files, run } = fixture(script);
     files[path] = 'example';
-    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'unsupported' });
+    expect(await testApp('a', signal)).toMatchObject({ status: 'unsupported' });
+    expect(run).not.toHaveBeenCalled();
   }
 });
 
@@ -79,56 +78,13 @@ it('runs the app\'s own npm test in a staged copy and reports its exit code', { 
     .toMatchObject({ status: 'failed', message: expect.stringContaining('boom') });
 });
 
-it('binds owner consent to this app, saved bytes, discovered paths and one use only', async () => {
-  const { actions, files, run } = fixture('vitest run');
-  files[path] = 'first';
-  files['web/src/content.spec.ts'] = 'second';
-  const offer = async () => {
-    const card = await actions.review('a', signal, 'owner');
-    if (card.status !== 'approval') throw Error('Missing review');
-    expect(card.tests).toEqual([path, 'web/src/content.spec.ts']);
-    expect(card.script).toBe('vitest run');
-    return card.token;
-  };
-  expect((await actions.execute('b', await offer(), signal, 'owner')).status).toBe('invalid');
-  expect((await actions.execute('a', await offer(), signal, 'other')).status).toBe('invalid');
-  const cancelled = await offer();
-  expect(actions.cancel('a', cancelled, 'other').status).toBe('invalid');
-  expect(actions.cancel('a', cancelled, 'owner').status).toBe('cancelled');
-  expect((await actions.execute('a', cancelled, signal, 'owner')).status).toBe('invalid');
-  const stale = await offer();
-  files[path] = 'modified';
-  expect((await actions.execute('a', stale, signal, 'owner')).status).toBe('stale');
-  expect((await actions.execute('a', stale, signal, 'owner')).status).toBe('invalid');
-  expect(run).not.toHaveBeenCalled();
-  const token = await offer();
-  expect((await actions.execute('a', token, signal, 'owner')).status).toBe('passed');
-  expect((await actions.execute('a', token, signal, 'owner')).status).toBe('invalid');
-  expect(run).toHaveBeenCalledTimes(1);
-});
-
-it('requires a fresh review after expiry or a busy runner, without silently retrying', async () => {
-  const { actions, files, run } = fixture();
+it('runs one test run at a time, without silently retrying', async () => {
+  const { testApp, files, run } = fixture();
   files[path] = 'fixture';
-  const offer = async () => {
-    const card = await actions.review('a', signal, 'owner');
-    if (card.status !== 'approval') throw Error('Missing review');
-    return card.token;
-  };
-  const execute = (token: string) => actions.execute('a', token, signal, 'owner');
-  const expired = await offer();
-  const time = Date.now();
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(time + 120_001);
-  try { expect((await execute(expired)).status).toBe('expired'); }
-  finally { clock.mockRestore(); }
-  expect(run).not.toHaveBeenCalled();
-  const first = await offer();
-  const second = await offer();
-  const running = execute(first);
-  expect((await execute(second)).status).toBe('busy');
+  const running = testApp('a', signal);
+  expect((await testApp('a', signal)).status).toBe('busy');
   expect((await running).status).toBe('passed');
-  expect((await execute(second)).status).toBe('invalid');
   expect(run).toHaveBeenCalledTimes(1);
-  expect((await execute(await offer())).status).toBe('passed');
+  expect((await testApp('a', signal)).status).toBe('passed');
   expect(run).toHaveBeenCalledTimes(2);
 });

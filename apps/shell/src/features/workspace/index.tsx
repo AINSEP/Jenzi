@@ -233,20 +233,6 @@ function WorkspaceResult({ model, updating, openOutput }: { model: Model; updati
   </>;
 }
 
-function TestReviewDialog({ model }: { model: Model }) {
-  const review = model.testReview;
-  if (!review) return null;
-  return <Dialog open className="workspace-dialog" title="Run this app’s tests?" closeLabel="Cancel"
-    onClose={() => void model.runTests(review.token, true)}>
-    <p>{model.testWarning}</p>
-    <p>{review.app} · Saved version <code>{review.revision}</code></p>
-    <p>Test command <code>{review.script}</code></p>
-    <ul>{review.tests.map(path => <li key={path}>{path}</li>)}</ul>
-    <Button variant="primary" disabled={model.faceControls.disabled}
-      onPress={() => void model.runTests(review.token)}>Trust and run</Button>
-  </Dialog>;
-}
-
 export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal, publication }: {
   app: AppSummary; terminal: ReactNode; publication?: WorkspacePublicationSlot; agentUpdate?: AgentWorkspaceUpdate;
   renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
@@ -291,7 +277,6 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           {publication?.status}
           {terminal}
         </footer>
-        <TestReviewDialog model={model} />
         {dialogs.dialog === 'download' && publication?.downloads && <Dialog open className="workspace-dialog" title="Download source" onClose={dialogs.close}>
           <div className="workspace-downloads">{publication.downloads}</div>
         </Dialog>}

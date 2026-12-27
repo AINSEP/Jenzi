@@ -2,7 +2,7 @@ import { FetchQueryCache } from '@jini-ai/core/fetch';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactEventHandler } from 'react';
 import { createCodeHighlighter, type CodeHighlighter } from '@jini-ai/ui/renderers';
 import { usePageDetails } from '../../app/page-context';
-import type { AppTestReview, WorkspaceTestPort } from './ports';
+import type { WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, reactSources, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
@@ -178,7 +178,6 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   const readFailed = useCallback((message: string) => { setReadError(message); setError(message); }, []);
   const [buildStatus, setBuildStatus] = useState('');
   const [checkResult, setCheckResult] = useState<{ id: string; revision: string; ok: boolean; output: string }>();
-  const [testReview, setTestReview] = useState<AppTestReview>();
   const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
   const [undoing, setUndoing] = useState(false);
   const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
@@ -433,19 +432,17 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     }
   }
 
-  async function runTests(token?: string, cancel?: true) {
-    if (busy || !snapshot || (!cancel && (drafts.size || saving || undoing))) return;
-    setTestReview(undefined);
+  async function runTests() {
+    if (busy || !snapshot || drafts.size || saving || undoing) return;
     setBusy(true);
     setError('');
-    if (!cancel) setCheckResult(undefined);
-    setBuildStatus(cancel ? '' : token ? 'Running tests…' : 'Finding tests…');
+    setCheckResult(undefined);
+    setBuildStatus('Running tests…');
     try {
-      const result = await tests.request({ id, token, cancel });
+      const result = await tests.request({ id });
       setBuildStatus('');
-      if (result.status === 'approval') setTestReview(result);
-      else if (result.status === 'passed' || result.status === 'empty') setBuildStatus(result.message);
-      else if (result.status !== 'cancelled') setError(result.message);
+      if (result.status === 'passed' || result.status === 'empty') setBuildStatus(result.message);
+      else setError(result.message);
     } catch (failure) {
       setBuildStatus('');
       setError((failure as Error).message);
@@ -475,7 +472,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     checkCode, checkStatus, hasChecks,
     draft: draft?.content ?? null, setDraft, saving, save, error: shownError, retry: canRetry ? retry : undefined,
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
-    undoOffer, cancelUndo, testReview, testWarning: tests.warning, runTests };
+    undoOffer, cancelUndo, runTests };
 }
 
 /** Which workspace dialog is open: the source download, or the full code-check output. */

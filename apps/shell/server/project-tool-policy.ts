@@ -279,7 +279,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
           inputSchema: agentCatalogEntry(tool).capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // A share can wait for an Expo SDK download, Metro startup and both native bundle checks.
-          // Test review and npm already have separate deadlines. A shared descriptor timer cuts into the runner's budget.
+          // Tests and npm already have their own deadlines. A shared descriptor timer cuts into the runner's budget.
           timeoutMs: tool === 'workspace.run_tests' ? undefined
             : tool === 'workspace.phone_qr' ? 360_000
             : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
@@ -312,8 +312,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }
               if (isSkillsTool(tool)) return await skillsTools.execute(tool, context);
-              // The test review changes no files and is meant to wait beside a second review, so it blocks no write.
-              return await approvalReport.run(tool === 'workspace.run_tests' ? undefined : options?.onApprovalStateChange,
+              return await approvalReport.run(options?.onApprovalStateChange,
                 () => callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);
