@@ -5,7 +5,9 @@ import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
 import { scratchRoot } from './package-registry-fixture.mjs';
 
-const step = { toolId: 'workspace.terminal', input: { action: 'open' } };
+// Moving a second app to Trash is a delete, so it shows an approval card.
+const trash = victim => ({ toolId: 'apps.trash', input: { id: victim.id } });
+const appIds = async fx => (await fx.call('apps.list', {})).map(row => row.id);
 const answer = 'workspace.confirmation_answer';
 const transcript = '[data-agent-element="chat-transcript"]';
 const isCall = name => request => request.method() === 'POST' && request.url().endsWith('/api/tools/call') &&
@@ -19,9 +21,9 @@ async function waitForCard(tab, locator, turn) {
   assert.equal(await tab.locator('dialog[open], [aria-modal="true"]:visible').count(), 0);
 }
 
-async function browserOffer(fx, id, tab) {
+async function browserOffer(fx, id, tab, step) {
   const start = tab.waitForRequest(isCall('agent.reply.start'));
-  const turn = fx.send(tab, [step], 'Open the terminal.');
+  const turn = fx.send(tab, [step], 'Delete the spare app.');
   const cards = tab.locator(transcript).locator('[data-card-id]');
   const allow = cards.getByRole('radio', { name: 'Allow once', exact: true });
   await waitForCard(tab, allow, turn);
@@ -39,12 +41,14 @@ async function browserOffer(fx, id, tab) {
   } };
 }
 
-test('the initiating browser chat can approve a terminal request with its session cookie alone',
+test('the initiating browser chat can approve a delete request with its session cookie alone',
   { timeout: 85_000 }, async t => {
     const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
     const { id } = await fx.call('apps.create', { name: 'Browser approval', platform: 'react' });
+    const victim = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
+    const step = trash(victim);
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
-    const card = await browserOffer(fx, id, tab);
+    const card = await browserOffer(fx, id, tab, step);
     const post = input => tab.context().request.post(fx.url + '/api/tools/call', {
       headers: { origin: fx.url, 'sec-fetch-site': 'same-origin' }, data: { tool: answer, input },
     });
@@ -67,6 +71,7 @@ test('the initiating browser chat can approve a terminal request with its sessio
     assert.equal(events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).length, 1);
     assert.equal(results.length, 1);
     toolOutput(results[0], step.toolId);
+    assert.ok(!(await appIds(fx)).includes(victim.id));
     await card.cards.waitFor({ state: 'detached' });
   });
 
@@ -74,6 +79,7 @@ test('a rejected approval post followed by card expiry never reports an owner de
   { timeout: 85_000 }, async t => {
     const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
     const { id } = await fx.call('apps.create', { name: 'Interrupted approval', platform: 'react' });
+    const victim = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
     const sibling = await fx.sibling(tab, '/secrets?app=' + id);
     const pending = sibling.locator('[data-card-id]');
@@ -81,7 +87,7 @@ test('a rejected approval post followed by card expiry never reports an owner de
     const expire = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     t.mock.method(AbortSignal, 'timeout', ms => ms === 90_000 ? expire.signal : timeout(ms));
-    const card = await browserOffer(fx, id, tab);
+    const card = await browserOffer(fx, id, tab, trash(victim));
     await tab.route('**/api/tools/call', route => isCall(answer)(route.request())
       ? route.continue({ headers: { ...route.request().headers(), authorization: 'Bearer invalid-fixture' } })
       : route.fallback());
@@ -92,21 +98,22 @@ test('a rejected approval post followed by card expiry never reports an owner de
     try {
       await pending.getByRole('radio', { name: 'Allow once', exact: true }).click({ trial: true, timeout: 12_000 });
     } finally { expire.abort(new DOMException('Approval timed out', 'TimeoutError')); }
-    const { events, results } = await card.turn;
+    const { results } = await card.turn;
     await card.cards.waitFor({ state: 'detached' });
     await pending.waitFor({ state: 'detached', timeout: 12_000 });
     assert.equal((await fx.request(answer, response.request().postDataJSON().input)).status, 400);
     const result = JSON.stringify(results[0]);
     assert.doesNotMatch(result, /denied|declined|refused/i);
     assert.match(result, /expired|timed out|cancelled|canceled|interrupted|unavailable|unanswered/i);
-    assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
+    assert.ok((await appIds(fx)).includes(victim.id));
   });
 
-test('a terminal request stays in the transcript and Deny sends no terminal action', { timeout: 75_000 }, async t => {
+test('a delete request stays in the transcript and Deny keeps the app', { timeout: 75_000 }, async t => {
   const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Workbench approval', platform: 'react' });
+  const victim = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
   const tab = await fx.page('/workspace?app=' + id + '&tab=code');
-  const turn = fx.send(tab, [{ toolId: 'workspace.terminal', input: { action: 'open' } }], 'Open the terminal.');
+  const turn = fx.send(tab, [trash(victim)], 'Delete the spare app.');
   const chat = tab.locator(transcript);
   const deny = chat.getByRole('radio', { name: 'Deny', exact: true });
   await waitForCard(tab, deny, turn);
@@ -119,6 +126,6 @@ test('a terminal request stays in the transcript and Deny sends no terminal acti
   const response = await receipt;
   assert.equal(response.status(), 200);
   assert.equal(response.request().postDataJSON().input.decision, 'deny');
-  const { events } = await turn;
-  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
+  await turn;
+  assert.ok((await appIds(fx)).includes(victim.id));
 });

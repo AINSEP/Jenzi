@@ -90,6 +90,7 @@ test('app pages align their headings and use the sidebar app switcher', timeout,
     const heading = tab.getByRole('heading', { name: title, exact: true, level: 1 });
     await heading.waitFor();
     const kicker = tab.locator('.jini-page-kicker, .jenzi-secrets .page-kicker');
+    await kicker.filter({ hasText: label(first) }).waitFor(); // The kicker reads "App" until the app list loads.
     assert.match(await kicker.textContent(), label(first));
     assert.equal(await tab.getByRole('combobox', { name: 'App', exact: true }).isVisible(), false);
     const { x, y } = await heading.boundingBox();

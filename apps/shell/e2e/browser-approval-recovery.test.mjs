@@ -66,14 +66,15 @@ async function stalledAnswer(tab) {
 }
 
 for (const lost of ['start', 'follow', 'answer']) {
-  test('browser terminal approval survives loss of the ' + lost + ' response in the initiating tab', { timeout: 95_000 }, async t => {
+  test('browser delete approval survives loss of the ' + lost + ' response in the initiating tab', { timeout: 95_000 }, async t => {
     const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
     const { id } = await fx.call('apps.create', { name: 'Approval reconnect', platform: 'react' });
+    const victim = await fx.call('apps.create', { name: 'Spare app', platform: 'react' });
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
-    const step = { toolId: 'workspace.terminal', input: { action: 'open' }, target: randomUUID() };
-    const prompt = 'Open the terminal.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
+    const step = { toolId: 'apps.trash', input: { id: victim.id }, target: randomUUID() };
+    const prompt = 'Delete the spare app.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
     await dock.locator('textarea.jini-composer-input').fill(prompt);
     if (lost !== 'answer') await interrupt(tab, lost);
     const starts = [];

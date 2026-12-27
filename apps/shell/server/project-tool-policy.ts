@@ -178,11 +178,6 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
   async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?', danger: true,
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
-    if (tool === 'workspace.terminal') {
-      const action = string(object(args).action, 12);
-      return { title: 'Allow this terminal action?', description: 'This acts on the app Workbench terminal. An open from another page shows that Workbench when the reply ends.',
-        details: [{ label: 'Action', value: action }] };
-    }
     if (tool === 'expo.dev_build') {
       const target = buildTarget(object(args));
       if (!target) throw new ToolInputError({ message: buildTargetChoices });
@@ -276,7 +271,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
       // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
       // their catalog effects stay truthful and authorizePackages still checks them.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&
-        (tool === 'workspace.terminal' || isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
+        (isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => scopeOf({ runId });
       return {
         descriptor: { id: tool, description: capability.description,
