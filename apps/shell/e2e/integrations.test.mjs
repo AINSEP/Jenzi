@@ -123,8 +123,11 @@ test('MCP HTTP saves no grants, probes, changes access and survives restart', ti
   assert.deepEqual(probe.tools.map(tool => tool.remoteName), [lookup, remove]);
   const admissions = await json(200, 'GET', '/admissions');
   assert.ok(admissions.connections.some(row => row.connectionId === serverId), JSON.stringify(admissions));
-  await save({ allowedToolNames: lookup });
+  await save({ allowedToolNames: '*', writeAllowedToolNames: '*' });
+  // After an untick the tool picker sends write '*' back with the narrowed list.
+  await save({ allowedToolNames: lookup, writeAllowedToolNames: '*' });
   assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
