@@ -145,6 +145,6 @@ test('the sandbox reviews real mockups and checks restore, ZIP, fake providers a
     const receipts = [];
     for await (const pair of owner.receipts({ ...fixture, page, trace }, id, boardId, await read())) receipts.push(pair);
     assert.deepEqual(receipts.map(([step]) => step), [9, 10, 11, 12, 13]);
-    assert.match(receipts.at(-1)[1], /Choose up to 16 folders/);
+    assert.match(receipts.at(-1)[1], /Choose an existing folder on this computer/);
     assert.deepEqual(await fixture.log(), [], 'The expected failure must not launch an engine');
   });

@@ -92,6 +92,8 @@ function BackendStatus({ app, section, sectionTitle, settings, controls, Header 
       {section === 'database' && <Button variant="secondary" disabled={busy} onPress={change}>{
         ({ ready: 'Stop local data', disabled: 'Enable local data', stopped: 'Start local data' })[status.state]}</Button>}
     </div>}
+    {status?.state === 'disabled' && (section === 'people' || section === 'content') &&
+      <a className="text-link" href={`/app-admin?app=${encodeURIComponent(app.id)}&section=database`}>Turn on local data under Database</a>}
     {section === 'settings' && settings}
   </section>;
 }

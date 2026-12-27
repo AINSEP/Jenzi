@@ -242,6 +242,8 @@ async function checkExpoTools(page) {
     build: { development: { distribution: 'internal', developmentClient: true, env: { MARKER: 'PRIVATE_FILE_CONTENT' } } },
   })) });
   await development.getByText(/Android packaging fields match/).waitFor();
+  // A file input that keeps its value does not fire again when the same, now edited, file is picked.
+  assert.equal(await file.inputValue(), '', 'The picker still holds the file, so picking it again would do nothing');
   assert.doesNotMatch(await development.innerText(), /PRIVATE_FILE_CONTENT/);
   const [sample] = await Promise.all([page.waitForEvent('download'),
     development.getByRole('link', { name: 'Download sample eas.json' }).click()]);

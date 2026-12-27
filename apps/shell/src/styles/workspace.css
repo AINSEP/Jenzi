@@ -29,9 +29,12 @@
 .workspace-rename .jini-field { flex: 1 1 6rem; min-width: 0; }
 .workspace-rename .jini-input { box-sizing: border-box; width: 100%; min-width: 0; }
 .workspace-app-name {
-  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: center; gap: var(--space-1); max-width: 100%; white-space: nowrap;
   padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start;
 }
+/* The name gives way to the ellipsis; the rename pencil after it never does. */
+.workspace-app-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.workspace-app-name > :not(span) { flex: none; }
 .workspace-app-name:hover { color: var(--accent-text); text-decoration: underline; }
 .workspace-rename .jini-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workspace-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); white-space: nowrap; }

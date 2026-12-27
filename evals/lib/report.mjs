@@ -7,6 +7,17 @@ export function failureStatus(item, engine, message) {
     /unknown configuration field `features\.skills`/.test(message) ? 'blocked-on-jini' : 'fail';
 }
 
+/** A saved report names what failed and where, never what the app or the model said. */
+export function savedError(error) {
+  // Browser call logs quote the page, including typed values.
+  const message = String(error?.message ?? error).split('\nCall log:')[0];
+  if (error?.code !== 'ERR_ASSERTION') return message.slice(0, 1800);
+  // node:assert writes the compared values into a generated message and after a custom one.
+  const said = error.generatedMessage ? `AssertionError: ${error.operator} failed` : message.split('\n')[0];
+  const at = String(error.stack).match(/^\s+at .*?([\w.-]+\.mjs:\d+)/m)?.[1];
+  return (at ? `${said} (${at})` : said).slice(0, 1800);
+}
+
 export function suiteSummary(dir, run) {
   const totals = { pass: 0, fail: 0, unverified: 0 };
   for (const item of run.cases) totals[item.status]++;

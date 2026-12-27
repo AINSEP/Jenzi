@@ -23,8 +23,8 @@ import { personalToolApproval } from '../personal-tool-approval.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { isOpenCodeEvalProfile };
-export { agentPermissions, historyOmittedCode, maxChatMessageChars } from '@jenzi/chat';
-export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
+export { agentPermissions, historyOmittedCode } from '@jenzi/chat';
+export { engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
@@ -131,21 +131,21 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     },
   }, agyConfigHome, engineCredentials);
   const pdf = createUnpdfDocumentTextExtractor({});
-  const maxPdfPages = 10_000;
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });
     const host = routeHost(() => Number(new URL(origin).port), reporter);
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: maxPdfPages } }, { signal }), reporter);
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: Number.MAX_SAFE_INTEGER } }, { signal }), reporter);
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);
     },
   };
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
-    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets });
+    workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets,
+    onDeleted: runtime.forgetConversation });
   return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter), async dispatch(tool, input) {
     if (tool === 'chat.behavior.get') return chatBehavior.get();
     if (tool === 'chat.behavior.set') {

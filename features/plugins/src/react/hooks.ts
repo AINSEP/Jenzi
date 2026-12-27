@@ -33,8 +33,10 @@ export function createPluginsController(deps: { readonly client: PluginsClient }
   const message = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.');
 
   async function refresh(): Promise<void> {
+    // A successful retry also retires the message the failed read left behind.
+    const recovered = state.status === 'error' ? { error: null } : {};
     set({ status: state.status === 'ready' ? 'ready' : 'loading' });
-    try { set({ status: 'ready', plugins: await client.list() }); }
+    try { set({ status: 'ready', plugins: await client.list(), ...recovered }); }
     catch (error) { set({ status: 'error', error: message(error) }); }
   }
   async function act(busyId: string, work: () => Promise<void>): Promise<boolean> {
@@ -119,7 +121,7 @@ export function usePluginsPanel({ client, surfaces, focusedId, requestedTab, onT
   }, [enabledId, surfaces]);
   const active = enabledId && listing?.id === enabledId ? listing : undefined;
   return {
-    ...state, tab, focusedId, expanded, folder, inspected, removal, selectSurface,
+    ...state, refresh: controller.refresh, tab, focusedId, expanded, folder, inspected, removal, selectSurface,
     views: active?.views ?? [], surface: active?.views.find(view => view.id === viewId) ?? active?.views[0], surfaceError: active?.error,
     selectTab: (id: string) => { if (!reading && pluginTabs.some(tab => tab.id === id)) setTab(id); },
     canUpload: !!controller.upload, pending, reading,

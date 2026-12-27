@@ -19,8 +19,8 @@ import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchiv
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
-export const maxSourceBytes = 64_000;
-export const maxProjectFiles = 400;
+// Jini's own file-count default. It sizes a preallocated metadata buffer from this number, so it cannot be left unbounded.
+export const maxProjectFiles = 2_000;
 const maxDepth = 32;
 
 async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyMap<string, SkippedFile>) {
@@ -39,20 +39,10 @@ async function explainSkippedImport(importedOmission: WorkspaceScaffoldPort['imp
   return path ? new ToolInputError({ message: `Rename ${path} and update its imports before building.` }) : error;
 }
 
-// The generated linked starter lock is 402,179 bytes with the development checks.
-// Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
-const maxLockBytes = 416_000;
-// More small files must fit the original worst-case snapshot (47 sources and one generated lock).
-const maxTreeBytes = 3_424_000;
-const sourceByteLimit = (path: string) => path === 'package-lock.json' ? maxLockBytes : maxSourceBytes;
 export const isSourcePath = isEditableSourcePath;
 const filesystem: ProjectFilesystemPort = {
   createReader(input, options) {
-    const reader = createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options);
-    // Jini's project reader requests one global maximum. Clamp each part on revision reads too.
-    return { ...reader, readBytes: ({ relativePath, maxBytes }) => reader.readBytes({
-      relativePath, maxBytes: isBinaryAssetPath(relativePath) ? maxBytes : Math.min(maxBytes, sourceByteLimit(relativePath)),
-    }) };
+    return createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options);
   },
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
 };
@@ -61,27 +51,15 @@ const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out
 
 function sourceReader(rootPath: string) {
   return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
-    limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: 2_001, // Jini’s default 2,000-file inventory plus its overflow sentinel.
-      maxWalkDepth: maxDepth, maxWalkEntries: 2_000 * (maxDepth + 1) },
+    limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1, // One past the file count, to detect overflow.
+      maxWalkDepth: maxDepth, maxWalkEntries: maxProjectFiles * (maxDepth + 1) },
   }, { excludedListingDirs: ignoredSourceDirs });
 }
 
-function checkTreeBytes(bytes: number) {
-  if (bytes > maxTreeBytes) throw new ToolInputError({ message: `A project can contain up to ${maxTreeBytes} bytes of source and tooling files.` });
-}
-
-/** Bound the final tree, including generated files, before giving any bytes to a preview compiler. */
-function checkProposedTree(files: Files, platform: AppPlatform) {
-  const paths = Object.keys(files);
-  if (paths.filter(path => !isAssetLocation(path)).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
-  let total = 0;
-  for (const path of paths) {
-    if (isBinaryAssetPath(path)) continue;
-    const limit = platform === 'linked' ? sourceByteLimit(path) : maxSourceBytes;
-    const bytes = Buffer.byteLength(files[path]!);
-    if (bytes > limit) throw new ToolInputError({ message: `${path} can contain up to ${limit} bytes.` });
-    total += bytes;
-    checkTreeBytes(total);
+/** Refuse a tree the project store cannot hold before giving any bytes to a preview compiler. */
+function checkProposedTree(files: Files) {
+  if (Object.keys(files).filter(path => !isAssetLocation(path)).length > maxProjectFiles) {
+    throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
   }
 }
 
@@ -104,7 +82,7 @@ export type WorkspacePreviewHost = {
   validateApp: (id: string) => void;
   hasMobile: (id: string) => Promise<boolean>;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
+  readSource: (id: string, signal: AbortSignal, needsAssetBytes?: (revisionId: string) => boolean) => Promise<WorkspaceSource & { assetBytes?: Record<string, Uint8Array> }>;
   onChanged: (id: string, source?: { generation?: number }) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
   explainFailure: (failure: { error: unknown; files: Files; assets?: Record<string, unknown>; skipped?: SkippedFile[] }) => Promise<unknown>;
@@ -184,10 +162,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location, maxTreeBytes, reporter);
+  const turns = createTurnChanges(location, reporter);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
-    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal) => readOutputSource(id, signal), onChanged, waitForWork,
+    signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource: (id, signal, needsAssetBytes) => readSavedSource(id, signal, needsAssetBytes ?? true), onChanged, waitForWork,
     explainFailure: failure => explainSkippedImport(importedOmission, failure),
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
@@ -249,7 +227,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           ? !skipped.has(relativePath)
           : sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
-        maxTreeBytes: Number.MAX_SAFE_INTEGER, maxDepth }, historyLimit: 10 });
+        maxTreeBytes: Number.MAX_SAFE_INTEGER, maxChanges: Number.MAX_SAFE_INTEGER, maxFiles: maxProjectFiles,
+        maxDepth }, historyLimit: 10 });
       try { return await use(project, skipped); } finally { await project.close(); }
     });
   }
@@ -257,7 +236,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
   async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal, assets: Record<string, Uint8Array> = {}) {
     const files = prepareStarter(source);
-    checkProposedTree(files, 'react');
+    checkProposedTree(files);
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
@@ -295,7 +274,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const paths = sourcePaths(reader, platform);
     const spellings = new Map<string, string>();
     const files: Files = {};
-    let total = 0;
     for (const relativePath of paths) {
       signal.throwIfAborted();
       const parts = relativePath.split('/');
@@ -305,9 +283,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         if (spellings.has(folded) && spellings.get(folded) !== prefix) throw new Error('Conflicting workspace path: ' + relativePath);
         spellings.set(folded, prefix);
       }
-      const bytes = await reader.readBytes({ relativePath, maxBytes: sourceByteLimit(relativePath) });
-      total += bytes.byteLength;
-      checkTreeBytes(total);
+      const bytes = await reader.readBytes({ relativePath, maxBytes: Number.MAX_SAFE_INTEGER });
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
@@ -343,7 +319,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return bytes;
   }
 
-  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean, publishing = false) {
+  async function readSavedSource(id: string, signal: AbortSignal, includeBytes: boolean | ((revisionId: string) => boolean), publishing = false) {
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       try {
@@ -354,13 +330,12 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const { platform } = await summary(id);
           const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
           const sourceParts = Object.entries(files).filter(([path]) => !isBinaryAssetPath(path));
-          if (sourceParts.length > maxProjectFiles || sourceParts.some(([path, text]) => Buffer.byteLength(text) > sourceByteLimit(path))
-              || sourceParts.reduce((total, [, text]) => total + Buffer.byteLength(text), 0) > maxTreeBytes) {
-            throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source byte limits.' });
+          if (sourceParts.length > maxProjectFiles) {
+            throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source file limit.' });
           }
           const assets = savedAssets(saved);
           appFaces(platform, files);
-          const assetBytes = includeBytes ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
+          const assetBytes = (typeof includeBytes === 'function' ? includeBytes(revision.revisionId) : includeBytes) ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
           return { files, assets, assetBytes, platform, revision, changes: [], ...await skippedFiles(project, skipped), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
         });
         if (snapshot) return snapshot;
@@ -634,7 +609,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         }
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
-        checkProposedTree(files, platform);
+        checkProposedTree(files);
         // The manifest checks face entries. Expo resolves the selected app, including Router and custom hooks.
         const next = appFaces(platform, files);
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
@@ -716,13 +691,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
               preview.rememberBuildFailure(id, result.revision.revisionId, error);
               // The next open rebuilds, also over a preview restored at startup.
               preview.sourceChanged(id);
-              await projectPreview.reservation?.release().catch(() => {});
+              await projectPreview.reservation?.release().catch((failure: unknown) =>
+                reporter.record({ error: failure, step: 'Release Expo preview pin', operation: 'jenzi.preview' }));
             });
           }
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
-          await projectPreview.reservation?.release();
+          await projectPreview.reservation?.release().catch(cleanup => console.error('Could not release the preview build.', cleanup));
           throw error;
         }
       });
@@ -761,7 +737,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           return;
         }
         const next = { ...files, ...patch };
-        checkProposedTree(next, platform);
+        checkProposedTree(next);
         committing.set(id, { files, platform });
         try {
           const result = await project.applyTurn({ expectedRevision, changes: changes.map(({ path, after }) =>
@@ -844,7 +820,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (!directory.isDirectory() || canonicalDir !== join(profile, id) || !metadata.isFile()) return false;
       const app = await summary(id);
       return app.id === id && hasReactWeb(app) && !removing.has(id);
-    } catch { return false; }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') reporter.record({ error, step: 'Check a saved React preview', operation: 'jenzi.preview' });
+      return false;
+    }
   }
 
   return { withAppRemoval, trackSourceWork, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
@@ -856,7 +835,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
-        ? sourceByteLimit(path)
+        ? Number.MAX_SAFE_INTEGER
         : undefined, previewRepair),
     finishTurn, undoTurn, deletionFacts: turns.deletionFacts, async listTurns(id: string) { await summary(id); return turns.list(id); },
     rememberPhone: preview.rememberPhone, lastPhone: preview.lastPhone, rememberBuildFailure: preview.rememberBuildFailure,

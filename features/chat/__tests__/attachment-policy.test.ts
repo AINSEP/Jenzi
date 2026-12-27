@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { attachmentHint, attachmentKind, maxAttachmentBytes } from '../src/attachment-policy.ts';
+import { attachmentHint, attachmentKind } from '../src/attachment-policy.ts';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -12,7 +12,6 @@ it('inlines short text, hands PDFs and long text to the engine by path, and refu
   expect(attachmentKind(bytes(long))).toEqual({ kind: 'file', label: 'UTF-8 text' });
   expect(attachmentKind(bytes('%PDF-1.7\n%âã\n1 0 obj\n'))).toEqual({ kind: 'file', label: 'PDF' });
   expect(attachmentKind(Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 1, 2, 0xff]))).toBeUndefined();
-  expect(maxAttachmentBytes).toBeGreaterThanOrEqual(4_000_000);
   expect(attachmentHint).toMatch(/PDF/);
 });
 

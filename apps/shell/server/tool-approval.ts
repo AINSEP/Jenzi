@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ToolInputError, type ToolApprovalDecision, type ToolExecutionContext, type ToolExecutionOptions } from '@jini-ai/core';
 import type { AgentToolScope } from './project-tools.ts';
 
@@ -6,6 +7,8 @@ export class ApprovalExpired extends ToolInputError {
 }
 
 type Card = Parameters<NonNullable<AgentToolScope['onConfirm']>>[0];
+
+const shownItem = ({ title, details }: Card) => JSON.stringify([title, details]);
 
 // Jini's binary confirmation delegate treats every thrown error as an internal
 // failure. A handler-owned wait preserves the local card's shorter expiry and
@@ -37,6 +40,12 @@ export async function reviewTool(tool: string, context: ToolExecutionContext, op
       if (answer === 'deny') decision = 'declined';
       throw new ToolInputError({ message: answer === 'deny' ? 'The owner denied this action.' : 'Approval was interrupted.' });
     }
+    // Removals act on an ID. Refuse if what that ID names is no longer what the owner read.
+    const now = await describe(tool, context.input, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
+    assertCurrent();
+    if (!now || shownItem(now) !== shownItem(card)) {
+      throw new ToolInputError({ message: 'The selected item changed after the card was shown. Request a new review.' });
+    }
     decision = 'approved';
   } catch (error) {
     if (error instanceof ApprovalExpired) decision = 'expired';
@@ -44,4 +53,27 @@ export async function reviewTool(tool: string, context: ToolExecutionContext, op
   } finally {
     options?.onApprovalStateChange?.({ pending: false, decision });
   }
+}
+
+/** Where the running tool call reports an open card, so Jini refuses other writes until it is answered. */
+export const approvalReport = new AsyncLocalStorage<ToolExecutionOptions['onApprovalStateChange']>();
+
+/** Cards shown from inside a tool's own work report their wait here. `reviewTool` reports its own cards. */
+export function reportingCard(ask: NonNullable<AgentToolScope['onConfirm']>): NonNullable<AgentToolScope['onConfirm']> {
+  return async card => {
+    const report = approvalReport.getStore();
+    if (!report) return ask(card);
+    let decision: ToolApprovalDecision = 'abandoned';
+    report({ pending: true });
+    try {
+      const answer = await ask(card);
+      decision = answer === 'confirm' ? 'approved' : answer === 'deny' ? 'declined' : 'abandoned';
+      return answer;
+    } catch (error) {
+      if (error instanceof ApprovalExpired) decision = 'expired';
+      throw error;
+    } finally {
+      report({ pending: false, decision });
+    }
+  };
 }

@@ -95,11 +95,12 @@ for (const platform of ['react', 'expo']) test('agent discovers and uses scoped 
   }
   assert.deepEqual(descriptor.inputExample, { level: input.level, limit: input.limit });
   const { entries, matched } = toolOutput(lookup, toolId);
-  assert.deepEqual(entries.map(row => [row.errorId, row.revision]), [[reference, baseline.revision.revisionId]]);
-  assert.equal(matched, 1);
+  // An app chat reads the whole installation.
+  assert.deepEqual(entries.map(row => [row.errorId, row.revision]).sort(),
+    [[reference, baseline.revision.revisionId], [second, other.revision.revisionId]]);
+  assert.equal(matched, 2);
   proveTool(t, toolId, 'workspace');
   assert.doesNotMatch(stream, /approval_request|event: error/);
-  assert.doesNotMatch(JSON.stringify(lookup), /ERR-BBBB/);
   assert.deepEqual((await call('workspace.read_source', { id: active.id })).revision, baseline.revision);
   assert.deepEqual((await call('workspace.read_source', { id: foreign.id })).revision, other.revision);
 });

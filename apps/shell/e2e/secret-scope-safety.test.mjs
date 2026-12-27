@@ -72,7 +72,8 @@ test('an invalid name preserves the selected app and all draft fields through a 
   assert.ok(await field.inputValue() === '');
   const read = { toolId: 'secrets.list', input: {}, read: true };
   const turn = await fx.turn([read], other.id);
-  assert.deepEqual(toolOutput(turn.results[0], read.toolId), []);
+  // Every chat can list a saved key's name and scope. Its value stays with the app it was saved for (checked above).
+  assert.deepEqual(toolOutput(turn.results[0], read.toolId), await rows());
   const incidents = await readFile(join(fx.profile, 'observability', 'incidents.jsonl'), 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return '';

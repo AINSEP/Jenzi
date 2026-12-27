@@ -73,22 +73,21 @@ test('main chat can search every app and read verified source and direct pins wh
   proveTool(t, 'apps.inspect', 'lobby');
 });
 
-test('app chat and same-turn creation cannot use inspection as a second workspace', timeout, async t => {
+test('app chat and same-turn creation default to their own app and can inspect another one by ID', timeout, async t => {
   const fx = await fixture(t);
   const own = await project(fx, 'Current', '1.2.3');
   const other = await project(fx, 'Sibling', '1.2.4');
   const lookup = [inspect({ query: 'kuinetic' }), inspect({ id: other, path: manifest })];
   const app = await fx.turn(lookup, own);
   assert.deepEqual(output(app.results[0]).apps.map(row => row.id), [own]);
-  assert.equal(app.results[1].isError, true);
+  assert.equal(output(app.results[1]).id, other);
   const created = await fx.turn([{ toolId: 'apps.create', input: { name: 'New', platform: 'react' } },
     inspect(), inspect({ id: other, path: sourcePath }), history(), history({ appId: other })]);
   const { id } = toolOutput(created.results[0], 'apps.create');
   assert.deepEqual(output(created.results[1]).apps.map(row => row.id), [id]);
-  assert.equal(created.results[2].isError, true);
+  assert.equal(output(created.results[2]).content, usage);
   assert.deepEqual(output(created.results[3], history()).runs, []);
-  assert.equal(created.results[4].isError, true);
-  assert.ok(!JSON.stringify(created.results.slice(1)).includes(usage));
+  assert.deepEqual(output(created.results[4], history()).runs, []);
   proveTool(t, 'apps.inspect', 'workspace');
 });
 
@@ -176,7 +175,7 @@ test('main chat reports only this owner’s settled runs with timestamps, app id
     proveTool(t, 'chat.run_history', 'lobby');
     const app = await fx.turn([history(), history({ appId: other.id })], id);
     assert.deepEqual(output(app.results[0], history()).runs.map(row => row.runId), [canceled]);
-    assert.equal(app.results[1].isError, true);
-    assert.ok(!JSON.stringify(app.results).includes(success));
+    assert.deepEqual(output(app.results[1], history()).runs.map(row => row.runId), [success]);
+    assert.ok(!JSON.stringify(app.results).includes(privateValue), 'A run-history response exposed private data');
     proveTool(t, 'chat.run_history', 'workspace');
   });

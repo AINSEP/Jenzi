@@ -230,8 +230,14 @@ const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: '
   : prompt.includes('Fixture cite workspace lines.') ? '[main.jsx](' + pathToFileURL(join(process.cwd(), 'web/src/main.jsx')).href + '#L2-L3) [outside](file:///etc/passwd)'
   : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
   : 'Fixture engine replied.';
-emit({ type: 'assistant', session_id: session, message: {
-  id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
-  content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
-} });
-emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: answer });
+// The CLI's own turn ceiling, with and without words written before it.
+const stepLimit = /Fixture step limit (with|without) text\./.exec(prompt)?.[1];
+if (stepLimit === 'without') {
+  emit({ type: 'result', subtype: 'error_max_turns', is_error: false, session_id: session });
+} else {
+  emit({ type: 'assistant', session_id: session, message: {
+    id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
+    content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
+  } });
+  emit({ type: 'result', subtype: stepLimit ? 'error_max_turns' : 'success', is_error: false, session_id: session, result: answer });
+}

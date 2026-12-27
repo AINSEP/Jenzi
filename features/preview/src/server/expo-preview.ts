@@ -85,9 +85,10 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
         cwd: next, env: expoInstallEnv(next), signal, timeout: 180_000,
       });
       if (!result.ok) {
+        const cause = { code: result.code, exitCode: result.code, signal: (result.error as { signal?: string } | null)?.signal };
         const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
           ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
-        throw new Error('Could not install Expo preview dependencies. ' + detail);
+        throw new Error('Could not install Expo preview dependencies. ' + detail, { cause });
       }
     };
     await npm(expoDependencies, 'strict');
@@ -127,6 +128,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
         try { await (kind === 'linked' ? linked.installApproved(signal) : installApproved(signal)); }
         catch (error) {
           const kept = earlier && !(error instanceof ExpoSdkRollbackError);
+          if (!shutdown.signal.aborted) hostPorts.reporter?.record({ error, step: 'Download Expo', operation: 'jenzi.preview' });
           started.error = (kept ? 'Expo could not be updated. The earlier copy was left as it was. ' : '') + (error as Error).message;
           return;
         }
@@ -147,15 +149,27 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const expoDownload = { start: startDownload, status: downloadStatus, current: (kind: ExpoKind) => downloads.get(kind) };
 
   async function removeApp(id: string, permanent: boolean) {
+    let failed = false;
     try { await phone.stop(id); }
+    catch (error) { failed = true; throw error; }
     finally {
-      linked.revoke(id, permanent);
-      await cache.removeApp(id);
-      if (permanent) await phone.removeCache(id);
+      try {
+        linked.revoke(id, permanent);
+        await cache.removeApp(id);
+        if (permanent) await phone.removeCache(id);
+      } catch (cleanup) {
+        if (!failed) throw cleanup;
+        console.error('Could not clear the preview of a removed app.', cleanup);
+      }
     }
   }
 
-  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  const restoreFailed = (error: unknown) =>
+    hostPorts.reporter?.record({ error, step: 'Restore a saved React preview', operation: 'jenzi.preview' });
+  const restoreReact = (isLiveReact: (id: string) => Promise<boolean>) =>
+    cache.restoreReact(isLiveReact, restoreFailed).catch((error: unknown) => { restoreFailed(error); throw error; });
+
+  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact, removeApp, async close() {
     await phone.close();
     await linked.close();
     shutdown.abort();

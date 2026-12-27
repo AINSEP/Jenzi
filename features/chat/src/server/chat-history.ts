@@ -12,7 +12,6 @@ import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
-import { maxChatMessageChars } from '../contract.ts';
 import { withFailureNotice } from '../terminal-notice.ts';
 import { resolveCitation } from '../workspace-citations.ts';
 
@@ -161,7 +160,7 @@ async function openDatabase(dataDir: string, cleanReply: CleanReply) {
 
 
 export async function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
-  isAppId, invalidInput, object, string, workspace, cleanReply,
+  isAppId, invalidInput, object, string, workspace, cleanReply, onDeleted,
 }: {
   isAppId: (value: string) => boolean;
   invalidInput: (message: string) => Error;
@@ -169,6 +168,8 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
   string: (value: unknown, max: number) => string;
   /** The host's secret clean-up for replies that a restart interrupted. */
   cleanReply: CleanReply;
+  /** Told after the owner's delete, so the host can remove what else it kept for that chat. */
+  onDeleted?: (chatId: string) => void;
   workspace?: { root: (id: string) => Promise<string>; readSource: (id: string) => Promise<{ files: object }> };
 }) {
   function chatId(value: unknown) {
@@ -176,11 +177,11 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     return value;
   }
 
-  function chatMessage(value: unknown, contentLimit = maxChatMessageChars): ChatMessage {
+  function chatMessage(value: unknown): ChatMessage {
     const row = object(value);
     if (row.role !== 'user' && row.role !== 'assistant') throw invalidInput('Invalid chat role.');
     if (!string(row.id, 128)) throw invalidInput('Invalid chat message ID.');
-    string(row.content, contentLimit);
+    string(row.content, Number.MAX_SAFE_INTEGER);
     if (row.runStatus !== undefined && !['queued', 'running', 'succeeded', 'failed', 'canceled'].includes(String(row.runStatus))) {
       throw invalidInput('Invalid chat run status.');
     }
@@ -210,7 +211,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     const db = database();
     db.exec('BEGIN IMMEDIATE');
     try { const value = work(db); db.exec('COMMIT'); return value; }
-    catch (error) { db.exec('ROLLBACK'); throw error; }
+    catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
   }
   function lookup(key: { owner: string; scope: string; thread: string; replyId: string }) {
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')
@@ -380,6 +381,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         if (db.prepare("SELECT 1 FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND status IN ('queued','running')")
           .get(owner, scopeId, id)) throw invalidInput('Wait for the reply to finish or stop it before deleting this chat.');
         await store.delete({ id });
+        onDeleted?.(id);
         return {};
       }
       case 'chat.save': {
@@ -398,12 +400,11 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
       }
       case 'chat.import': {
         const legacyId = input.id === undefined ? '' : chatId(input.id);
-        if (!Array.isArray(input.messages) || input.messages.length > 60) throw invalidInput('Invalid legacy chat transcript.');
+        if (!Array.isArray(input.messages)) throw invalidInput('Invalid legacy chat transcript.');
         const snapshot = JSON.stringify(input.messages);
-        if (Buffer.byteLength(snapshot) > 350_000) throw invalidInput('Invalid legacy chat transcript.');
         // The store removes pasted keys from user text. Do it here too, so the title and the
         // unchanged-transcript check below see what is really stored.
-        const messages = input.messages.map((row) => redactUserMessage({ message: chatMessage(row, 350_000) }).message);
+        const messages = input.messages.map((row) => redactUserMessage({ message: chatMessage(row) }).message);
         const fingerprint = createHash('sha256').update(snapshot).digest('hex');
         // Build the conversation and its exact-snapshot receipt in the same borrowed Jini transaction.
         // A changed legacy snapshot gets a separate chat instead of overwriting a live or deleted one.

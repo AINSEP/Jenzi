@@ -109,7 +109,7 @@ export function createTrash(dataDir: string, { checkout, isId, kindLabel, listAp
     });
   }
   async function restore(value: unknown, signal: AbortSignal): Promise<AdminTrashRestoreReportDto> {
-    if (!Array.isArray(value) || !value.length || value.length > 500) return invalid('Choose items to restore.');
+    if (!Array.isArray(value) || !value.length) return invalid('Choose items to restore.');
     const targets = value.map((entry: unknown) => {
       if (!entry || typeof entry !== 'object' || !('entityType' in entry) || !('entityId' in entry) ||
         !['App', 'Design board', 'Screen'].includes(String(entry.entityType))) return invalid('Invalid Trash item.');
@@ -127,7 +127,7 @@ export function createTrash(dataDir: string, { checkout, isId, kindLabel, listAp
     });
   }
   function ids(value: unknown) {
-    if (!Array.isArray(value) || !value.length || value.length > 500) return invalid('Choose items to delete permanently.');
+    if (!Array.isArray(value) || !value.length) return invalid('Choose items to delete permanently.');
     return [...new Set(value.map(id => requireId(id, 'Trash item')))];
   }
   async function describe(value: unknown, signal: AbortSignal) {

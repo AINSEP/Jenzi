@@ -38,9 +38,9 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
           await store.save({ ...key, url: endpoint.href, transport: 'streamable_http', authMode: 'none',
             enabled: false, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
             expectedVersion: 0, principalId: ownerId, provisionedByPluginId: pluginId });
-        } catch {
+        } catch (error) {
           if (!await store.repo.findByServerId(key)) observability.reporter.record({
-            error: new Error('Unable to provision an Agent plugin MCP connection.'), step: 'Provision plugin MCP', operation: 'jenzi.integrations',
+            error: new Error('Unable to provision an Agent plugin MCP connection.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Provision plugin MCP', operation: 'jenzi.integrations',
           });
         }
       }

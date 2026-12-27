@@ -225,3 +225,23 @@ test('retrying a failed delete starts a fresh turn and asks for approval again',
   assert.equal(attempts, 2);
   assert.deepEqual(await read(), before);
 });
+
+test('a new Web and Expo app deletes its unused starter design files in one approved batch', timeout, async t => {
+  const unused = ['web/src/designs/base.css', 'web/src/designs/console.css', 'web/src/designs/designs.ts',
+    'web/src/designs/ledger.css', 'web/src/designs/pinboard.css', 'web/src/ui/icons.tsx', 'web/src/ui/shadcn.tsx'];
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  // One creation turn, as the lobby chat does it: create the app, replace the sample screen, then clean up.
+  const { results: [created, , removed], approvals } = await fx.turn([
+    { toolId: 'apps.create', input: { name: 'Fresh pair', platform: 'linked' } },
+    { toolId: 'workspace.write_files', input: { files: [
+      { path: 'web/src/App.tsx', content: 'export function App() { return <h1>Orchard</h1>; }\n' },
+      { path: 'web/src/main.tsx', content: "import { createRoot } from 'react-dom/client';\nimport { App } from './App.tsx';\n"
+        + "createRoot(document.getElementById('root')!).render(<App />);\n" },
+    ] } },
+    { toolId, input: { paths: unused } },
+  ], undefined, { onApproval: () => 'approve' });
+  assert.equal(approvals, 1, 'The batch must use one review');
+  assert.deepEqual([...toolOutput(removed, toolId).deleted].sort(), unused);
+  const { files } = await fx.call('workspace.read_source', { id: toolOutput(created, 'apps.create').id });
+  assert.deepEqual(unused.filter(path => Object.hasOwn(files, path)), []);
+});

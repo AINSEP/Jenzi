@@ -88,7 +88,18 @@ test('agent arranges a note, duplicates, removes and restores a screen, then tra
   assert.equal(copy.title, 'Hero (copy)');
   assert.equal((await open()).screens.find(screen => screen.id === copy.id).html, source.html);
   proveTool(t, 'design.screen.duplicate', 'workspace');
-  assert.equal((await invoke('design.screen.remove', target(copy))).id, copy.id);
+  // A removal shows the owner a card first; a denied card leaves the item where it was.
+  const remove = async (toolId, input, answer, names) => {
+    const result = await turn([{ toolId, input }], id, { onApproval: card => {
+      assert.match(JSON.stringify(card), names);
+      return answer;
+    } });
+    assert.equal(result.approvals, 1, toolId + ' removed without asking the owner');
+    return result.results[0];
+  };
+  await remove('design.screen.remove', target(copy), 'deny', /Hero \(copy\)/);
+  assert.deepEqual((await open()).screens.map(screen => screen.id), [source.id, copy.id]);
+  assert.equal(toolOutput(await remove('design.screen.remove', target(copy), 'approve', /Hero \(copy\)/), 'design.screen.remove').id, copy.id);
   const removed = await open();
   assert.deepEqual(removed.screens.map(screen => screen.id), [source.id]);
   proveTool(t, 'design.screen.remove', 'workspace');
@@ -98,7 +109,9 @@ test('agent arranges a note, duplicates, removes and restores a screen, then tra
   assert.equal(undo.revision, restored.revision);
   assert.deepEqual(restored.screens.map(screen => screen.id), [source.id, copy.id]);
   proveTool(t, 'design.undo_turn', 'workspace');
-  await invoke('design.board.remove', { boardId });
+  await remove('design.board.remove', { boardId }, 'deny', /Mood board/);
+  assert.equal((await call('design.board.list', { id })).length, 1);
+  toolOutput(await remove('design.board.remove', { boardId }, 'approve', /Mood board/), 'design.board.remove');
   assert.deepEqual(await call('design.board.list', { id }), []);
   assert.ok((await call('trash.list', {})).items.some(item => item.entityType === 'Design board' && item.entityId === boardId));
   proveTool(t, 'design.board.remove', 'workspace');

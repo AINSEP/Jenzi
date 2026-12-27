@@ -64,3 +64,51 @@ test('blocked settings, Secrets and app plugin reads can recover in place', { ti
   await retry(plugins).click();
   await retry(plugins).waitFor({ state: 'hidden' });
 });
+
+test('a failed app or plugin list says so and offers Try again', { timeout: 150_000 }, async t => {
+  const { page, call, url } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const app = await call('apps.create', { name: 'List retry', platform: 'react' });
+  const tab = await page('/');
+  const blocked = new Set();
+  await tab.route('**/api/tools/call', route => blocked.has(route.request().postDataJSON().tool) ? route.abort() : route.fallback());
+  const main = tab.getByRole('main');
+  const retry = main.getByRole('button', { name: 'Try again', exact: true });
+  for (const [route, tool] of [
+    ['/workspace?app=' + app.slug, 'apps.list'], ['/design?app=' + app.slug, 'apps.list'], ['/secrets?app=' + app.slug, 'apps.list'],
+    ['/plugins', 'plugins.list'], ['/agent-plugins', 'agent_plugins.list'],
+  ]) {
+    blocked.add(tool);
+    await tab.goto(url + route, { waitUntil: 'domcontentloaded' });
+    await retry.first().waitFor({ timeout: 10_000 }).catch(error => { throw new Error(route + ' offers no Try again', { cause: error }); });
+    assert.equal(await main.getByText(/may have been moved to Trash|No plugins installed yet/).count(), 0, route + ' claims something it could not read');
+    blocked.delete(tool);
+    await retry.first().click();
+    await retry.first().waitFor({ state: 'hidden', timeout: 10_000 });
+  }
+});
+
+test('cards still being read say so instead of guessing', { timeout: 120_000 }, async t => {
+  const { page, url } = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const tab = await page('/');
+  const held = [];
+  let holding = true;
+  const hold = async route => {
+    if (holding) await new Promise(release => held.push(release));
+    await route.fallback();
+  };
+  await tab.route('**/api/tools/call', route => /^(secrets\.|settings\.)/.test(route.request().postDataJSON().tool)
+    ? hold(route) : route.fallback());
+  await tab.goto(url + '/secrets', { waitUntil: 'domcontentloaded' });
+  const main = tab.getByRole('main');
+  await main.getByRole('heading', { name: 'GitHub token' }).first().waitFor();
+  assert.equal(await main.getByText('Not saved yet').count(), 0, 'A token is called unsaved before the list was read');
+  await main.getByRole('status').filter({ hasText: 'Loading…' }).first().waitFor({ timeout: 5000 });
+  await tab.goto(url + '/settings?tab=agents', { waitUntil: 'domcontentloaded' });
+  for (const name of ['Local access', 'Chat permissions']) {
+    await tab.getByRole('region', { name, exact: true }).getByRole('status').filter({ hasText: 'Loading…' }).waitFor({ timeout: 5000 });
+  }
+  holding = false;
+  for (const release of held) release();
+  await tab.getByRole('button', { name: 'Lock local access', exact: true }).waitFor();
+  await tab.getByRole('region', { name: 'Chat permissions', exact: true }).getByRole('status').waitFor({ state: 'hidden' });
+});

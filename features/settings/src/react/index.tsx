@@ -54,6 +54,6 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
       description={t('Language, interface and the local AI agent for Jenzi on this computer.')} />
     <TabBar ariaLabel={t('Settings sections')} activeId={activeTab} onChange={onSelectTab}
       tabs={tabs.map(item => ({ id: item.id, label: t(item.label), icon: <RemixIcon name={item.icon} size={16} /> }))} />
-    <div className="jenzi-settings-body" role="tabpanel" aria-label={t(active.label)}>{bodies[activeTab]}</div>
+    <div className="jenzi-settings-body" role="tabpanel" tabIndex={0} aria-label={t(active.label)}>{bodies[activeTab]}</div>
   </section>;
 }

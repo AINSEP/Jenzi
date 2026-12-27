@@ -29,7 +29,12 @@ export async function closeVite(server, { idleLimitMs = 60_000, log = console.wa
     return false;
   };
   try {
-    if (await Promise.race([idle(), limit])) {
+    // A failed scan or bundle leaves nothing to wait for. Still close the server and its watcher.
+    const waited = idle().catch(error => {
+      log(`Jenzi could not wait for the ${busy} dependency optimizer (${error instanceof Error ? error.message : error}).`);
+      return false;
+    });
+    if (await Promise.race([waited, limit])) {
       log(`Jenzi is closing Vite although the ${busy} dependency optimizer was still busy after ${idleLimitMs} ms.`);
     }
   } finally {

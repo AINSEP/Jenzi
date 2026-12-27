@@ -23,7 +23,7 @@ export async function validateFolder(value: unknown) {
 
 export async function attachedFolders(value: unknown) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 16) throw new BadRequest('Choose up to 16 folders.');
+  if (!Array.isArray(value)) throw new BadRequest('Send the attached folders as a list.');
   return [...new Set(await Promise.all(value.map(validateFolder)))];
 }
 

@@ -155,16 +155,24 @@ test('approval to trash an identically named app identifies which app before the
   assert.equal((await apps()).length, 2);
 });
 
-test('an app chat cannot present or execute a Trash request for its sibling', timeout, async t => {
+test('an app chat can ask to trash its sibling, and only the owner’s approval moves it', timeout, async t => {
   const { fx, first, second, apps } = await duplicates(t);
-  const turn = await fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], first.id, {
-    // The wrong workspace must be rejected before a card can be offered.
-    onApproval: () => 'approve',
+  const ask = decision => fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], first.id, {
+    onApproval: review => {
+      assert.match(JSON.stringify(review), label(second));
+      return decision;
+    },
   });
-  assert.equal(turn.approvals, 0);
-  assert.equal(turn.results[0].isError, true);
+  const denied = await ask('deny');
+  assert.equal(denied.approvals, 1);
+  assert.equal(denied.results[0].isError, true);
   assert.deepEqual(new Set((await apps()).map(app => app.id)), new Set([first.id, second.id]));
   assert.deepEqual((await fx.call('trash.list', {})).items, []);
+  const approved = await ask('approve');
+  assert.equal(approved.approvals, 1);
+  assert.ok(!approved.results[0].isError, JSON.stringify(approved.results[0]));
+  assert.deepEqual((await apps()).map(app => app.id), [first.id]);
+  assert.deepEqual((await fx.call('trash.list', {})).items.map(item => item.entityId), [second.id]);
 });
 
 test('a failed Apps refresh retains its cards and retries in place', timeout, async t => {

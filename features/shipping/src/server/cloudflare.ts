@@ -11,7 +11,7 @@ import type { CloudflareConnection, CloudflarePlan } from '../receipt.ts';
 import type { ShippingTransport } from './github.ts';
 
 export const cloudflareTarget = 'cloudflare-pages';
-export const unavailable = 'Publishing is disabled until Jini can verify Cloudflare project ownership at creation and upload.';
+export const unavailable = 'Publishing is disabled until Jenzi can verify Cloudflare project ownership at creation and upload.';
 export function refusePages(message: string): never { throw new ToolInputError({ message }); }
 export const staleCode = 'SHIP_PLAN_STALE';
 export const stale = (): never => refusePages(staleCode + ': The Pages review changed or expired. Plan again in the original window.');
@@ -108,9 +108,9 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
   catch { return refusePages('Enter a Cloudflare API token.'); }
   const module = (await pagesRegistry(appId)).get(cloudflareTarget)?.module;
   const kit = cloudflareHost(transport, signal, undefined, trackClient);
-  const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => {
+  const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch((error: unknown) => {
     // Record a fixed message: the thrown error can quote the request or the vendor's response.
-    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare token verification failed.'), step: 'Verify Cloudflare token', operation: 'jenzi.shipping' });
+    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare token verification failed.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code, status: (error as { status?: number }).status } }), step: 'Verify Cloudflare token', operation: 'jenzi.shipping' });
     return undefined;
   });
   if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Secrets.');
@@ -132,8 +132,8 @@ async function projectAction(appId: string, connection: Pick<CloudflareConnectio
   if (!checked.ok) return refusePages('Cloudflare Pages is unavailable.');
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const preview = await checked.target.module.preview?.({ config, credential: { accountId, token },
-    kit: cloudflareHost(transport, bounded, undefined, trackClient), projectName: project }).catch(() => {
-    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare project inventory failed.'), step: 'Read Cloudflare projects', operation: 'jenzi.shipping' });
+    kit: cloudflareHost(transport, bounded, undefined, trackClient), projectName: project }).catch((error: unknown) => {
+    if (!signal.aborted) reporter?.record({ error: new Error('Cloudflare project inventory failed.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code, status: (error as { status?: number }).status } }), step: 'Read Cloudflare projects', operation: 'jenzi.shipping' });
     return undefined;
   });
   if (!preview || preview.resourceName !== project || preview.targetId !== cloudflareTarget || preview.hostingChanges.length !== 1) {

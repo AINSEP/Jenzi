@@ -10,6 +10,12 @@ check_boundaries() (
   trap 'rm -rf "$scratch"' EXIT
   base_snapshot="$scratch/allowances.json"
   base_sha=${BASE_SHA:-$(git merge-base HEAD origin/main)} || return
+  # A push that creates a branch reports an all-zero previous commit.
+  [[ $base_sha =~ ^0+$ ]] && { base_sha=$(git merge-base HEAD origin/main) || return; }
+  if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
+    echo "Boundary check: base commit $base_sha is not in this clone, so there is nothing to compare against." >&2
+    return 1
+  fi
   if git cat-file -e "$base_sha:development/scripts/boundaries-allowances.json" 2>/dev/null; then
     git show "$base_sha:development/scripts/boundaries-allowances.json" > "$base_snapshot" || return
   else

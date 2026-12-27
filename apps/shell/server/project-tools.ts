@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { setTimeout as delay } from 'node:timers/promises';
-import { agentWriteBatchError } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { createManagedServer } from './local-server.ts';
 import { inspectChat, type RecentRuns } from './chat-inspection.ts';
@@ -37,7 +36,7 @@ import type { PortPlan } from './port-plan.ts';
 import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
 import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
+import { createProjects, isSourcePath } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { createAndroidPhone } from './android-phone.ts';
 import type { AndroidPhoneRun } from './android-driver.ts';
@@ -99,11 +98,8 @@ function checkRetryReads(reads: Map<string, string> | undefined, files: Files, p
 }
 
 /** Validate the whole batch before the project can build or save any file. */
-function sourceFiles(files: unknown[], editorSave = false): Files {
+function sourceFiles(files: unknown[]): Files {
   if (!files.length) throw new BadRequest('Provide a non-empty batch of project files.');
-  // Only the editor constructs a single entry itself and uses the per-file byte limit below.
-  const oversized = editorSave ? undefined : agentWriteBatchError(files);
-  if (oversized) throw new BadRequest(oversized);
   const paths = new Set<string>();
   return Object.fromEntries(files.map((entry) => {
     const { path, content, ...extra } = object(entry);
@@ -111,9 +107,7 @@ function sourceFiles(files: unknown[], editorSave = false): Files {
     if (!isSourcePath(path)) throw new BadRequest(`Unsupported source path: ${path}`);
     if (paths.has(path)) throw new BadRequest(`Send each path only once: ${path}`);
     paths.add(path);
-    if (typeof content !== 'string' || Buffer.byteLength(content) > maxSourceBytes) {
-      throw new BadRequest(`Each source file can contain up to ${maxSourceBytes} bytes.`);
-    }
+    if (typeof content !== 'string') throw new BadRequest(`Send each file's content as text: ${path}`);
     return [path, content];
   }));
 }
@@ -158,7 +152,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
-  const secrets = bindSecrets(dataDir, apps.list);
+  const secrets = bindSecrets(dataDir, apps.list, observability.reporter);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
     trackClient: timedClients(observability.outbound) });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
@@ -174,7 +168,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       : { packages: { ...pins, ...shared } };
   };
   const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
-  const appearance = createAppearance(dataDir);
+  const appearance = createAppearance(dataDir, observability.reporter);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
       await managedServer.remove(target.id);
@@ -183,7 +177,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }),
   });
   const { phoneSnapshot, phoneWindow, controlPhone, phoneConflict, requestPhoneShare, openPhonePreview } =
-    bindProjectPhone({ apps, expo, projects, onChanged });
+    bindProjectPhone({ apps, expo, projects, onChanged, reporter: observability.reporter });
   const expoInstalled = (kind: ExpoKind) => kind === 'linked' ? expo.linked.installed() : expo.installed();
   /** Preview's view of the download phone_qr also uses. Only a retry repeats a failed one. */
   async function expoDownload(id: string, kind: ExpoKind, action: ExpoDownloadAction) {
@@ -207,6 +201,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
   const registry = process.env.JENZI_NPM_REGISTRY;
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
+    design,
     apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
     observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts: projects.deletionFacts, callFromAgent,
   });
@@ -304,7 +299,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
-    const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
+    const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }])
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
     const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
@@ -359,7 +354,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function dispatchAgentPlugin(tool: AgentPluginToolId, input: Record<string, unknown>, scope?: AgentToolScope) {
     const requested = input.appId === undefined ? undefined : designId(input.appId, 'app');
     const current = scope?.workspace?.id;
-    if (requested && current && requested !== current) throw new BadRequest('Use the current app for this plugin switch.');
     const pluginScope = tool === 'agent_plugins.enable' || tool === 'agent_plugins.disable' ? requested : requested ?? current;
     if (requested) await apps.summary(requested);
     return agentPlugins.dispatch(tool, input, pluginScope);
@@ -611,6 +605,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
 
+  /** Adds a face to any app by id. The chat's bound app also keeps this turn's snapshot current. */
+  async function addFaceFromAgent(input: Record<string, unknown>, workspace: AgentToolScope['workspace'], signal: AbortSignal) {
+    const id = input.id === undefined ? workspace?.id : string(input.id, 36);
+    if (!id) throw new BadRequest('Name the app with its id from apps.list.');
+    const { face } = input;
+    if (face !== 'mobile' && face !== 'web') throw new BadRequest('Choose web or mobile.');
+    if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
+    const bound = workspace?.id === id ? workspace : undefined;
+    const revision = bound ? bound.snapshot.revision : (await projects.readSource(id, signal)).revision;
+    const guidance = face === 'mobile' ? await structureFor('mobile-ui', id) : '';
+    const output = await projects.changeFace(id, face, signal, revision, bound?.turnId, sourceFiles(input.files));
+    if (bound) bound.snapshot = bound.updated = output;
+    return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
+      ...(guidance ? { guidance } : {}), ...unpublished(id, output) };
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -632,14 +642,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.list') return dispatch(tool, input, signal);
     if (tool === 'apps.inspect' || tool === 'chat.run_history') {
-      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns }, tool, args, () => scope.workspace?.id, signal);
+      return inspectChat({ apps, readWorkspace: projects.readSource, recentRuns, report: error =>
+        observability.reporter.record({ error, step: 'Search app code', operation: 'jenzi.workspace' }) }, tool, args, () => scope.workspace?.id, signal);
     }
     if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') return runShellNavigation({ tool, args, scope });
     if (tool === 'apps.delete' || tool === 'apps.trash') {
-      if (workspace && args.id !== workspace.id) throw new BadRequest('Only the current app can be moved to Trash from this chat.');
       return trash.moveApp(args.id, 'agent', signal);
     }
     if (tool === 'appearance.get') {
@@ -651,14 +661,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return look;
     }
     if (tool === 'appearance.export') return appearance.exportActive();
-    if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
-    if (tool === 'secrets.delete' && !await canDeleteSecret(args.id, scope)) throw new BadRequest('Secret not found.');
+    if (tool === 'secrets.list') return secrets.list();
+    if (tool === 'secrets.delete' && !await canDeleteSecret(args.id)) throw new BadRequest('Secret not found.');
     if (tool === 'trash.purge') {
       const result = await trash.purge(args.ids, signal);
       if (result.purgedAppIds.length) scope.onAppsPurged?.(result.purgedAppIds);
       return result;
     }
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
+    if (tool === 'apps.add_face') return addFaceFromAgent(input, workspace, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
@@ -805,11 +816,16 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.local_server') return managedServer.manage(workspace.id, args, scope, projects.readSource, signal);
     if (tool === 'workspace.terminal') {
-      if (!scope.windowId || scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id || !scope.onTerminal) {
-        throw new BadRequest('Open the app Workbench in this window first.');
+      if (!scope.windowId || !scope.onTerminal) {
+        throw new BadRequest('The terminal drawer needs a Jenzi window, and this chat has none.');
       }
       const action = args.action as Extract<WindowEvent, { type: 'terminal' }>['action'];
       scope.onTerminal({ type: 'terminal', action, appId: workspace.id });
+      // Away from that Workbench, the open waits in the window and the turn lands there.
+      const away = scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id;
+      if (action === 'open' && away && !asksToStay(scope.userMessage ?? '')) {
+        scope.onLanding?.({ type: 'navigate', route: workspaceLandingPath(workspace.id), actor: 'agent' });
+      }
       return { requested: true, action };
     }
     if (tool === 'workspace.turns') {
@@ -878,16 +894,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return action === 'remove' ? { name: pin.name, removed: true } : pin;
     }
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
-    if (tool === 'apps.add_face') {
-      if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
-      if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
-      if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${args.face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
-      const guidance = args.face === 'mobile' ? await structureFor('mobile-ui', workspace.id) : '';
-      const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
-      workspace.snapshot = workspace.updated = output;
-      return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
-        ...(guidance ? { guidance } : {}), ...unpublished(workspace.id, output) };
-    }
     if (tool === 'workspace.delete_files') {
       const deletePaths = deletionPaths(args.paths);
       checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);
@@ -904,16 +910,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (input.assets !== undefined) retryAssetReads(scope, workspace, Object.keys(object(input.assets)));
       }
       const repair = scope.previewRepair;
-      if (repair) {
-        if (input.assets !== undefined) throw new BadRequest('Repair the failing face using source files.');
-        if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
-        if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
-        repair.writeAttempted = true;
-        const paths = Object.keys(sourceFiles(fileEntries(input.files)));
-        const otherFace = repair.diagnostic.kind === 'bundle' ? /^(?:apps\/)?web\// : /^(?:apps\/)?mobile\//;
-        if (paths.some(path => otherFace.test(path))) {
-          throw new ToolInputError({ message: 'Repair only the failing face or its shared logic.' });
-        }
+      // Another writer since the failure means the diagnostic is stale; the turn's own earlier saves do not.
+      if (repair && !sameRepairRevision(workspace.snapshot.revision, repair.writtenRevision ?? repair.revision)) {
+        throw new ToolInputError({ message: 'The source changed before repair could save.' });
       }
       const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
         ? await structureFor('mobile-ui', workspace.id) : '';

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -58,6 +60,22 @@ test('open by default accepts local JSON without Origin or credentials and rejec
   assert.equal(untrusted.status, 403);
   assert.equal(untrusted.headers.has('set-cookie'), false);
   await rejectedSites(url);
+});
+
+test('a client that resets a refused upgrade does not crash the shell', async t => {
+  useFixturePorts(t, '5820-5829');
+  const { url } = await actionFixture(t, { sandbox: true });
+  const { hostname, host, port } = new URL(url);
+  // Half-open keeps this client from closing on its own, so the reset is the only thing the shell receives.
+  const client = connect({ host: hostname, port: Number(port), allowHalfOpen: true });
+  await once(client, 'connect');
+  client.write(['GET /api/tools/call HTTP/1.1', 'Host: ' + host, 'Origin: ' + foreign,
+    'Connection: Upgrade', 'Upgrade: websocket', '', ''].join('\r\n'));
+  const [reply] = await once(client, 'data');
+  assert.match(String(reply), /^HTTP\/1\.1 403 /);
+  client.resetAndDestroy();
+  // The shell runs in this process: an unhandled reset fails this test while it serves the next requests.
+  for (let i = 0; i < 2; i += 1) assert.equal((await post(url)).status, 200);
 });
 
 test('locking from Settings gives only the shell an HttpOnly cookie and shows a launch-scoped MCP token', { timeout: 90_000 }, async t => {

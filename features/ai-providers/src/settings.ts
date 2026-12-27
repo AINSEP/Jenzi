@@ -37,7 +37,8 @@ const chatBehaviorKeys = Object.keys(chatBehaviorDefaults) as ChatBehaviorKey[];
 const chatBehaviorDefinitions = chatBehaviorKeys.map((key): SettingDefinitionSpec => ({
   key, schema: { type: 'boolean' }, defaultValue: chatBehaviorDefaults[key], scopes: SCOPE_BIT.user,
 }));
-const agentEditableKeys = new Set(['mode', 'localCli.model', 'byok.model']);
+// Everything except where the saved API key is sent (and the key itself).
+const agentEditableKeys = new Set(['mode', 'localCli.agentId', 'localCli.model', 'localCli.reasoning', 'byok.model', 'byok.maxTokens']);
 type ConfirmExecutionSetting = NonNullable<SettingsToolDeps['confirmWrite']>;
 
 const providerDefinitions = [

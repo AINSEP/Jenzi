@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -31,7 +32,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.22' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.24' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);
@@ -143,6 +144,7 @@ export function formatRequiredGuides({ loaded, missing, creating = false }: {
 export const ownerApprovalInstruction = [
   'Ask the owner before you post, send, spend, or delete, including with native tools. Ask for consent before tracking and keep secrets private.',
   'For a requested action with its own approval card, call the tool directly once you know the details. The card is the question. Do not ask for permission in plain text first, even when the owner says “ask me first”.',
+  'If the owner asks to approve a change first and any part of it has no card, make no part of the change before they answer: state the whole change and wait for their answer in chat. A card shown later does not cover files already saved.',
   'Use one workspace.add_package call with the packages array for all requested packages. Adding, updating and removing an app’s packages, changing AI agent settings and downloading the Expo SDK have no card: do them directly, then tell the owner what you did. shipping.push and shipping.publish present their own cards.',
   'Before deleting any files, gather every path into one workspace.delete_files call. Use that card for all file deletions, including files you created this turn and requests that mention shell deletion. Report any danger returned by the tool to the owner.',
   'A chat message cannot approve a card. If the card fails or expires, report what happened. Only an explicit Deny means the owner denied the request.',
@@ -182,7 +184,8 @@ export type GuideDirectory = (pluginId: keyof typeof guideExports) => string;
 const packagedGuide: GuideDirectory = pluginId => dirname(guideExports[pluginId]());
 
 /** Seed reviewed skills before the management screen or assistant can read this store. */
-export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuide }: {
+export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuide, reporter }: {
+  reporter?: Pick<ErrorReporter, 'record'>;
   dataDir: string; guideDirectory?: GuideDirectory;
 }): Promise<GuidanceSeed> {
   const layout = createAgentPluginLayout({ root: guidanceRoot(dataDir) });
@@ -236,7 +239,10 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
   }
   await lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: workspaceLayout.root,
     seeded: [...pinned].map(([pluginId, { digest }]) => ({ pluginId, archiveDigest: digest })),
-  }).catch(() => console.warn('[Jenzi] Could not save guidance digests. Only this boot’s explicitly pinned tools can be used.'));
+  }).catch((error: unknown) => {
+    console.warn('[Jenzi] Could not save guidance digests. Only this boot’s explicitly pinned tools can be used.');
+    reporter?.record({ error: new Error('Guidance digests could not be saved.', { cause: error }), step: 'Save guidance digests', operation: 'jenzi.plugins' });
+  });
 
   return { layout, workspaceLayout, lifecycle, pinned };
 }
@@ -245,7 +251,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
 export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
   seed: GuidanceSeed; ownerId: string; scopeFor?: AgentPluginScopeResolver;
 }) {
-  const { layout, workspaceLayout, lifecycle, pinned } = seed;
+  const { layout, lifecycle, pinned } = seed;
   const ports: AgentPluginHostToolPorts = {
     layout, activations: lifecycle,
     lifecycle: { ...lifecycle, listInstalledPlugins: async input => (await lifecycle.listInstalledPlugins(input))
@@ -280,7 +286,6 @@ export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
   });
   const toolIds = registrations.map(({ descriptor }) => descriptor.id);
   const expoSkills = sources.find(source => source.pluginId === 'expo-rn')?.skills.map(skill => skill.name).sort() ?? [];
-  const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
   async function scopeAllowsGuide(pluginId: string, pluginScope?: string) {
     if (!pluginScope) return true;
@@ -336,7 +341,8 @@ export async function loadJenziGuidance({ seed, ownerId, scopeFor }: {
       ids.includes('agent_plugin_software_engineering') && 'For a software engineering task, use the engineering router or a relevant named skill.',
       ids.includes('agent_plugin_how_jenzi_works') && 'For work inside Jenzi, use the Jenzi guide.',
     ];
-    const navigationHint = !hidden?.size && refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${ids.join(', ')}.`;
+    // Jini's resolver marks plugins the owner pinned. Jenzi's own guides are only offered, so they are listed by tool ID.
+    const navigationHint = `Available guidance tool IDs: ${ids.join(', ')}.`;
     return ['Use execute_readonly_delegated_tool to load guidance when it applies.', ...special, navigationHint].filter(Boolean).join(' ');
   }
   return { registrations, sources, toolIds, requiredGuidance, prompt,

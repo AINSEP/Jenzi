@@ -17,6 +17,7 @@ const phoneStartSteps = {
   metro: 'Start Expo Metro (PHONE_METRO_START_FAILED)',
   bundle: 'Check phone bundles (PHONE_BUNDLE_CHECK_FAILED)',
   share: 'Share the phone preview (PHONE_SHARE_FAILED)',
+  running: 'Keep the phone preview running (PHONE_METRO_STOPPED)',
 } as const;
 
 // Keep the original error identity for bundle classification, cancellation, and existing UI copy.
@@ -63,7 +64,7 @@ export function hostExpoLogin(home = homedir(), reporter?: Pick<ErrorReporter, '
   } catch (error) {
     // No file only means nobody signed in. The parser's own message would quote the file, so it is not kept.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      reporter?.record({ error: new Error('The saved Expo sign-in could not be read.'), step: 'Read the Expo sign-in', operation: 'jenzi.preview' });
+      reporter?.record({ error: new Error('The saved Expo sign-in could not be read.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } }), step: 'Read the Expo sign-in', operation: 'jenzi.preview' });
     }
     return undefined;
   }
@@ -75,7 +76,8 @@ export const expiredLoginNotice = 'Your Expo sign-in on this Mac has expired. Ru
  * Asks the staged Expo CLI itself whether the saved login still works (`expo whoami`, the standard check).
  * Only the CLI's own "Not logged in" answer counts as expired. A timeout or crash proves nothing, so it keeps the saved login.
  */
-export function expoWhoami({ cli, home, cwd, signal }: { cli: string; home: string; cwd: string; signal: AbortSignal }): Promise<'signed-in' | 'expired'> {
+export function expoWhoami({ cli, home, cwd, signal, reporter }: { cli: string; home: string; cwd: string; signal: AbortSignal;
+  reporter?: Pick<ErrorReporter, 'record'> }): Promise<'signed-in' | 'expired'> {
   return new Promise((resolve) => {
     let output = '';
     const child = spawn(process.execPath, [cli, 'whoami'], {
@@ -84,8 +86,19 @@ export function expoWhoami({ cli, home, cwd, signal }: { cli: string; home: stri
         ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
     });
     for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => { output = (output + chunk).slice(-2000); });
-    child.once('error', () => resolve('signed-in'));
-    child.once('close', () => resolve(/not logged in/i.test(output) ? 'expired' : 'signed-in'));
+    let failed = false;
+    const unchecked = (cause: unknown) => {
+      if (failed || signal.aborted) return;
+      failed = true;
+      reporter?.record({ error: new Error('The Expo sign-in check did not finish.', { cause }), step: 'Check the Expo sign-in', operation: 'jenzi.preview' });
+    };
+    child.once('error', (error) => { unchecked(error); resolve('signed-in'); });
+    child.once('close', (code, killed) => {
+      const expired = /not logged in/i.test(output);
+      // The CLI exits with an error when signed out, which is its answer and not a failure.
+      if (!expired && code !== 0) unchecked({ exitCode: code ?? undefined, signal: killed ?? undefined });
+      resolve(expired ? 'expired' : 'signed-in');
+    });
   });
 }
 
@@ -178,7 +191,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   clearCache?: boolean;
   reporter?: Pick<ErrorReporter, 'record'>;
   hostLogin?: () => { home: string } | undefined;
-  verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
+  verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal; reporter?: Pick<ErrorReporter, 'record'> }) => Promise<'signed-in' | 'expired'>;
   signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string, metroOrigin?: string) => void;
   onMetro?: (child: MetroChild) => void;
   /** Every chunk of Metro's output. Expo Go forwards the phone's console and red-box errors there. */
@@ -198,7 +211,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
     // A saved login can be dead: ask Expo's own whoami, and treat an expired one like no login.
     const saved = hostLogin();
-    const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime }) : undefined;
+    const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime, reporter }) : undefined;
     lifetime.throwIfAborted();
     const login = verdict === 'expired' ? undefined : saved;
     const notice = verdict === 'expired' ? expiredLoginNotice : undefined;
@@ -213,20 +226,24 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
     let exit = '';
     let metroStartCause = 'Metro did not become ready in time.';
+    let stopped = 'Expo stopped';
     const exited = new Promise<void>((resolve) => {
       child.once('exit', (code, killed) => {
         const reason = killed ? 'Expo stopped on signal ' + killed : 'Expo exited with code ' + code;
         exit = ' (' + reason + '.)';
+        stopped = reason;
         metroStartCause = reason + ' while starting Metro.';
         resolve();
       });
       child.once('error', (error: NodeJS.ErrnoException) => {
         exit = ' (Expo could not run: ' + (error.code ?? error.name) + '.)';
         metroStartCause = 'The Expo process could not start.';
+        stopped = 'The Expo process failed';
         resolve();
       });
     }).then(() => stop.abort());
-    return { exited, get log() { return log; }, get exit() { return exit; }, get metroStartCause() { return metroStartCause; } };
+    return { exited, get log() { return log; }, get exit() { return exit; }, get metroStartCause() { return metroStartCause; },
+      get stopped() { return stopped; } };
   }
 
   async function waitForMetro(metroPort: number, cwd: string, status: ReturnType<typeof watchMetro>) {
@@ -322,6 +339,10 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       if (lifetime.aborted) resolve();
       else lifetime.addEventListener('abort', () => resolve(), { once: true });
     });
+    // Only the caller ends a shared preview. Otherwise Metro quit on its own, and returning would hide why.
+    step = 'running';
+    if (!signal.aborted) throw new PhoneStartupError('The phone preview stopped. Open it again.' + status.exit,
+      status.stopped + ' after the QR was shared.');
   } catch (error) {
     if (error instanceof Error && !signal.aborted) phoneStartFailures.set(error, step);
     throw error;

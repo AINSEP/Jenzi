@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -40,5 +40,20 @@ describe('Jini SQLite adapter specifics', () => {
     const b = await createSqlitePluginRegistry({ dataDir });
     try { expect(await b.list()).toEqual([]); }
     finally { b.close(); }
+  });
+
+  it('starts with a damaged legacy registry, reports it and keeps the file', async () => {
+    const dataDir = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-plugins-'));
+    dirs.push(dataDir);
+    const file = join(dataDir, 'plugins', 'registry.json');
+    await mkdir(join(dataDir, 'plugins'), { recursive: true });
+    await writeFile(file, '{"version":1,"plugins":{');
+    const errors: unknown[] = [];
+    const registry = await createSqlitePluginRegistry({ dataDir, reportError: error => errors.push(error) });
+    try {
+      expect(await registry.list()).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(await readFile(file, 'utf8')).toBe('{"version":1,"plugins":{');
+    } finally { registry.close(); }
   });
 });

@@ -44,7 +44,7 @@ ${serversTable}INSERT INTO external_mcp_servers SELECT * FROM external_mcp_serve
 DROP TABLE external_mcp_servers_before_sign_in;`);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* SQLite may have rolled back already. Report the first error. */ }
     throw error;
   }
 }

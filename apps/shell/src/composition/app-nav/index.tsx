@@ -4,6 +4,8 @@ import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Badge, Select } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '@jini-ai/admin/react/shell';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
+import '@jini-ai/ui/load-failure.css';
 import type { AppNav, SidebarTab } from './hooks';
 import './app-nav.css';
 
@@ -56,6 +58,7 @@ function AppPanel({ nav }: { nav: AppNav }) {
   </>;
   return <div className="jenzi-app-nav-empty">
     {nav.status === 'loading' ? <p role="status">{t('Loading apps…')}</p>
+      : nav.status === 'failed' ? <p>{t('Could not load your apps.')}</p>
       : nav.status === 'unavailable' ? <p><strong>{t(unavailable)}</strong></p> : null}
     <AppSwitcher nav={nav} />
   </div>;
@@ -92,14 +95,15 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
 }
 
 /** The page shown for a deep link to an app that does not exist or is in Trash. */
-export function AppUnavailable({ title }: { title: string }) {
+export function AppUnavailable({ title, apps }: { title: string; apps?: { loadError: string; refresh: () => void } }) {
   const t = useT();
   return <section className="jini-page overview-page">
     <PageHeader title={t(title)} />
-    <div className="dash-panel empty-state" role="status">
+    {apps?.loadError ? <LoadFailureNotice message={t('Could not load your apps.')} detail={apps.loadError}
+      onRetry={apps.refresh} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} /> : <div className="dash-panel empty-state" role="status">
       <p><strong>{t(unavailable)}</strong></p>
       <p>{t(unavailableHelp)}</p>
       <a className="text-link" href="/apps">{t('All apps')} <RemixIcon name="arrow-right-line" size={16} /></a>
-    </div>
+    </div>}
   </section>;
 }

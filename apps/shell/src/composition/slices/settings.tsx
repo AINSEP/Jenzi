@@ -21,6 +21,7 @@ function LocalAccessSettings() {
       {readError && <LoadFailureNotice message={t(readError)} onRetry={refresh} size="inline"
         retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />}
       {writeError && <Notice>{t(writeError)}</Notice>}
+      {!session && !readError && <p role="status">{t('Loading…')}</p>}
       {session && <>
         {session.mode === 'open' ? <p>{t('Open by default. Any process on this computer, including an AI agent, can call Jenzi without a token.')}</p>
           : <div data-agent-ignore="">
@@ -44,6 +45,7 @@ function ChatEditSettings() {
   const { enabled, busy, readError, writeError, refresh, change } = useChatEditSettings();
   return <section className="jini-settings-section" aria-label={t('Chat permissions')}>
     <div className="jini-settings-section-card jini-field-block">
+      {enabled === undefined && !readError && <p role="status">{t('Loading…')}</p>}
       {enabled !== undefined && <Switch label={t('Jenzi-wide chat can edit apps')} checked={enabled}
         disabled={busy} onCheckedChange={({ checked }) => void change(checked)} />}
       <p>{t('When off, Jenzi-wide chat can give advice and open apps. App chats can still edit their own app.')}</p>
@@ -60,6 +62,7 @@ function ExecutionSettings({ retry }: { retry: () => void }) {
   if (settings.loadError) return <LoadFailureNotice message={t('Could not load execution settings.')}
     detail={settings.loadError} onRetry={retry} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />;
   return <>
+    {!settings.value && <p role="status">{t('Loading…')}</p>}
     {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
     {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}
   </>;

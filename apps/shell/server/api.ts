@@ -35,7 +35,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { agentPermissions, bindChat, historyOmittedCode, canRunBoundedChat, engineUnsupportedReason, getAgentDef, maxChatMessageChars, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
+import { agentPermissions, bindChat, historyOmittedCode, engineUnsupportedReason, getAgentDef, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
@@ -44,7 +44,7 @@ import { createObservabilityRoutes } from './composition/observability-routes.ts
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { engineToolCatalog, BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
 import type { RecentRuns } from './chat-inspection.ts';
-import { ApprovalExpired } from './tool-approval.ts';
+import { reportingCard, ApprovalExpired } from './tool-approval.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -222,8 +222,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
   };
   const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
-    error => reporter.record({ error, step: 'Turn off a plugin before removing it', operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
+    (error, step = 'Turn off a plugin before removing it') => reporter.record({ error: error as Error, step, operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
+    reporter.record({ error, step: 'Load local guidance', operation: 'jenzi.plugins' });
     return undefined;
   })]);
   plugins.service.onActivationChange(({ id }) => access.pluginAssets.revoke(id));
@@ -277,7 +278,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return agents.inventory(rescan, signal, { onAgent, preferredAgentId: saved?.localCli.agentId, capabilities: agentPermissions(behavior) });
   }
   // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
-  if (warmCliInventory) void scanClis(false, shutdown.signal).catch(() => {});
+  if (warmCliInventory) void scanClis(false, shutdown.signal).catch((error: unknown) => {
+    if (!shutdown.signal.aborted) reporter.record({ error, step: 'Scan local CLIs', operation: 'jenzi.inventory' });
+  });
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
 
@@ -637,15 +640,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     // commit a different picker value between the click and this admission.
     const { agentId: saved, modelByAgentId, reasoningByAgentId } = committed.localCli;
     const agentId = committed.mode === 'local-cli' ? await resolveLocalAgentId(saved, () => agents.inventory(false, signal)) : undefined;
-    if (committed.mode === 'local-cli' && (!agentId || !canRunBoundedChat(getAgentDef({ id: agentId })))) {
-      throw new BadRequest('This engine cannot run a bounded preview repair. No engine was started.');
+    if (committed.mode === 'local-cli' && !agentId) {
+      throw new BadRequest('No local engine is available for this Preview repair. No engine was started.');
     }
     const admitted = await replyExecution({ ...input, selection: {
       agentId, model: agentId ? modelByAgentId?.[agentId] : undefined, reasoning: agentId ? reasoningByAgentId?.[agentId] : undefined,
     } }, signal, committed);
     const source = await projects.readSource(id, signal);
     signal.throwIfAborted();
-    if (activeRuns.size >= 4 || [...activeRuns].some(([key, window]) => key.startsWith(id + '/') || window === windowId)) {
+    if ([...activeRuns].some(([key, window]) => key.startsWith(id + '/') || window === windowId)) {
       throw new BadRequest('Wait for the current chat turn to finish.');
     }
     const view = shownRepairView(viewId, id, windowId);
@@ -657,14 +660,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function replyInput(input: Record<string, unknown>, repair?: AdmittedRepair) {
-    const prompt = repair ? repairPrompt : string(input.prompt, maxChatMessageChars).trim();
+    const prompt = repair ? repairPrompt : string(input.prompt, Number.MAX_SAFE_INTEGER).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
     const id = input.id === undefined ? undefined : string(input.id, 36);
     const windowId = input.windowId === undefined ? undefined : string(input.windowId, 36);
     if (windowId !== undefined && !appIdPattern.test(windowId)) throw new BadRequest('Invalid shell window.');
     const threadId = input.threadId === undefined ? undefined : string(input.threadId, 36);
     if (threadId !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(threadId)) throw new BadRequest('Invalid chat thread.');
-    const message = repair ? repairPrompt : input.message === undefined ? undefined : string(input.message, maxChatMessageChars);
+    const message = repair ? repairPrompt : input.message === undefined ? undefined : string(input.message, Number.MAX_SAFE_INTEGER);
     const previousReplyId = repair || input.previousReplyId === undefined ? undefined : string(input.previousReplyId, 128);
     const replyId = input.replyId === undefined ? undefined : string(input.replyId, 128);
     const replyLength: AgentToolScope['replyLength'] = input.replyLength === 'short' || input.replyLength === 'detailed' ? input.replyLength : undefined;
@@ -707,7 +710,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
 
   function checkReplySlot(runKey: string) {
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
-    if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
   }
 
   async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void,
@@ -742,7 +744,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (threadId && replyId) scope.onAppLink = (route, label) =>
         onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
-      scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
+      scope.onConfirm = reportingCard(workspaceConfirmation(windowId, signal, emit, { scope, replyId }));
     }
     let result: AgentReply = { text: '' };
     let permission: ReturnType<typeof chatEdits.begin> | undefined;
@@ -784,7 +786,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId: retry ? undefined : previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
       if (!repair && input.historyOmitted === true) {
-        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Earlier chat did not fit alongside this message.' });
+        onEvent({ kind: 'status', code: historyOmittedCode, label: 'Some earlier chat did not fit and was left out.' });
       }
       const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
@@ -1041,14 +1043,26 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status, message } = access.admit(request);
-    if (status !== 200) return json(response, status, { error: message ?? (status === 415 ? 'Expected application/json.' : 'Local access denied.') });
+    const { status, location } = access.admit(request);
+    if (location !== undefined) return void response.writeHead(status, { Location: location, 'Cache-Control': 'no-store' }).end();
+    if (status !== 200) {
+      const error = status === 415 ? 'Expected application/json.' : 'Local access denied.';
+      // A person sees a refused page load, so give them a page. Its text is fixed: nothing from the request is echoed.
+      if (request.headers['sec-fetch-mode'] !== 'navigate' || request.headers['sec-fetch-dest'] !== 'document') return json(response, status, { error });
+      return void response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+        .end(`<!doctype html><meta charset="utf-8"><title>Jenzi</title><h1>${error}</h1><p><a href="${origin}/">Open Jenzi</a></p>`);
+    }
     // Local access authenticates locked and scoped sessions first. The desktop and
     // regular browser then share the same origin checks, never a bearer credential.
     const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
       && request.headers.authorization === undefined;
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
+    // close() shuts the stores while the listener can still deliver requests.
+    if (shutdown.signal.aborted && path.startsWith('/api/')) {
+      response.setHeader('Connection', 'close');
+      return json(response, 503, { error: 'Jenzi is shutting down.' });
+    }
     if (path === '/api/settings/personal-cli-tools') {
       response.setHeader('Cache-Control', 'no-store');
       if (request.method === 'GET') return json(response, 200, agents.personalCliTools.get());
@@ -1112,8 +1126,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           });
         } catch (error) {
           if (response.destroyed) return;
-          const known = error instanceof BadRequest || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
-          const status = error instanceof BadRequest ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
+          const badInput = error instanceof BadRequest || error instanceof ToolInputError;
+          const known = badInput || error instanceof AppMediaMissing || error instanceof AppMediaConflict;
+          const status = badInput ? 400 : error instanceof AppMediaConflict ? 409 : error instanceof AppMediaMissing || (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 404 : 500;
           if (status === 500) reporter.record({ error, step: 'Open app Media', operation: 'jenzi.media' });
           json(response, status, { error: known ? error.message : 'Could not open app Media.' });
         }
@@ -1144,8 +1159,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const task = pluginSurfaceRequest(request, response, path, isAsset).catch((error: unknown) => {
         if (response.destroyed) return;
         if (response.headersSent) { response.destroy(); return; }
-        const invalid = error instanceof BadRequest || error instanceof URIError;
-        json(response, invalid ? 400 : 404, { error: error instanceof BadRequest ? error.message : 'Plugin surface not found.' });
+        if (error instanceof URIError) return json(response, 400, { error: 'Plugin surface not found.' });
+        const refused = refusal(error);
+        json(response, refused?.status ?? 500, refused?.body ??
+          incident(error, 'Open a plugin surface', 'jenzi.plugins', 'Could not open this plugin surface.', 'Try again.'));
       });
       pending.add(task);
       void task.finally(() => pending.delete(task));
@@ -1304,7 +1321,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
               if (connection) return watchView(viewId, connection, () => send({ key: connection.change, source: connection.sourceChange }));
             }
             throw new BadRequest('Invalid workspace subscription.');
-          }, () => openToolStream(response, signal));
+          }, () => openToolStream(response, signal), error => {
+            // A refused subscription is an ordinary answer. Anything else leaves a view silently stale.
+            if (!refusal(error)) reporter.record({ error, step: 'Watch a workspace', operation: 'jenzi.workspace' });
+          });
         }
         const { tool, input: value } = body;
         failedTool = tool;
@@ -1424,7 +1444,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch (error) {
-            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the publishing destination.' });
+            if (response.destroyed) return;
+            const refused = refusal(error);
+            json(response, refused?.status ?? 500, refused?.body ??
+              incident(error, 'Use the publishing destination', 'jenzi.shipping', 'Could not load or save the publishing destination.', 'Try again.'));
           }
           return;
         }
@@ -1454,8 +1477,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           try {
             const result = await runtime.control(input.action, input.target, signal);
             if (!response.destroyed) json(response, 200, result);
-          } catch {
-            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.'), step: 'Control phone preview', operation: 'jenzi.preview' });
+          } catch (error) {
+            if (!signal.aborted) reporter.record({ error: new Error('A phone control request failed.', { cause: error }), step: 'Control phone preview', operation: 'jenzi.preview' });
             if (!response.destroyed) json(response, 400, { error: 'Could not reach that phone. Check the connection in Expo Go.' });
           }
           return;

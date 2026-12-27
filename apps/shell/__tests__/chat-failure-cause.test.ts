@@ -5,6 +5,7 @@ import { NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { expect, test } from 'vitest';
 import { cliErrorText, mergeRunFailure, noReplyCause, replyError } from '@jenzi/chat/server/run-failure';
 import { describeChatFailure } from '../server/chat-failure';
+import { runHostedTurn } from '@jenzi/ai-providers/server';
 import { createObservability } from '../server/composition/observability';
 
 async function observed(work: (observability: Awaited<ReturnType<typeof createObservability>>) => void) {
@@ -75,4 +76,32 @@ test('the CLI error keeps the lines after it, where the reset time is', () => {
   const stderr = 'starting\nError: you have reached your usage limit.\nTry again in 3 hours.\n';
   expect(cliErrorText(stderr)).toBe('Error: you have reached your usage limit.\nTry again in 3 hours.\n');
   expect(cliErrorText('starting\ndone\n')).toBeUndefined();
+});
+
+test('a failure with no structured record still tells the person the cause', async () => {
+  await observed(({ reporter }) => {
+    const error = replyError('Codex CLI: the connection was closed', undefined, 'the connection was closed');
+    expect(describeChatFailure(reporter, error, NOOP_OPERATION_TRACKER).error).toContain('Cause: the connection was closed');
+  });
+});
+
+test.each([
+  [{ message: '{"error":{"message":"invalid x-api-key private-body"}}', code: 'authentication_error' }, /refused the saved key/i],
+  [{ message: 'rate limit exceeded private-body' }, /limit was reached/i],
+  [{ message: 'prompt is too long: 210000 tokens private-body' }, /too long for this model/i],
+])('a hosted provider’s refusal says why, without its response body: %o', async (event, cause) => {
+  const failed = await runHostedTurn({
+    credential: { apiKey: 'fixture-key', baseUrl: 'https://provider.invalid', model: 'm', maxTokens: null, protocol: 'anthropic' } as never,
+    system: '', messages: [], tools: [], executeTool: async () => ({ content: '', isError: false }), onEvent: () => {},
+    signal: new AbortController().signal,
+    adapters: { anthropic: async ({ onEvent }: { onEvent: (event: unknown) => void }) => {
+      onEvent({ type: 'error', ...event });
+      return { stopReason: 'error' };
+    } } as never,
+  }).then(() => undefined, (error: unknown) => error);
+  await observed(({ reporter }) => {
+    const shown = describeChatFailure(reporter, failed, NOOP_OPERATION_TRACKER).error;
+    expect(shown).toMatch(cause);
+    expect(shown).not.toContain('private-body');
+  });
 });

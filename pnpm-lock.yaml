@@ -277,6 +277,12 @@ importers:
       jsqr:
         specifier: 1.4.0
         version: 1.4.0
+      jszip:
+        specifier: 3.10.2
+        version: 3.10.2
+      katex:
+        specifier: 0.16.47
+        version: 0.16.47
       oxlint:
         specifier: 1.95.0
         version: 1.95.0

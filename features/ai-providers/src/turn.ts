@@ -1,3 +1,4 @@
+import { classifyAgentServiceFailure } from '@jini-ai/agent-runtime';
 import { createStoredExecutionCredentialPort } from '@jini-ai/agent-runtime/providers/credentials';
 import { providerTurnAdapters, runProviderToolTurn, type ProviderToolResult, type ProviderToolTurnInput, type ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { redactSecrets, redactValue } from '@jini-ai/core';
@@ -14,6 +15,20 @@ export async function resolveTurnCredential(config: ExecutionConfig, principalId
       return stored && { ...stored, protocol, model, maxTokens: maxTokens ?? null };
     },
   }).resolve({ requestBody: {}, workspaceId, principalId });
+}
+
+/** Why the provider refused, in Jenzi's words. Its response body may hold credentials and is never shown. */
+function refusalCause(text: string) {
+  const code = classifyAgentServiceFailure({ text });
+  if (code === 'AGENT_AUTH_REQUIRED' || /authentication_error|invalid[ _-](x-)?api[ _-]key|permission_error/i.test(text)) {
+    return { code: 'AGENT_AUTH_REQUIRED', vendorMessage: 'The provider refused the saved key. Check the key in Settings.' };
+  }
+  if (code === 'RATE_LIMITED') return { code, vendorMessage: 'The provider’s usage or rate limit was reached. Wait, then send again.' };
+  if (/prompt is too long|context[ _]length|context window|maximum context|request_too_large/i.test(text)) {
+    return { code: 'CONTEXT_TOO_LONG', vendorMessage: 'The conversation is too long for this model. Start a new chat or shorten the message.' };
+  }
+  if (code === 'UPSTREAM_UNAVAILABLE') return { code, vendorMessage: 'The provider is not available right now. Try again shortly.' };
+  return undefined;
 }
 
 type TurnCredential = NonNullable<Awaited<ReturnType<typeof resolveTurnCredential>>>;
@@ -39,6 +54,7 @@ export async function runHostedTurn({ credential, messages, system, tools, execu
     }
   };
   let failed = false;
+  let refusal: ReturnType<typeof refusalCause>;
   const result = await runProviderToolTurn({
     adapters, ...credential, system, messages, tools,
     async executeTool(call) {
@@ -51,11 +67,15 @@ export async function runHostedTurn({ credential, messages, system, tools, execu
     onEvent(event) {
       if (event.type === 'error') {
         failed = true;
+        refusal = refusalCause(`${'code' in event ? event.code : ''} ${event.message}`);
         return; // Do not echo a raw response body that may contain credentials.
       }
       onEvent(event);
     },
   }, { baseUrl: credential.baseUrl, maxTokens: credential.maxTokens, signal });
   signal.throwIfAborted();
-  if (failed || result.stopReason === 'error') throw new Error('The selected provider could not complete this turn.');
+  if (failed || result.stopReason === 'error') {
+    const error = new Error('The selected provider could not complete this turn.');
+    throw refusal ? Object.assign(error, { failure: refusal }) : error;
+  }
 }

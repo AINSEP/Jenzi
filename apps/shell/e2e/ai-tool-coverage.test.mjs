@@ -68,7 +68,8 @@ test('Advertised tools are discoverable and scripted calls execute', timeout, as
   const value = 'fixture-coverage-secret-not-for-output';
   const global = await f.call('secrets.save', { name: 'COVERAGE_GLOBAL', value });
   const scoped = await f.call('secrets.save', { name: 'COVERAGE_SCOPE', appId: id, value });
-  let expectedSecrets = [global];
+  // Every chat lists every saved secret's metadata, never its value.
+  const expectedSecrets = [global, scoped];
   let renamed = '';
   const byId = (a, b) => a.id.localeCompare(b.id);
   const samples = {
@@ -101,7 +102,6 @@ test('Advertised tools are discoverable and scripted calls execute', timeout, as
   const sampled = new Set();
   const unreachable = [];
   for (const [name, app] of [['lobby', undefined], ['workspace', id], ['opted-in entries', id]]) {
-    expectedSecrets = app ? [global, scoped] : [global];
     renamed = samples['workspace.rename_app'][0].input.name = 'Renamed by coverage in ' + name;
     if (name === 'opted-in entries') assert.equal((await f.request('workspace.backend_enable', { id })).ok, true);
     const start = assembled.length;

@@ -103,7 +103,7 @@ export function createMcpSignIn({ repo, sealer, keyring, storePorts, clock, test
     copy: {
       actions: {
         noProvider: action('Check the MCP server URL.'), noClientId: action('This server did not register Jenzi.'),
-        chooseGrant: action('Choose a sign-in method.'), noRegistration: action('This server does not let apps register themselves.'),
+        chooseGrant: action('Choose a sign-in method.'), noRegistration: 'This server does not let apps register themselves, so Jenzi cannot sign in to it.',
         restartDevice: 'Start the sign-in again.', restartShared: 'Start the sign-in again.',
       },
       noSupportedGrant: ({ serverId }) => `'${serverId}' offers no sign-in method that Jenzi supports.`,

@@ -181,7 +181,7 @@ export function AppName({ app, renameApp, as: Name = 'h1' }: {
   const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
 
   return draft === null ? <Name>
-    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
+    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}><span>{app.name}</span> <RemixIcon name="edit-line" size={16} /></button>
   </Name> : <form className="workspace-rename" onSubmit={(event) => {
     event.preventDefault();
     void save();
@@ -280,8 +280,8 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           {model.retry && <Button variant="secondary" onPress={model.retry}>Try again</Button>}
         </div>}
         {model.landing && <div className="workbench-body"><EmptyPane icon="file-code-line"><span role="status">Loading…</span></EmptyPane></div>}
-        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
-        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}>
+        <div className="workbench-body" role="tabpanel" tabIndex={0} aria-label="Code" hidden={model.landing || model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
+        <div className="workbench-body" role="tabpanel" tabIndex={0} aria-label="Diff" hidden={model.tab !== 'Diff'}>
           {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
         </div>
         {preview.pane}

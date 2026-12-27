@@ -509,7 +509,8 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
       assert.deepEqual(await ownerRows(), savedRows, 'All rows survive while the card is awaiting a decision');
     } });
     noRaw(result);
-    assert.deepEqual(toolOutput(result.results[1], 'secrets.list'), [target, global]);
+    // The list names every app's saved key; only the chosen one may be deleted.
+    assert.deepEqual(toolOutput(result.results[1], 'secrets.list'), savedRows);
     return result;
   }
   const denied = await decide('Deny');

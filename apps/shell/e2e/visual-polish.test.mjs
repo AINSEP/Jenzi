@@ -292,6 +292,44 @@ test('admin pages and app admin headings fit and are readable in Classic light',
   }
 });
 
+test('the selected sidebar page is readable in every theme, light and dark', { timeout: 150_000 }, async t => {
+  const { app, page, call, url } = await shell(t);
+  const tab = await page('/app-admin?app=' + app.slug + '&section=database');
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  const unreadable = [];
+  for (const theme of ['classic', 'mono', 'glass', 'glide']) {
+    for (const mode of ['light', 'dark']) {
+      await look(tab, call, theme, mode);
+      for (const [route, name] of [['/app-admin?app=' + app.slug + '&section=database', 'Database'], ['/settings', 'Settings']]) {
+        await tab.goto(url + route);
+        const row = nav.getByRole('link', { name, exact: true, current: 'page' });
+        await row.waitFor(visible);
+        await row.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)));
+        const ratio = await measure(row, el => {
+          const { contrast, rgba, backdrop } = window.__jenziColour;
+          return contrast(rgba(getComputedStyle(el).color), backdrop(el));
+        });
+        // Glass draws white on its orange fill by the owner's choice (glass/theme.css), so it keeps 3:1.
+        if (!(ratio >= (theme === 'glass' ? 3 : 4.5))) unreadable.push(`${theme} ${mode} ${name} ${ratio.toFixed(2)}`);
+      }
+    }
+  }
+  assert.deepEqual(unreadable, []);
+});
+
+test('the plugin version label is readable in Classic light', { timeout: 120_000 }, async t => {
+  const { page, call } = await shell(t);
+  const tab = await page('/agent-plugins');
+  await look(tab, call, 'classic', 'light');
+  const version = tab.locator('.jini-agent-plugin-row-version').first();
+  await version.waitFor(visible);
+  const ratio = await measure(version, el => {
+    const { contrast, rgba, backdrop } = window.__jenziColour;
+    return contrast(rgba(getComputedStyle(el).color), backdrop(el));
+  });
+  assert.ok(ratio >= 4.5, 'Version label contrast ' + ratio.toFixed(2));
+});
+
 test('Classic dark renders readable headings and selected Workspace, Sidebar and App admin labels', { timeout: 120_000 }, async t => {
   const { app, page, call, url } = await shell(t);
   const tab = await page('/workspace?app=' + app.slug);

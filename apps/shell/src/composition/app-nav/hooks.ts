@@ -9,7 +9,7 @@ export type SidebarTab = 'jenzi' | 'app';
 /** A sidebar row. `admin` rows belong to the app's own Admin; `soon` ones open a being-built page. */
 export type AppSection = { id: string; label: string; href: string; icon: string; active: boolean; admin?: boolean; soon?: boolean };
 /** What the app tab can show: its sections, nothing chosen yet, or a deep link to a missing app. */
-export type AppNavStatus = 'loading' | 'none' | 'unavailable' | 'ready';
+export type AppNavStatus = 'loading' | 'none' | 'failed' | 'unavailable' | 'ready';
 export const allAppsValue = '__all';
 
 /** The app a route names, on pages whose `?app=` belongs to them. Those routes open the app tab. */
@@ -64,8 +64,8 @@ function switchTarget(next: AppSummary, sections: readonly AppSection[]) {
  * other page the Jenzi tab. The owner can look at the other tab without navigating until the
  * route changes. A deep link to an unknown or trashed app is unavailable; it never shows the last app.
  */
-export function useAppNav({ apps, loading, activeApp, pathname, route, navigate }: {
-  apps: readonly AppSummary[]; loading: boolean; activeApp: AppSummary | undefined;
+export function useAppNav({ apps, loading, failed = false, activeApp, pathname, route, navigate }: {
+  apps: readonly AppSummary[]; loading: boolean; failed?: boolean; activeApp: AppSummary | undefined;
   pathname: string; route: string; navigate: (routePath: string) => void;
 }) {
   const query = new URLSearchParams(route.split('?')[1]);
@@ -76,7 +76,8 @@ export function useAppNav({ apps, loading, activeApp, pathname, route, navigate 
   const [picked, setPicked] = useState({ route, tab: routeTab });
   if (picked.route !== route) setPicked({ route, tab: routeTab });
   const app = linkedId ? appByRoute(apps, linkedId) : activeApp;
-  const status: AppNavStatus = app ? 'ready' : loading ? 'loading' : linkedId ? 'unavailable' : 'none';
+  // A list that could not be read says nothing about whether the linked app exists.
+  const status: AppNavStatus = app ? 'ready' : loading ? 'loading' : !linkedId ? 'none' : failed ? 'failed' : 'unavailable';
   const sections = app ? appSections(app, appPage ? pathname : '', query) : [];
   const switchApp = (value: string) => {
     if (value === allAppsValue) return navigate(pagePaths.apps);

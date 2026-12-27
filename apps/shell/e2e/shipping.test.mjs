@@ -244,6 +244,18 @@ test('Ship asks for the GitHub token on the Secrets page when none is saved, the
   assert.match(await refused.text(), /Add your GitHub token on the Secrets page first\./);
 });
 
+test('a refused repository message goes away once the person types another one', { timeout: 120_000 }, async t => {
+  const { page } = await fixture(t);
+  const tab = await page();
+  const row = tab.getByRole('group', { name: 'GitHub source', exact: true });
+  const field = row.getByLabel('Repository (owner/name)', { exact: true });
+  await field.fill('not a repository');
+  await row.getByRole('button', { name: 'Verify and save', exact: true }).click();
+  await row.getByRole('alert').first().waitFor({ timeout: 10_000 });
+  await field.fill(repo);
+  assert.equal(await row.getByRole('alert').count(), 0, 'The message about the old entry is still on screen');
+});
+
 test('replaces a saved GitHub slot twice without reloading', { timeout: 90_000 }, async t => {
   const { page, github } = await fixture(t);
   const tab = await page();

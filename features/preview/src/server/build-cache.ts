@@ -14,7 +14,8 @@ type PreviewBuildHost = {
   signal: AbortSignal;
   validateApp: (id: string) => void;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
-  readSource: (id: string, signal: AbortSignal) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes; skipped?: PreviewView['skipped'] }>;
+  /** `needsAssetBytes` is asked with the revision being read. A reused build needs none of them. */
+  readSource: (id: string, signal: AbortSignal, needsAssetBytes?: (revisionId: string) => boolean) => Promise<{ files: Files; platform: PreviewPlatform; revision: PreviewRevision; assetBytes?: AssetBytes; skipped?: PreviewView['skipped'] }>;
   onChanged: (id: string) => void;
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
   /** The same error, or a clearer one when the app imports a file that was left out. */
@@ -122,7 +123,12 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     let phone: PreviewPlatform | undefined;
     let skipped: PreviewView['skipped'];
     try {
-      const source = await host.readSource(id, signal);
+      // The result this read can reuse, chosen with the revision so the bytes and the decision cannot disagree.
+      let reused: BuildEntry['result'];
+      const source = await host.readSource(id, signal, revisionId => {
+        reused = !force && entry.revisionId === revisionId ? entry.result : undefined;
+        return !reused;
+      });
       skipped = source.skipped;
       const { files, revision } = source;
       const { platform } = source;
@@ -132,7 +138,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         await preview.assertExpoInstalled();
         return { artifact: null, ...(skipped && { skipped }) };
       }
-      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(phone, { ...entry.result, ...(skipped && { skipped }) });
+      if (reused) return await withPhoneSetup(phone, { ...reused, ...(skipped && { skipped }) });
       try {
         output = await build(id, platform, files, signal, source.assetBytes, revision.revisionId);
         signal.throwIfAborted();
@@ -144,7 +150,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         throw error;
       }
     } catch (error) {
-      await output?.reservation?.release();
+      await output?.reservation?.release().catch(cleanup => console.error('Could not release the preview build.', cleanup));
       signal.throwIfAborted();
       if (preview.invalidSource?.(error)) throw error;
       if (preview.isSetupRequired(error)) return { artifact: null, error: error.message, needsExpoSdk: true, needsExpoSdkToShow: true, ...(skipped && { skipped }) };

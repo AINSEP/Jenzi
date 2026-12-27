@@ -226,7 +226,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
         '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: next, env: expoInstallEnv(next), signal, timeout: 90_000 });
       signal.throwIfAborted();
-      if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
+      if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''),
+        { cause: { code: result.code, exitCode: result.code, signal: (result.error as { signal?: string } | null)?.signal } });
       await writeFile(join(next, '.installed'), '');
       await activateExpoSdk(next, batch);
     } });
@@ -361,7 +362,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await Promise.allSettled([api.stop(), assets.stop()]);
       } };
     } catch (error) {
-      await api.stop();
+      await api.stop().catch(cleanup => console.error('Could not stop the Board listener.', cleanup));
       throw error;
     }
   }
@@ -381,8 +382,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const ready: [string, ActiveLinkedExport][] = [];
     const tokenCounts = new Map<string, number>();
     // An unreadable index cannot prove any identity. Do not prevent the shell itself from opening.
-    const rows = await cache.activeLinked().catch(() => {
-      reporter?.record({ error: new Error('The saved preview index could not be read.'), step: 'Read the saved previews', operation: 'jenzi.preview' });
+    const rows = await cache.activeLinked().catch((error: unknown) => {
+      reporter?.record({ error: new Error('The saved preview index could not be read.', { cause: error }), step: 'Read the saved previews', operation: 'jenzi.preview' });
       return [];
     });
     for (const [id, record] of rows) {
@@ -423,8 +424,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         outcomes.set(id, { record, artifact: { key: record.key, revision: record.revision, webUrl: staticOrigin + '/' + record.key + '/index.html',
           nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + apiOrigin + '/' + record.token + ' npm run ios' } });
       }
-    } catch {
-      reporter?.record({ error: new Error('The saved preview addresses could not be opened.'), step: 'Restore the saved previews', operation: 'jenzi.preview' });
+    } catch (error) {
+      reporter?.record({ error: new Error('The saved preview addresses could not be opened.', { cause: error }), step: 'Restore the saved previews', operation: 'jenzi.preview' });
       pair = undefined;
       for (const [id] of eligible) outcomes.set(id, { error: conflict });
     }

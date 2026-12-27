@@ -451,6 +451,29 @@ test('polish 2: Records renders a styled title link and status badge', { timeout
     'Records should display a themed title link and a padded status badge');
 });
 
+test('a record saved with only a title can be reopened, even when the title repeats', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Unnamed records');
+  const admin = await newOwner(fx, id, 'content');
+  const recordsUrl = admin.url();
+  for (const quantity of ['1', '2']) {
+    await admin.goto(recordsUrl);
+    await admin.getByRole('link', { name: 'New entry', exact: true }).click();
+    await admin.getByLabel('Entry title', { exact: true }).fill('Blue Keyboard');
+    await admin.getByRole('spinbutton', { name: /quantity/i }).fill(quantity);
+    await admin.getByRole('button', { name: 'Save', exact: true }).click();
+    await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor({ timeout: 15_000 });
+  }
+  await admin.goto(recordsUrl);
+  const links = admin.getByRole('link', { name: 'Blue Keyboard', exact: true });
+  await links.nth(1).waitFor();
+  const slugs = await links.evaluateAll(all => all.map(link => link.closest('tr').cells[1].textContent.trim()));
+  assert.deepEqual(slugs.sort(), ['blue-keyboard', 'blue-keyboard-2']);
+  await links.first().click();
+  await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor({ timeout: 15_000 });
+  assert.equal(await admin.getByLabel('Entry title', { exact: true }).inputValue(), 'Blue Keyboard');
+});
+
 test('polish 2: Records refreshes in place after an agent creates a draft', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const id = await makeApp(fx.call, 'Live records');
@@ -489,9 +512,33 @@ test('chats read and write an app’s records without a local Admin sign-in', { 
   assert.deepEqual(titles(named), ['Chat record']);
   assert.ok(unnamed.isError);
   assert.match(JSON.stringify(unnamed.content), /Pass appId from apps\.list/);
-  // An app chat keeps to its own app.
+  // An app chat can name another app.
   const { results: [foreign] } = await fx.turn([{ toolId: list, input: { appId: id }, read: true }], other);
-  assert.ok(foreign.isError);
+  assert.deepEqual(titles(foreign), ['Chat record']);
+});
+
+test('the approval to change a published record lists the new values by field', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const id = await makeApp(fx.call, 'Readable approval');
+  const admin = await newOwner(fx, id, 'content');
+  const create = { toolId: 'collections_entry_create',
+    input: { type: 'records', slug: 'desk-lamp', title: 'Desk lamp', fieldsJson: { ext: { site: { quantity: 7 } } } } };
+  const { results: [made] } = await fx.send(admin, [create], 'Create the draft in this app.');
+  const { entry } = toolOutput(made, 'collections_entry_create');
+  async function approve(toolId, input, message) {
+    const turn = fx.send(admin, [{ toolId, input }], message);
+    const control = approvalOption(admin, 'Allow once');
+    await Promise.race([control.waitFor(), turn.then(() => assert.fail(toolId + ' finished without approval'))]);
+    await answerApproval(admin, 'Allow once');
+    return turn;
+  }
+  const published = await approve('collections_entry_publish', { id: entry.id, expectedVersion: entry.version }, 'Publish the lamp.');
+  const { version } = toolOutput(published.results[0], 'collections_entry_publish').entry;
+  const changed = await approve('collections_entry_update',
+    { id: entry.id, expectedVersion: version, fieldsJson: { ext: { site: { quantity: 12 } } } }, 'Set the lamp quantity to 12.');
+  const card = changed.events.find(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).data.html;
+  assert.match(card, /New quantity/);
+  assert.doesNotMatch(card, /(&quot;|&#34;|")(ext|site)(&quot;|&#34;|")\s*:/, 'The card shows the stored JSON shape');
 });
 
 test('publish one record from the right app', { timeout: 150_000 }, async t => {

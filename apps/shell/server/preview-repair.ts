@@ -4,7 +4,7 @@ import { plainPreviewMessage } from '../src/shared/preview-errors.mjs';
 
 export type RepairDiagnostic = { phase: 'build' | 'runtime'; kind: string; message: string };
 type RepairRevision = WorkspaceSource['revision'];
-export type PreviewRepairTurn = { platform: WorkspaceSource['platform']; revision: RepairRevision; diagnostic: RepairDiagnostic; writeAttempted?: true; writtenRevision?: RepairRevision };
+export type PreviewRepairTurn = { platform: WorkspaceSource['platform']; revision: RepairRevision; diagnostic: RepairDiagnostic; writtenRevision?: RepairRevision };
 type Candidate = { revision: RepairRevision; frameKey?: string; diagnostic: RepairDiagnostic };
 type Offer = { token: string; key: string };
 type Episode = { windowId: string; revision: RepairRevision; active: boolean };

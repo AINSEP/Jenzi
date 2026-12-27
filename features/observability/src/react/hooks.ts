@@ -40,6 +40,8 @@ const localCopy: Readonly<Record<string, string>> = {
     'The newest local server and assistant errors. Secret values are hidden.',
   'Until then, the Overview tab reports whether OpenTelemetry itself is on or off.':
     'Errors and crashes are available locally without a provider.',
+  'Bash and file-edit tool gaps, plus other native CLI tool use.':
+    'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.',
 };
 
 const spanish: Readonly<Record<string, string>> = {
@@ -55,6 +57,8 @@ const spanish: Readonly<Record<string, string>> = {
   'The newest local server and assistant errors. Secret values are hidden.':
     'Los errores locales más recientes del servidor y del asistente. Los valores secretos están ocultos.',
   'Errors and crashes are available locally without a provider.': 'Los errores y cierres están disponibles en este equipo sin un proveedor.',
+  'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.':
+    'Veces que el asistente ejecutó un comando de terminal o editó un archivo en lugar de usar una herramienta de Jenzi.',
 };
 const localize = (text: string, locale: string) => locale.startsWith('es') ? spanish[text] ?? text : text;
 

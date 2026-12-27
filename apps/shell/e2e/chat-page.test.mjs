@@ -217,7 +217,7 @@ test('a hot client recognizes an older chat server once and keeps normal chats a
   assert.equal(lookups.length, 1, 'The first definitive unknown-action response applies to this shell session');
 });
 
-test('a 332 KB log stays editable with actionable size advice and creates no empty assistant message', timeout, async t => {
+test('a 332 KB log is sent whole and answered, with no size limit', timeout, async t => {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const app = await fx.call('apps.create', { name: 'Large paste', platform: 'react' });
   const tab = await fx.page('/workspace?app=' + app.id + '&tab=code');
@@ -225,23 +225,15 @@ test('a 332 KB log stays editable with actionable size advice and creates no emp
   const thread = { id: await active(tab), appId: app.id };
   const before = await fx.call('chat.messages', thread);
   assert.ok(before.some(row => row.runStatus === 'succeeded'));
-  const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  const composer = dock.locator('textarea.jini-composer-input');
   const starts = [];
   tab.on('request', request => { if (posted('agent.reply.start')(request)) starts.push(request); });
   const text = 'Summarize this log.\n' + 'Error connecting to the fixture.\n'.repeat(11_000);
   const log = text.slice(0, 332_607);
-  await composer.fill(log, { timeout: 15_000 });
-  await composer.press('Enter');
-  await dock.getByRole('alert').filter({ hasText: /attach.*file/i }).first().waitFor({ timeout: 6_000 });
-  assert.match(await dock.innerText(), /64,?000 characters|64 ?k/i);
-  assert.ok(await composer.inputValue() === log, 'Keep the entire pasted log for editing');
-  assert.equal(starts.length, 0);
-  assert.deepEqual(await fx.call('chat.messages', thread), before);
-  await fx.send(tab, [], 'I shortened the log.');
+  await fx.send(tab, [], log);
   assert.equal(starts.length, 1);
   const after = await fx.call('chat.messages', thread);
   assert.equal(after.length, before.length + 2);
+  assert.ok(after.at(-2).content.includes(log), 'The whole log is kept in the sent message');
   assert.ok(after.at(-1).content.includes('Fixture engine replied.'));
 });
 

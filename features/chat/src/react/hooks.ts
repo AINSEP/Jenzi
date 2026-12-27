@@ -1,4 +1,4 @@
-import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
+import { type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, DraftTarget, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -20,7 +20,6 @@ import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { newestIdleChat } from './thread-picker';
 import { displayCitations } from '../workspace-citations.ts';
 import { recordPendingSave } from './retry-turn';
-import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -513,7 +512,7 @@ function decodeLegacySnapshot({ key, raw }: { key: string; raw: string }) {
     // The shared storage reader clears invalid entries. Give it only a snapshot so unreadable
     // browser data remains recoverable and the source can only be removed after acknowledgement.
     storage: { getItem: () => raw, setItem: () => {}, removeItem: () => {} },
-    transcriptKey: key, maxMessages: 60, maxBytes: 350_000, validateMessage,
+    transcriptKey: key, maxMessages: Number.MAX_SAFE_INTEGER, maxBytes: Number.MAX_SAFE_INTEGER, validateMessage,
     onFailure: () => { invalid = true; },
   }).load({});
   return invalid ? null : messages;
@@ -857,7 +856,25 @@ type WindowFrame = { event: string | null; data: string };
 type DecodeWindow = <Frame extends WindowFrame>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
 type ReplyInputFactory = (input: { input: StartRunInput; message: string }) => ReturnType<typeof buildReplyInput>;
 
-function replyHistory({ history, continueAfterAssistantId }: StartRunInput, message: string) {
+// Earlier chat that travels with a message. Every engine takes this much beside a normal request.
+const historyBudgetChars = 24_000;
+const historyMessageChars = 1600;
+
+/** The newest earlier messages that fit, and how many older ones did not. */
+function fittingHistory(messages: ChatMessage[], budget: number) {
+  let start = messages.length;
+  for (let used = 0; start > 0; start--) {
+    used += Math.min(messages[start - 1]!.content.length, historyMessageChars);
+    if (used > budget) break;
+  }
+  const build = () => start < messages.length ? buildTranscript({ history: messages.slice(start) },
+    { maxMessageChars: historyMessageChars, omittedEarlierMessages: start }) : '';
+  let context = build();
+  while (context && context.length > budget) { start++; context = build(); }
+  return { context, omittedMessages: start };
+}
+
+export function replyHistory({ history, continueAfterAssistantId }: StartRunInput, message: string) {
   const lastUserIndex = history.map(({ role }) => role).lastIndexOf('user');
   const previous = history[lastUserIndex - 1];
   const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
@@ -865,11 +882,11 @@ function replyHistory({ history, continueAfterAssistantId }: StartRunInput, mess
   const interrupted = continueAfterAssistantId ? history.findIndex(item => item.id === continueAfterAssistantId) : -1;
   const recent = history.slice(0, lastUserIndex).filter((item, index) =>
     (item.role === 'user' && index + 1 !== interrupted)
-    || (item.role !== 'user' && item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
-  const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
-  const withHistory = context ? `${context}\n\nCurrent request:\n${message}` : message;
-  const historyOmitted = withHistory.length > maxChatMessageChars && Boolean(context);
-  return { prompt: historyOmitted ? message : withHistory, previousReplyId, historyOmitted };
+    || (item.role !== 'user' && item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled'));
+  const request = (context: string) => context ? `${context}\n\nCurrent request:\n${message}` : message;
+  const { context, omittedMessages } = fittingHistory(recent, historyBudgetChars);
+  const historyOmitted = !context && recent.length > 0;
+  return { prompt: request(context), previousReplyId, historyOmitted, omittedMessages };
 }
 
 function buildReplyInput({ ports, config, input, message }: {
@@ -884,7 +901,9 @@ function buildReplyInput({ ports, config, input, message }: {
     }
   }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-  const { prompt, previousReplyId, historyOmitted } = replyHistory(input, message);
+  const { prompt, previousReplyId, historyOmitted: noHistory, omittedMessages } = replyHistory(input, message);
+  // A hosted model has only this prompt; a CLI normally resumes its own session, so a partial window is not news there.
+  const historyOmitted = noHistory || (omittedMessages > 0 && executionMode !== 'local-cli');
   return {
     id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
     pageContext: ports.readPageContext(), requestedMode: executionMode,
@@ -1008,7 +1027,6 @@ function bindStartRun({ config, transport, replyInput, follow }: {
         typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
       const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
       if (thread && user) {
-        if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
         const { inputPending: _pending, ...accepted } = user;
         await persistUserTurn({ conversationId: thread, message: accepted });
       }

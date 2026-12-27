@@ -20,8 +20,9 @@ export const pluginsCapabilities = Object.fromEntries(pluginToolCatalog.map(tool
 })) as Record<PluginsToolId, { description: string; risk: 'read' | 'write'; inputExample?: { id: string } } & Omit<CapabilityInputSchema, 'type'>>;
 
 export type PluginSurfaceHandlers = Parameters<typeof createPluginSurfaceHost>[0]['handlers'];
-export async function bindPlugins(dataDir: string, handlers?: PluginSurfaceHandlers, reportError?: (error: unknown) => void) {
-  const registry = await createSqlitePluginRegistry({ dataDir });
+export async function bindPlugins(dataDir: string, handlers?: PluginSurfaceHandlers, reportError?: (error: unknown, step?: string) => void) {
+  const registry = await createSqlitePluginRegistry({ dataDir,
+    reportError: reportError && (error => reportError(error, 'Import saved plugin settings')) });
   const service = await createPluginsService({ registry, reportError }).catch(error => { registry.close(); throw error; });
   const tools = createPluginTools({ service, readPackage: readPluginFolder });
   return {

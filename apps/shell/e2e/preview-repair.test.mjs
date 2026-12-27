@@ -39,7 +39,7 @@ const runtime = (message = runtimeError, suffix = '') => `
   ${suffix}
 `;
 const repaired = render('After the repair');
-const repairRetry = render('Unexpected second repair write');
+const earlierSave = render('First of two repair saves');
 const panel = tab => tab.getByRole('tabpanel', { name: 'Preview' });
 const frame = tab => tab.frameLocator('iframe[title="React app preview"]');
 const responseFor = (tab, tool) => tab.waitForResponse(res =>
@@ -148,8 +148,11 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   assert.equal((await f.launches()).length, 1);
   assert.equal(launch.resume, null);
   assert.ok(launch.args.includes(model));
-  assert.ok(launch.args.includes('--disallowedTools') && launch.args.includes('Task') && launch.args.includes('Write'));
-  assert.ok(launch.args.includes('--strict-mcp-config') && launch.args.includes('mcp__jini__*'));
+  assert.ok(launch.args.includes('bypassPermissions'), 'A repair turn runs with the same permissions as any chat');
+  const deniedAt = launch.args.indexOf('--disallowedTools');
+  const deniedEnd = launch.args.findIndex((value, index) => index > deniedAt && value.startsWith('--'));
+  const denied = deniedAt < 0 ? [] : launch.args.slice(deniedAt + 1, deniedEnd < 0 ? undefined : deniedEnd);
+  for (const name of ['Read', 'Write', 'Bash']) assert.ok(!denied.includes(name), name + ' is denied to a repair turn');
   assert.doesNotMatch(launch.prompt, brokenImport, 'Diagnostics belong in tool data, not the engine prompt');
   const rows = (await f.log()).filter(row => row.toolId);
   assert.deepEqual(rows.map(row => row.toolId), ['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
@@ -253,7 +256,7 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
     await requireOffer(tab, 'Fresh independent failure must rearm');
     // A successful compile still has a startup error on this new repair-created revision.
     const candidate = runtime(nextError, '// repair candidate ' + index);
-    await f.script(candidate, [{ toolId: 'workspace.write_files', input: { files: { [path]: repairRetry } } }]);
+    await f.script(earlierSave, [{ toolId: 'workspace.write_files', input: { files: { [path]: candidate } } }]);
     const reported = responseFor(tab, 'workspace.preview_errors');
     const first = clickRepair(tab);
     const response = await responseFor(tab, 'agent.reply');
@@ -261,7 +264,7 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
     const replay = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
     assert.equal(replay.ok, false, 'An active repair must not admit a repeated click');
     await first;
-    assert.equal((await f.read()).files[path], candidate, 'A repair turn cannot silently write a second batch');
+    assert.equal((await f.read()).files[path], candidate, 'A repair turn can save more than once');
     await reported;
     const again = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
     assert.equal(again.ok, false, 'A finished repair must not admit the spent offer');

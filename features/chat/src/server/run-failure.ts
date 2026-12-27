@@ -40,7 +40,7 @@ export function noReplyCause(failure: FailureRecord | undefined) {
 /** `cause` is the already redacted text. The raw vendor message and stderr are not carried on. */
 export function replyError(message: string, failure: FailureRecord | undefined, cause: string | undefined) {
   const error = new Error(message);
-  if (!failure) return error;
+  if (!failure) return cause ? Object.assign(error, { failure: { vendorMessage: cause } }) : error;
   const facts: FailureRecord = { ...failure };
   delete (facts as { stderrTail?: string }).stderrTail;
   return Object.assign(error, { failure: { ...facts, vendorMessage: cause || failure.code } });

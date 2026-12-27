@@ -1,6 +1,6 @@
 import { permissionLabels } from '../agent-permissions.ts';
 import { historyOmittedCode, replyCutCode, type WindowEvent } from '../contract.ts';
-import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
+import { attachmentHint, attachmentImageType, attachmentKind } from '../attachment-policy.ts';
 import type { ChatDockPorts, DraftTarget } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockConversationList } from './kit';
@@ -39,7 +39,7 @@ import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 import { useTurnProgress, guideNames } from './turn-progress';
 import { RetryTurnSlot, useRetryTurn, type RetryTurn } from './retry-turn';
-import { draftLimitAdvice, DraftLimitSlot, useDraftLimit } from './draft-limit.hooks';
+import { LargeInsertSlot, useLargeInsert } from './large-insert.hooks';
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
@@ -88,7 +88,7 @@ function useDockHost() {
 
 function useDockChatPane(options: UseChatPaneOptions) {
   const { appId, repairSender, draftTarget, chats, engine } = useDockHost();
-  const pane = useDraftLimit(useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening, draftTarget));
+  const pane = useLargeInsert(useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening, draftTarget));
   useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
@@ -199,8 +199,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   const toolRetry = useToolRetryControl();
   const t = useT();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
-  const [overLimit, show] = useState(false);
-  const notice = useRef<HTMLDivElement>(null);
+  const paneAnchor = useRef<HTMLDivElement>(null);
   const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
   const { update, progress, activeReply } = useTurnProgress(props);
   const startedAt = activeReply?.startedAt ?? activeReply?.createdAt;
@@ -211,7 +210,7 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
       {queue.retryTurn && <Button variant="secondary" agentHandle={false} onPress={queue.retryTurn}>{t('Retry turn')}</Button>}
       {queue.continueQueue && <Button variant="secondary" agentHandle={false} onPress={queue.continueQueue}>{t('Continue queue')}</Button>}
     </div>}
-    <div ref={notice} hidden={!overLimit} role="alert" className="jini-chat-pane__error">{draftLimitAdvice}</div>
+    <div ref={paneAnchor} hidden />
     {!chats.opening && (timed || guides) && <div className="jenzi-turn-line">
       {timed && <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
       {guides && <TurnGuides guides={guides} />}
@@ -232,13 +231,13 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
-    <ToolRetrySlot.Provider value={toolRetry.sender}><DraftLimitSlot.Provider value={{ notice, show }}>
+    <ToolRetrySlot.Provider value={toolRetry.sender}><LargeInsertSlot.Provider value={paneAnchor}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
-    </DraftLimitSlot.Provider></ToolRetrySlot.Provider>
+    </LargeInsertSlot.Provider></ToolRetrySlot.Provider>
   </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }
 
@@ -264,15 +263,13 @@ export function bindChatDock(ports: ChatDockPorts) {
   const useScopedThread = bindScopedThread(ports);
 
   const uploadToDaemon = createDaemonAttachmentUploader({ baseUrl: '' }, {
-    maxAttachmentBytes, maxAttachmentCount: maxFiles, maxBatchBytes,
+    maxAttachmentBytes: Number.MAX_SAFE_INTEGER, maxAttachmentCount: Number.MAX_SAFE_INTEGER, maxBatchBytes: Number.MAX_SAFE_INTEGER,
   });
 
   /** Reject an unusable selection before staging any of its files. */
   const upload: typeof uploadToDaemon = async (files, options) => {
-    if (files.length > maxFiles) throw new Error(attachmentHint);
     for (const file of files) {
       options?.signal?.throwIfAborted();
-      if (file.size > maxAttachmentBytes) throw new Error(`${file.name}: ${attachmentHint}`);
       if (attachmentImageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) continue;
       if (!attachmentKind(new Uint8Array(await file.arrayBuffer()))) {
         throw new Error(`${file.name}: ${attachmentHint}`);

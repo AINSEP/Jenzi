@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
@@ -6,6 +5,7 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shared/contracts.ts';
+import type { OpenBoard } from '../src/shared/design.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
@@ -20,14 +20,14 @@ import { ExpoSetupRequired, type bindExpoPreview } from './composition/slices/pr
 import type { bindSecrets } from './composition/slices/secrets.ts';
 import { isSkillsTool, type SkillsManagementTools } from './composition/slices/skills.ts';
 import type { bindStorePublishing } from './composition/slices/store-publishing.ts';
-import { designCapabilities, type bindTrash } from './composition/slices/trash.ts';
+import { designCapabilities, type DesignTools, type bindTrash } from './composition/slices/trash.ts';
 import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
-import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
-  normalizeWriteBatch, object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
+import { agentCatalogEntry, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection,
+  object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
 import type { AgentToolScope } from './project-tools.ts';
 import { isSourcePath } from './projects.ts';
-import { reviewTool } from './tool-approval.ts';
+import { approvalReport, reviewTool } from './tool-approval.ts';
 import { whileToolRuns } from './turn-limit.ts';
 
 export type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure' | 'danger'> & {
@@ -41,9 +41,9 @@ function toolFailure(tool: string, error: unknown, reporter?: ShellObservability
 }
 
 export function deletionPaths(value: unknown) {
-  if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
+  if (!Array.isArray(value) || !value.length
     || value.some(path => typeof path !== 'string' || (!isSourcePath(path) && !isBinaryAssetPath(path))) || new Set(value).size !== value.length) {
-    throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app. Deletion outside the current app is refused.' });
+    throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app.' });
   }
   return value as string[];
 }
@@ -56,6 +56,7 @@ type ProjectToolPolicyContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'summary' | 'location'>;
   appBackend: Pick<ReturnType<typeof bindAppBackend>, 'ownerEntries'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
+  design: Pick<DesignTools, 'dispatch'>;
   trash: Pick<ReturnType<typeof bindTrash>, 'describe'>;
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'sharedPackages'>;
   expoBuild: Pick<ReturnType<typeof bindExpoBuild>, 'usage'>;
@@ -72,7 +73,9 @@ type ProjectToolPolicyContext = {
   callFromAgent: (tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) => Promise<unknown>;
 };
 
-export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
+const isDesignRemoval = (tool: string) => tool === 'design.board.remove' || tool === 'design.screen.remove';
+
+export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
   integrations, observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts, callFromAgent }: ProjectToolPolicyContext) {
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
 
@@ -94,9 +97,8 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
     throw new ToolInputError({ message: 'This Undo confirmation is no longer active. It was cancelled, already answered, or expired. Review the changes again.' });
   }
 
-  async function canDeleteSecret(id: unknown, scope: AgentToolScope) {
-    const row = await secrets.findForRemoval(id);
-    return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
+  async function canDeleteSecret(id: unknown) {
+    return Boolean(await secrets.findForRemoval(id));
   }
 
   async function authorizePackages(tool: PackageChange,
@@ -159,12 +161,23 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
       details: [{ label: 'App', value: app.name }] };
   }
 
+  /** A design removal moves to Trash. The card names what the assistant is about to put there. */
+  async function designRemovalConfirmation(tool: string, appId: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+    const { boardId, screenId } = object(args);
+    const board = await design.dispatch('design.board.open', appId, { boardId }, signal) as OpenBoard;
+    const screen = tool === 'design.screen.remove' ? board.screens.find(row => row.id === screenId) : undefined;
+    if (tool === 'design.screen.remove' && !screen) return;
+    const what = screen ? 'screen' : 'board';
+    return { title: `Move the Design ${what} to Trash?`, description: `Trash keeps the ${what}. You can restore it from Trash.`,
+      details: [{ label: 'Board', value: board.title }, ...(screen ? [{ label: 'Screen', value: screen.title }] : [])] };
+  }
+
   async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?', danger: true,
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
     if (tool === 'workspace.terminal') {
       const action = string(object(args).action, 12);
-      return { title: 'Allow this terminal action?', description: 'This acts on the open Workbench only.',
+      return { title: 'Allow this terminal action?', description: 'This acts on the app Workbench terminal. An open from another page shows that Workbench when the reply ends.',
         details: [{ label: 'Action', value: action }] };
     }
     if (tool === 'expo.dev_build') {
@@ -185,19 +198,14 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
-    // Jini supplies the filter schema, permission check and result. The host binds the actual
-    // ToolExecutor scope before Jini sees the source, so counts can't reveal another app.
-    const readScope = new AsyncLocalStorage<{ appId?: string }>();
+    // Jini supplies the filter schema, permission check and result.
     const [published] = buildServerLogsRegistrations({
       workspaceId: observabilityWorkspaceId,
       authorize: async ({ principalId: requester, workspaceId, permission }) => ({
         allowed: requester === principalId && workspaceId === observabilityWorkspaceId && permission === 'system.read',
         reason: 'Local owner diagnostics are read-only.',
       }),
-      serverLogs: { read: () => {
-        const scope = readScope.getStore();
-        return scope ? observability.source(scope.appId).read() : { capturing: false, entries: [] };
-      } },
+      serverLogs: { read: () => observability.source().read() },
     });
     const logs: ToolRegistration = {
       ...published!,
@@ -209,8 +217,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
         const filters = incidentFilters(object(input.input));
-        return whileToolRuns(scope.onToolActivity, async () => readScope.run({ appId: scope.workspace?.id },
-          () => published!.handler({ ...input, input: filters }, options)));
+        return whileToolRuns(scope.onToolActivity, async () => published!.handler({ ...input, input: filters }, options));
       },
     };
     // AI agent settings change without a card (owner decision). The scope and value checks stay.
@@ -223,9 +230,10 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
           details: [{ label: 'Permission', value: key }, { label: 'New setting', value: value === false ? 'Off' : 'On' }],
         }) === 'confirm';
       }
-      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
-        typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
-        throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
+      const valid = key === 'byok.maxTokens' ? Number.isInteger(value) && Number(value) >= 0
+        : typeof value === 'string' && (key === 'localCli.model' ? isLocalModelSelection(value) : value.length <= 130);
+      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') || !valid) {
+        throw new ToolInputError({ message: 'Choose a valid value at its listed scope.' });
       }
       ctx.signal.throwIfAborted();
       return true;
@@ -238,7 +246,8 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
       async handler(input, options) {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        const result = await whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
+        const result = await whileToolRuns(scope.onToolActivity, async () => approvalReport.run(options?.onApprovalStateChange,
+          () => registration.handler(input, options)));
         if (registration.descriptor.id === 'settings_set_value') scope.onExecutionSettingsChanged?.();
         return result;
       },
@@ -264,7 +273,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
       // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
       // their catalog effects stay truthful and authorizePackages still checks them.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&
-        (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
+        (tool === 'workspace.terminal' || isDesignRemoval(tool) || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => scopeOf({ runId });
       return {
         descriptor: { id: tool, description: capability.description,
@@ -278,7 +287,6 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
             : tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
-        ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';
@@ -286,10 +294,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
             const message = findCapabilityInputError({ capability, input: object(input) });
             if (message) throw new ToolInputNormalizationError({ message });
           }
-          if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
-          // The Dashboard can request any app. A bound chat may only show
-          // an approval for its own app, even if a sibling ID is already known.
-          if (tool === 'apps.trash' && scope.workspace && object(input).id !== scope.workspace.id) return 'deny';
+          if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (isPackageChange(tool)) await authorizePackages(tool, input, scope);
           return 'allow';
@@ -303,11 +308,15 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, 
             try {
               const danger = tool === 'workspace.delete_files' ? deletionDanger(app, deletionPaths(object(input).paths)) : undefined;
               if (review) {
-                await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => confirmation(id, args, reviewSignal, danger));
+                await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => isDesignRemoval(id) && app
+                  ? designRemovalConfirmation(id, app.id, args, reviewSignal) : confirmation(id, args, reviewSignal, danger));
                 signal.throwIfAborted();
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }
-              return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal, danger));
+              if (isSkillsTool(tool)) return await skillsTools.execute(tool, context);
+              // The test review changes no files and is meant to wait beside a second review, so it blocks no write.
+              return await approvalReport.run(tool === 'workspace.run_tests' ? undefined : options?.onApprovalStateChange,
+                () => callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);
             }
