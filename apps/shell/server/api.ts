@@ -711,7 +711,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
 
   async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void,
-    receivedAt: number, onWindowEvent?: (event: WindowEvent) => void, ownerCookie?: string, repair?: AdmittedRepair,
+    receivedAt: number, onWindowEvent?: (event: WindowEvent) => void, repair?: AdmittedRepair,
     admitted?: Awaited<ReturnType<typeof replyExecution>>): Promise<AgentReply> {
     const { prompt, id, windowId, threadId, message, previousReplyId, replyId, replyLength } = replyInput(input, repair);
     const conversationId = threadId && `${id ?? 'jenzi'}/${threadId}`;
@@ -743,12 +743,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
       scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
-    }
-    const page = scope.pageContext;
-    const adminQuery = page?.page === 'app-admin' ? new URL(page.route, origin).searchParams : undefined;
-    if (id && ownerCookie && scope.onConfirm && page?.page === 'app-admin' && page.appId === id &&
-        adminQuery?.get('app') === id && adminQuery.get('local') === '1') {
-      scope.ownerEntries = appBackend.ownerEntries(id, ownerCookie);
     }
     let result: AgentReply = { text: '' };
     let permission: ReturnType<typeof chatEdits.begin> | undefined;
@@ -857,8 +851,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)).digest('hex');
   }
 
-  async function startDurableReply({ input, request, response, receivedAt }: {
-    input: Record<string, unknown>; request: IncomingMessage; response: ServerResponse; receivedAt: number;
+  async function startDurableReply({ input, response, receivedAt }: {
+    input: Record<string, unknown>; response: ServerResponse; receivedAt: number;
   }) {
     if (input.previewRepair !== undefined) throw new BadRequest('Use Fix it in the current Workspace Preview.');
     const { id, key } = runScope(input);
@@ -883,7 +877,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (won) {
       activeRuns.set(runKey, windowId);
       const task = chatRuns.launch(row, windowId, (runSignal, event, effect) => reply(input, runSignal, event, receivedAt,
-        input.windowEvents === true && windowId ? effect : undefined, request.headers.cookie, undefined, admitted),
+        input.windowEvents === true && windowId ? effect : undefined, undefined, admitted),
       () => { activeRuns.delete(runKey); });
       pending.add(task);
       void task.finally(() => pending.delete(task));
@@ -929,7 +923,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return followDurableReply({ ...context, run });
   }
 
-  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, ownerCookie?: string, repair?: AdmittedRepair) {
+  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, repair?: AdmittedRepair) {
     const stream = openToolStream(response, signal);
     const { send } = stream;
     let landing: Extract<WindowEvent, { type: 'navigate' | 'history' | 'app-link' }> | undefined;
@@ -938,7 +932,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         input.windowEvents === true && input.windowId ? (event) => {
           if (event.type === 'navigate' || event.type === 'history' || event.type === 'app-link') landing = event;
           else send('window', event);
-        } : undefined, ownerCookie, repair);
+        } : undefined, repair);
       if (result.workspace) send('workspace', result.workspace);
       if (result.app) send('app', result.app);
       if (result.error) send('error', { message: result.error, errorId: result.errorId });
@@ -1534,7 +1528,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (tool === 'workspace.preview_repair_state') return json(response, 200, await previewRepairState(input, signal));
           if (request.headers.accept !== 'text/event-stream') throw new BadRequest('Preview repair requires chat streaming.');
           const repair = await admitRepair(input, signal);
-          try { await streamReply(input, response, signal, receivedAt, undefined, repair); }
+          try { await streamReply(input, response, signal, receivedAt, repair); }
           finally { repair.finish(); }
           return;
         }
@@ -1543,8 +1537,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           return;
         }
         if (tool === 'agent.reply' && request.headers.accept === 'text/event-stream') {
-          const ownerCookie = request.headers['sec-fetch-site'] === 'same-origin' ? request.headers.cookie : undefined;
-          await streamReply(input, response, signal, receivedAt, ownerCookie);
+          await streamReply(input, response, signal, receivedAt);
           return;
         }
         if (tool === 'workspace.run_tests' && !browserAction) {

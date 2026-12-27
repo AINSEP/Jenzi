@@ -18,12 +18,14 @@ function newFieldDetails(fieldsJson: unknown): { label: string; value: string }[
 
 export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps']) => Promise<T>) => Promise<T>;
 type Card = { title: string; description: string; details: { label: string; value: string }[] };
-type Scope = { entries: OwnerEntriesAccess; onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
+type Scope = { appId?: string; entries: (appId: string) => OwnerEntriesAccess;
+  onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
+const appIdProperty = { type: 'string', description: 'App ID from apps.list. Required in main chat. An app chat uses its own app.' };
 
 // Jenzi has separate publish and unpublish handlers with owner confirmation.
 const ownerEntryTools = entriesAgentToolCatalog.filter(tool => tool.name !== 'collection_entry_set_visibility');
 
-export const appEntryToolCatalog = ownerEntryTools.map(tool => {
+const entryTools = ownerEntryTools.map(tool => {
   if (tool.name === 'collections_entry_update') return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1, title: 'Updated example' } };
   if (tool.name === 'collections_entry_publish' || tool.name === 'collections_entry_unpublish') {
     return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1 } };
@@ -32,13 +34,20 @@ export const appEntryToolCatalog = ownerEntryTools.map(tool => {
   const { bodyJson: _unsupported, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
   return { ...tool, inputSchema: { ...tool.inputSchema, properties }, inputExample: { type: 'article', slug: 'example', title: 'Example' } };
 });
+export const appEntryToolCatalog = entryTools.map(tool => ({ ...tool, inputSchema: { ...tool.inputSchema,
+  properties: { ...tool.inputSchema?.properties as Record<string, unknown>, appId: appIdProperty } } }));
 
-/** Tovu's packaged entry registrations with Jenzi's app owner and live-action confirmation ports. */
+/** Tovu's packaged entry registrations with Jenzi's app selection and live-action confirmation ports. */
 export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefined, hostPrincipalId: string): ToolRegistration[] {
+  // Every chat may use these tools. An app chat already has its app; main chat names one.
   function scope(ctx: Parameters<ToolHandler>[0]) {
     const active = scopeOf(ctx.run.id);
-    if (ctx.principal.id !== hostPrincipalId || !active) throw new ToolInputError({ message: 'Sign in to this app’s local Admin as owner.' });
-    return active;
+    if (ctx.principal.id !== hostPrincipalId || !active) throw new ToolInputError({ message: 'No active Jenzi chat.' });
+    const { appId: named, ...input } = requireInputRecord({ input: ctx.input });
+    const appId = named ?? active.appId;
+    if (typeof appId !== 'string') throw new ToolInputError({ message: 'Choose an app. Pass appId from apps.list.' });
+    if (active.appId && appId !== active.appId) throw new ToolInputError({ message: 'This chat works on its own app. Use main chat for another one.' });
+    return { ...active, entries: active.entries(appId), input };
   }
   function invoke(tool: string, expectedOwner?: string): ToolHandler {
     return (ctx, options) => {
@@ -52,7 +61,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         if (await registration.policy.authorize({ ...ctx, principal, tool: registration.descriptor }) !== 'allow') {
           throw new ToolInputError({ message: 'This action requires the app owner.' });
         }
-        return registration.handler({ ...ctx, principal }, options);
+        return registration.handler({ ...ctx, principal, input: active.input }, options);
       });
     };
   }
@@ -60,7 +69,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
     return humanConfirmedHandler({
       async prepare({ ctx }) {
         const active = scope(ctx);
-        const { id, expectedVersion } = requireInputRecord({ input: ctx.input });
+        const { id, expectedVersion } = active.input;
         if (typeof id !== 'string' || typeof expectedVersion !== 'number') throw new ToolInputError({ message: 'Choose a record and its current version.' });
         return active.entries(async (ownerId, { entryRepo, workspaceId }) => {
           const entry = await entryRepo.findById({ workspaceId, id });
@@ -71,7 +80,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
       },
       async askHuman({ ctx, prepared: { entry, workspaceId } }, options) {
         if (action === 'update' && entry.status !== 'published') return { confirmed: true };
-        const [{ onConfirm }, input] = [scope(ctx), requireInputRecord({ input: ctx.input })];
+        const { onConfirm, input } = scope(ctx);
         if (!onConfirm) return { confirmed: false, result: { approved: false } };
         const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
         const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];

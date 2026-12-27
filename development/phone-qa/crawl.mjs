@@ -20,7 +20,8 @@ if (args.shots) await mkdir(args.shots, { recursive: true });
 
 // On iOS, --no-reinstall-driver keeps Maestro's XCUITest runner up between commands (device.sh does the same).
 const keepDriver = args.platform === 'ios' ? ['--no-reinstall-driver'] : [];
-function maestro([command, ...rest], timeout = 240_000) {
+const commandLimit = args.platform === 'ios' ? 600_000 : 240_000;
+function maestro([command, ...rest], timeout = commandLimit) {
   return new Promise((resolve) => {
     execFile('maestro', ['--device', args.device, command, ...keepDriver, ...rest], { timeout, maxBuffer: 64 * 1024 * 1024, cwd: args.shots ?? process.cwd() },
       (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }));

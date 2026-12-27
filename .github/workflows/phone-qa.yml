@@ -75,7 +75,8 @@ jobs:
   ios:
     needs: plan
     runs-on: macos-26
-    timeout-minutes: 105
+    # Room for the step limits below while per-step time on the iPhone is still unmeasured.
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
@@ -132,27 +133,27 @@ jobs:
       - id: p-open
         name: 'Through Jenzi: open the URL in Expo Go'
         if: ${{ !cancelled() && steps.p-serve.outcome == 'success' }} # ci-guard-exception check-skipped: needs a running Metro
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage open probe
       - id: p-first
         name: 'Through Jenzi: first screen (the probe list)'
         if: ${{ !cancelled() && steps.p-open.outcome == 'success' }} # ci-guard-exception check-skipped: needs the app open in Expo Go
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage first-screen probe
       - id: p-glass
         name: 'Through Jenzi: screen glass (Liquid Glass)'
         if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage screens probe glass
       - id: p-swiftui
         name: 'Through Jenzi: screen swiftui-glass (SwiftUI glass and sheet)'
         if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage screens probe swiftui-glass
       - id: p-rest
         name: 'Through Jenzi: the other 15 screens'
         if: ${{ !cancelled() && steps.p-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 20
+        timeout-minutes: 60
         run: bash development/phone-qa/device.sh ios --stage screens probe --rest glass swiftui-glass
       - name: 'Through Jenzi: finish (device log, stop Metro, result)'
         if: ${{ always() && contains(format(' {0} ', matrix.apps), ' probe ') }}
@@ -171,32 +172,32 @@ jobs:
       - id: v-open
         name: 'Plain Expo: open the URL in Expo Go'
         if: ${{ !cancelled() && steps.v-serve.outcome == 'success' }} # ci-guard-exception check-skipped: needs a running Metro
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage open probe-vanilla
       - id: v-first
         name: 'Plain Expo: first screen (the probe list)'
         if: ${{ !cancelled() && steps.v-open.outcome == 'success' }} # ci-guard-exception check-skipped: needs the app open in Expo Go
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage first-screen probe-vanilla
       - id: v-glass
         name: 'Plain Expo: screen glass (Liquid Glass)'
         if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla glass
       - id: v-tabs
         name: 'Plain Expo: native tabs over glass'
         if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage tabs probe-vanilla
       - id: v-swiftui
         name: 'Plain Expo: screen swiftui-glass (SwiftUI glass and sheet)'
         if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 4
+        timeout-minutes: 10
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla swiftui-glass
       - id: v-rest
         name: 'Plain Expo: the other screens'
         if: ${{ !cancelled() && steps.v-first.outcome == 'success' }} # ci-guard-exception check-skipped: needs the first screen
-        timeout-minutes: 25
+        timeout-minutes: 75
         run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla --rest glass swiftui-glass
       - name: 'Plain Expo: finish (device log, stop Metro, result)'
         if: ${{ always() && contains(format(' {0} ', matrix.apps), ' probe-vanilla ') }}
@@ -205,7 +206,7 @@ jobs:
       - name: Other apps (each in stages, one after another)
         if: ${{ !cancelled() && steps.install-go.outcome == 'success' }} # ci-guard-exception check-skipped: needs Expo Go on the simulator
         # One app took almost 10 minutes just to open on 12-24, and this step runs three.
-        timeout-minutes: 80
+        timeout-minutes: 120
         run: |
           d=development/phone-qa/device.sh
           failed=''

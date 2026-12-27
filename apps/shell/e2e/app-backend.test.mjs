@@ -515,6 +515,32 @@ test('the approval to change a published record lists the new values by field', 
   assert.doesNotMatch(card, /(&quot;|&#34;|")(ext|site)(&quot;|&#34;|")\s*:/, 'The card shows the stored JSON shape');
 });
 
+test('chats read and write an app’s records without a local Admin sign-in', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const [id, other] = await Promise.all([makeApp(fx.call, 'Chat records'), makeApp(fx.call, 'Other records')]);
+  await Promise.all([id, other].map(app => fx.request('workspace.backend_enable', { id: app })));
+  const list = 'collections_entry_list', create = 'collections_entry_create';
+  const titles = result => toolOutput(result, list).items.map(entry => entry.title);
+  // The app's own chat, away from its Admin page, before any owner password exists.
+  const { results: [made, listed] } = await fx.turn([
+    { toolId: create, input: { type: 'records', slug: 'chat-record', title: 'Chat record', fieldsJson: { ext: { site: { quantity: 2 } } } } },
+    { toolId: list, input: {}, read: true },
+  ], id);
+  assert.equal(toolOutput(made, create).entry.title, 'Chat record');
+  assert.deepEqual(titles(listed), ['Chat record']);
+  // The main chat has no app of its own, so the call names one.
+  const { results: [named, unnamed] } = await fx.turn([
+    { toolId: list, input: { appId: id }, read: true },
+    { toolId: list, input: {}, read: true },
+  ]);
+  assert.deepEqual(titles(named), ['Chat record']);
+  assert.ok(unnamed.isError);
+  assert.match(JSON.stringify(unnamed.content), /Pass appId from apps\.list/);
+  // An app chat keeps to its own app.
+  const { results: [foreign] } = await fx.turn([{ toolId: list, input: { appId: id }, read: true }], other);
+  assert.ok(foreign.isError);
+});
+
 test('publish one record from the right app', { timeout: 150_000 }, async t => {
   const fx = await fixture(t, { selectFixtureModel: true });
   const [a, b] = await Promise.all([makeApp(fx.call, 'Publish A'), makeApp(fx.call, 'Publish B')]);
@@ -540,8 +566,6 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   }, tab === aAdmin ? a : b);
   const context = { toolId: 'shell.page_context', input: {}, read: true };
   const draft = { toolId: create, input: { type: 'records', slug: 'agent-keyboard', title: 'Agent keyboard', fieldsJson: { ext: { site: { quantity: 7 } } } } };
-  const unauthenticated = await fx.turn([draft], a, { message: 'Try creating the draft without app owner sign-in.' });
-  assert.ok(unauthenticated.results[0].isError, 'A builder-only turn mutated app data');
   assert.deepEqual(await ownerRecords(aAdmin), []);
   const { results: [where, made] } = await fx.send(aAdmin, [context, draft], 'Create the draft in this app.');
   assert.equal(toolOutput(where, context.toolId).appId, a);

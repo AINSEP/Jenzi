@@ -9,7 +9,7 @@ import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shar
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
-import { appEntryRegistrations } from './composition/slices/app-backend.ts';
+import { appEntryRegistrations, type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindAppDirectory } from './composition/slices/apps.ts';
 import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import type { ExecutionSettings } from './composition/slices/execution.ts';
@@ -54,6 +54,7 @@ const isPackageChange = (tool: string): tool is PackageChange =>
 
 type ProjectToolPolicyContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'summary' | 'location'>;
+  appBackend: Pick<ReturnType<typeof bindAppBackend>, 'ownerEntries'>;
   secrets: Pick<ReturnType<typeof bindSecrets>, 'findForRemoval'>;
   trash: Pick<ReturnType<typeof bindTrash>, 'describe'>;
   expo: Pick<ReturnType<typeof bindExpoPreview>, 'sharedPackages'>;
@@ -71,7 +72,7 @@ type ProjectToolPolicyContext = {
   callFromAgent: (tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) => Promise<unknown>;
 };
 
-export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
+export function bindProjectToolPolicy({ apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution,
   integrations, observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts, callFromAgent }: ProjectToolPolicyContext) {
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
 
@@ -252,10 +253,10 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
         return whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
       },
     }));
+    const entries = (appId: string) => appBackend.ownerEntries(appId, principalId);
     const entryTools = appEntryRegistrations(runId => {
       const scope = scopeOf({ runId });
-      if (!scope?.appEntries || !scope.workspace || !scope.ownerEntries) return;
-      return { entries: scope.ownerEntries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity };
+      return scope ? { appId: scope.workspace?.id, entries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity } : undefined;
     }, principalId);
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
