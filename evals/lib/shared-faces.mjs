@@ -1,35 +1,59 @@
 import assert from 'node:assert/strict';
+import ts from 'typescript';
 import { currentWeb, requireScopedTurn, verifyLanding } from './journey.mjs';
 
-const features = ['counter', 'step'];
+const features = new Map([['counter', 'useCounter'], ['step', 'useStep']]);
 const sharedPath = feature => 'core/' + feature + '/hooks.ts';
 
+function hookCalls(node, calls = new Set()) {
+  // Parse calls as code so comments and unused import declarations cannot prove reuse.
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) calls.add(node.expression.text);
+  node.forEachChild(child => { hookCalls(child, calls); });
+  return calls;
+}
+
+function importsHook(statement, target, hook, calls) {
+  if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) return false;
+  if (statement.moduleSpecifier.text.replace(/\.ts$/, '') !== target) return false;
+  const names = statement.importClause?.namedBindings;
+  return names && ts.isNamedImports(names) && names.elements.some(name =>
+    (name.propertyName ?? name.name).text === hook && calls.has(name.name.text));
+}
+
 function checkSharedImports(files, face, expected) {
-  const screen = files[face + '/src/App.tsx'];
+  const path = face + '/src/App.tsx';
+  const screen = files[path];
   assert.equal(typeof screen, 'string', 'Missing saved screen for ' + face);
-  for (const feature of expected) {
+  const source = ts.createSourceFile(path, screen, ts.ScriptTarget.Latest, true);
+  const calls = hookCalls(source);
+  for (const [feature, hook] of expected) {
     assert.match(files[sharedPath(feature)], /\bexport\s/);
-    assert.ok(screen.includes('../../' + sharedPath(feature).slice(0, -3)), 'Missing shared hook in ' + face + ': ' + feature);
+    const target = '../../' + sharedPath(feature).slice(0, -3);
+    assert.ok(source.statements.some(statement => importsHook(statement, target, hook, calls)),
+      'Missing call to shared hook in ' + face + ': ' + hook);
   }
 }
 
-function under(files, prefix) {
-  return Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith(prefix)));
+function verifyPreservedSources(before, after) {
+  // The face tool owns these two manifest changes and the new web files.
+  const preserve = files => Object.fromEntries(Object.entries(files).filter(([path]) =>
+    path !== 'package.json' && path !== 'jenzi.json' && !path.startsWith('web/')));
+  assert.deepEqual(preserve(after), preserve(before), 'Adding Web changed files outside the new face and its manifests');
 }
 
 export function verifySharedRevision({ app, files, before, turn, index, revision }) {
   assert.equal(app.platform, 'expo');
-  assert.equal(app.id, before?.id ?? app.id);
+  assert.equal(app.id, before?.id ?? app.id, 'The turn must use the original app');
   assert.equal(turn.input.id, before?.id);
   assert.notEqual(revision.revisionId, before?.revision.revisionId);
   assert.deepEqual(app.faces, { mobile: true, web: index === 2 });
   const names = requireScopedTurn(turn, index === 0, { write: index === 2 ? 'apps.add_face' : 'workspace.write_files' });
   assert.equal(names.filter(name => name === 'apps.add_face').length, Number(index === 2));
-  checkSharedImports(files, 'mobile', index === 0 ? features.slice(0, 1) : features);
+  checkSharedImports(files, 'mobile', index === 0 ? [['counter', features.get('counter')]] : features);
   // The web turn may add scaffolding and a screen, but both phone and shared source stay byte-for-byte intact.
   if (index === 2) {
     checkSharedImports(files, 'web', features);
-    for (const root of ['core/', 'mobile/']) assert.deepEqual(under(files, root), under(before.files, root));
+    verifyPreservedSources(before.files, files);
   }
 }
 
