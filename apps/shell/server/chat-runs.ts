@@ -1,4 +1,5 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
+import { MAX_TOOL_TURNS_REASON } from '@jini-ai/chat/core/run-events';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
 import { streamReplyText, withoutReplySecrets, withoutToolSecrets } from './composition/reply-secrets.ts';
 
@@ -50,6 +51,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
       let result: AgentReply;
       let sawText = false;
+      let capped = false;
       let section = { kind: 'text' as 'text' | 'thinking', redactor: streamReplyText() };
       const publish = (text: string) => {
         if (text) persist('agent', { kind: section.kind, text });
@@ -59,6 +61,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         section = { kind, redactor: streamReplyText() };
       };
       const agent = (event: AgentEvent) => {
+        if (event.kind === 'status' && event.code === MAX_TOOL_TURNS_REASON) capped = true;
         if (event.kind !== 'text' && event.kind !== 'thinking') {
           // Save held text before the step that followed it. The saved reply is cleaned in the same sections.
           if (event.kind !== 'status') startSection('text');
@@ -87,7 +90,8 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         if (!signal.aborted) report(error);
         result = { text: '', error: 'Jenzi could not finish this reply.' };
       }
-      const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
+      // A Stop on a capped reply ends it stopped, even when the engine finished first: no Continue.
+      const status = stop.signal.aborted && (result.error || capped) ? 'canceled' : result.error ? 'failed' : 'succeeded';
       const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
       // A commit that fails after the engine returned must still reach a terminal receipt.
       const failed = (cause: unknown) => {
