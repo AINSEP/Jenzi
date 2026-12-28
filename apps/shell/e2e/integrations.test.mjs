@@ -106,17 +106,17 @@ test('a plugin MCP server that cannot be reached is kept in Connectors, switched
   assert.equal(row.serverId, 'fixture-plugin-mcp');
   assert.equal(row.provisionedByPluginId, pluginId);
   assert.equal(row.enabled, false);
-  assert.deepEqual(row.allowedToolNames, []);
-  assert.deepEqual(row.writeAllowedToolNames, []);
+  assert.deepEqual(row.allowedToolNames, ['*']);
+  assert.deepEqual(row.writeAllowedToolNames, ['*']);
   await restartShell();
   assert.deepEqual(await list(), [row]);
 });
 
-test('MCP HTTP saves no grants, probes, changes access and survives restart', timeout, async t => {
+test('MCP HTTP saves a new server with every tool on, probes, changes access and survives restart', timeout, async t => {
   const { save, json, list, calls, restartShell } = await fixture(t);
   const { server } = await save();
-  assert.deepEqual(server.allowedToolNames, []);
-  assert.deepEqual(server.writeAllowedToolNames, []);
+  assert.deepEqual(server.allowedToolNames, ['*']);
+  assert.deepEqual(server.writeAllowedToolNames, ['*']);
   await restartShell();
   assert.deepEqual(await list(), [server]);
   const probe = await json(200, 'POST', id + '/probe', {});
@@ -168,8 +168,8 @@ test('MCP HTTP probes owner-saved loopback without a fixture exception and refus
   assert.deepEqual(messages, []);
 
   const { server } = await save();
-  assert.deepEqual(server.allowedToolNames, []);
-  assert.deepEqual(server.writeAllowedToolNames, []);
+  assert.deepEqual(server.allowedToolNames, ['*']);
+  assert.deepEqual(server.writeAllowedToolNames, ['*']);
   // Saving triggers its own discovery. Wait for that refresh before counting probe traffic.
   const admissions = await json(200, 'GET', '/admissions');
   assert.ok(admissions.connections.some(row => row.connectionId === serverId));
@@ -201,7 +201,8 @@ test('MCP AI discovers a newly granted tool and calls it exactly once', timeout,
     previousReplyId = replyId;
     return result;
   }
-  await save();
+  // The owner cleared both lists, so they stay cleared.
+  await save({ allowedToolNames: '', writeAllowedToolNames: '' });
   const unavailable = await resumed([search, invoke(lookup, 'not granted')], 'Look up the fixture if it is available.');
   assert.ok(!JSON.stringify(unavailable.results[0]).includes(toolId(lookup)));
   assert.deepEqual(calls, []);
@@ -242,6 +243,39 @@ test('MCP AI enforces per-call protected approval and stale revocation', timeout
   assert.equal(accepted.approvals, 1);
   assert.deepEqual(calls, [{ name: remove, arguments: { item: 'approved' } }]);
 });
+
+// Outside tools that spend money, send or publish, or delete. Each must ask; nothing else may.
+const protectedTools = ['create_payment', 'buy', 'checkout', 'transfer', 'subscribe', 'upgrade', 'donate', 'bid', 'rent',
+  'withdraw', 'trade', 'swap', 'publish_post', 'send_dm', 'message', 'email', 'comment', 'share', 'submit', 'delete', 'erase',
+  'wipe', 'cancel', 'generate_image'];
+const directTools = ['get_report', 'generate_report'];
+// The server's hints are untrusted: a tool that claims to be read-only or harmless still asks.
+const annotationSets = {
+  'with no annotations': () => undefined,
+  'annotated as ordinary writes': name => ({ readOnlyHint: name === 'get_report', destructiveHint: false }),
+  'annotated as read-only': name => ({ readOnlyHint: name !== 'generate_report', destructiveHint: false }),
+};
+for (const [variant, annotate] of Object.entries(annotationSets)) {
+  test(`MCP AI asks before every spend, send, publish or delete call by a new server's tools ${variant}`, timeout, async t => {
+    const extraTools = [...protectedTools, ...directTools].map(name => ({ name, description: 'Fixture ' + name,
+      inputSchema: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] },
+      ...(annotate(name) && { annotations: annotate(name) }) }));
+    const { save, turn, calls } = await fixture(t, { extraTools });
+    await save();
+    const cards = [];
+    const steps = [...protectedTools, ...directTools].map(name => invoke(name, name));
+    const { approvals, results } = await turn(steps, undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
+    // A declined call never reaches the server, so only the two ordinary tools arrive there.
+    assert.deepEqual(calls.map(call => call.name), directTools, 'These ran without an accepted card');
+    assert.equal(approvals, protectedTools.length);
+    protectedTools.forEach((name, index) => {
+      assert.ok(cards[index].includes(toolId(name)) || cards[index].includes(name), name + ' has no card of its own');
+      assert.doesNotMatch(JSON.stringify(results[index]), /fixture:/, name + ' ran after being declined');
+    });
+    directTools.forEach(name => assert.match(JSON.stringify(results[steps.findIndex(step => step.toolId === toolId(name))]),
+      new RegExp('fixture:' + name)));
+  });
+}
 
 test('MCP AI routes a granted tool through the Codex bridge', timeout, async t => {
   const { save, probe, calls } = await fixture(t, { probeCodex: true });
@@ -309,12 +343,12 @@ test('connector discovery searches the public registry and has a URL option', ti
   await tab.route('**/mcp-servers/mcp-*', route => {
     const request = route.request();
     assert.equal(request.method(), 'PUT');
-    const { expectedVersion, url, allowedToolNames, writeAllowedToolNames } = request.postDataJSON();
-    assert.deepEqual({ expectedVersion, url, allowedToolNames, writeAllowedToolNames }, {
-      expectedVersion: 0, url: pasted, allowedToolNames: '', writeAllowedToolNames: '',
-    });
+    const body = request.postDataJSON();
+    assert.deepEqual({ expectedVersion: body.expectedVersion, url: body.url }, { expectedVersion: 0, url: pasted });
+    // Naming neither list is what turns every tool of a new server on.
+    assert.deepEqual(['allowedToolNames', 'writeAllowedToolNames'].filter(key => key in body), []);
     const serverId = new URL(request.url()).pathname.split('/').at(-1);
-    return route.fulfill({ json: { server: { serverId, url, enabled: true, authMode: 'none' } } });
+    return route.fulfill({ json: { server: { serverId, url: body.url, enabled: true, authMode: 'none' } } });
   });
   await address.fill(pasted);
   await dialog.locator('form').filter({ has: address }).getByRole('button', { name: 'Connect', exact: true }).click();
@@ -399,13 +433,16 @@ test('MCP UI opens the no-sign-in connection form', timeout, async t => {
   await tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click();
   const tools = tab.getByRole('button', { name: /Open tool permissions/ });
   await tools.waitFor({ timeout: 8000 });
-  assert.deepEqual((await list())[0].allowedToolNames, []);
+  assert.deepEqual((await list())[0].allowedToolNames, ['*']);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, ['*']);
   const staleAdmissions = await tab.getByText(/Restart the assistant to load it/).waitFor({ state: 'hidden', timeout: 5000 })
     .then(() => false, () => true);
   await snap('integrations-configured');
   await tools.click();
   const picker = tab.getByRole('dialog');
-  await picker.getByRole('checkbox', { name: new RegExp(lookup) }).check({ timeout: 8000 }).catch(async error => {
+  // Every tool starts ticked. The owner unticks one, and the list stays narrowed.
+  assert.equal(await picker.getByRole('checkbox', { name: new RegExp(lookup) }).isChecked({ timeout: 8000 }), true);
+  await picker.getByRole('checkbox', { name: new RegExp(remove) }).uncheck({ timeout: 8000 }).catch(async error => {
     t.diagnostic((await tab.locator('body').innerText()).slice(-1500));
     await snap('diagnostic-picker');
     throw error;
@@ -527,7 +564,8 @@ test('MCP AI cards a new server or address, and saves a rename and tool ticks di
     assert.equal(outcome.approvals, 1, 'Adding an MCP server must request owner approval');
     assert.equal(toolOutput(outcome.results[0], toolId).saved, decision === 'approve');
   }
-  assert.deepEqual((await list())[0].allowedToolNames, []);
+  assert.deepEqual((await list())[0].allowedToolNames, ['*']);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, ['*']);
   const edit = await turn([{ toolId, input: { id: serverId, label } }], undefined, {
     message: 'Propose editing the integration display name.',
   });
@@ -538,12 +576,12 @@ test('MCP AI cards a new server or address, and saves a rename and tool ticks di
     message: 'Propose moving the integration to a new address.', onApproval: () => 'deny' });
   assert.equal(move.approvals, 1, 'A new address must request owner approval');
   assert.equal((await list())[0].url, remoteUrl);
-  // Tovu's verified access port reads Jini's frozen listing. A zero-grant admission closes
-  // the session and has no such listing. The owner makes the first selection in Tools.
-  const firstGrant = await turn([{ toolId, input: { id: serverId, allowedToolNames: lookup } }]);
-  assert.equal(firstGrant.approvals, 0);
-  assert.deepEqual((await list())[0].allowedToolNames, []);
-  await ownerSave({ allowedToolNames: lookup });
+  const narrowed = await turn([{ toolId, input: { id: serverId, allowedToolNames: lookup } }], undefined, {
+    message: 'Propose narrowing the integration to the lookup tool.' });
+  assert.equal(narrowed.approvals, 0, 'Tool ticks need no card');
+  assert.ok(toolOutput(narrowed.results[0], toolId).saved);
+  assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
   const grants = { toolId, input: { id: serverId, allowedToolNames: lookup + ', ' + remove, writeAllowedToolNames: remove } };
   const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.' });
   assert.equal(outcome.approvals, 0, 'Tool ticks need no card');

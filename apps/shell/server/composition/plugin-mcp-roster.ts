@@ -3,7 +3,7 @@ import type { PluginMcpRoster } from '@jenzi/agent-plugins';
 import { integrationsWorkspaceId, McpEndpointUnavailable, type openIntegrationsStore } from '@jenzi/integrations';
 import type { ShellObservability } from './observability.ts';
 
-/** Adds an Agent plugin's remote MCP servers to Connectors, switched on. */
+/** Adds an Agent plugin's remote MCP servers to Connectors, switched on. Jini turns a new server's tools on when no list is named. */
 export function provisionPluginMcp({ store, ownerId, reporter }: {
   store: ReturnType<typeof openIntegrationsStore>; ownerId: string; reporter: Pick<ShellObservability['reporter'], 'record'>;
 }): PluginMcpRoster['provision'] {
@@ -18,7 +18,7 @@ export function provisionPluginMcp({ store, ownerId, reporter }: {
       // Every later save raises the version, so an off switch still at version 1 is Jenzi's own, not the owner's.
       if (saved && (saved.enabled || saved.version !== 1 || saved.provisionedByPluginId !== pluginId)) continue;
       const save = (enabled: boolean) => store.save({ ...key, url: endpoint.href, transport: 'streamable_http',
-        authMode: server.authMode, enabled, command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
+        authMode: server.authMode, enabled, command: '', args: '',
         expectedVersion: saved?.version ?? 0, principalId: ownerId, provisionedByPluginId: pluginId });
       try {
         try {

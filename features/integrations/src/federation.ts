@@ -55,8 +55,8 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     },
     assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
     onAuthFailed: ({ connectionId, error }) => store.signIn.reportAuthFailure(connectionId, error),
-    // Outside tools keep the approval card for deletes, spends, posts and sends. Jini's federation rule does not
-    // know spend verbs, so Jenzi also asks Jini's personal-tool rule. This port can add a card, never remove one.
+    // Outside tools keep the approval card for deletes, spends, posts and sends. Jini's federation gate applies
+    // that rule itself; this port asks the same personal-tool rule and can add a card, never remove one.
     hostConfirmation: ({ remoteName, arguments: args, declaredAnnotations }) =>
       classifyPersonalToolCall({ toolName: remoteName, args, annotations: declaredAnnotations }).confirmation,
     ...(confirmCall ? { confirmCall } : {}),
