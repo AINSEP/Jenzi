@@ -10,7 +10,7 @@ import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-conf
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { defaultFederationMessages, parseFederatedConnectionId } from '@jini-ai/mcp/federation';
 import { createFederatedCallConfirmer } from '@jini-ai/mcp/federation/approvals';
-import { askIntegrationOwner } from './integration-confirmation.ts';
+import { askIntegrationOwner, outsideCallCard } from './integration-confirmation.ts';
 import { formatRequiredGuides, loadJenziGuidance, requiredGuideReads, type GuidanceSeed } from '../agent-guidance.ts';
 import type { AgentToolScope } from '../project-tools.ts';
 import { effects } from '../project-tool-catalog.ts';
@@ -114,9 +114,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const confirmCall = createFederatedCallConfirmer<ToolExecutionContext & ToolExecutionOptions, undefined>({
     fingerprintDomain: 'jenzi-external-mcp', errorCode: 'EXTERNAL_MCP', messages: defaultFederationMessages, surfaceExchanges: undefined,
     humanConfirm: { async ask({ context, spec }) {
-      const answer = await askIntegrationOwner(context, { title: spec.title, description: spec.description + ' ' + spec.warning,
-        details: spec.details.map(({ label, value }) => ({ label, value })),
-      }, ownerId, approval.getStore()?.onConfirm, context);
+      const answer = await askIntegrationOwner(context, outsideCallCard(spec), ownerId, approval.getStore()?.onConfirm, context);
       return answer.confirmed ? answer : { confirmed: false, result: notConfirmedResult(answer) };
     } },
   });

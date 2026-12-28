@@ -15,6 +15,15 @@ const display = (details: readonly SurfaceDetail[]) => details.map(({ label, val
 }));
 const callDescription = (description: string | undefined, warning: string | undefined) =>
   [description, warning].filter(Boolean).join(' ');
+type OutsideSpec = { title: string; description?: string; warning?: string; details: readonly SurfaceDetail[];
+  detailDisclosure?: Confirmation['detailDisclosure'] };
+
+/** Jini's card for one outside call. A call with arguments keeps them as Jini built them: its code flag and
+ * closed argument list keep script folded, while recipients and message text stay open. */
+export const outsideCallCard = ({ title, description, warning, details, detailDisclosure }: OutsideSpec): Confirmation => ({
+  title, description: callDescription(description, warning),
+  ...(detailDisclosure ? { details: [...details], detailDisclosure } : { details: display(details) }),
+});
 type ProposedServer = { id: string; url?: string; authMode?: string };
 type SavedServer = (serverId: string) => Promise<{ url: string | null; authMode: string } | null | undefined>;
 

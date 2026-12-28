@@ -2,7 +2,7 @@
 import type { Principal } from '@jini-ai/core';
 import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import { createAgentPermissionApprovals } from '@jini-ai/mcp/federation/approvals';
-import { askIntegrationOwner } from './integration-confirmation.ts';
+import { askIntegrationOwner, outsideCallCard } from './integration-confirmation.ts';
 import type { AgentToolScope } from '../project-tools.ts';
 
 type CardContext = { principal: Principal; run: { id: string }; signal: AbortSignal };
@@ -18,9 +18,7 @@ export function agentPermissionApprovals(owner: Principal, scopeOf: ScopeLookup)
     surfaceExchanges: undefined,
     contextFor: ({ runId, signal }) => ({ principal: owner, run: { id: runId }, signal }),
     humanConfirm: { async ask({ context, spec }) {
-      const answer = await askIntegrationOwner(context, { title: spec.title, description: spec.description + ' ' + spec.warning,
-        details: spec.details.map(({ label, value }) => ({ label, value })), toolSignal: context.signal,
-      }, owner.id, scopeOf({ runId: context.run.id })?.onConfirm);
+      const answer = await askIntegrationOwner(context, { ...outsideCallCard(spec), toolSignal: context.signal }, owner.id, scopeOf({ runId: context.run.id })?.onConfirm);
       return answer.confirmed ? answer : { confirmed: false, result: notConfirmedResult(answer) };
     } },
   });
