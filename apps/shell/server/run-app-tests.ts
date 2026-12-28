@@ -46,8 +46,8 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     if (!windows) args.push('--script-shell=/bin/sh');
     const result = await execFileBuffered(windows ? 'npm.cmd' : 'npm', args, {
       cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL',
-      // Output size never decides the result; only the tail of a failure is shown.
-      maxBuffer: Number.POSITIVE_INFINITY,
+      // Not a product limit: past about 512 MB, Node cannot join the output into one string and the server would crash.
+      maxBuffer: 256 * 1024 * 1024,
     });
     signal.throwIfAborted();
     if (result.ok) return { status: 'passed', message: 'Tests passed' };
@@ -57,6 +57,6 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     const exit = endedBy ? 'signal ' + endedBy
           : typeof result.code === 'number' ? 'exit code ' + result.code
           : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'npm could not be started';
-    return { status: 'failed', message: 'Tests failed (' + exit + '). ' + (detail || 'The runner stopped or exceeded its time limit.') };
+    return { status: 'failed', message: 'Tests failed (' + exit + '). ' + (detail || 'The runner stopped or exceeded its time or output limit.') };
   });
 }
