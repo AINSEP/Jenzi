@@ -212,7 +212,7 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); kind (required: "note", "arrow", or "box"); x and y (required finite canvas pixel numbers within ±100,000); text (optional string, up to 240 chars).\n' +
       'Returns: Created SketchMark { id, kind, x, y, text? }. Use id with design.board.arrange to reposition it later.\n' +
       'Side effects: Appends the sketch mark to the board JSON and increments board revision; does not modify screens or app source code.\n' +
-      'Fails when: boardId/kind/x/y/text is invalid, the board is missing/trashed, or the board already has 250 sketch marks (ToolInputError).\n' +
+      'Fails when: boardId/kind/x/y/text is invalid, or the board is missing/trashed (ToolInputError).\n' +
       'Keywords: sticky note, board annotation, sketch arrow. Example requests: "Put a sticky note next to the login mockup"; "Add a callout box explaining the checkout flow".',
     risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 },
   },
@@ -652,7 +652,6 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
       case 'design.sketch.add': return store.change(id, boardId, signal, (board) => {
         const { kind } = input;
         if (kind !== 'note' && kind !== 'arrow' && kind !== 'box') invalid('Choose note, arrow or box.');
-        if (board.sketch.length >= 250) invalid('A board can hold up to 250 sketch marks.');
         const mark: SketchMark = { id: randomUUID(), kind, x: coordinate(input.x, 'x'), y: coordinate(input.y, 'y'),
           ...(input.text === undefined ? {} : { text: text(input.text, 240, 'note') }) };
         board.sketch.push(mark);

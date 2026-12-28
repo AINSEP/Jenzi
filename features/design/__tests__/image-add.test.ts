@@ -74,3 +74,10 @@ test('a board keeps taking reference images past twenty', async () => {
   const opened = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets: unknown[] };
   expect(opened.assets).toHaveLength(21);
 });
+
+test('a board keeps taking sketch marks past two hundred and fifty', async () => {
+  const { tools, signal, boardId } = await setup();
+  for (let index = 0; index < 251; index++) await tools.dispatch('design.sketch.add', appId, { boardId, kind: 'note', x: index, y: 0 }, signal);
+  const opened = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { sketch: unknown[] };
+  expect(opened.sketch).toHaveLength(251);
+});
