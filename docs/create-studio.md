@@ -34,3 +34,13 @@ Offer both **Guided** and **Developer** modes. Default the user's authoring pref
 - **Developer** edits code and the artifact manifest in the same draft. Show validation errors at the source field or file and use the same preview, sandbox, and publish gates.
 
 Both modes use the same draft identifier, revision history, and engine artifact schema. Guided mode edits the fields it supports and preserves other fields and files. If a developer change makes a Guided control unsafe to edit, show it as read-only with a link to Developer mode. Test switching in both directions, preserving developer-only fields, recovering from failed scaffolds, and invalidating test results after either mode edits the draft.
+
+## Architecture review
+
+Route this specification and the [hosted artifact store design](create-hosted-store.md) through System Design / Software Architecture together with the companion creation contract work. Use the [Create hub manifest](create-contract.md) as the integration contract for the review.
+
+- **Host.** Confirm navbar and draft navigation, presentation of approval cards, and the publish confirmation and status views.
+- **Shared engine.** Confirm which APIs cover draft revisions, artifact validation, sandbox execution, package verification, and installation. Record any missing contracts with the engine owner before implementation.
+- **Hosted store.** Confirm who owns catalog and review state, signing and revocation, release delivery, and entitlement policy.
+
+Capture agreed contracts and ownership in the architecture decision record. Reviewers should walk a revision from scaffolding through publication and installation, including stale test results, interrupted submission, and recovery from a failed update. Record the outcome and unresolved dependencies before scheduling implementation.
