@@ -39,6 +39,7 @@ function run(commands, phone, { dead = [] } = {}) {
     } else if (name === 'assertVisible') assert.ok(find(value), `not visible: ${JSON.stringify(value)}`);
     else if (name === 'assertNotVisible') assert.ok(!find(value), `still visible: ${JSON.stringify(value)}`);
     else if (name === 'extendedWaitUntil') assert.ok(value.optional || find(value.visible), `never visible: ${JSON.stringify(value.visible)}`);
+    else if (name === 'back') phone.back();
     else if (name === 'inputText') phone.type?.(value);
     else if (name === 'eraseText') phone.erase?.();
   }
@@ -122,4 +123,11 @@ test('the lost "Open in Expo Go?" tap is pressed again, and a prompt that stays 
 test('leaving a probe screen gets through a lost Back tap', () => {
   let open = true;
   run(flow('common/back.yaml'), { platform: 'iOS', press: () => { open = false; }, screen: () => [{ id: open ? 'probe-back' : 'probe-list' }] });
+});
+
+test("Expo Go's developer menu on Android is closed with Back", () => {
+  let open = true;
+  run(flow('common/dismiss.yaml'), { platform: 'Android', press: () => {}, back: () => { open = false; },
+    screen: () => (open ? text('Toggle performance monitor') : []) });
+  assert.equal(open, false);
 });

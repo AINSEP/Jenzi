@@ -231,7 +231,8 @@ jobs:
           [ -z "$failed" ] || { echo "::error::Failed apps:$failed"; exit 1; }
       - name: Save the simulator's system log
         if: always() && steps.boot.outcome == 'success' # ci-guard-exception check-skipped: needs a booted simulator
-        timeout-minutes: 3
+        # After a long probe job this took over 3 minutes.
+        timeout-minutes: 8
         run: bash development/phone-qa/device.sh ios --stage device-logs
       - name: Upload screenshots and logs
         if: always()
