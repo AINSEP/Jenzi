@@ -36,14 +36,19 @@ export function opencodeChildEnv(base: Record<string, string | undefined>, crede
   return { ...base, ...isolated, ...(credential ? { SUBQ_API_KEY: credential } : {}) };
 }
 
-/** Use Jini's file lock across Jenzi profiles, with cancellation as the only waiting deadline. */
-export function queueOpenCode<T>({ signal, onWaiting, lockPath = join(homedir(), '.jenzi', 'opencode.lock') }: {
-  signal: AbortSignal; onWaiting?: () => void; lockPath?: string;
+/**
+ * Owner chats run side by side. Only eval turns share Jini's file lock across Jenzi profiles, because one eval
+ * spend slot covers them; `settle` runs before that slot is released. Cancellation is the only waiting deadline.
+ */
+export function queueOpenCode<T>({ signal, onWaiting, profile, settle, lockPath = join(homedir(), '.jenzi', 'opencode.lock') }: {
+  signal: AbortSignal; onWaiting?: () => void; profile?: string; settle?: () => Promise<void>; lockPath?: string;
 }, run: () => Promise<T>) {
   signal.throwIfAborted();
-  return withFileLock({ lockPath, run: () => {
+  if (profile !== undefined && !isOpenCodeEvalProfile(profile)) return run();
+  return withFileLock({ lockPath, run: async () => {
     signal.throwIfAborted();
-    return run();
+    try { return await run(); }
+    finally { await settle?.(); }
   } }, {
     timeoutMs: Infinity, staleMs: Infinity, pollMs: 250,
     async sleep({ durationMs }) {

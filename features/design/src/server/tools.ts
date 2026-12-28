@@ -159,7 +159,7 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); path (required relative file path inside this app, up to 300 chars, e.g. core/assets/hero.png — never pass raw image bytes or base64); name (optional label up to 120 chars; defaults to filename).\n' +
       'Returns: ReferenceImage { id, name, mimeType, width, height, x, y }. Reposition or resize it with design.board.arrange.\n' +
       'Side effects: Copies the validated PNG/JPEG bytes into the board\'s .assets folder and appends the reference image to the board JSON; does not edit app source files.\n' +
-      'Fails when: path is invalid/missing/escapes app files/too large/neither PNG/JPEG nor contains a base64 image data URI, image exceeds 8000 px per side, board already has 20 reference images, or boardId/name is invalid (ToolInputError).\n' +
+      'Fails when: path is invalid/missing/escapes app files/too large/neither PNG/JPEG nor contains a base64 image data URI, image exceeds 8000 px per side, or boardId/name is invalid (ToolInputError).\n' +
       'Keywords: add reference image, place picture on board, import app image. Example requests: "Put my app\'s hero PNG onto the design board"; "Add this local image file to my mockup board".',
     risk: 'write',
     properties: { ...board, path: { type: 'string', description: 'File path inside this app.' }, name: { type: 'string', description: 'Optional label. Defaults to the file name.' } },
@@ -173,7 +173,7 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); name (optional label up to 120 chars); face (optional: "web" default or "phone" for the 390×844 Expo web build — never a native device); screen (optional app-defined screen/sheet ID matching ^[a-zA-Z0-9_-]{1,64}$ with a data-jenzi-screen marker — never a URL).\n' +
       'Returns: Text confirmation noting the saved reference image\'s name and pixel dimensions.\n' +
       'Side effects: Uses the active app window\'s Preview to render a screenshot and saves it into the board\'s .assets directory and JSON; does not modify app source files.\n' +
-      'Fails when: there is no active window, owner asked to stay on another tab, face/screen/name/boardId is invalid, the app lacks that face, Expo web build is unavailable, source changed since last workspace.read, Preview is closed or times out after 15 s, 4 captures are already running, or board already has 20 reference images (ToolInputError / BadRequest).\n' +
+      'Fails when: there is no active window, owner asked to stay on another tab, face/screen/name/boardId is invalid, the app lacks that face, Expo web build is unavailable, source changed since last workspace.read, Preview is closed or times out after 15 s, or 4 captures are already running (ToolInputError / BadRequest).\n' +
       'Keywords: screenshot preview, capture running app, save preview to board. Example requests: "Take a screenshot of my app preview and put it on the design board"; "Capture the phone web preview of the player screen onto the board".',
     risk: 'write',
     properties: { ...board, name: { type: 'string', description: 'Optional label, for example the screen name.' },
@@ -212,7 +212,7 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); kind (required: "note", "arrow", or "box"); x and y (required finite canvas pixel numbers within ±100,000); text (optional string, up to 240 chars).\n' +
       'Returns: Created SketchMark { id, kind, x, y, text? }. Use id with design.board.arrange to reposition it later.\n' +
       'Side effects: Appends the sketch mark to the board JSON and increments board revision; does not modify screens or app source code.\n' +
-      'Fails when: boardId/kind/x/y/text is invalid, the board is missing/trashed, or the board already has 250 sketch marks (ToolInputError).\n' +
+      'Fails when: boardId/kind/x/y/text is invalid, or the board is missing/trashed (ToolInputError).\n' +
       'Keywords: sticky note, board annotation, sketch arrow. Example requests: "Put a sticky note next to the login mockup"; "Add a callout box explaining the checkout flow".',
     risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 },
   },
@@ -241,22 +241,25 @@ function name(value: unknown) {
   if (!result) invalid('Enter a title.');
   return result;
 }
-function coordinate(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100_000) invalid('Invalid canvas position.');
+function coordinate(value: unknown, field: 'x' | 'y') {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100_000) {
+    invalid(`"${field}" must be a number from -100000 to 100000.`);
+  }
   return value;
 }
 function placements(value: unknown, allowEmpty: boolean): BoardPlacementInput[] {
   if (!Array.isArray(value) || (!allowEmpty && !value.length)) invalid('Send at least one item to arrange.');
   return value.map(item => {
-    if (!item || typeof item !== 'object') invalid('Invalid board item.');
+    if (!item || typeof item !== 'object') invalid('Each item must be an object with "id", "x", "y" and optional "scale".');
     const { id, x, y, scale, width, height } = item as Record<string, unknown>;
-    if (typeof id !== 'string' || !id || id.length > 100) invalid('Invalid board item.');
-    const size = (value: unknown) => {
+    if (typeof id !== 'string' || !id || id.length > 100) invalid('Each item needs an "id" from design.board.open.');
+    const size = (value: unknown, field: string) => {
       if (value === undefined) return undefined;
-      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) invalid('Invalid board item size.');
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) invalid(`"${field}" must be a number above 0.`);
       return value;
     };
-    return { id, x: coordinate(x), y: coordinate(y), scale: size(scale), width: size(width), height: size(height) };
+    return { id, x: coordinate(x, 'x'), y: coordinate(y, 'y'), scale: size(scale, 'scale'),
+      width: size(width, 'width'), height: size(height, 'height') };
   });
 }
 type BoardLayout = Pick<DesignBoard, 'screens' | 'assets' | 'sketch' | 'drawing'>;
@@ -270,8 +273,8 @@ function drawingElements(value: unknown): DrawingElement[] {
     const row = element as DrawingElement;
     if (typeof row.id !== 'string' || !row.id || row.id.length > 100 || ids.has(row.id)) invalid('Invalid drawing element.');
     if (!Number.isSafeInteger(row.version) || (row.isDeleted !== undefined && typeof row.isDeleted !== 'boolean')) invalid('Invalid drawing element.');
-    coordinate(row.x);
-    coordinate(row.y);
+    coordinate(row.x, 'x');
+    coordinate(row.y, 'y');
     ids.add(row.id);
     return row;
   });
@@ -648,8 +651,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
       case 'design.sketch.add': return store.change(id, boardId, signal, (board) => {
         const { kind } = input;
         if (kind !== 'note' && kind !== 'arrow' && kind !== 'box') invalid('Choose note, arrow or box.');
-        if (board.sketch.length >= 250) invalid('A board can hold up to 250 sketch marks.');
-        const mark: SketchMark = { id: randomUUID(), kind, x: coordinate(input.x), y: coordinate(input.y),
+        const mark: SketchMark = { id: randomUUID(), kind, x: coordinate(input.x, 'x'), y: coordinate(input.y, 'y'),
           ...(input.text === undefined ? {} : { text: text(input.text, 240, 'note') }) };
         board.sketch.push(mark);
         return mark;
