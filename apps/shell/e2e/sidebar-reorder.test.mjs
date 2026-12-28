@@ -60,12 +60,22 @@ async function moveUp(nav, name, above, red) {
 }
 
 async function movedPrefs(page, itemId) {
-  await page.waitForFunction(({ key, itemId }) => JSON.parse(localStorage.getItem(key))?.order.groups[0]?.items[0] === itemId,
+  await page.waitForFunction(async ({ key, itemId }) => {
+    const bridge = window.jenziSidebarPreferences;
+    const prefs = bridge ? (await bridge.read())?.prefs : JSON.parse(localStorage.getItem(key));
+    return prefs?.order.groups[0]?.items[0] === itemId;
+  },
     { key: storageKey, itemId }, { timeout: visible.timeout });
   return readPrefs(page);
 }
 
-const readPrefs = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+const readPrefs = page => page.evaluate(async key => {
+  if (window.jenziSidebarPreferences) {
+    const snapshot = await window.jenziSidebarPreferences.read();
+    return snapshot && { version: snapshot.version, ...snapshot.prefs };
+  }
+  return JSON.parse(localStorage.getItem(key));
+}, storageKey);
 
 // Keep every shell/CDP/side listener out of the owner's range. Probe together before handing the
 // pair to a fixture. Reuse the pair only for restarting an already isolated profile.
@@ -143,9 +153,14 @@ async function desktopFixture(t) {
     assert.ok(page, 'The isolated desktop should have one owner window');
     await page.waitForURL(url => url.origin === shellURL, { timeout: visible.timeout });
     await link(shellNav(page), 'Apps').waitFor(visible);
-    return { page, stop: () => stop(true) };
+    async function kill() {
+      signal('SIGKILL');
+      assert.deepEqual(await closed, { code: null, signal: 'SIGKILL' });
+      await browser.close();
+    }
+    return { page, stop: () => stop(true), kill };
   }
-  return { launch, shellURL };
+  return { launch, shellURL, preferencesFile: join(scratch, 'profile', 'sidebar-preferences.json') };
 }
 
 async function dragAppsAboveDashboard(page, nav) {
@@ -243,6 +258,45 @@ test('Same-profile tabs receive sidebar order and visibility before saving anoth
   assert.deepEqual([...saved.hiddenItemIds].sort(), ['settings', 'trash']);
 });
 
+test('A confirmed sidebar reorder survives an immediate desktop hard kill', { timeout }, async t => {
+  const fixture = await desktopFixture(t);
+  const first = await fixture.launch();
+  const nav = shellNav(first.page);
+  await waitForOrder(nav, ['Dashboard', 'Apps']);
+  await moveUp(nav, 'Apps', 'Dashboard');
+  // The visible position confirms the preference. The drag announcement describes the gesture.
+  await first.page.waitForFunction(() => {
+    const firstLink = document.querySelector('.jenzi-app-nav-panel a[href]');
+    return firstLink?.textContent.trim() === 'Apps' && !document.querySelector('.jenzi-app-nav-panel [data-dragging]');
+  }, undefined, { timeout: visible.timeout });
+  await first.kill();
+
+  const second = await fixture.launch();
+  await waitForOrder(shellNav(second.page), ['Apps', 'Dashboard']);
+});
+
+test('A failed durable write leaves the desktop sidebar order unchanged', { timeout }, async t => {
+  const fixture = await desktopFixture(t);
+  const { page } = await fixture.launch();
+  await page.addInitScript(() => {
+    window.sidebarCommands = new Map();
+    Object.defineProperty(document, 'modelContext', { value: { registerTool(tool, { signal }) {
+      window.sidebarCommands.set(tool.name, tool.execute);
+      signal.addEventListener('abort', () => window.sidebarCommands.delete(tool.name), { once: true });
+    } } });
+  });
+  await page.reload();
+  const nav = shellNav(page);
+  await waitForOrder(nav, ['Dashboard', 'Apps']);
+  await page.waitForFunction(() => window.sidebarCommands.has('sidebar.reorder'));
+  // A directory at the destination prevents an atomic file replacement.
+  await mkdir(fixture.preferencesFile);
+  const result = await page.evaluate(() => window.sidebarCommands.get('sidebar.reorder')({ itemId: 'apps', index: 0 }));
+  assert.deepEqual(result, { saved: false });
+  await nav.getByRole('alert').filter({ hasText: 'Could not save sidebar preferences.' }).waitFor(visible);
+  assert.deepEqual((await order(nav)).slice(0, 2), ['Dashboard', 'Apps']);
+});
+
 test('Migrated hidden links and reordered rows survive a full restart in the same profile', { timeout }, async t => {
   const fixture = await desktopFixture(t);
   const first = await fixture.launch();
@@ -286,7 +340,7 @@ test('Reset sidebar links restores defaults after relaunch and leaves rail colla
   await nav.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await disclosure.click();
   await nav.getByRole('checkbox', { name: 'Settings', exact: true }).uncheck();
-  assert.equal(await link(nav, 'Settings').count(), 0);
+  await link(nav, 'Settings').waitFor({ state: 'detached', timeout: visible.timeout });
   const rail = () => page.evaluate(() => localStorage.getItem('jenzi-shell-sidebar'));
   const railBefore = await rail();
   assert.equal(railBefore, '0', 'The expanded rail preference must be explicitly saved');
