@@ -4,6 +4,9 @@ import { connectMcpStdioSession, spawnMcpStdioChannel } from '@jini-ai/mcp/feder
 import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
+import { agentPermissionApprovals } from './composition/agent-permission-approvals.ts';
+import type { AgentToolScope } from './project-tools.ts';
+import { approvalReport } from './tool-approval.ts';
 import { whileToolRuns } from './turn-limit.ts';
 
 type Companion = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
@@ -232,7 +235,10 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
 /** Jini freezes its run registry. These two internal entries retain its executor,
  * audit and read-only gates while the run's real browser descriptors can change. */
 export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
-  { ainsep?: ReturnType<typeof ainsepRun>; onToolActivity?: () => void } | null, principalId: string): ToolRegistration[] {
+  { ainsep?: ReturnType<typeof ainsepRun>; onConfirm?: AgentToolScope['onConfirm']; onToolActivity?: () => void } | null,
+  principalId: string): ToolRegistration[] {
+  // Jini's rule for the AINSEP companion: only a step that deletes, spends, posts or sends gets the owner card.
+  const cards = agentPermissionApprovals({ id: principalId }, scopeOf).personalToolApproval;
   return [true, false].map<ToolRegistration>(readOnly => ({
     descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
@@ -253,7 +259,7 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
           'Don\'t use when: running a strictly read-only browser inspection tool — use jenzi.bridge_read instead; calling directly over /api/delegated-tool-calls — search for and invoke the target ainsep.* tool ID instead (direct calls to jenzi.bridge_action are rejected with UNKNOWN_TOOL).\n' +
           'Arguments: id (required string: target ainsep.<tool> identifier from the run\'s live AINSEP catalog, e.g. "ainsep.browser_open"); arguments (required object matching that target browser tool\'s live inputSchema).\n' +
           'Returns: RemoteToolResult returned by ainsep.call from the AINSEP MCP companion (or { content: [{ type: "text", text }], structuredContent: { status: "waiting_for_user", tabId } } if browser_handoff with action "wait" reaches its 120 s wait limit).\n' +
-          'Side effects: Runs the requested browser action in the connected Chrome/Firefox session via the local AINSEP stdio companion (lazily started on first call), refreshes the run\'s browser tool list after a successful select_browser or switch_browser, and updates run tool-activity tracking; does not modify Jenzi app source files.\n' +
+          'Side effects: Runs the requested browser action in the connected Chrome/Firefox session via the local AINSEP stdio companion (lazily started on first call), asks the owner on an approval card before a step that deletes, spends, posts or sends, refreshes the run\'s browser tool list after a successful select_browser or switch_browser, and updates run tool-activity tracking; does not modify Jenzi app source files.\n' +
           'Fails when: input, id, or arguments are invalid, the browser session is closed, id is unavailable in the selected browser, AINSEP is not installed, or the 150 s deadline expires (ToolInputError); direct bridged calls fail with UNKNOWN_TOOL (NOT_FOUND on /api/tools/:id); or the call is aborted (Error).\n' +
           'Keywords: browser action bridge, open webpage, control shared browser. Example requests: "Open this link in my shared Chrome browser"; "Interact with the page I shared in my browser".',
       metadata: { search: readOnly
@@ -264,13 +270,22 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
     policy: { async authorize({ principal, run }) {
       return principal.id === principalId && scopeOf({ runId: run.id })?.ainsep ? 'allow' : 'deny';
     } },
-    async handler({ run, input, signal }) {
+    async handler({ run, input, signal }, options) {
       const scope = scopeOf({ runId: run.id });
       if (!scope?.ainsep || !browserObject(input) || typeof input.id !== 'string') {
         throw new ToolInputError({ message: 'AINSEP is unavailable in this run.' });
       }
       const { ainsep } = scope, { id, arguments: args } = input;
-      return whileToolRuns(scope.onToolActivity, async () => ainsep.call(id, args, readOnly, signal));
+      return whileToolRuns(scope.onToolActivity, async () => {
+        if (!readOnly && browserObject(args)) {
+          const answer = await approvalReport.run(options?.onApprovalStateChange, () => cards.approve({
+            callId: run.id, serverName: 'ainsep', toolName: id.slice(browserNamespace.length), input: args,
+          }, { conversationId: run.id, principalId, turnId: run.id, signal }));
+          if (!answer.approved) throw new ToolInputError({ message: answer.reason });
+          signal.throwIfAborted();
+        }
+        return ainsep.call(id, args, readOnly, signal);
+      });
     },
   }));
 }
