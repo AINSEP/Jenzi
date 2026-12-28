@@ -863,3 +863,18 @@ test('a large integer in stored record fields does not break listing or publishi
   await tab.goto(fx.url + appAdmin(id, 'content') + '&local=1');
   await row.getByText('published', { exact: true }).waitFor();
 });
+
+test('the Add member form stacks each label above its field and keeps the eye inside the password box', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Member form layout');
+  const admin = await newOwner(fx, id, 'people');
+  await admin.getByRole('button', { name: 'Add member', exact: true }).click();
+  const dialog = admin.getByRole('dialog', { name: 'Add member', exact: true });
+  const password = dialog.getByLabel('Password', { exact: true });
+  const [label, input, eye, submit] = await Promise.all([dialog.locator('label[for="member-password"]'), password,
+    dialog.getByRole('button', { name: 'Show Password', exact: true }), dialog.getByRole('button', { name: 'Add member', exact: true })]
+    .map(locator => locator.boundingBox()));
+  assert.ok(label.y + label.height <= input.y + 1, `The Password label sits above its field (${JSON.stringify({ label, input })})`);
+  assert.ok(eye.x >= input.x && eye.x + eye.width <= input.x + input.width + 1, 'The show button sits inside the password box');
+  assert.ok(submit.y >= input.y + input.height, 'The submit button is below the fields');
+});
