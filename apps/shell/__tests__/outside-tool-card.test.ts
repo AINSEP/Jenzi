@@ -37,6 +37,17 @@ describe('approval card for an outside tool', () => {
     expect(open).toContain('Please update your notes');
   });
 
+  it('keeps a long one-line address open', async () => {
+    const url = 'https://example.com/accounts/transfer?beneficiary=someone&amount=250&currency=USD';
+    const { open } = await shownCard(call({ url, tabId: 27 }));
+    expect(open).toContain('beneficiary=someone');
+  });
+
+  it('folds a long one-line script', async () => {
+    const { open } = await shownCard(call({ script: 'document.querySelectorAll("tr").forEach(row => row.remove()); return 1;' }));
+    expect(open).not.toContain('querySelectorAll');
+  });
+
   it('keeps the file a delete names open', async () => {
     const { open } = await shownCard(({ nativeDeleteApproval }) => nativeDeleteApproval.requestApproval(
       { mode: 'targets', targets: [{ kind: 'file', path: '/project/notes.txt', realPath: '/project/notes.txt' }] } as never,

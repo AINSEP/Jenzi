@@ -18,11 +18,15 @@ const callDescription = (description: string | undefined, warning: string | unde
 type OutsideSpec = { title: string; description?: string; warning?: string; details: readonly SurfaceDetail[];
   detailDisclosure?: Confirmation['detailDisclosure'] };
 
-/** Jini's card for one outside call. A call with arguments keeps them as Jini built them: its code flag and
- * closed argument list keep script folded, while recipients and message text stay open. */
+// Jini also flags any value over 60 characters as code. A one-line address or amount must stay readable.
+const openLine = ({ format, ...detail }: SurfaceDetail): SurfaceDetail => format === 'code' && typeof detail.value === 'string'
+  && !detail.value.includes('\n') && !/script|code|command|expression|sql|css/i.test(detail.label) ? detail : { ...detail, ...(format && { format }) };
+
+/** Jini's card for one outside call. A call with arguments keeps Jini's code flag and closed argument list, so
+ * script stays folded while recipients, message text and one-line values stay open. */
 export const outsideCallCard = ({ title, description, warning, details, detailDisclosure }: OutsideSpec): Confirmation => ({
   title, description: callDescription(description, warning),
-  ...(detailDisclosure ? { details: [...details], detailDisclosure } : { details: display(details) }),
+  ...(detailDisclosure ? { details: details.map(openLine), detailDisclosure } : { details: display(details) }),
 });
 type ProposedServer = { id: string; url?: string; authMode?: string };
 type SavedServer = (serverId: string) => Promise<{ url: string | null; authMode: string } | null | undefined>;
