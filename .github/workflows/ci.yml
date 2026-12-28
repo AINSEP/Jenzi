@@ -153,6 +153,11 @@ jobs:
       - id: setup
         if: ${{ !cancelled() }}
         run: bash development/ci/setup.sh
+      # Without the linked starter's own packages a Both app's web face has nothing to build with.
+      - name: Install the linked starter's locked packages
+        if: ${{ !cancelled() }}
+        working-directory: Jenzi/examples/linked-task-list
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Fetch the locked Electron binary with its packaged checksums
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node apps/shell/node_modules/electron/install.js
@@ -203,6 +208,11 @@ jobs:
       - name: Install GNU timeout
         if: ${{ !cancelled() }}
         run: brew install coreutils
+      # Without the linked starter's own packages a Both app's web face has nothing to build with.
+      - name: Install the linked starter's locked packages
+        if: ${{ !cancelled() }}
+        working-directory: Jenzi/examples/linked-task-list
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Fetch the locked Electron binary with its packaged checksums
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node apps/shell/node_modules/electron/install.js

@@ -13,6 +13,7 @@ import { chromium } from 'playwright';
 import electron from 'electron';
 import { startShell } from '../server/start.mjs';
 import { stageSdk } from './fixtures/phone-sdk.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
 const port = '5411';
 const origin = `http://127.0.0.1:${port}`;
@@ -66,13 +67,18 @@ async function phoneBundle(qr) {
   return { board: new URL('/board', boardApi) };
 }
 
-test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 90_000 }, async (t) => {
+// The time limits only catch a hang. Each test copies the whole Expo SDK and builds two cold bundles: about 75 seconds
+// on a Linux machine, over 90 on a CI Mac.
+test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-qr-rule-'));
   process.env.JENZI_PORT = port;
   let shell, browser;
   t.after(async () => {
     try { await browser?.close(); await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    finally {
+      await unsealDirs({ root: data });
+      await rm(data, { recursive: true, force: true });
+    }
   });
   await stageSdk(data);
   shell = await startShell({ defaultDataDir: data });
@@ -129,8 +135,8 @@ function existsPid(pid) {
   catch (error) { if (error.code === 'ESRCH') return false; throw error; }
 }
 
-async function waitUntil(predicate, message) {
-  for (let i = 0; i < 60; i++) {
+async function waitUntil(predicate, message, tries = 60) {
+  for (let i = 0; i < tries; i++) {
     if (await predicate()) return;
     await sleep(150);
   }
@@ -138,17 +144,23 @@ async function waitUntil(predicate, message) {
 }
 
 test('Electron phone preview closes its listeners and Metro process tree on window close and quit', {
-  timeout: 150_000, skip: process.platform !== 'darwin',
+  timeout: 300_000, skip: process.platform !== 'darwin',
 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-qr-desktop-'));
   const data = join(scratch, 'data');
   try { await stageSdk(data); }
-  catch (error) { await rm(scratch, { recursive: true, force: true }); throw error; }
+  catch (error) {
+    await unsealDirs({ root: scratch });
+    await rm(scratch, { recursive: true, force: true });
+    throw error;
+  }
   const debugPort = 5416;
   const log = [];
   const desktop = spawn(electron, [fileURLToPath(new URL('../desktop.mjs', import.meta.url)),
     `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1'], {
-    env: { ...process.env, JENZI_PORT: port, JENZI_SHELL_DATA_DIR: data, JENZI_ELECTRON_PROFILE: join(scratch, 'profile') },
+    // The desktop reads JENZI_CDP_PORT over the command-line switch, so an inherited "off" would close the port.
+    env: { ...process.env, JENZI_PORT: port, JENZI_CDP_PORT: String(debugPort), JENZI_SHELL_DATA_DIR: data,
+      JENZI_ELECTRON_PROFILE: join(scratch, 'profile') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = once(desktop, 'exit');
@@ -160,9 +172,14 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
         await Promise.race([exited, sleep(5_000, undefined, { ref: false })]);
         if (desktop.exitCode === null && desktop.signalCode === null) { desktop.kill('SIGKILL'); await exited; }
       }
-    } finally { await rm(scratch, { recursive: true, force: true }); }
+    } finally {
+      await unsealDirs({ root: scratch });
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
-  await waitUntil(() => log.join('').includes('Jenzi desktop is running'), 'Desktop did not start');
+  // A first launch on a CI Mac takes longer than the 9 seconds the other waits allow.
+  await waitUntil(() => log.join('').includes('Jenzi desktop is running') || desktop.exitCode !== null, 'Desktop did not start', 600);
+  assert.ok(log.join('').includes('Jenzi desktop is running'), 'Desktop did not start\n' + log.join('').slice(-2000));
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   const [context] = browser.contexts();
   const main = context.pages().find((page) => page.url().startsWith(origin)) ?? await context.waitForEvent('page');

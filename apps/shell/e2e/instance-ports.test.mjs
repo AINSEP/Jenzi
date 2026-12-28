@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { chromium } from 'playwright';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
 const host = '127.0.0.1';
 const shellPort = 5415;
@@ -54,6 +55,7 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
         }
       } finally {
         await Promise.all(blockers.map(close => close()));
+        await unsealDirs({ root: scratch });
         await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       }
     }

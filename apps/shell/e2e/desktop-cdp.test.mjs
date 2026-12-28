@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
 const shellPort = 5415;
 const cdpPort = 5416;
@@ -41,6 +42,7 @@ test('desktop exposes the Jenzi page over loopback-only CDP', { timeout: 90_000 
       try {
         await Promise.all(launches.map(launch => launch.stop()));
       } finally {
+        await unsealDirs({ root: scratch });
         await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       }
     }

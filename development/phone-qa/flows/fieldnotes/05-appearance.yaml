@@ -7,9 +7,11 @@ name: Appearance buttons switch the theme
     when: { platform: iOS, visible: { id: "delete" } }
     commands:
       - pressKey: Enter
+# Centered: at the bottom edge of an iPhone, the second row of buttons is half off screen and a press on it is lost.
 - scrollUntilVisible:
     element: "Pastel"
     direction: DOWN
+    centerElement: true
 # The screen names the theme it is drawn in (testID "theme-<id>"), so each button has something to prove.
 - tapOn: "Light"
 - extendedWaitUntil: { visible: { id: "theme-light" }, timeout: 10000, optional: true }

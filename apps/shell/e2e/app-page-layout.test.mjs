@@ -20,8 +20,12 @@ test('app headings share a left edge and keep the full build preview', timeout, 
     const heading = tab.getByRole('main').getByRole('heading', { level: 1 }).first();
     await heading.waitFor({ timeout: 12_000 });
     const sidebarWidth = (await sidebar.boundingBox()).width;
-    measurements.push({
-      route, sidebarWidth, ...await heading.evaluate(element => {
+    // A page can swap its heading just after it first shows. A removed node measures as zero, so read one in the page.
+    let measured;
+    for (let attempt = 0; !measured && attempt < 40; attempt++) {
+      if (attempt) await tab.waitForTimeout(250);
+      measured = await heading.evaluate(element => {
+        if (!element.isConnected) return null;
         const ancestors = [];
         for (let node = element.parentElement; node; node = node.parentElement) {
           const padding = parseFloat(getComputedStyle(node).paddingLeft);
@@ -29,8 +33,10 @@ test('app headings share a left edge and keep the full build preview', timeout, 
           if (node.matches('main')) break;
         }
         return { x: element.getBoundingClientRect().left, ancestors };
-      }),
-    });
+      });
+    }
+    assert.ok(measured, 'The ' + route + ' page heading never stayed on the page');
+    measurements.push({ route, sidebarWidth, ...measured });
     t.diagnostic(JSON.stringify(measurements.at(-1)));
   }
   const preview = tab.locator('.preview-pane .preview-render');
