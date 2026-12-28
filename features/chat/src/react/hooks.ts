@@ -461,6 +461,19 @@ export function usePermissionAwareRuntimeAccess(access: RuntimeAccess) {
   return useMemo(() => ({ ...access }), [access, revision]);
 }
 
+/** The picker sends a CLI's default model when its row is chosen, so a CLI used before gets its own model and
+ * effort back. Other CLIs' picks stay in Jini's per-agent maps. */
+export function pickedLocalCli(localCli: ExecutionConfig['localCli'], shownAgentId: string,
+  next: ChatPaneAgentSelection): ExecutionConfig['localCli'] {
+  const models = { ...localCli.modelByAgentId }, efforts = { ...localCli.reasoningByAgentId };
+  const remembered = next.agentId !== shownAgentId && models[next.agentId] !== undefined;
+  const model = remembered ? models[next.agentId] : next.model;
+  const reasoning = remembered ? efforts[next.agentId] : next.reasoning;
+  if (model) models[next.agentId] = model; else delete models[next.agentId];
+  if (reasoning) efforts[next.agentId] = reasoning; else delete efforts[next.agentId];
+  return { agentId: next.agentId, modelByAgentId: models, reasoningByAgentId: efforts };
+}
+
 export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution'], access: RuntimeAccess) {
   const settings = useSettings();
   const config = settings.value ?? defaultConfig;
@@ -473,10 +486,7 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
   const selection = selected ? resolveChatPaneSelection({ agents: runnable, requested }) : requested;
   function onSelectionChange(next: ChatPaneAgentSelection) {
     if (!settings.value || !access.current().runnable.some(row => row.id === next.agentId)) return;
-    settings.onChange({ ...config, localCli: { agentId: next.agentId,
-      modelByAgentId: next.model ? { [next.agentId]: next.model } : {},
-      reasoningByAgentId: next.reasoning ? { [next.agentId]: next.reasoning } : {},
-    } });
+    settings.onChange({ ...config, localCli: pickedLocalCli(config.localCli, agentId, next) });
   }
   function setExecutionConfig(change: ExecutionConfig | ((previous: ExecutionConfig) => ExecutionConfig)) {
     if (!settings.value) return;

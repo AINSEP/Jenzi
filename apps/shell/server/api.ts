@@ -107,8 +107,16 @@ function localExecutionSelection(local: Record<string, unknown>): ExecutionConfi
   const efforts = local.reasoningByAgentId === undefined ? {} : object(local.reasoningByAgentId);
   const { agentId, model, reasoning } = engineSelection({ agentId: local.agentId,
     model: models[String(local.agentId)], reasoning: efforts[String(local.agentId)] });
-  return { agentId, modelByAgentId: model ? { [agentId]: model } : {},
-    reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} };
+  // Other CLIs' picks pass through; one that is no longer valid is left out rather than failing this save.
+  const modelByAgentId: Record<string, string> = model ? { [agentId]: model } : {};
+  const reasoningByAgentId: Record<string, string> = reasoning ? { [agentId]: reasoning } : {};
+  for (const [other, value] of Object.entries(models)) {
+    if (other !== agentId && getAgentDef({ id: other }) && isLocalModelSelection(value)) modelByAgentId[other] = value;
+  }
+  for (const [other, value] of Object.entries(efforts)) {
+    if (other !== agentId && getAgentDef({ id: other }) && typeof value === 'string' && value.length <= 40) reasoningByAgentId[other] = value;
+  }
+  return { agentId, modelByAgentId, reasoningByAgentId };
 }
 
 function hostedExecutionSelection(hosted: Record<string, unknown>): ExecutionConfig['byok'] {
