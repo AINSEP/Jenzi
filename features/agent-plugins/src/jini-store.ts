@@ -37,11 +37,14 @@ export type PluginMcpRoster = {
 };
 const detachedRoster: PluginMcpRoster = { async provision() {}, async refresh() {} };
 
-function mapError(error: unknown): never {
+/** `step` names what was being done, for a failure whose own reason (a disk error, say) does not. */
+function mapError(error: unknown, step?: string): never {
   if (error instanceof AgentPluginError) throw error;
-  if (error instanceof AgentPluginInstallError) throw new AgentPluginError(installCodes[error.code] ?? 'AGENT_PLUGIN_INSTALL_FAILED', error.message, { cause: error });
   if (error instanceof AgentPluginNotInstalledError) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', error.message, { cause: error });
-  throw new AgentPluginError('AGENT_PLUGIN_INSTALL_FAILED', error instanceof Error ? error.message : String(error), { cause: error });
+  const code = (error instanceof AgentPluginInstallError && installCodes[error.code]) || 'AGENT_PLUGIN_INSTALL_FAILED';
+  const reason = error instanceof Error ? error.message : String(error);
+  // A refused package (bad manifest, unsafe or oversized archive) already says what to change.
+  throw new AgentPluginError(code, step && code === 'AGENT_PLUGIN_INSTALL_FAILED' ? `Could not ${step}. ${reason}` : reason, { cause: error });
 }
 
 /**
@@ -223,24 +226,30 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       return rows.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
     },
     async installFolder(path) {
+      let step = 'read the plugin folder';
       try {
         const packed = await lifecycle.packAgentPluginDirectory({ sourceDir: path }, { digestEncoding: 'canonical-files-v1',
           symlinkPolicy: 'reject', specialFilePolicy: 'reject', limits: installLimits });
+        step = 'save the plugin files';
         const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!);
+        step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
-      } catch (error) { mapError(error); }
+      } catch (error) { mapError(error, step); }
     },
     async installZip(bytes, validated) {
+      let step = 'read the plugin ZIP';
       async function install(source: ValidatedPluginArchive) {
         const { createHash } = await import('node:crypto');
         const { archive, archiveReader } = source.installSource();
+        step = 'save the plugin files';
         const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader);
+        step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
       }
       try {
         if (validated) await install(validated);
         else await withValidatedZip(bytes, install);
-      } catch (error) { mapError(error); }
+      } catch (error) { mapError(error, step); }
     },
     async setEnabled(pluginId, enabled, actor) {
       try {
