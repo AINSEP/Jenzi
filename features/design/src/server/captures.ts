@@ -5,7 +5,8 @@ import { DesignUploadRefused, imageHeader, readDesignBody, type BodyStream } fro
 import { type createBoardStore, invalid } from './store.ts';
 
 type Result = { contentHeight: number; tiles: string[] };
-type Job = { requestId: string; id: string; boardId: string; screen: Screen; claim?: string; result?: Result | string };
+type Job = { requestId: string; id: string; boardId: string; screen: Screen; claim?: string; claimedAt?: number; result?: Result | string };
+const captureMs = 13_000;
 const cacheKey = (id: string, boardId: string, screen: Screen) => [id, boardId, screen.id, screen.revision].join('/');
 
 export function createCaptures(store: ReturnType<typeof createBoardStore>) {
@@ -35,7 +36,8 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
     const job: Job = { requestId: randomUUID(), id, boardId, screen };
     jobs.set(job.requestId, job);
     try {
-      for (const until = Date.now() + 13_000; Date.now() < until;) {
+      // The 13 s start when a view claims the job; waiting behind another board capture is free.
+      for (let since = Date.now(); Date.now() - since < captureMs;) {
         signal.throwIfAborted();
         if (!open()) return invalid('Open the board in Design before capturing this screen.');
         if (typeof job.result === 'string') return invalid(job.result);
@@ -48,6 +50,10 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
           return job.result;
         }
         await delay(100, undefined, { signal });
+        if (job.claim && views.has(job.claim)) since = job.claimedAt!;
+        else if ([...jobs.values()].some(other => other.boardId === boardId && other.claim && !other.result && views.has(other.claim))) {
+          since = Date.now();
+        }
       }
       return invalid('The board did not finish rendering. Keep it open and retry capture.');
     } finally { jobs.delete(job.requestId); }
@@ -64,6 +70,7 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
       for (const job of jobs.values()) {
         if (job.id !== id || job.boardId !== boardId || job.result || job.claim && views.has(job.claim)) continue;
         job.claim = viewId;
+        job.claimedAt = now;
         return { requestId: job.requestId, screen: job.screen };
       }
       return null;

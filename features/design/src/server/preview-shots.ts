@@ -1,4 +1,5 @@
 import { createDeadlineSignal } from '@jini-ai/platform';
+import { constants } from 'node:buffer';
 import { ToolInputError } from '@jini-ai/core';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,11 +15,15 @@ export type PreviewTarget = {
 export type PreviewRenderer = (input: { snapshot: Buffer; phoneHtml?: string; screen?: string; signal: AbortSignal }) => Promise<Buffer>;
 type Job = { requestId: string; id: string; boardId: string; name: string; claim?: string; saving?: true;
   signal: AbortSignal; target?: PreviewTarget; committing?: true;
+  expiry: AbortController; deadline?: ReturnType<typeof createDeadlineSignal>;
   claimTimer?: ReturnType<typeof setTimeout>; finish: (result: ReferenceImage | Error) => void; };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
 type Viewer = { id: string; viewId: string; windowId: string; visible: () => boolean };
 type Watcher = Viewer & { send: (work: PreviewShotWork) => void };
 const reconnectMs = 650;
+const captureMs = 15_000;
+// A browser snapshot is re-encoded as base64 inside one script string, so V8's string length bounds it.
+const maxSnapshotBytes = Math.floor((constants.MAX_STRING_LENGTH - 65_536) / 4) * 3;
 const noPreviewMessage = 'Open the Preview tab for this app first (apps.open with tab Preview), then try again.';
 const noAnswerMessage = 'The preview did not answer. Keep the Preview tab open and try again.';
 const shotFailure = (message: string) => new ToolInputError({ message });
@@ -59,11 +64,37 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
     if (!job) return;
     job.claim = view.viewId;
     clearTimeout(job.claimTimer);
+    disarm(job);
+    arm(job);
     sendWork(job, view);
   }
 
+  function arm(job: Job) {
+    if (job.deadline) return;
+    const deadline = createDeadlineSignal({ waitMs: captureMs });
+    job.deadline = deadline;
+    deadline.signal.addEventListener('abort', () => job.expiry.abort(deadline.signal.reason), { once: true });
+  }
+
+  function disarm(job: Job) {
+    job.deadline?.dispose();
+    job.deadline = undefined;
+  }
+
+  /** Waiting behind another capture is free. A job that no window is working towards still expires. */
+  function watchQueue() {
+    const busy = new Set([...jobs.values()].map(job => job.claim));
+    for (const job of jobs.values()) {
+      if (job.claim) continue;
+      if ([...views.values()].some(view => busy.has(view.viewId) && canClaim(job, view))) disarm(job);
+      else arm(job);
+    }
+  }
+
   function offerJobs() {
-    if (!shutdown.signal.aborted) for (const view of views.values()) offerWork(view);
+    if (shutdown.signal.aborted) return;
+    for (const view of views.values()) offerWork(view);
+    watchQueue();
   }
 
   function claimed(requestId: string, viewId: string) {
@@ -72,7 +103,7 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   }
 
   async function readScreenshot(job: Job, request: BodyStream, active: AbortSignal, render?: PreviewRenderer) {
-    const snapshot = await readDesignBody(request, maxReferenceBytes, active);
+    const snapshot = await readDesignBody(request, render ? maxSnapshotBytes : maxReferenceBytes, active);
     active.throwIfAborted();
     if (!render) return snapshot;
     // Resolve the mobile document only from the claimed job.
@@ -96,14 +127,14 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
   }
 
   function requestShot(id: string, boardId: string, name: string, active: AbortSignal, target?: PreviewTarget) {
-    const deadline = createDeadlineSignal({ waitMs: 15_000 });
-    const signal = AbortSignal.any([active, deadline.signal]);
+    const expiry = new AbortController();
+    const signal = AbortSignal.any([active, expiry.signal]);
     return new Promise<ReferenceImage>((resolve, reject) => {
-      const job: Job = { requestId: randomUUID(), id, boardId, name, signal, target, finish(value) {
+      const job: Job = { requestId: randomUUID(), id, boardId, name, signal, expiry, target, finish(value) {
         if (!jobs.delete(job.requestId)) return;
         signal.removeEventListener('abort', abort);
         clearTimeout(job.claimTimer);
-        deadline.dispose();
+        disarm(job);
         if (value instanceof Error) reject(value);
         else resolve(value);
         offerJobs();
