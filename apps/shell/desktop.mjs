@@ -6,6 +6,7 @@ import { bindMemoryHost } from './composition/desktop/memory-host.ts';
 import { bindDesktopCrashes } from './composition/desktop/crashes.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindStorageFlush } from './composition/desktop/storage-flush.ts';
+import { bindSidebarPreferencesHost } from './composition/desktop/sidebar-preferences-host.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
 import { capturePhone } from './composition/desktop/phone-capture.ts';
@@ -264,6 +265,9 @@ export async function startDesktop({ speechPort } = {}) {
     const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
       readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });
     closeBindings = () => { closeMemory(); closeSpeech(); };
+    const closeSidebar = bindSidebarPreferencesHost({ ipcMain, origin: shell.url, paths: ownerPaths,
+      ownerContents, userData: app.getPath('userData') });
+    closeBindings = () => { closeSidebar(); closeMemory(); closeSpeech(); };
     const window = openShellWindow();
     if (cdpURL) await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
     console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);

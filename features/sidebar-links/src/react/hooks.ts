@@ -6,38 +6,33 @@ import { useT } from '@jini-ai/ui';
 import { useSerialWrites } from '@jini-ai/ui/panel-kit';
 import { applySortableCommand, emptySortableOrder, mergeSortableOrder, parseSortableOrder } from '@jini-ai/ui/sortable';
 import { SortableGroup, SortableGroups, SortableItem } from '@jini-ai/ui/sortable/react';
+import { parseSidebarPreferences, type DesktopSidebarPreferences } from '../index.ts';
 import './sidebar-links.css';
 
 const preferenceKey = 'jenzi-sidebar-preferences';
 const legacyHiddenKey = 'jenzi-sidebar-hidden';
 const preferenceVersion = 1;
+const desktopRevisionKey = 'jenzi-desktop-sidebar-revision';
 
 function parseRecord(raw: string | null): unknown {
   try { return raw === null ? undefined : JSON.parse(raw); } catch { return undefined; }
 }
 
-function hiddenIds(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+function loadLocalPreferences(raw: string | null) {
+  if (raw === null) {
+    return parseSidebarPreferences({ hiddenItemIds: parseRecord(localStorage.getItem(legacyHiddenKey)) });
+  }
+  const saved = parseRecord(raw);
+  return parseSidebarPreferences(saved && typeof saved === 'object' && 'version' in saved && saved.version === preferenceVersion
+    ? saved : undefined);
 }
 
-// The local owner profile and the shell origin together scope this record. Once saved, even an
-// empty reset is authoritative. The old hide-only record is only a seed for a missing record.
-function createPreferencePort(): SidebarPreferencesPort {
+function createWebPreferencePort(): SidebarPreferencesPort {
   let lastRaw: string | null | undefined;
   return {
     async load() {
-      const raw = lastRaw = localStorage.getItem(preferenceKey);
-      if (raw === null) {
-        return { order: emptySortableOrder(), hiddenItemIds: hiddenIds(parseRecord(localStorage.getItem(legacyHiddenKey))) };
-      }
-      const saved = parseRecord(raw);
-      if (saved && typeof saved === 'object' && 'version' in saved && saved.version === preferenceVersion) {
-        return {
-          order: parseSortableOrder({ stored: 'order' in saved ? saved.order : undefined }),
-          hiddenItemIds: hiddenIds('hiddenItemIds' in saved ? saved.hiddenItemIds : undefined),
-        };
-      }
-      return { order: emptySortableOrder(), hiddenItemIds: [] };
+      lastRaw = localStorage.getItem(preferenceKey);
+      return loadLocalPreferences(lastRaw);
     },
     async save(prefs) {
       // A queued write can run before the other tab's storage event reaches this binding.
@@ -49,22 +44,60 @@ function createPreferencePort(): SidebarPreferencesPort {
   };
 }
 
+// jini-first: glue — migrate Jenzi's local record into its desktop profile once.
+function createDesktopPreferencePort(bridge: DesktopSidebarPreferences) {
+  let revision = 0;
+  const port: SidebarPreferencesPort = {
+    async load() {
+      let snapshot = await bridge.read();
+      if (!snapshot) {
+        const raw = localStorage.getItem(preferenceKey);
+        const prefs = loadLocalPreferences(raw);
+        if (raw === null && localStorage.getItem(legacyHiddenKey) === null) return prefs;
+        try {
+          await port.save(prefs);
+          return prefs;
+        } catch (error) {
+          // Another view may have migrated first. Load its committed snapshot.
+          snapshot = await bridge.read();
+          if (!snapshot) throw error;
+        }
+      }
+      revision = snapshot.revision;
+      return snapshot.prefs;
+    },
+    async save(prefs) {
+      revision = (await bridge.save(revision, prefs)).revision;
+      // The file is authoritative. This only wakes up other desktop views of the same origin.
+      try { localStorage.setItem(desktopRevisionKey, String(revision)); } catch { /* Save already committed. */ }
+    },
+  };
+  return { port, hasNewerRevision: (value: string | null) => Number(value) > revision };
+}
+
+function createPreferenceBinding() {
+  const bridge = window.jenziSidebarPreferences;
+  return bridge ? { ...createDesktopPreferencePort(bridge), durable: true }
+    : { port: createWebPreferencePort(), durable: false, hasNewerRevision: undefined };
+}
+
 const kit = { applySortableCommand, emptySortableOrder, mergeSortableOrder, parseSortableOrder,
   SortableGroup, SortableGroups, SortableItem, useSerialWrites };
 
 export function useJenziSidebarCustomization(agent: SidebarAgentOptions | undefined) {
   const translate = useT();
-  const [preferencePort, setPreferencePort] = useState(createPreferencePort);
+  const [binding, setBinding] = useState(createPreferenceBinding);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if ((event.key === preferenceKey || event.key === null) && event.storageArea === window.localStorage) {
-        // Jini 0.7.8 loads on bind and has no subscription port.
-        setPreferencePort(createPreferencePort());
-      }
+      if (event.storageArea !== window.localStorage) return;
+      const changed = binding.durable
+        ? event.key === desktopRevisionKey && binding.hasNewerRevision?.(event.newValue)
+        : event.key === preferenceKey || event.key === null;
+      if (changed) setBinding(createPreferenceBinding());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [binding]);
 
   useEffect(() => {
     // The options open below the sidebar's fold on a short window; `toggle` does not bubble.
@@ -79,9 +112,9 @@ export function useJenziSidebarCustomization(agent: SidebarAgentOptions | undefi
 
   return useMemo(() => createSidebarCustomization({
     // Jini heads the rows without a group "Ungrouped"; in Jenzi they are the main rows.
-    port: preferencePort, translate: (key, vars) => translate(key === 'Ungrouped' ? 'Main' : key, vars), ...(agent && { agent }),
+    port: binding.port, durable: binding.durable, translate: (key, vars) => translate(key === 'Ungrouped' ? 'Main' : key, vars), ...(agent && { agent }),
   }, { kit }),
-    [agent, preferencePort, translate]);
+    [agent, binding, translate]);
 }
 
 /** In the icon rail a click on blank sidebar space expands it; expanded, blank clicks do nothing. */
