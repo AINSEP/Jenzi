@@ -5,16 +5,13 @@ import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import '@jini-ai/ui/load-failure.css';
-import { AppRows, AppsPage } from '../composition/slices/apps';
+import { AppRows } from '../composition/slices/apps';
 import { AssistantDock } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
 import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composition/slices/preview';
-import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
-import { Secrets } from '../composition/slices/secrets';
-import { Trash } from '../composition/slices/trash';
+import { useInterfaceSettings } from '../composition/slices/settings';
 import { Appearance, useColorMode, useColorModeToggle, usePillNavigation } from '../composition/slices/appearance';
 import { mobileStoreFixture } from '../composition/app-nav/hooks';
-import { StorePublishingPage } from '../composition/slices/store-publishing';
 import { PublishingDestinations } from '../composition/slices/shipping';
 import { AppAdminPage } from '../composition/slices/app-backend';
 import { Design } from '../composition/slices/design';
@@ -31,6 +28,11 @@ import { appAdminSection, pageTitle } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useEscapeClosesSection, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh, useDocumentTitle, usePageScrollReset } from './hooks';
 
 const AppMediaPage = lazy(() => import('../composition/slices/media').then(module => ({ default: module.AppMediaPage })));
+const AppsPage = lazy(() => import('../composition/slices/apps-page'));
+const SettingsPage = lazy(() => import('../composition/slices/settings-page'));
+const Secrets = lazy(() => import('../composition/slices/secrets').then(module => ({ default: module.Secrets })));
+const Trash = lazy(() => import('../composition/slices/trash').then(module => ({ default: module.Trash })));
+const StorePublishingPage = lazy(() => import('../composition/slices/store-publishing').then(module => ({ default: module.StorePublishingPage })));
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -111,7 +113,8 @@ function RoutedPanel({ panel, args }: { panel: AdminShellPanel; args: AdminShell
   return panel.render(args);
 }
 
-const lazyPanels = new Set(['design', 'skills', 'connectors', 'integrations', 'observability', 'media']);
+const lazyPanels = new Set(['apps', 'design', 'plugins', 'skills', 'connectors', 'integrations', 'observability', 'media',
+  'settings', 'secrets', 'trash']);
 
 function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
   return { ...panel, render: args => <KitErrorBoundary key={panel.id} recoverLoad={lazyPanels.has(panel.id)} appName="Jenzi"
@@ -168,7 +171,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const missing = (title: string) => <AppUnavailable title={title} apps={apps} />;
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
-      render: () => <AppsPage useAppsHook={() => apps} /> },
+      render: () => <Suspense fallback={<p role="status">{t('Loading…')}</p>}><AppsPage useAppsHook={() => apps} /></Suspense> },
     // The full-screen chat: the same assistant as the side panel, listing chats from every app.
     { id: 'chat', description: 'Chat with the Jenzi agent full screen', nav: { label: 'Chat', order: 3 },
       render: () => <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
@@ -202,19 +205,21 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, requestedTab: query.get('tab'), onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
-      render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
+      render: () => <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
+        <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} />
+      </Suspense> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable || appRef === '' ? missing('Secrets')
         : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
-        : <>
+        : <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
           <Secrets appId={routeApp?.id ?? appRef} appName={selectedAppLabel(routeApp, apps.apps)} />
           {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
           </>}
-        </> },
+        </Suspense> },
     { id: 'media', description: 'Manage the app’s uploaded files', render: () => appNav.app && !appNav.app.facesError
       ? <Suspense fallback={<p role="status">Loading media…</p>}><AppMediaPage key={appNav.app.id} appId={appNav.app.id} /></Suspense>
       : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : missing('Media') },
@@ -228,7 +233,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         <Observability tabId={query.get('tab')} />
       </Suspense> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
-      render: () => <Trash /> },
+      render: () => <Suspense fallback={<p role="status">{t('Loading…')}</p>}><Trash /></Suspense> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];

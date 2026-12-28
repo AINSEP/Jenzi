@@ -7,9 +7,6 @@ import '@jini-ai/admin/screens/settings/user-interface-settings.css';
 import './settings.css';
 import { locales, useLanguage } from './hooks';
 
-export { initialLocale, localePersistence, useInterfaceSettings } from './hooks';
-export { dictionaries, translateShell } from './i18n';
-
 const useInterfaceTab = (settings: UserInterfaceSettingsPanelTab) => settings;
 const tabs = [
   { id: 'language', label: 'Language', icon: 'translate-2' },
