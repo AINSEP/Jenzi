@@ -1,7 +1,16 @@
-# Probe: leave a capability screen and return to the list.
+# Probe: leave a capability screen and return to the list. A held press follows only if the tap did nothing.
 appId: ${APP_ID}
 ---
 - tapOn:
     id: "probe-back"
+- runFlow:
+    when:
+      visible:
+        id: "probe-back"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP back" }
+      - longPressOn:
+          id: "probe-back"
+          optional: true
 - assertVisible:
     id: "probe-list"

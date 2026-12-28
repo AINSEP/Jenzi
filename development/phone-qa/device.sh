@@ -103,6 +103,9 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
+  # Flows mark a tap that did nothing and was pressed again. Say so: a passing run must not hide it.
+  local lost; lost=$(grep -oE 'RETAP [a-z0-9-]+\.\.\. COMPLETED' "$dir/.last.log" | awk '{print $2}' | tr -d '.' | tr '\n' ' ')
+  [ -z "$lost" ] || log "a tap did nothing and was pressed again, held: $lost"
   return $code
 }
 common() { # common <back|dismiss> <shots dir> : run a shared flow from flows/common

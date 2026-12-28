@@ -10,7 +10,7 @@ import test from 'node:test';
 const crawler = fileURLToPath(new URL('./crawl.mjs', import.meta.url));
 
 /** Runs the crawler against a stand-in `maestro` with an optional change after the tap. */
-function crawl(t, nodes, extra = [], { dead = false, tapFailure = false, scrollFailure = false, setup = '' } = {}) {
+function crawl(t, nodes, extra = [], { dead = false, tapFailure = false, scrollFailure = false, losesShortTaps = false, setup = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'phone-qa-crawl-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const tree = { attributes: { bounds: '[0,0][1000,2000]' }, children: nodes.map(({ children, ...attributes }) => ({ attributes, children })) };
@@ -21,7 +21,7 @@ case "$3" in
   test)
     case "$*" in
       *'.scroll.yaml'*) exit ${Number(scrollFailure)} ;;
-      *) ${dead ? ':' : 'touch .tapped'}; exit ${Number(tapFailure)} ;;
+      *) ${losesShortTaps ? 'for last; do :; done; grep -q longPressOn "$last" && touch .tapped' : dead ? ':' : 'touch .tapped'}; exit ${Number(tapFailure)} ;;
     esac ;;
 esac
 if test -e .tapped; then
@@ -138,4 +138,16 @@ test('an enabled switch that does not change its checked state fails the crawl',
   assert.equal(status, 1);
   assert.equal(report.taps[0].unchangedToggle, true);
   assert.match(stdout, /checked state of "Quiet mode" did not change/);
+});
+
+test('on an iPhone a lost tap is pressed again, held, and reported; a dead control still fails', t => {
+  const control = { accessibilityText: 'Quiet mode', bounds: '[0,400][500,500]' };
+  const extra = ['--platform', 'ios', '--control', 'Quiet mode'];
+  const lost = crawl(t, [title, control], extra, { losesShortTaps: true });
+  assert.equal(lost.status, 0);
+  assert.deepEqual(lost.report.taps.map(tap => [tap.changed, tap.retapped]), [[true, true]]);
+  assert.match(lost.stdout, /did nothing, so it was pressed again, held/);
+  const dead = crawl(t, [title, control], extra, { dead: true });
+  assert.equal(dead.status, 1);
+  assert.equal(dead.report.taps[0].changed, false);
 });

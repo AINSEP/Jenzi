@@ -3,10 +3,30 @@ name: Quiet mode switch flips the text and back
 ---
 # An iPhone switch row only responds on the switch itself, at its right end.
 - tapOn: { text: "Quiet mode", point: "90%,50%" }
+- extendedWaitUntil:
+    visible: "Sounds off"
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: "Sounds on"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP quiet-on" }
+      - longPressOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-02-quiet-on
 - assertVisible: "Sounds off"
 - tapOn: { text: "Quiet mode", point: "90%,50%" }
+- extendedWaitUntil:
+    visible: "Sounds on"
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible: "Sounds off"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP quiet-off" }
+      - longPressOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-03-quiet-off
 - assertVisible: "Sounds on"

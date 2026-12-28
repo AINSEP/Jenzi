@@ -1,20 +1,58 @@
 appId: ${APP_ID}
 name: Appearance buttons switch the theme
 ---
-# The task field keeps the keyboard up, which covers the theme buttons.
-- hideKeyboard
+# The task field keeps the iPhone keyboard up, which covers the theme buttons. On Android Maestro's hideKeyboard is the
+# Back button: with no keyboard up it leaves the app, so it is not used there.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element: "Pastel"
     direction: DOWN
+# The screen names the theme it is drawn in (testID "theme-<id>"), so each button has something to prove.
 - tapOn: "Light"
+- extendedWaitUntil: { visible: { id: "theme-light" }, timeout: 10000, optional: true }
+- runFlow:
+    when:
+      notVisible: { id: "theme-light" }
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP theme-light" }
+      - longPressOn: "Light"
+- extendedWaitUntil: { visible: { id: "theme-light" }, timeout: 10000 }
 - waitForAnimationToEnd
 - takeScreenshot: fieldnotes-08-theme-light
 - tapOn: "Bold"
+- extendedWaitUntil: { visible: { id: "theme-bold" }, timeout: 10000, optional: true }
+- runFlow:
+    when:
+      notVisible: { id: "theme-bold" }
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP theme-bold" }
+      - longPressOn: "Bold"
+- extendedWaitUntil: { visible: { id: "theme-bold" }, timeout: 10000 }
 - waitForAnimationToEnd
 - takeScreenshot: fieldnotes-09-theme-bold
 - tapOn: "Pastel"
+- extendedWaitUntil: { visible: { id: "theme-pastel" }, timeout: 10000, optional: true }
+- runFlow:
+    when:
+      notVisible: { id: "theme-pastel" }
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP theme-pastel" }
+      - longPressOn: "Pastel"
+- extendedWaitUntil: { visible: { id: "theme-pastel" }, timeout: 10000 }
 - waitForAnimationToEnd
 - takeScreenshot: fieldnotes-10-theme-pastel
 - tapOn: "Dark"
+- extendedWaitUntil: { visible: { id: "theme-glass" }, timeout: 10000, optional: true }
+- runFlow:
+    when:
+      notVisible: { id: "theme-glass" }
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP theme-glass" }
+      - longPressOn: "Dark"
+- extendedWaitUntil: { visible: { id: "theme-glass" }, timeout: 10000 }
 - waitForAnimationToEnd
 - takeScreenshot: fieldnotes-11-theme-dark

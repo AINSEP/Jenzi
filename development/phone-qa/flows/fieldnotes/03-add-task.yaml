@@ -3,9 +3,30 @@ name: Add a task from the phone
 ---
 - tapOn: "What needs doing\\?"
 - inputText: "Phone QA task"
+# A lost tap leaves the field unfocused and the typing goes nowhere.
+- runFlow:
+    when:
+      notVisible: "Phone QA task"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP task-field" }
+      - longPressOn:
+          text: "What needs doing\\?"
+          optional: true
+      - eraseText
+      - inputText: "Phone QA task"
 - takeScreenshot: fieldnotes-05-typing
 - hideKeyboard
 - tapOn: "Add task"
+- extendedWaitUntil:
+    visible: "1 of 5 complete"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "1 of 5 complete"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP add-task" }
+      - longPressOn: "Add task"
 - extendedWaitUntil:
     visible: "Phone QA task"
     timeout: 10000
