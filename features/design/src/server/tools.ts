@@ -241,22 +241,25 @@ function name(value: unknown) {
   if (!result) invalid('Enter a title.');
   return result;
 }
-function coordinate(value: unknown) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100_000) invalid('Invalid canvas position.');
+function coordinate(value: unknown, field: 'x' | 'y') {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100_000) {
+    invalid(`"${field}" must be a number from -100000 to 100000.`);
+  }
   return value;
 }
 function placements(value: unknown, allowEmpty: boolean): BoardPlacementInput[] {
   if (!Array.isArray(value) || (!allowEmpty && !value.length)) invalid('Send at least one item to arrange.');
   return value.map(item => {
-    if (!item || typeof item !== 'object') invalid('Invalid board item.');
+    if (!item || typeof item !== 'object') invalid('Each item must be an object with "id", "x", "y" and optional "scale".');
     const { id, x, y, scale, width, height } = item as Record<string, unknown>;
-    if (typeof id !== 'string' || !id || id.length > 100) invalid('Invalid board item.');
-    const size = (value: unknown) => {
+    if (typeof id !== 'string' || !id || id.length > 100) invalid('Each item needs an "id" from design.board.open.');
+    const size = (value: unknown, field: string) => {
       if (value === undefined) return undefined;
-      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) invalid('Invalid board item size.');
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) invalid(`"${field}" must be a number above 0.`);
       return value;
     };
-    return { id, x: coordinate(x), y: coordinate(y), scale: size(scale), width: size(width), height: size(height) };
+    return { id, x: coordinate(x, 'x'), y: coordinate(y, 'y'), scale: size(scale, 'scale'),
+      width: size(width, 'width'), height: size(height, 'height') };
   });
 }
 type BoardLayout = Pick<DesignBoard, 'screens' | 'assets' | 'sketch' | 'drawing'>;
@@ -271,8 +274,8 @@ function drawingElements(value: unknown): DrawingElement[] {
     const row = element as DrawingElement;
     if (typeof row.id !== 'string' || !row.id || row.id.length > 100 || ids.has(row.id)) invalid('Invalid drawing element.');
     if (!Number.isSafeInteger(row.version) || (row.isDeleted !== undefined && typeof row.isDeleted !== 'boolean')) invalid('Invalid drawing element.');
-    coordinate(row.x);
-    coordinate(row.y);
+    coordinate(row.x, 'x');
+    coordinate(row.y, 'y');
     ids.add(row.id);
     return row;
   });
@@ -650,7 +653,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         const { kind } = input;
         if (kind !== 'note' && kind !== 'arrow' && kind !== 'box') invalid('Choose note, arrow or box.');
         if (board.sketch.length >= 250) invalid('A board can hold up to 250 sketch marks.');
-        const mark: SketchMark = { id: randomUUID(), kind, x: coordinate(input.x), y: coordinate(input.y),
+        const mark: SketchMark = { id: randomUUID(), kind, x: coordinate(input.x, 'x'), y: coordinate(input.y, 'y'),
           ...(input.text === undefined ? {} : { text: text(input.text, 240, 'note') }) };
         board.sketch.push(mark);
         return mark;

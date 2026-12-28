@@ -30,7 +30,7 @@ export function object(value: unknown): Record<string, unknown> {
 }
 
 export function string(value: unknown, max: number): string {
-  if (typeof value !== 'string' || value.length > max) throw new BadRequest('Invalid text value.');
+  if (typeof value !== 'string' || value.length > max) throw new BadRequest(`Expected text of at most ${max} characters.`);
   return value;
 }
 
