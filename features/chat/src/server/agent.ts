@@ -736,13 +736,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   async function run(turn: Turn) {
     if (turn.selection.agentId !== opencodeEngineId) return runNative(turn);
-    return queueOpenCode({ signal: turn.signal, onWaiting: turn.onProgress }, async () => {
+    return queueOpenCode({ signal: turn.signal, onWaiting: turn.onProgress, profile: dataDir,
+      // A failed join must not make the next queued run overlap the child it failed to stop.
+      async settle() { while ((await joinNativeChildren()).status !== 'stopped') await delay(1_000); },
+    }, async () => {
       isolatedOpenCode = await openCodeHome(dataDir);
-      try { return await runNative(turn); }
-      finally {
-        // A failed join must not make the next native run overlap the child it failed to stop.
-        while ((await joinNativeChildren()).status !== 'stopped') await delay(1_000);
-      }
+      return runNative(turn);
     });
   }
 
