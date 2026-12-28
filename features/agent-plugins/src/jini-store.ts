@@ -19,7 +19,10 @@ import { withValidatedZip, zipLimits } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 
-const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
+/** A folder may hold what a ZIP may (Jini's install limits). Jini's folder packer also stops at 2,048 files and
+ * takes no override. Depth follows the ZIP reader's 4,096-byte names. */
+export const installLimits = { maxEntries: zipLimits.maxEntries, maxDepth: 2048, maxFiles: zipLimits.maxEntries,
+  maxFileBytes: zipLimits.maxEntryBytes, maxTotalBytes: zipLimits.maxTotalEntryBytes, maxArchiveBytes: zipLimits.maxTotalEntryBytes };
 // Jini's per-file limit stays; the whole-package limits cover anything that can be installed.
 const viewLimits = { ...PLUGIN_PACKAGE_FILE_LIMITS, maxFiles: zipLimits.maxEntries, maxEntries: 5000, maxTotalBytes: zipLimits.maxTotalEntryBytes };
 
