@@ -45,7 +45,8 @@ fixtures, as specified in [the CI workflow](.github/workflows/ci.yml).
 
 ```bash
 pnpm test
-pnpm -C apps/shell exec tsc --noEmit
+pnpm typecheck
+pnpm lint
 pnpm -s jenzi:boundaries:ci
 ```
 
