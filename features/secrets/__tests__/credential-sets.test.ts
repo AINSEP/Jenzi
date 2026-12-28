@@ -99,3 +99,10 @@ it('leaves every original byte intact if any legacy row cannot be authenticated'
   await expect(bind().save({ name: 'CHANGE', value: 'new-private' }, signal)).rejects.toThrow(/secret store/);
   expect(await readFile(file, 'utf8')).toBe(bytes);
 });
+
+it('saves a credential set with more than thirty-two additional values', async () => {
+  const { bind } = await fixture();
+  const fields = Array.from({ length: 33 }, (_, index) => ({ name: 'field-' + index, value: 'value-' + index }));
+  await bind().save({ name: 'MANY', value: 'main', fields }, signal);
+  expect(await bind().openForTool({ name: 'MANY', field: 'field-32' })).toBe('value-32');
+});

@@ -20,7 +20,7 @@ const validName = (name: unknown): name is string => typeof name === 'string' &&
 const validValue = (value: unknown): value is string => typeof value === 'string' && Boolean(value.trim()) && value.length <= 16_384;
 
 function parseFields(input: unknown): SecretField[] {
-  if (!Array.isArray(input) || input.length > 32) return fail('Enter up to 32 additional values.');
+  if (!Array.isArray(input)) return fail('Enter additional values as a list of names and values.');
   const names = new Set<string>();
   return input.map(field => {
     if (!validName(field?.name) || !validValue(field.value) || names.has(field.name)) {
