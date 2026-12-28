@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalCardProps } from '@jini-ai/chat/react';
+import { applyHostSurfaceTokens, readHostSurfaceTokens } from '@jini-ai/ui/mcp-ui/surfaces';
 import type { ChatOperations, WindowEvent } from '../contract.ts';
 import type { ChatDockPorts, ConfirmationTransport } from './ports';
 
@@ -158,8 +159,8 @@ function formAnswer(params: { name?: string; arguments?: Record<string, unknown>
   return { token, windowId, decision };
 }
 
-export function useToolConfirmation({ token, onClose, transport }: {
-  token: string; onClose: () => void; transport: ConfirmationTransport;
+export function useToolConfirmation({ token, html, onClose, transport }: {
+  token: string; html: string; onClose: () => void; transport: ConfirmationTransport;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -168,6 +169,13 @@ export function useToolConfirmation({ token, onClose, transport }: {
   closed.current = onClose;
   const [height, setHeight] = useState(300);
   const [error, setError] = useState('');
+  const [themed, setThemed] = useState<string>();
+
+  // The sandboxed card cannot inherit the app's CSS. Hand it the theme where it is mounted.
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (element) setThemed(applyHostSurfaceTokens({ html, tokens: readHostSurfaceTokens(getComputedStyle(element)) }));
+  }, [html]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -213,5 +221,5 @@ export function useToolConfirmation({ token, onClose, transport }: {
     element?.showModal();
     return () => { mounted = false; window.removeEventListener('message', receive); element?.close(); };
   }, [token, transport]);
-  return { dialog, frame, cancel, height, error };
+  return { dialog, frame, cancel, height, error, themed };
 }

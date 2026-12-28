@@ -160,6 +160,7 @@
 .table-scroll { overflow-x: auto; }
 /* One long secret or app name wraps in its cell, so the row's buttons stay on screen. */
 .jenzi-secrets .list-table :is(th[scope="row"], td:nth-child(2)) { overflow-wrap: anywhere; min-width: 9rem; }
+.jenzi-trash .list-table td:nth-child(2) { overflow-wrap: anywhere; }
 /* So does a long app name in a page's heading line or its one-sentence note. */
 .jini-page-header .jini-page-kicker, .expo-page-none { overflow-wrap: anywhere; min-width: 0; }
 .list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
