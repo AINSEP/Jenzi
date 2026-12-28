@@ -66,3 +66,9 @@ Resolve the validators through the shared engine or an existing host action that
 | Resource | Validate the artifact against its declared schema and verify that migration reaches the current schema using representative data from supported prior versions. Check that retrying after an interrupted migration preserves data and that invalid input yields actionable errors. |
 
 Plugin checks verify package correctness and runtime compatibility. Valid plugins are on by default under the host's existing activation behavior. The authoring contract adds no default-deny policy, capability allowlist, or per-tool opt-in.
+
+## Distribution
+
+Ship the first-party authoring skills in a bundled agent plugin under the shell's existing server guidance directory. The plugin contains one `plugin.json` and a `skills/<skill-name>/SKILL.md` entry for each supported kind, starting with `create-theme` and `create-plugin` after protocol approval. Keep the reusable authoring template in the documentation so it stays outside skill discovery.
+
+Register the bundle with the existing guidance seeder when the skills are approved and their required host actions are available. Discover it through the installed agent plugin catalog and load individual skills on demand. Additional kinds can ship in their owning agent plugins using the same layout and lifecycle.
