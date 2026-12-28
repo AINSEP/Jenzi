@@ -275,13 +275,14 @@ function clearLegacyMultiAgentPreference() {
   catch { /* The server's conditional import still prevents an overwrite. */ }
 }
 
-function useMultiAgentPreference(invoke: ChatInvoke) {
+function useMultiAgentPreference(invoke: ChatInvoke, open: boolean) {
   const [value, setValue] = useState(DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents);
   const [draft, setDraft] = useState<boolean>();
   const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const write = useRef<Promise<void> | null>(null);
   const revision = useRef(0);
+  const reread = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -305,10 +306,18 @@ function useMultiAgentPreference(invoke: ChatInvoke) {
     const unsubscribe = subscribeExecutionConfigRefresh({ revalidate: refresh, deps: {
       window, document, subscribeToSettingsRefresh, EXECUTION_NAMESPACE: CHAT_DISPLAY_NAMESPACE,
     } });
-    const stop = startVisibleInterval({ tick: refresh, periodMs: 5_000 });
+    reread.current = refresh;
     void refresh();
-    return () => { lifetime.abort(); stop(); unsubscribe(); };
+    return () => { lifetime.abort(); unsubscribe(); };
   }, [invoke]);
+
+  // Another client can change this without telling the window, so look again while the chat is in view.
+  // A closed chat shows nothing, and reads once more when it opens.
+  useEffect(() => {
+    if (!open) return;
+    void reread.current();
+    return startVisibleInterval({ tick: () => reread.current(), periodMs: 5_000 });
+  }, [open]);
 
   function update(next: boolean) {
     // Serialize user edits and invalidate any read that started before the edit.
@@ -341,12 +350,12 @@ function useMultiAgentPreference(invoke: ChatInvoke) {
   return { value: draft ?? value, saveFailed: loadFailed || saveFailed, update };
 }
 
-export function useDockPreferences(invoke: ChatInvoke) {
+export function useDockPreferences(invoke: ChatInvoke, open: boolean) {
   const [display, setDisplay] = useState(() => readChatDisplayPreferences(readLedger()));
   const [runtime, setRuntime] = useState(() => readAssistantRuntimePreferences(readLedger()));
   const [plugins, setPlugins] = useState(() => readChatAgentPlugins(readLedger()));
   const [saveFailed, setSaveFailed] = useState(false);
-  const multiAgent = useMultiAgentPreference(invoke);
+  const multiAgent = useMultiAgentPreference(invoke, open);
   return {
     display: { preferences: display, saveFailed, update(patch: Partial<typeof display>) {
       setDisplay({ ...display, ...patch });

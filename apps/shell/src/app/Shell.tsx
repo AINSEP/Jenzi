@@ -251,9 +251,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       assistantAside: chatPage.page ? undefined : <>
         <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
-          <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
+          {/* A closed dock waits for the app: mounted for the main chat first, it reads everything again for the app's. */}
+          {(chatOpen || !findingApp) && <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} findingApp={findingApp} open={chatOpen} close={closeChat}
             onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
-            draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
+            draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />}
           {draftFailure && <p role="alert" className="page-error draft-failure">{draftFailure}</p>}
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} reserveSpace={!chatOpen} />}
