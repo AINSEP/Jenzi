@@ -5,7 +5,6 @@ import type { PreviewRenderer } from '../../server/composition/slices/trash.ts';
 const host = 'data:text/html,' + encodeURIComponent(`<!doctype html>
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <body></body>`);
-let capturing = false;
 
 /** Runs in a fresh isolated document. No snapshot string is parsed as markup, a selector or script. */
 async function paintSnapshot(encoded: string) {
@@ -68,14 +67,12 @@ export const renderBrowserPreview: PreviewRenderer = async ({ snapshot, phoneHtm
     if (snapshot.length) throw new Error('Invalid phone capture.');
     return capturePhone(phoneHtml, screen);
   }
-  if (capturing) throw new Error('Another preview capture is in progress.');
   const { width, height, nodes } = JSON.parse(snapshot.toString('utf8'));
   if (![width, height].every(size => Number.isInteger(size) && size > 1 && size <= 4000) ||
       !Array.isArray(nodes) || nodes.length > 10000 || nodes[0]?.[1] !== 'html' || nodes[1]?.[1] !== 'body') {
     throw new Error('Invalid browser preview.');
   }
   const window = isolatedWindow(width, height);
-  capturing = true;
   const destroy = () => { if (!window.isDestroyed()) window.destroy(); };
   const expire = setTimeout(destroy, 10_000);
   signal.addEventListener('abort', destroy, { once: true });
@@ -93,6 +90,5 @@ export const renderBrowserPreview: PreviewRenderer = async ({ snapshot, phoneHtm
     clearTimeout(expire);
     signal.removeEventListener('abort', destroy);
     destroy();
-    capturing = false;
   }
 };

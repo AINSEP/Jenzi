@@ -45,7 +45,9 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     // npm resolves sh through PATH, which can omit system bins in a desktop launch.
     if (!windows) args.push('--script-shell=/bin/sh');
     const result = await execFileBuffered(windows ? 'npm.cmd' : 'npm', args, {
-      cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
+      cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL',
+      // Output size never decides the result; only the tail of a failure is shown.
+      maxBuffer: Number.POSITIVE_INFINITY,
     });
     signal.throwIfAborted();
     if (result.ok) return { status: 'passed', message: 'Tests passed' };
@@ -55,6 +57,6 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     const exit = endedBy ? 'signal ' + endedBy
           : typeof result.code === 'number' ? 'exit code ' + result.code
           : String(result.code).startsWith('ERR_') ? 'error ' + result.code : 'npm could not be started';
-    return { status: 'failed', message: 'Tests failed (' + exit + '). ' + (detail || 'The runner stopped or exceeded its time or output limit.') };
+    return { status: 'failed', message: 'Tests failed (' + exit + '). ' + (detail || 'The runner stopped or exceeded its time limit.') };
   });
 }
