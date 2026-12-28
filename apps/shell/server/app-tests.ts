@@ -10,7 +10,8 @@ type Ports = {
 
 /** The shell and an app chat run the same saved files and command, without an approval card (owner rule). */
 export function createAppTests({ readSource, root, run = runAppTests }: Ports) {
-  let busy = false;
+  // Per app: each run works in its own temporary copy, so other apps never wait.
+  const busy = new Set<string>();
 
   return async function testApp(id: string, signal: AbortSignal): Promise<AppTestOutcome> {
     const { files } = await readSource(id, signal);
@@ -22,10 +23,10 @@ export function createAppTests({ readSource, root, run = runAppTests }: Ports) {
       return { status: 'empty', message: 'No tests yet' };
     }
     if (!runner) return { status: 'unsupported', message: 'Tests found. Add a scripts.test command to package.json, for example node --test.' };
-    if (busy) return { status: 'busy', message: 'Another app test run is still in progress. Try again when it finishes.' };
-    busy = true;
+    if (busy.has(id)) return { status: 'busy', message: 'This app’s tests are already running. Try again when they finish.' };
+    busy.add(id);
     try {
       return await run({ files, runner, tests, root: await root(id), signal });
-    } finally { busy = false; }
+    } finally { busy.delete(id); }
   };
 }

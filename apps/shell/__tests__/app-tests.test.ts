@@ -88,3 +88,19 @@ it('runs one test run at a time, without silently retrying', async () => {
   expect((await testApp('a', signal)).status).toBe('passed');
   expect(run).toHaveBeenCalledTimes(2);
 });
+
+it('runs another app’s tests while one app is still testing', async () => {
+  const { testApp, files } = fixture();
+  files[path] = 'fixture';
+  const running = testApp('a', signal);
+  expect((await testApp('b', signal)).status).toBe('passed');
+  expect((await running).status).toBe('passed');
+});
+
+it('passes a successful run however much it prints', async () => {
+  const files = { 'package.json': JSON.stringify({ scripts: { test: 'node noisy.mjs' } }),
+    'noisy.mjs': "process.stdout.write('x'.repeat(5 * 1024 * 1024));\n" };
+  const root = await mkdtemp(join(tmpdir(), 'jenzi-app-'));
+  const outcome = await runAppTests({ runner: { script: 'node noisy.mjs' }, tests: [], files, signal, root });
+  expect(outcome).toMatchObject({ status: 'passed' });
+});
