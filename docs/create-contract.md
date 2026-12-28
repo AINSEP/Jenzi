@@ -42,3 +42,33 @@ Default the platform to the host's existing starter default when the option omit
 4. Retain published manifest semantics within a schema version. Add optional fields with stable defaults. Increment the version for breaking changes and keep readers for supported versions.
 
 A manifest describes creation only. Plugin activation follows the host default and this contract grants no permissions. Deletion initiated by the assistant still requires a visible approval card. A plugin draft stays in the draft workspace until installation or publication is explicitly requested.
+
+## Assistant authoring protocol
+
+A `create-<kind>` skill guides the user through authoring an artifact. The Create hub manifest describes a selectable option. The artifact retains the manifest and entry points defined by its own shared engine contract.
+
+1. **Discover.** Find the enabled agent plugin that declares the skill and read its instructions. Identify the artifact kind, existing draft if any, and available authoring, preview, validation, and store actions.
+2. **Guide and scaffold.** Confirm the intended result with the user. Reuse a compatible draft or scaffold the minimum files in an editable draft. Use the kind's manifest and include `tools.ts` when the artifact exposes tools. Preserve existing files and require a visible approval card for any deletion.
+3. **Preview.** Open the draft through the kind's preview action when available. Show the user what would be created and iterate on their feedback. Report unavailable previews explicitly.
+4. **Validate.** When the user says the draft is ready, run the kind's checks on the exact revision they reviewed. Report failures, warnings, and unavailable checks. After any edits, rerun the checks against the new revision. Publishing stays available whatever the result; show failed, stale, or unavailable checks as warnings. A "require passing checks before publishing" setting, off by default, turns them into a requirement.
+5. **Publish to store.** Present the revision, its check results, and the destination. Keep the result as a draft until the user explicitly requests publication and completes any confirmation required by the store action. Report the resulting store identifier only after the action confirms success. If the outcome is ambiguous, reconcile with the store before retrying.
+
+A skill declares its kind, scaffold inputs, preview and validation actions, and the store action it expects. These may be instructions that resolve actions through the existing tool catalog. The skill introduces no new permissions. If an action is unavailable, report the missing capability and keep the draft available for the user.
+
+## Artifact validation
+
+Resolve the validators through the shared engine or an existing host action that delegates to it. Record the draft revision, each check outcome, and actionable diagnostics. A missing required validator leaves the draft unverified. Keep these checks separate from the host's activation settings.
+
+| Kind | Required checks |
+| --- | --- |
+| Theme | Run the shared theme package validator. Check the manifest, asset references and package limits. Verify required design tokens resolve in both light and dark schemes and that a preview consumes those tokens through the existing theme bindings. |
+| Plugin | Run the shared plugin manifest and package validator. Verify each declared entry resolves within the package and matches the supported runtime contract. For plugins that provide `tools.ts`, typecheck the entry and exercise registration and representative calls in the supported isolated test host. Verify tool schemas, host-mediated operations, and that deletion requests surface the visible approval card before any mutation. |
+| Resource | Validate the artifact against its declared schema and verify that migration reaches the current schema using representative data from supported prior versions. Check that retrying after an interrupted migration preserves data and that invalid input yields actionable errors. |
+
+Plugin checks verify package correctness and runtime compatibility. Valid plugins are on by default under the host's existing activation behavior. The authoring contract adds no default-deny policy, capability allowlist, or per-tool opt-in.
+
+## Distribution
+
+Ship the first-party authoring skills in a bundled agent plugin under the shell's existing server guidance directory. The plugin contains one `plugin.json` and a `skills/<skill-name>/SKILL.md` entry for each supported kind, starting with `create-theme` and `create-plugin` after protocol approval. Keep the reusable authoring template in the documentation so it stays outside skill discovery.
+
+Register the bundle with the existing guidance seeder when the skills are approved and their required host actions are available. Discover it through the installed agent plugin catalog and load individual skills on demand. Additional kinds can ship in their owning agent plugins using the same layout and lifecycle.
