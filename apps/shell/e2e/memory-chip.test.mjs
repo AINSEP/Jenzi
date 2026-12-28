@@ -271,6 +271,15 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
 
   const { id: shared } = await call('apps.create', { name: sharedTitle, platform: 'react' });
   await call('workspace.offline_todo', { id: shared });
+  const { id: phone } = await call('apps.create', { name: phoneTitle, platform: 'expo' });
+  const { revision } = await call('workspace.read_source', { id: phone });
+  await call('workspace.write_files', { id: phone, revision, files: {
+    'mobile/src/App.tsx': 'export default function App() { return null; }',
+    'core/hooks.ts': 'export const useModel = () => null;',
+  } });
+  // Reload so the window lists both apps, and before the lease: leaving the page would end it.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await settings(page).waitFor(uiTimeout);
   const viewId = randomUUID();
   const lease = await page.evaluateHandle(async query => {
     const response = await fetch('/api/preview/changes?' + query);
@@ -284,12 +293,6 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   const { artifact, leaseVersion } = await call('workspace.preview', { id: shared, viewId });
   assert.ok(artifact?.revision, 'The shared fixture built a real preview');
   await call('workspace.preview_shown', { id: shared, viewId, leaseVersion, visible: true });
-  const { id: phone } = await call('apps.create', { name: phoneTitle, platform: 'expo' });
-  const { revision } = await call('workspace.read_source', { id: phone });
-  await call('workspace.write_files', { id: phone, revision, files: {
-    'mobile/src/App.tsx': 'export default function App() { return null; }',
-    'core/hooks.ts': 'export const useModel = () => null;',
-  } });
   const stream = await page.evaluateHandle(async id => {
     const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
@@ -298,11 +301,9 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   }, phone);
   const reader = { read: () => stream.evaluate(reader => reader.read()) };
   const { url: qr } = await stream.evaluate(async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value)));
-  // The QR is Expo's plain exp://<lan-ip>:<port>; Metro answers its status check at that host and port.
-  const gateway = 'http://' + new URL(qr).host + '/status';
+  // The QR is Expo's plain exp://<lan-ip>:<port>. The stand-in Metro listens on loopback only, at that port.
+  const gateway = 'http://127.0.0.1:' + new URL(qr).port + '/status';
   assert.equal((await fetch(gateway)).status, 200);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await settings(page).waitFor(uiTimeout);
   const reading = await page.evaluate(() => window.jenziMemory.getSnapshot());
   assert.deepEqual(reading.sharedPreviewIds, [shared]);
   assert.equal(reading.groups[1].appId, phone);
