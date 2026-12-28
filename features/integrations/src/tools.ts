@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { requireInputRecord, requireToolPermission, ToolInputError, ToolPermissionDeniedError, type AgentToolDefinition } from '@jini-ai/core';
+import { ClientFacingError } from '@jini-ai/core/contracts/server';
 import type { AuthorizeFn } from '@jini-ai/core/contracts/events';
 import type { ChatDeleteSurfaceDeps } from '@jini-ai/core/contracts/site/daemon-surface-exchanges';
 import { resolveOperatorLocale } from '@jini-ai/core/operator-locale';
@@ -205,7 +206,12 @@ export function integrationsToolRegistrations({ origin, store, federation, owner
           (input.transport !== undefined && input.transport !== 'streamable_http')) {
         throw new ToolInputError({ message: 'Only remote MCP servers are supported, without pasted keys.' });
       }
-      const saved = typeof input.id === 'string' ? await store.repo.findByServerId({ workspaceId, serverId: input.id }) : null;
+      const saved = typeof input.id === 'string' ? await store.repo.findByServerId({ workspaceId, serverId: input.id })
+        .catch((error: unknown) => {
+          // Jini's executor redacts a handler's typed refusal; only input errors keep their words.
+          if (!(error instanceof ClientFacingError)) throw error;
+          throw new ToolInputError({ message: `${error.apiError.code}: ${error.apiError.message} Nothing was saved.` });
+        }) : null;
       // Jini carries the saved write '*' into a narrowed list and then refuses the pair, so writes follow the list.
       // jini-first: glue — until Jini's save and access checks accept the pair.
       const allowed = input.allowedToolNames;

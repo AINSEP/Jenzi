@@ -103,7 +103,7 @@ export async function checkAppCode({ id, source, read, signal }: {
   if (!Object.hasOwn(source.files, checkEntry)) return { ok: false, revision, output: 'Choose Add code checks in the workspace first.' };
   const trusted = bundledChecker();
   if (!knownChecker(source.files[checkEntry]!, trusted)) return { ok: false, revision, output: 'The saved checker differs from the Jenzi version. Review it before continuing.' };
-  const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path)));
+  const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path)));
   if (!Object.keys(files).length) return { ok: false, revision, output: 'Save some source code first.' };
   // Never start the app's script, import its config, or run an install. Even the entry bytes come from Jenzi.
   const result = await withAppTaskStage({ files: { ...files, [checkEntry]: trusted }, signal }, async cwd => {

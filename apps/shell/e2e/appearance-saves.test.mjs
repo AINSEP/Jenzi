@@ -94,3 +94,30 @@ test('A failed appearance save resyncs without undoing the next choice', { timeo
     next.resolve();
   }
 });
+
+test('Appearance choices move focus with arrows and a failed settings read is announced', { timeout: 60_000 }, async t => {
+  const { page } = await actionFixture(t, { scratchRoot });
+  const tab = await page('/appearance');
+  let failures = 0;
+  await tab.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON().tool !== 'appearance.get' || failures) return route.fallback();
+    failures++;
+    await route.fulfill({ status: 500, json: { error: 'Settings disk is unavailable' } });
+  });
+  await tab.reload();
+  const modes = tab.getByRole('radiogroup', { name: 'Color mode' });
+  const alert = tab.getByRole('alert').filter({ hasText: 'could not read your appearance settings' });
+  await alert.waitFor({ timeout: 8000 });
+  assert.equal(failures, 1);
+  assert.equal(await alert.count(), 1);
+  await modes.getByRole('radio', { checked: true }).focus();
+  const seen = [await tab.evaluate(() => document.activeElement.getAttribute('aria-label'))];
+  for (let step = 0; step < 3; step++) {
+    await tab.keyboard.press('ArrowRight');
+    const now = await tab.evaluate(() => [document.activeElement.getAttribute('aria-label'), document.activeElement.checked]);
+    assert.equal(now[1], true, 'The arrow moved focus without choosing');
+    assert.notEqual(now[0], seen.at(-1), 'The arrow did not move focus');
+    seen.push(now[0]);
+  }
+  assert.equal(new Set(seen).size, 3, 'Arrows did not reach every color mode: ' + seen);
+});

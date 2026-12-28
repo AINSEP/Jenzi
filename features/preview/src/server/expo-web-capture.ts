@@ -47,7 +47,7 @@ export async function expoWebCapture({ files, modules, entry, core, screen }: {
         return { errors: [{ text: 'Unsupported Expo web import: ' + path }] };
       });
       builder.onLoad({ filter: /.*/, namespace: 'phone' }, ({ path }) => ({
-        contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as Loader,
+        contents: files[path], loader: (/\.js$/i.test(path) ? 'jsx' : posix.extname(path).slice(1).toLowerCase()) as Loader,
       }));
     } }],
   }).catch((error: Error) => { throw new ToolInputError({ message: 'Expo web capture failed. ' + error.message.slice(0, 800) }); });

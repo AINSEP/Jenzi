@@ -47,8 +47,8 @@ function mergePackages(base: string, addition: string) {
 
 // Parse static and dynamic imports as data. No resolver directory, app plugins or host files are available.
 function importsCore([path, contents]: [string, string]) {
-  if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(path)) return false;
-  const loader = path.endsWith('.tsx') ? 'tsx' : path.endsWith('ts') ? 'ts' : 'jsx';
+  if (!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path)) return false;
+  const loader = /\.tsx$/i.test(path) ? 'tsx' : /ts$/i.test(path) ? 'ts' : 'jsx';
   try {
     const { metafile } = buildSync({ stdin: { contents, sourcefile: path, loader },
       tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },

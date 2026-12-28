@@ -144,8 +144,8 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
       });
       builder.onLoad({ filter: /.*/, namespace: 'workspace-asset' }, ({ path }) => ({ contents: assetBytes[path], loader: 'dataurl' }));
       builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
-        contents: files[path], loader: (/\.[cm]?js$/.test(path) ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : path.endsWith('.svg') ? 'dataurl'
-          : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
+        contents: files[path], loader: (/\.[cm]?js$/i.test(path) ? 'jsx' : /\.[cm]?ts$/i.test(path) ? 'ts' : /\.svg$/i.test(path) ? 'dataurl'
+          : posix.extname(path).slice(1).toLowerCase()) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
       }));
     } }],
   }).catch((error: BuildFailure) => {

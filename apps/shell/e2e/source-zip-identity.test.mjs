@@ -107,3 +107,28 @@ test('a completed source ZIP download releases its archive stream reader', timeo
   assert.ok(archiveStream, 'The server streamed the ZIP archive');
   assert.equal(archiveStream.locked, false, 'The archive still has an acquired reader after the download');
 });
+
+test('uppercase file extensions save, preview and export like lowercase ones', timeout, async t => {
+  const { fx, id, read, save, open, download } = await fixture(t, 'react');
+  const entry = "import { createRoot } from 'react-dom/client';\nimport App from './App';\ncreateRoot(document.getElementById('root')!).render(<App />);\n";
+  const files = {
+    'web/index.html': '<!DocType HTML><HTML><HEAD></HEAD><Body><DIV id="root"></DIV><SCRIPT TYPE="Module" SRC="/src/start.tsx"></Script></BODY></Html>\n',
+    'web/src/start.tsx': entry,
+    'web/src/App.tsx': "import Card from './Card.TSX';\nimport { label } from './label.TS';\nimport './look.CSS';\nimport data from './data.JSON';\nimport pic from './pic.SVG';\n"
+      + "export default function App() { return <><Card title={label + data.name} /><img src={pic} alt=\"\" /></>; }\n",
+    'web/src/Card.TSX': 'export default function Card({ title }: { title: string }) { return <h1>{title as string}</h1>; }\n',
+    'web/src/label.TS': 'export const label: string = "Pantry";\n',
+    'web/src/look.CSS': 'h1 { color: red }\n',
+    'web/src/data.JSON': '{"name":" card"}\n',
+    'web/src/pic.SVG': '<svg xmlns="http://www.w3.org/2000/svg"/>\n',
+  };
+  await save(files);
+  const saved = (await read()).files;
+  for (const path of Object.keys(files)) assert.equal(saved[path], files[path], path);
+  const built = await fx.call('workspace.build', { id });
+  assert.match(built.artifact.html, /Pantry/);
+  const tab = await open();
+  await openDownloads(tab);
+  const archive = await download(tab, 'Download web ZIP');
+  for (const path of Object.keys(files)) assert.ok(archive.paths.includes(path), 'Missing from the ZIP: ' + path);
+});

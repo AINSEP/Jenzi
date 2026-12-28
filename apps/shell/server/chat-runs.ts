@@ -1,4 +1,5 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
+import { MAX_TOOL_TURNS_REASON } from '@jini-ai/chat/core/run-events';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
 import { streamReplyText, withoutReplySecrets, withoutToolSecrets } from './composition/reply-secrets.ts';
 
@@ -50,6 +51,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
       let result: AgentReply;
       let sawText = false;
+      let capped = false;
       let section = { kind: 'text' as 'text' | 'thinking', redactor: streamReplyText() };
       const publish = (text: string) => {
         if (text) persist('agent', { kind: section.kind, text });
@@ -59,6 +61,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         section = { kind, redactor: streamReplyText() };
       };
       const agent = (event: AgentEvent) => {
+        if (event.kind === 'status' && event.code === MAX_TOOL_TURNS_REASON) capped = true;
         if (event.kind !== 'text' && event.kind !== 'thinking') {
           // Save held text before the step that followed it. The saved reply is cleaned in the same sections.
           if (event.kind !== 'status') startSection('text');
@@ -87,10 +90,18 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         if (!signal.aborted) report(error);
         result = { text: '', error: 'Jenzi could not finish this reply.' };
       }
-      const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
+      // A Stop on a capped reply ends it stopped, even when the engine finished first: no Continue.
+      const status = stop.signal.aborted && (result.error || capped) ? 'canceled' : result.error ? 'failed' : 'succeeded';
       const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
-      if (!sawText && result.text) agent({ kind: 'text', text: result.text });
-      publish(section.redactor.flush());
+      // A commit that fails after the engine returned must still reach a terminal receipt.
+      const failed = (cause: unknown) => {
+        report(cause);
+        persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed');
+      };
+      try {
+        if (!sawText && result.text) agent({ kind: 'text', text: result.text });
+        publish(section.redactor.flush());
+      } catch (cause) { return failed(cause); }
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') {
@@ -103,7 +114,8 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A failed clean-up must still end the run. Report a fixed message: parse errors can quote reply text.
       try { store.rewrite(key, withoutReplySecrets); }
       catch (error) { report(new Error('Jenzi could not clean keys from a saved reply.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } })); }
-      persist('end', { status, error }, status);
+      try { persist('end', { status, error }, status); }
+      catch (cause) { failed(cause); }
     }).catch(report).finally(() => {
       release();
       for (const wake of live.changed) wake();

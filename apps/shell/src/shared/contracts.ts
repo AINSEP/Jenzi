@@ -30,8 +30,10 @@ const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?co
 // Tests and server modules are project source independent of either client face.
 // Accept code and helpers, never credential files, package metadata or generated trees.
 const projectModule = /^(?:__tests__|server)\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx)$/;
+// An extension is matched in either case; names and folders keep theirs.
+const lowerExtension = (path: string) => path.replace(/\.[^./]+$/, extension => extension.toLowerCase());
 export function isProjectModule(path: string) {
-  return projectModule.test(path) && !/\/(?:node_modules|dist|build|out|coverage)\//i.test(path);
+  return projectModule.test(lowerExtension(path)) && !/\/(?:node_modules|dist|build|out|coverage)\//i.test(path);
 }
 // Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
 // their (group), [param], [...rest] and +special names, and legacy text assets.
@@ -45,14 +47,14 @@ export function isExpoProjectPath(path: string, layout: 'src' | 'faces') {
   if (!path.startsWith(prefix)) return false;
   const [top, ...rest] = path.slice(prefix.length).split('/');
   if (!rest.length) return expoConfig.test(top!);
-  const file = rest.pop()!;
+  const file = lowerExtension(rest.pop()!);
   if (top === 'app') return rest.every(segment => routeDirectory.test(segment)) && routeFile.test(file);
   return top === 'assets' && rest.every(segment => /^[\w-]+$/.test(segment)) && assetFile.test(file);
 }
 // Match Jini's canonical relative path ceiling for editing, navigation and the saved snapshot.
 export const maxSourcePathLength = 200;
 export function isEditableSourcePath(path: string) {
-  return path.length <= maxSourcePathLength && (sourcePath.test(path) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src')
+  return path.length <= maxSourcePathLength && (sourcePath.test(lowerExtension(path)) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src')
     || path === 'apps/mobile/app.json' || path === 'apps/mobile/eas.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }

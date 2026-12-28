@@ -10,7 +10,7 @@ import {
   themeFrame, toBase64, type PackageManifest, type ThemeFont,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
-import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
+import { baseTheme, changeAppearance, exportThemeCss, getAppearance, getReadError, readAccent, subscribeAppearance, themeLayout, themeSheets, updateAppearance } from './runtime';
 
 /** The live look, shared by the shell and the Appearance page. */
 export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance, getAppearance);
@@ -229,7 +229,9 @@ function useAppearanceChanges(port: Pick<AppearancePort, 'get' | 'set'>) {
 
 export function useAppearance(port: AppearancePort) {
   const look = useAppearanceState();
-  const { error, change, changeAccent } = useAppearanceChanges(port);
+  const { error: saveError, change, changeAccent } = useAppearanceChanges(port);
+  const readError = useSyncExternalStore(subscribeAppearance, getReadError);
+  const error = saveError || readError;
   // An upload names the theme after its file, unless the person has typed a name of their own.
   const [themeName, setThemeName] = useState({ value: '', typed: false });
   const setName = (value: string) => setThemeName({ value, typed: value.trim() !== '' });

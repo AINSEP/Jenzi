@@ -186,6 +186,11 @@ test('each hold that produces no text shows its own reason beside the composer',
   const last = reason('macOS could not recognize that recording.');
   await last.waitFor(visible);
   assert.equal(await tab.getByText('my private words').count(), 0, 'Recognized speech reached the page through an error');
-  await last.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  const dismiss = last.getByRole('button', { name: 'Dismiss', exact: true });
+  await dismiss.focus();
+  await dismiss.press('Enter');
   await last.waitFor({ ...visible, state: 'detached' });
+  // Removing the pressed button must not drop keyboard focus on the page.
+  assert.equal(await tab.evaluate(() => document.activeElement?.matches('textarea.jini-composer-input') &&
+    document.activeElement.checkVisibility()), true, 'Dismiss left focus outside the composer');
 });

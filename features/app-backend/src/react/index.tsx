@@ -28,7 +28,7 @@ function People({ request }: { request: AdminRequest }) {
       retrying={members.busy} retryLabel="Try again" retryingLabel="Trying again…" />}
     <ul>{members.emails.map(email => <li key={email}>{email}</li>)}</ul>
     {members.open && <Dialog open title="Add member" onClose={members.close} pending={members.busy}>
-      <form onSubmit={members.add}>
+      <form className="owner-member-form" onSubmit={members.add}>
         <p><label>Email <input name="email" type="email" className="jini-input" autoComplete="off" required data-agent-private="" /></label></p>
         <label htmlFor="member-password">Password</label>
         <SecretInput id="member-password" label="Password" name="password" required maxLength={512} autoComplete="new-password"
