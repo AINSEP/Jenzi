@@ -43,6 +43,15 @@ describe('approval card for an outside tool', () => {
     expect(open).toContain('beneficiary=someone');
   });
 
+  it('does not fold a caption or description as code', async () => {
+    const caption = 'Launch day is here.\nCome and see what we built.';
+    const description = 'A one-line description of the listing that runs well past sixty characters in total.';
+    const { html, open } = await shownCard(call({ caption, description }));
+    expect(html).not.toContain('Code \u00b7');
+    expect(open).toContain('Come and see what we built.');
+    expect(open).toContain('past sixty characters');
+  });
+
   it('folds a long one-line script', async () => {
     const { open } = await shownCard(call({ script: 'document.querySelectorAll("tr").forEach(row => row.remove()); return 1;' }));
     expect(open).not.toContain('querySelectorAll');
