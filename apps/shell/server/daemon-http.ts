@@ -13,7 +13,7 @@ import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
-/** One JSON body budget for every owner request, tool calls included. A body is held in memory while parsed. */
+// jini-first: glue — Jenzi's request body budget for Jini's route host and its own API, tool calls included.
 export const jsonBodyMaxBytes = 64 * 1024 * 1024;
 
 export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRouteHost {
