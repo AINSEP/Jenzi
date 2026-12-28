@@ -89,8 +89,15 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       }
       const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
       const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
-      if (!sawText && result.text) agent({ kind: 'text', text: result.text });
-      publish(section.redactor.flush());
+      // A commit that fails after the engine returned must still reach a terminal receipt.
+      const failed = (cause: unknown) => {
+        report(cause);
+        persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed');
+      };
+      try {
+        if (!sawText && result.text) agent({ kind: 'text', text: result.text });
+        publish(section.redactor.flush());
+      } catch (cause) { return failed(cause); }
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') {
@@ -103,7 +110,8 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A failed clean-up must still end the run. Report a fixed message: parse errors can quote reply text.
       try { store.rewrite(key, withoutReplySecrets); }
       catch (error) { report(new Error('Jenzi could not clean keys from a saved reply.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } })); }
-      persist('end', { status, error }, status);
+      try { persist('end', { status, error }, status); }
+      catch (cause) { failed(cause); }
     }).catch(report).finally(() => {
       release();
       for (const wake of live.changed) wake();
