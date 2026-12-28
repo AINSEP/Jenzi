@@ -25,3 +25,12 @@ The studio offers **Theme**, **Page**, and **Resource** in that order. Themes an
 Action and Plugin Bundle follow once the shared runner can show and test action effects and validate bundles and dependencies. These are delivery priorities, so the studio omits a choice until its handler, preview, and tests are available.
 
 Theme, Page, and Resource are studio templates. Their handlers own the mapping from the Create option to the engine artifact. Keep the existing manifest discriminators and version semantics. The existing app and design-board creation contracts remain available to their host flows.
+
+## Authoring modes
+
+Offer both **Guided** and **Developer** modes. Default the user's authoring preference to Guided and remember changes to that preference for new drafts. Let the author switch modes within an existing draft.
+
+- **Guided** starts with forms or a template. AI scaffolding is optional and proposes changes for the author to review before saving. With AI unavailable, templates, manual editing, preview, and sandbox tests remain available.
+- **Developer** edits code and the artifact manifest in the same draft. Show validation errors at the source field or file and use the same preview, sandbox, and publish gates.
+
+Both modes use the same draft identifier, revision history, and engine artifact schema. Guided mode edits the fields it supports and preserves other fields and files. If a developer change makes a Guided control unsafe to edit, show it as read-only with a link to Developer mode. Test switching in both directions, preserving developer-only fields, recovering from failed scaffolds, and invalidating test results after either mode edits the draft.
