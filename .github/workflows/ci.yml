@@ -130,6 +130,91 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+  # The browser and desktop tests the shards cannot run (suite-plan.mjs lanes): Electron on a virtual display, a real
+  # Expo SDK, the linked starter's baseline commit. Electron uses its normal Linux sandbox, as in desktop-walk.
+  extra-e2e:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
+      JENZI_CI_PLAYWRIGHT_DEPS: '1'
+      JENZI_DESKTOP_E2E: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: Jenzi
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: Jenzi, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - id: setup
+        if: ${{ !cancelled() }}
+        run: bash development/ci/setup.sh
+      - name: Fetch the locked Electron binary with its packaged checksums
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: node apps/shell/node_modules/electron/install.js
+      # desktop-linked-compat starts the shell as it was at this commit, which is on no branch.
+      - name: Fetch the pre-build baseline commit
+        if: ${{ !cancelled() }}
+        run: git fetch origin 762ef79c5ab411d7282d2b12728ec6595e8dbae9
+      - name: Provision Jenzi's Expo SDK for the phone tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: |
+          node development/phone-qa/serve.mts --app starter --data "$GITHUB_WORKSPACE/.ci/expo-data" --out "$GITHUB_WORKSPACE/.ci/expo-stage" --install-only
+          sdk=$(node -e "import('./apps/shell/server/starter.ts').then(m => console.log(m.expoDependencies.expo))")
+          echo "JENZI_TEST_EXPO_SDK=$GITHUB_WORKSPACE/.ci/expo-data/expo/sdk-$sdk" >> "$GITHUB_ENV"
+      - name: Run the linux-extra lane
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node development/ci/run-suite.mjs linux-extra
+      # One preview-restart test needs the whole checkout inside verification scratch, so it gets a copy.
+      - name: Check a React restart writes nothing into the shell's public folder
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: |
+          copy=ADS-memory/.local-artifacts/static-profile/repo
+          git clone --quiet . "$copy"
+          cd "$copy"
+          corepack pnpm install --frozen-lockfile --store-dir "$GITHUB_WORKSPACE/.ci/pnpm"
+          JENZI_TEST_STATIC_PROFILE=1 JENZI_PORT=5690 JENZI_PORT_RANGE=5690-5699 CLAUDE_BIN= CODEX_BIN= \
+            node --experimental-test-module-mocks --test --test-name-pattern='^React restart never writes' apps/shell/e2e/preview-restart.test.mjs
+  # macOS-only tests: the Dock bundle, the launched branded app and the desktop phone QR. Kept to these files.
+  macos-desktop:
+    if: github.event.pull_request.draft != true
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
+      JENZI_TEST_LIVE_BRAND: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: Jenzi
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: Jenzi, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - id: setup
+        if: ${{ !cancelled() }}
+        run: bash development/ci/setup.sh
+      - name: Install GNU timeout
+        if: ${{ !cancelled() }}
+        run: brew install coreutils
+      - name: Fetch the locked Electron binary with its packaged checksums
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: node apps/shell/node_modules/electron/install.js
+      - name: Provision Jenzi's Expo SDK for the phone tests
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: |
+          node development/phone-qa/serve.mts --app starter --data "$GITHUB_WORKSPACE/.ci/expo-data" --out "$GITHUB_WORKSPACE/.ci/expo-stage" --install-only
+          sdk=$(node -e "import('./apps/shell/server/starter.ts').then(m => console.log(m.expoDependencies.expo))")
+          echo "JENZI_TEST_EXPO_SDK=$GITHUB_WORKSPACE/.ci/expo-data/expo/sdk-$sdk" >> "$GITHUB_ENV"
+      - name: Run the macos lane
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: node development/ci/run-suite.mjs macos
   # The Both starter, compiled for real: its own lockfile, a type check of each face, the core/ import
   # lint, and the phone face bundled for Android and iPhone (never web). The fixture suite cannot do this.
   linked-starter:

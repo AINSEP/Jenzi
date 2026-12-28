@@ -3,11 +3,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isE2E, planSuite } from './suite-plan.mjs';
+import { isE2E, laneFile, lanes, planSuite } from './suite-plan.mjs';
 
-const [index = 0, count = 1] = process.argv.slice(2).map(Number);
-const shard = planSuite(count)[index];
-assert(shard && shard.files.length, 'No such deterministic test shard');
+// Either a shard (`<index> <count>`) or a named lane of suite-plan.mjs (`linux-extra`, `macos`).
+const [which = '0', count = '1'] = process.argv.slice(2);
+const lane = Object.hasOwn(lanes, which) ? lanes[which] : undefined;
+const index = lane ? which : Number(which);
+const shard = lane ? { files: Object.keys(lane).map(laneFile), seconds: 0 } : planSuite(Number(count))[index];
+assert(shard && shard.files.length, 'No such deterministic test shard or lane');
 const workspace = resolve(process.env.JENZI_CI_WORKSPACE ?? '..');
 const root = join(workspace, '.ci');
 const artifacts = join(root, `fixture-tools-${index}`);
@@ -28,7 +31,8 @@ const skip = {
 };
 const failed = [], completedFixtures = [], proven = new Map();
 let tracedFiles = 0;
-console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
+console.log(lane ? `Lane ${which}: ${shard.files.length} files`
+  : `Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
 function configureTrace(file, env) {
   // Only the isolated, scripted e2e children inherit the shard trace. Never pass provider credentials.
   if (isE2E(file) && env.JENZI_TRACE_SQLITE) {
@@ -44,7 +48,7 @@ function configureTrace(file, env) {
 }
 
 function fileEnvironment(file, name) {
-  const port = ports.get(name);
+  const port = lane?.[name] ?? ports.get(name);
   const scratch = name === 'cross-page-evals' ? resolve('ADS-memory/.local-artifacts/cross-page-evals')
     : join(local.has(name) ? repoScratch : root, `scratch-${index}`, name);
   const temp = join(root, `tmp-${index}`, name);
@@ -58,6 +62,7 @@ function fileEnvironment(file, name) {
   for (const key of ['JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
   configureTrace(file, env);
   if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
+  if (name === 'memory-chip' && lane) env.JENZI_E2E_CDP_PORT = String(port + 9);
   if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });
   for (const dir of [home, env.TMPDIR, scratch]) mkdirSync(dir, { recursive: true });
   return env;
@@ -71,7 +76,7 @@ function testCommand(file, name) {
   return isVitest(file)
     ? [...vitestCommand, file]
     : [process.execPath, '--experimental-test-module-mocks', '--test', '--test-concurrency=1',
-      ...(skip[name] ? [`--test-skip-pattern=${skip[name]}`] : []),
+      ...(skip[name] && !lane ? [`--test-skip-pattern=${skip[name]}`] : []),
       ...(isE2E(file) ? ['--test-reporter=spec', '--test-reporter-destination=stdout',
         `--test-reporter=${fileURLToPath(new URL('./tool-evidence.mjs', import.meta.url))}`, '--test-reporter-destination=stdout'] : []), file];
 }
@@ -83,7 +88,9 @@ function runFile(file) {
   const args = testCommand(file, name);
   console.log(`\n▶ ${file}`);
   const timeout = file.endsWith('.ts') ? '70s' : '480s';
-  const result = spawnSync('timeout', ['--kill-after=10s', timeout, ...args], { env, stdio: 'inherit' });
+  // macOS has no `timeout`; its job installs coreutils, which names it gtimeout.
+  const limiter = process.platform === 'darwin' ? 'gtimeout' : 'timeout';
+  const result = spawnSync(limiter, ['--kill-after=10s', timeout, ...args], { env, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) console.error(`File exited with status ${result.status ?? result.signal}: ${file}`);
   if (isE2E(file) && existsSync(env.JENZI_TOOL_EVIDENCE)) {

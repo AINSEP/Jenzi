@@ -1,13 +1,24 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const excluded = new Set([
-  // Native desktop, display, or speech. Instance ports also needs real Expo.
-  'desktop-cdp', 'desktop-linked-compat', 'instance-ports', 'sidebar-reorder', 'voice-input',
-  // Real Expo SDK/linked export or a demo, not fixture software.
-  'design-export', 'linked-board-actions', 'linked-board-fields', 'linked-board-rule',
-  'linked-demo', 'linked-legacy-layout', 'linked-preview-browser', 'phone-qr', 'phone-qr-verify',
-]);
+// Files the shards cannot run, or can only run in part (run-suite.mjs skips some of their tests there). Each has a job
+// in ci.yml that meets its needs. Value: the first port of the file's private range.
+export const lanes = {
+  // Electron on a virtual display, a provisioned Expo SDK and a LAN address.
+  'linux-extra': {
+    'design-export': 5570, 'desktop-cdp': 5415, 'desktop-linked-compat': 5410, 'instance-ports': 5415,
+    'linked-board-actions': 5500, 'linked-board-fields': 5530, 'linked-board-rule': 5411, 'linked-demo': 5411,
+    'linked-legacy-layout': 5520, 'linked-preview-browser': 5418, 'memory-chip': 5540, 'observability-generated': 5460,
+    'phone-qr': 5510, 'preview-status': 5550, 'show-the-result': 5560, 'voice-input': 5470,
+  },
+  // macOS only: the Dock bundle and the desktop's phone QR check.
+  macos: { 'desktop-brand': 5550, 'phone-qr-verify': 5411 },
+};
+// These also run in a shard (without the tests named there); the rest run only in their own job.
+const sharded = new Set(['desktop-brand', 'memory-chip', 'observability-generated', 'preview-status', 'show-the-result']);
+// sidebar-reorder has its own step in the desktop-walk job.
+const excluded = new Set(['sidebar-reorder', ...Object.values(lanes).flatMap(Object.keys).filter(name => !sharded.has(name))]);
+export const laneFile = name => `apps/shell/e2e/${name}.test.mjs`;
 const tracked = () => execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
 export const isE2E = file => /\/e2e\/.+\.(test|spec)\.mjs$/.test(file);
 const included = file => !file.startsWith('evals/') && (/^(apps|features|packages)\/.+\/__tests__\/.+\.test\.ts$/.test(file)

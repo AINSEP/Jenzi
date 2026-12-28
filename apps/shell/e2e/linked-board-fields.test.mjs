@@ -31,7 +31,8 @@ test('a note added on React web survives on a second web page and a reload', { t
   assert.deepEqual((await board(other)).tasks.find(row => row.id === task.id)?.fields, fields,
     'The trusted Board API dropped the fields sent by the web pane');
 
-  await Promise.all([tab.reload(), exportTab.reload()]);
+  // The second page builds its frame by script, so a plain reload would leave it empty: open the frame again.
+  await Promise.all([tab.reload(), openPreviewFrame(exportTab, shellUrl, artifact.webUrl)]);
   await web.getByRole('textbox', { name: 'New task' }).waitFor();
   await other.getByRole('textbox', { name: 'New task' }).waitFor();
   for (const pane of [web, other]) {
