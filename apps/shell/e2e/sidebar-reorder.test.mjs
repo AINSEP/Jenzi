@@ -339,8 +339,13 @@ test('Reset sidebar links restores defaults after relaunch and leaves rail colla
   await collapse.click();
   await nav.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await disclosure.click();
-  await nav.getByRole('checkbox', { name: 'Settings', exact: true }).uncheck();
+  // Desktop shows a change only after its durable write is acknowledged. uncheck() reads the
+  // box right after the click, so click, wait for the saved result, then check the box.
+  const settings = nav.getByRole('checkbox', { name: 'Settings', exact: true });
+  assert.equal(await settings.isChecked(), true);
+  await settings.click();
   await link(nav, 'Settings').waitFor({ state: 'detached', timeout: visible.timeout });
+  assert.equal(await settings.isChecked(), false);
   const rail = () => page.evaluate(() => localStorage.getItem('jenzi-shell-sidebar'));
   const railBefore = await rail();
   assert.equal(railBefore, '0', 'The expanded rail preference must be explicitly saved');

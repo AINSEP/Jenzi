@@ -116,6 +116,12 @@ jobs:
       - name: Check real Metro hot updates and record cold and reopened QR times
         if: ${{ !cancelled() }}
         run: node --test apps/shell/e2e/phone-refresh.ci.mjs
+      # The shards have no display, so suite-plan.mjs leaves this file to the job that does.
+      - name: Check sidebar reorder, hard-kill durability and failed writes in Electron
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/sidebar-reorder.test.mjs
+        env:
+          JENZI_TEST_SCRATCH_ROOT: ${{ github.workspace }}/.ci/sidebar-scratch
       - if: always()
         uses: actions/upload-artifact@v4
         with:
