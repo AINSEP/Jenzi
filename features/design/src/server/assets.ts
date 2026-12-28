@@ -73,7 +73,6 @@ export function designAssets(store: ReturnType<typeof createBoardStore>) {
       const header = imageHeader(bytes);
       return store.change(id, boardId, signal, async board => {
         const assets = board.assets ??= [];
-        if (assets.length >= 20) invalid('A board can hold up to 20 reference images.');
         const x = Math.min(0, ...board.screens.map(screen => screen.x), ...assets.map(asset => asset.x))
           - referenceSize(header).width - (board.screens.length || assets.length ? 42 : 0);
         const y = Math.min(0, ...board.screens.map(screen => screen.y));
