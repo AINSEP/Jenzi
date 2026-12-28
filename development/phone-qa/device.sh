@@ -59,7 +59,9 @@ device_log() { # device_log <start file> <output file>
     start=$(cat "$1") || return 1
     xcrun simctl spawn "$DEVICE" log show --style compact --start "$start" --predicate 'process == "Expo Go" OR subsystem CONTAINS "host.exp"' > "$2" 2>&1
   else
-    adb -s "$DEVICE" logcat -d -v time ReactNativeJS:V ReactNative:V ExpoModulesCore:V Expo:V AndroidRuntime:E '*:S' > "$2" 2>&1
+    # The last four say why an app vanished: a native crash, or the system killing it (also for memory).
+    adb -s "$DEVICE" logcat -d -v time ReactNativeJS:V ReactNative:V ExpoModulesCore:V Expo:V AndroidRuntime:E \
+      DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' > "$2" 2>&1
   fi
 }
 
@@ -393,6 +395,8 @@ stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, th
     fi
     queue=("${queue[@]:$done_count}")
     write_result partial || failed=1
+    # Maestro may keep a flow's screenshots in its debug folder, which the next batch empties.
+    find "$debug_dir" -name '*.png' -exec mv {} "$shots/" \; || failed=1
     if [ $code != 0 ]; then
       explain "$shots"
       probe_relaunch || failed=1
@@ -439,6 +443,12 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
+  if [ "$platform" = android ] && ! adb -s "$DEVICE" shell pidof "$app_id" >/dev/null; then
+    log "Expo Go is not running after the crawl; crash and kill lines follow"
+    adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
+      | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
+    failed=1
+  fi
   return $failed
 }
 

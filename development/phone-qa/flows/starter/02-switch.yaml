@@ -1,8 +1,17 @@
 appId: ${APP_ID}
 name: Quiet mode switch flips the text and back
 ---
-# An iPhone switch row only responds on the switch itself, at its right end.
-- tapOn: { text: "Quiet mode", point: "90%,50%" }
+# The switch itself must be pressed. On iPhone the row and its text both carry the label, and Maestro picks the deepest
+# match (the text), so a point inside it never reaches the switch. The switch is the element whose value is 0 or 1.
+# Android has one node for the whole row, pressed at its right end.
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - tapOn: "0|1"
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - tapOn: { text: "Quiet mode", point: "90%,50%" }
 - extendedWaitUntil:
     visible: "Sounds off"
     timeout: 5000
@@ -12,11 +21,25 @@ name: Quiet mode switch flips the text and back
       visible: "Sounds on"
     commands:
       - assertTrue: { condition: "${true}", label: "RETAP quiet-on" }
-      - longPressOn: { text: "Quiet mode", point: "90%,50%" }
+      - runFlow:
+          when: { platform: iOS }
+          commands:
+            - longPressOn: "0|1"
+      - runFlow:
+          when: { platform: Android }
+          commands:
+            - longPressOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-02-quiet-on
 - assertVisible: "Sounds off"
-- tapOn: { text: "Quiet mode", point: "90%,50%" }
+- runFlow:
+    when: { platform: iOS }
+    commands:
+      - tapOn: "0|1"
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - tapOn: { text: "Quiet mode", point: "90%,50%" }
 - extendedWaitUntil:
     visible: "Sounds on"
     timeout: 5000
@@ -26,7 +49,14 @@ name: Quiet mode switch flips the text and back
       visible: "Sounds off"
     commands:
       - assertTrue: { condition: "${true}", label: "RETAP quiet-off" }
-      - longPressOn: { text: "Quiet mode", point: "90%,50%" }
+      - runFlow:
+          when: { platform: iOS }
+          commands:
+            - longPressOn: "0|1"
+      - runFlow:
+          when: { platform: Android }
+          commands:
+            - longPressOn: { text: "Quiet mode", point: "90%,50%" }
 - waitForAnimationToEnd
 - takeScreenshot: starter-03-quiet-off
 - assertVisible: "Sounds on"

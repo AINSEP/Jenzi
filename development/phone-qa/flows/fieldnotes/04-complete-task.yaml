@@ -1,8 +1,26 @@
 appId: ${APP_ID}
 name: Tick a task and the progress count moves
 ---
-# An iPhone switch row only responds on the switch itself, at its right end.
-- tapOn: { text: "Write the launch brief", point: "90%,50%" }
+# The iPhone keyboard is still up from adding the task and hides the rows. Its done key closes it; submitting the empty
+# field shows a validation message, which the tick below clears.
+- runFlow:
+    when: { platform: iOS, visible: { id: "delete" } }
+    commands:
+      - pressKey: Enter
+# The switch itself must be pressed (see starter/02-switch.yaml). An added task goes to the top of the list, so the
+# launch brief's unticked switch (value 0) is then the second one. Android presses its row at the right end.
+- runFlow:
+    when: { platform: iOS, visible: "Phone QA task" }
+    commands:
+      - tapOn: { text: "0", index: 1 }
+- runFlow:
+    when: { platform: iOS, notVisible: "Phone QA task" }
+    commands:
+      - tapOn: { text: "0", index: 0 }
+- runFlow:
+    when: { platform: Android }
+    commands:
+      - tapOn: { text: "Write the launch brief", point: "90%,50%" }
 - extendedWaitUntil:
     visible: "2 of .+ complete"
     timeout: 10000
@@ -12,7 +30,18 @@ name: Tick a task and the progress count moves
       notVisible: "2 of .+ complete"
     commands:
       - assertTrue: { condition: "${true}", label: "RETAP tick-task" }
-      - longPressOn: { text: "Write the launch brief", point: "90%,50%" }
+      - runFlow:
+          when: { platform: iOS, visible: "Phone QA task" }
+          commands:
+            - longPressOn: { text: "0", index: 1 }
+      - runFlow:
+          when: { platform: iOS, notVisible: "Phone QA task" }
+          commands:
+            - longPressOn: { text: "0", index: 0 }
+      - runFlow:
+          when: { platform: Android }
+          commands:
+            - longPressOn: { text: "Write the launch brief", point: "90%,50%" }
 - extendedWaitUntil:
     visible: "2 of .+ complete"
     timeout: 10000
