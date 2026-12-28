@@ -69,7 +69,7 @@ export async function importedOmission(source: Files, omitted: ReadonlySet<strin
     }
   }
 
-  const entries = Object.keys(source).filter(path => /\.(?:[cm]?[jt]s|[jt]sx|css)$/.test(path) && included.has(path));
+  const entries = Object.keys(source).filter(path => /\.(?:[cm]?[jt]s|[jt]sx|css)$/i.test(path) && included.has(path));
   if (!entries.length) return;
   const imports = new Map<string, Reference[]>();
   await build({ entryPoints: entries, outdir: 'export-review', bundle: true, write: false, logLevel: 'silent',
@@ -86,7 +86,7 @@ export async function importedOmission(source: Files, omitted: ReadonlySet<strin
       });
       builder.onLoad({ filter: /.*/, namespace: 'app-source' }, ({ path }) => ({
         contents: source[path]!,
-        loader: (/\.[cm]?js$/.test(path) ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : posix.extname(path).slice(1)) as Loader,
+        loader: (/\.[cm]?js$/i.test(path) ? 'jsx' : /\.[cm]?ts$/i.test(path) ? 'ts' : posix.extname(path).slice(1).toLowerCase()) as Loader,
       }));
     } }],
   }).catch(() => undefined); // Export can include drafts. Only a resolved reference to an omitted file blocks it.
@@ -122,8 +122,8 @@ export async function reportUnmovedAssets(files: Files, origins: Map<string, str
   if (!known.size) return;
   const moved = new Set(copied.values());
   for (const [path, contents] of Object.entries(files)) {
-    if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
-    const loader = path.endsWith('.tsx') ? 'tsx' : /\.[cm]?ts$/.test(path) ? 'ts' : 'jsx';
+    if (!/\.[cm]?[jt]sx?$/i.test(path)) continue;
+    const loader = /\.tsx$/i.test(path) ? 'tsx' : /\.[cm]?ts$/i.test(path) ? 'ts' : 'jsx';
     const { code } = await transform(contents, { loader, charset: 'utf8', legalComments: 'none' });
     for (const [literal] of code.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
       let specifier: string;

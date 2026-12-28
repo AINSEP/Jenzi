@@ -11,7 +11,7 @@ function json(text: string | undefined): any {
 
 // Imports are read as data, as in add-face.ts. A file that does not parse yet names nothing.
 async function imports(path: string, contents: string): Promise<string[]> {
-  const loader = path.endsWith('.tsx') ? 'tsx' : path.endsWith('ts') ? 'ts' : 'jsx';
+  const loader = /\.tsx$/i.test(path) ? 'tsx' : /ts$/i.test(path) ? 'ts' : 'jsx';
   try {
     const { metafile } = await build({ stdin: { contents, sourcefile: path, loader },
       tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
@@ -47,7 +47,7 @@ export async function usedSharedPackages({ platform, files }: { platform: string
   const phone = platform === 'linked' ? linkedLayout(files).mobile + '/' : undefined;
   const manifests = ['package.json', (phone ?? 'mobile/') + 'package.json'].map(path => json(files[path]));
   const sourceImports = await Promise.all(Object.entries(files)
-    .filter(([path]) => (!phone || path.startsWith(phone)) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path) && !isTest(path))
+    .filter(([path]) => (!phone || path.startsWith(phone)) && /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path) && !isTest(path))
     .map(([path, contents]) => imports(path, contents)));
   const used = [
     ...sourceImports.flat(), ...additional,

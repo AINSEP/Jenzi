@@ -116,7 +116,7 @@ async function reachable(files: Files, entry: string, assets?: FeatureAssets, or
         });
         builder.onLoad({ filter: /.*/, namespace: 'feature' }, ({ path }) => {
           loaded.add(path);
-          return { contents: files[path]!, loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as Loader };
+          return { contents: files[path]!, loader: (/\.js$/i.test(path) ? 'jsx' : posix.extname(path).slice(1).toLowerCase()) as Loader };
         });
       } }] });
     if (!isRoute(entry) && !Object.values(result.metafile.outputs).some(output => output.exports.includes('default'))) {
