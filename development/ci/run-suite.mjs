@@ -63,10 +63,13 @@ function fileEnvironment(file, name) {
   return env;
 }
 
+const nameOf = file => basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+const isVitest = file => file.endsWith('.ts') && !/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'));
+const vitestCommand = ['corepack', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', '--minWorkers=1'];
+
 function testCommand(file, name) {
-  const vitest = file.endsWith('.ts') && !/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'));
-  return vitest
-    ? ['corepack', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', '--minWorkers=1', file]
+  return isVitest(file)
+    ? [...vitestCommand, file]
     : [process.execPath, '--experimental-test-module-mocks', '--test', '--test-concurrency=1',
       ...(skip[name] ? [`--test-skip-pattern=${skip[name]}`] : []),
       ...(isE2E(file) ? ['--test-reporter=spec', '--test-reporter-destination=stdout',
@@ -74,7 +77,7 @@ function testCommand(file, name) {
 }
 
 function runFile(file) {
-  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+  const name = nameOf(file);
   const env = fileEnvironment(file, name);
   rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
   const args = testCommand(file, name);
@@ -90,7 +93,24 @@ function runFile(file) {
   }
   return result.status === 0;
 }
-for (const file of shard.files) {
+// One vitest start for every plain unit file: starting it once per file cost minutes per run.
+// Files with their own port or repo-local setup still run alone.
+function runUnits(files) {
+  if (!files.length) return;
+  console.log(`\n▶ ${files.length} unit files in one vitest run`);
+  const result = spawnSync('timeout', ['--kill-after=10s', '900s', ...vitestCommand, ...files],
+    { env: fileEnvironment(files[0], 'units'), stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) failed.push(`unit files (status ${result.status ?? result.signal}; vitest names each one above)`);
+}
+const units = shard.files.filter(file => !ports.has(nameOf(file)) && isVitest(file));
+try {
+  runUnits(units);
+} catch (error) {
+  console.error('Could not finish collecting unit results:', error);
+  failed.push('unit files');
+}
+for (const file of shard.files.filter(file => !units.includes(file))) {
   try {
     if (!runFile(file)) failed.push(file);
   } catch (error) {
