@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer, transformWithEsbuild } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { createApi } from './api.ts';
 import { closeVite } from './close-vite.mjs';
@@ -103,12 +103,26 @@ function serveSketchFonts(request, _response, next) {
   next();
 }
 
+/** Vite's esbuild service is a Go process that lives as long as the shell. Unbounded, its heap doubled between
+ * collections while it bundled dependencies (about 940 MB at launch). A soft limit keeps it near 700 MB and adds
+ * about a second to that build. The service reads it only as it starts, so app commands do not inherit it. */
+async function startViteEsbuild() {
+  const owner = process.env.GOMEMLIMIT;
+  process.env.GOMEMLIMIT = owner ?? '600MiB';
+  try {
+    await transformWithEsbuild('', 'start.js');
+  } finally {
+    if (owner === undefined) delete process.env.GOMEMLIMIT;
+  }
+}
+
 /** @typedef {Awaited<ReturnType<typeof createApi>>} ShellApi */
 
 /** @param {{ api: ShellApi, host: string, shellPort: number, dataDir: string,
  * storeFixture: Parameters<typeof createApi>[0]['storeFixture'] }} options */
 async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
+  await startViteEsbuild();
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     define: {
