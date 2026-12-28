@@ -44,7 +44,7 @@ Choose **one** command. Wait for the report before starting another.
 
 The web, phone, Both, edit, create-and-edit, create-and-add-face, chat-only and picker cases accept `--engine claude` or `--engine antigravity` (alias `agy`). Outside the picker case, Claude requires Sonnet 5.5 at medium effort. Antigravity uses the CLI's concrete ID for a unique Gemini 4 Neon (High) label. To choose a different advertised Antigravity ID explicitly, add `--model <id>`. Missing or ambiguous choices block dispatch. The two-model picker case requires two concrete rows up front and rejects a fixed Antigravity override.
 
-The OpenCode/Savant eval remains the headed, Mac-only, one-turn React case. All Jenzi OpenCode turns, including eval turns, wait for the same local-user queue at `~/.jenzi/opencode.lock`. Jenzi holds the queue while the OpenCode child runs and until cleanup confirms it stopped. The coordinator can still put a run in its separate cross-product queue. Jenzi does not need the coordinator’s lock-file path, parent process, or case tag to dispatch.
+The OpenCode/Savant eval remains the headed, Mac-only, one-turn React case. Eval-profile OpenCode turns wait for one local-user queue at `~/.jenzi/opencode.lock`; owner chats do not queue. Jenzi holds the queue while the eval's OpenCode child runs and until cleanup confirms it stopped. The coordinator can still put a run in its separate cross-product queue. Jenzi does not need the coordinator’s lock-file path, parent process, or case tag to dispatch.
 
 ```sh
 node evals/run.mjs --scenario evals/scenarios/web-react.json \

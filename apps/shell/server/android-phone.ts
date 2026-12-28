@@ -25,12 +25,16 @@ type Share = (id: string, sessionId: string) => { url: string; signal: AbortSign
 type Target = AndroidTarget & { id: string };
 type State = { targets: Target[]; busy: boolean; active?: { target: string; pid: string; sinceMs: number } };
 const select = () => new ToolInputError({ message: 'In this app’s Preview, list Android phones and choose Open in Expo Go to enable control.' });
-const invalid = () => new ToolInputError({ message: 'Invalid Android phone action or parameters.' });
+const invalid = (message: string) => new ToolInputError({ message });
+const actions = ['list', 'open', 'logs', 'screenshot', 'tap', 'swipe', 'type'];
 const same = (a: AndroidTarget, b: AndroidTarget) => a.device.id === b.device.id && a.transport === b.transport;
 const label = ({ device }: Target) => device.name !== device.id && /^[\w .()-]{1,64}$/.test(device.name) ? device.name : 'Android phone';
 
-function integer(value: unknown, min = 0, max = 16_383) {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) throw invalid();
+function integer(input: Record<string, unknown>, key: string, min = 0, max = 16_383) {
+  const value = input[key];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw invalid(`"${key}" must be a whole number from ${min} to ${max}.`);
+  }
   return value;
 }
 
@@ -40,22 +44,28 @@ function parse(input: Record<string, unknown>, url: string, owner: boolean): Pho
   if (action === 'tap' || action === 'swipe') allowed.push('x', 'y');
   if (action === 'swipe') allowed.push('toX', 'toY', 'durationMs');
   if (action === 'type') allowed.push('text');
-  if (Object.keys(input).some(key => !allowed.includes(key))) throw invalid();
+  if (Object.keys(input).some(key => !allowed.includes(key))) {
+    const choices = owner ? [...actions, 'disconnect'] : actions;
+    throw invalid(typeof action === 'string' && choices.includes(action) ? `"${action}" accepts only: ${allowed.join(', ')}.`
+      : `"action" must be one of: ${choices.join(', ')}.`);
+  }
   switch (action) {
     case 'list': return 'list';
-    case 'disconnect': if (!owner) throw invalid(); return 'disconnect';
+    case 'disconnect': if (!owner) throw invalid(`"action" must be one of: ${actions.join(', ')}.`); return 'disconnect';
     case 'open':
-      if (!/^exp:\/\/[\d.]+:\d{1,5}$/.test(url)) throw invalid();
+      if (!/^exp:\/\/[\d.]+:\d{1,5}$/.test(url)) throw invalid('"open" needs a running preview with an exp://address:port link.');
       return { kind: 'open_url', url };
     case 'logs': return { kind: 'logs', lines: 100 };
     case 'screenshot': return { kind: 'screenshot' };
-    case 'tap': return { kind: 'tap', target: { x: integer(input.x), y: integer(input.y) } };
-    case 'swipe': return { kind: 'swipe', from: { x: integer(input.x), y: integer(input.y) },
-      to: { x: integer(input.toX), y: integer(input.toY) }, durationMs: integer(input.durationMs, 50, 3000) };
+    case 'tap': return { kind: 'tap', target: { x: integer(input, 'x'), y: integer(input, 'y') } };
+    case 'swipe': return { kind: 'swipe', from: { x: integer(input, 'x'), y: integer(input, 'y') },
+      to: { x: integer(input, 'toX'), y: integer(input, 'toY') }, durationMs: integer(input, 'durationMs', 50, 3000) };
     case 'type':
-      if (typeof text !== 'string' || !text.length || text.length > 200 || /[\p{Cc}$\x60]/u.test(text)) throw invalid();
+      if (typeof text !== 'string' || !text.length || text.length > 200 || /[\p{Cc}$\x60]/u.test(text)) {
+        throw invalid('"text" must be 1 to 200 characters without control characters, $ or backticks.');
+      }
       return { kind: 'type', text };
-    default: throw invalid();
+    default: throw invalid(`"action" must be one of: ${(owner ? [...actions, 'disconnect'] : actions).join(', ')}.`);
   }
 }
 
@@ -65,7 +75,7 @@ export function createAndroidPhone(share: Share, run?: AndroidPhoneRun) {
   const sessions = new WeakMap<AbortSignal, State>();
   return async (id: string, input: Record<string, unknown>, request: AbortSignal, source: 'panel' | 'assistant'): Promise<AndroidPhoneResult> => {
     const { sessionId, target } = input;
-    if (typeof sessionId !== 'string') throw invalid();
+    if (typeof sessionId !== 'string') throw invalid('"sessionId" must be the text value from workspace.phone_logs.');
     const live = share(id, sessionId);
     if (!live) throw new ToolInputError({ message: 'Open the current QR preview in this app and try again.' });
     const owner = source === 'panel';

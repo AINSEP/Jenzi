@@ -230,8 +230,11 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
       }
       const valid = key === 'byok.maxTokens' ? Number.isInteger(value) && Number(value) >= 0
         : typeof value === 'string' && (key === 'localCli.model' ? isLocalModelSelection(value) : value.length <= 130);
-      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') || !valid) {
-        throw new ToolInputError({ message: 'Choose a valid value at its listed scope.' });
+      const expectedLevel = key.startsWith('localCli.') ? 'user' : 'workspace';
+      if (level !== expectedLevel || !valid) {
+        const accepted = key === 'byok.maxTokens' ? 'a whole number, 0 or more'
+          : key === 'localCli.model' ? 'a model ID or ""' : 'text of at most 130 characters';
+        throw new ToolInputError({ message: `"${key}" takes ${accepted}, at scope "${expectedLevel}".` });
       }
       ctx.signal.throwIfAborted();
       return true;
