@@ -68,8 +68,8 @@ export const renderBrowserPreview: PreviewRenderer = async ({ snapshot, phoneHtm
     return capturePhone(phoneHtml, screen);
   }
   const { width, height, nodes } = JSON.parse(snapshot.toString('utf8'));
-  if (![width, height].every(size => Number.isInteger(size) && size > 1 && size <= 4000) ||
-      !Array.isArray(nodes) || nodes.length > 10000 || nodes[0]?.[1] !== 'html' || nodes[1]?.[1] !== 'body') {
+  if (![width, height].every(size => Number.isInteger(size) && size > 1 && size <= 8000) ||
+      !Array.isArray(nodes) || nodes[0]?.[1] !== 'html' || nodes[1]?.[1] !== 'body') {
     throw new Error('Invalid browser preview.');
   }
   const window = isolatedWindow(width, height);

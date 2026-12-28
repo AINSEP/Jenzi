@@ -188,7 +188,7 @@ function bindPreviewWindows(shell, { ownerPreload, isQuitting, shutdown }) {
   ipcMain.handle('jenzi:preview:capture', async (event, rect) => {
     const mine = isSender(event, owner, (path) => path !== livePreviewRoute) || isSender(event, preview?.window, (path) => path === livePreviewRoute);
     const [x, y, width, height] = [rect?.x, rect?.y, rect?.width, rect?.height];
-    if (!mine || ![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1 || width > 4000 || height > 4000) throw new Error('Invalid preview request.');
+    if (!mine || ![x, y, width, height].every(Number.isFinite) || width < 1 || height < 1 || width > 8000 || height > 8000) throw new Error('Invalid preview request.');
     const image = await event.sender.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) });
     return image.toPNG();
   });
