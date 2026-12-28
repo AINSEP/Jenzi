@@ -32,8 +32,8 @@ export function previewSnapshot() {
   function pixels(node) {
     try {
       const canvas = document.createElement('canvas');
-      canvas.width = Math.min(4000, Math.ceil(node.getBoundingClientRect().width));
-      canvas.height = Math.min(4000, Math.ceil(node.getBoundingClientRect().height));
+      canvas.width = Math.min(8000, Math.ceil(node.getBoundingClientRect().width));
+      canvas.height = Math.min(8000, Math.ceil(node.getBoundingClientRect().height));
       canvas.getContext('2d')?.drawImage(node, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/png');
     } catch { return ''; } // A cross-origin image must not escape the browser's canvas protections.
@@ -42,7 +42,6 @@ export function previewSnapshot() {
   const nodes = [];
   /** @param {Node} node @param {number} parent */
   function visit(node, parent) {
-    if (nodes.length >= 10000) throw new Error('Preview too large');
     if (node.nodeType === Node.TEXT_NODE) {
       nodes.push([parent, '#text', node.textContent]);
       return;

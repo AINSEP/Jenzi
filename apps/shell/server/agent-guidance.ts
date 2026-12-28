@@ -10,7 +10,7 @@ import { buildAgentPluginToolRegistrations, createAgentPluginToolGate, loadInsta
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
-import { pluginArchiveNetwork } from './composition/agent-plugin-network.ts';
+import { installLimits, pluginArchiveNetwork } from './composition/agent-plugin-network.ts';
 
 export const guidanceWorkspaceId = 'jenzi-guidance';
 export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
@@ -206,7 +206,7 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
     const packed = await lifecycle.packAgentPluginDirectory({ sourceDir }, {
       digestEncoding: 'canonical-files-v1', symlinkPolicy: 'reject', specialFilePolicy: 'reject',
       ...(pin.allowPaths ? { allowPaths: pin.allowPaths, excludeNames: ['mcp.json'] } : {}),
-      limits: { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 },
+      limits: installLimits,
     });
     const manifest = JSON.parse(await readFile(join(sourceDir, 'plugin.json'), 'utf8'));
     if (manifest.name !== pin.pluginId || typeof manifest.version !== 'string') throw new Error('Unexpected guidance identity.');

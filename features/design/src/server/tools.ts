@@ -173,7 +173,7 @@ export const designCapabilities = {
       'Arguments: boardId (required string UUID, from design.board.list); name (optional label up to 120 chars); face (optional: "web" default or "phone" for the 390×844 Expo web build — never a native device); screen (optional app-defined screen/sheet ID matching ^[a-zA-Z0-9_-]{1,64}$ with a data-jenzi-screen marker — never a URL).\n' +
       'Returns: Text confirmation noting the saved reference image\'s name and pixel dimensions.\n' +
       'Side effects: Uses the active app window\'s Preview to render a screenshot and saves it into the board\'s .assets directory and JSON; does not modify app source files.\n' +
-      'Fails when: there is no active window, owner asked to stay on another tab, face/screen/name/boardId is invalid, the app lacks that face, Expo web build is unavailable, source changed since last workspace.read, Preview is closed or times out after 15 s, or 4 captures are already running (ToolInputError / BadRequest).\n' +
+      'Fails when: there is no active window, owner asked to stay on another tab, face/screen/name/boardId is invalid, the app lacks that face, Expo web build is unavailable, source changed since last workspace.read, Preview is closed or does not answer within 15 s of starting the capture (ToolInputError / BadRequest).\n' +
       'Keywords: screenshot preview, capture running app, save preview to board. Example requests: "Take a screenshot of my app preview and put it on the design board"; "Capture the phone web preview of the player screen onto the board".',
     risk: 'write',
     properties: { ...board, name: { type: 'string', description: 'Optional label, for example the screen name.' },
