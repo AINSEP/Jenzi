@@ -13,6 +13,9 @@ import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
+/** One JSON body budget for every owner request, tool calls included. A body is held in memory while parsed. */
+export const jsonBodyMaxBytes = 64 * 1024 * 1024;
+
 export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRouteHost {
   return {
     context: { originPolicy: createLocalSameOriginPolicy({ port, env: {}, config: {
@@ -24,7 +27,7 @@ export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRo
       cancel: ({ handle }) => clearInterval(handle as NodeJS.Timeout),
     },
     timingSafeEqual: ({ left, right }) => timingSafeEqual(left, right),
-    jsonBodyMaxBytes: 512_000,
+    jsonBodyMaxBytes,
   };
 }
 
