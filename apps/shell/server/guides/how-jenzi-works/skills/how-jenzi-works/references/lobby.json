@@ -18,7 +18,7 @@
     "skills.set_enabled": "Enable or disable a standalone skill by toolId.",
     "skills.remove": "Request owner approval to remove the installed standalone skill by toolId.",
     "external_mcp_list": "Find hosted MCP connections, their sign-in state and their saved grants.",
-    "external_mcp_save": "Propose one hosted connection (authMode oauth when the server needs sign-in), edit its details or change verified tool access. The owner confirms a new server, a new address or a sign-in change; renames, on/off and tool access save directly. Leave grants empty when first adding a server; tool names can be picked once it has connected.",
+    "external_mcp_save": "Propose one hosted connection (authMode oauth when the server needs sign-in), edit its details or change verified tool access. The owner confirms a new server, a new address or a sign-in change; renames, on/off and tool access save directly. Leave both tool lists out when adding a server so all its tools are on; send an empty list only when the user asks to turn tools off.",
     "external_mcp_oauth_connect": "Start sign-in for a saved server that needs it. Give the owner the returned link or code; never ask them for a password or token.",
     "external_mcp_oauth_poll_device": "After a code sign-in, check whether the owner finished.",
     "external_mcp_probe_connection": "Test the saved server live and list its tools without invoking any.",

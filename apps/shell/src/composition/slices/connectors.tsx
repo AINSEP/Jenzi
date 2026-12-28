@@ -54,7 +54,8 @@ async function getOrAdd(url: string, label: string) {
     const { server } = await api.saveExternalMcpServer({ serverId, body: {
       // Require creation so a simultaneous Add cannot clear an existing row’s grants.
       expectedVersion: 0, label: label.slice(0, 80), url, transport: 'streamable_http', enabled: true,
-      command: '', args: '', allowedToolNames: '', writeAllowedToolNames: '',
+      // Naming neither tool list turns every tool on. An empty string would save a cleared list.
+      command: '', args: '',
     } });
     return server;
   } catch (error) {

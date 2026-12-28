@@ -50,12 +50,12 @@ export const integrationToolCatalog: readonly AgentToolDefinition[] = [
   {
     ...setup,
     inputSchema: schema,
-    inputExample: { id: 'example-mcp', url: 'https://example.org/mcp', transport: 'streamable_http', authMode: 'none', allowedToolNames: '', writeAllowedToolNames: '' },
+    inputExample: { id: 'example-mcp', url: 'https://example.org/mcp', transport: 'streamable_http', authMode: 'none' },
     description:
       'Add or edit one hosted MCP server or update its tool access grants. The owner confirms a new server, a new address or a sign-in change.\n' +
       'Use when: the user wants to add a new remote MCP endpoint (streamable_http), edit its label/URL, toggle enabled, or update allowedToolNames/writeAllowedToolNames after probing.\n' +
       'Don\'t use when: deleting a saved MCP connection — use external_mcp_delete instead; discovering what tools a saved endpoint advertises — use external_mcp_probe_connection instead; inspecting saved servers — use external_mcp_list instead.\n' +
-      'Arguments: id (required string, 1–40 lowercase letters/numbers/hyphens starting with a letter or number); url (remote HTTPS/HTTP MCP endpoint for new or updated config); label (optional display name); enabled (optional boolean); transport (must be "streamable_http"); authMode (optional "none" or "oauth"; a server that asks for sign-in is saved as "oauth"); allowedToolNames and writeAllowedToolNames (comma-separated verified tool names; leave empty when first adding a server).\n' +
+      'Arguments: id (required string, 1–40 lowercase letters/numbers/hyphens starting with a letter or number); url (remote HTTPS/HTTP MCP endpoint for new or updated config); label (optional display name); enabled (optional boolean); transport (must be "streamable_http"); authMode (optional "none" or "oauth"; a server that asks for sign-in is saved as "oauth"); allowedToolNames and writeAllowedToolNames (comma-separated verified tool names, or "*" for all). Leave both out when adding a server so every tool it offers is on; an empty string turns tools off, so send one only when the user asks for that. Left out on an edit, they stay as saved.\n' +
       'Returns: The saved server view (after the owner confirms, when a card is shown), or a refusal/declined result if not confirmed. For a server saved with authMode oauth, call external_mcp_oauth_connect next. Use external_mcp_probe_connection to see its tools.\n' +
       'Side effects: Prompts the owner to confirm a new server, a changed URL or a changed sign-in setting; renaming, switching on or off and tool grants save without a card. A save then verifies reachability when URL changes or enabling, writes to integrations.sqlite, and reloads the MCP federation roster. Does not call remote tools.\n' +
       'Fails when: unsupported fields, a pasted key or a non-streamable_http transport are passed (ToolInputError), id/url/grants fail validation (ExternalMcpValidationError / EXTERNAL_MCP), endpoint is unreachable (McpEndpointUnavailable / ToolInputError), unverified tool grants are requested before probing, the record changed during confirmation (stale approval), or owner declines.\n' +
@@ -200,14 +200,23 @@ export function integrationsToolRegistrations({ origin, store, federation, owner
       ...registration.descriptor, inputSchema: definition.inputSchema, description: definition.description, inputExample: definition.inputExample,
     }, handler: async (ctx: Parameters<typeof registration.handler>[0], options: Parameters<typeof registration.handler>[1]) => {
       if (registration.descriptor.id !== setup.name) return registration.handler(ctx, options);
-      const input = requireInputRecord({ input: ctx.input });
+      let input = requireInputRecord({ input: ctx.input });
       if (Object.keys(input).some(key => !keys.includes(key)) ||
           (input.transport !== undefined && input.transport !== 'streamable_http')) {
         throw new ToolInputError({ message: 'Only remote MCP servers are supported, without pasted keys.' });
       }
-      if (!['url', 'label', 'authMode'].some(key => Object.hasOwn(input, key))) return registration.handler(ctx, options);
-      // The form binds authMode at preparation, so an edit that names none keeps the saved mode.
       const saved = typeof input.id === 'string' ? await store.repo.findByServerId({ workspaceId, serverId: input.id }) : null;
+      // Jini carries the saved write '*' into a narrowed list and then refuses the pair, so writes follow the list.
+      // jini-first: glue — until Jini's save and access checks accept the pair.
+      const allowed = input.allowedToolNames;
+      if (saved && typeof allowed === 'string' && allowed.trim() !== '*' && (input.writeAllowedToolNames
+          ?? readExternalMcpToolGrants(saved).writeAllowedToolNames.join()) === '*') {
+        input = { ...input, writeAllowedToolNames: allowed };
+      }
+      if (!['url', 'label', 'authMode'].some(key => Object.hasOwn(input, key))) {
+        return registration.handler({ ...ctx, input }, options);
+      }
+      // The form binds authMode at preparation, so an edit that names none keeps the saved mode.
       return registration.handler({ ...ctx, input: {
         ...input, transport: 'streamable_http', authMode: input.authMode ?? saved?.authMode ?? 'none',
       } }, options);

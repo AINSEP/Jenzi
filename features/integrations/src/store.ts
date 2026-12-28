@@ -153,8 +153,9 @@ export function openIntegrationsStore(dataDir: string, testOrigin?: string,
         // Jini's tool picker keeps write '*' after an untick, and Jini's own save check refuses that pair. Writes
         // never reach past the allowed list, so name the allowed tools instead.
         // jini-first: glue — until Jini's picker or save check accepts the pair.
-        const wanted = input.writeAllowedToolNames?.trim() === '*' && input.allowedToolNames.trim() !== '*'
-          ? { ...input, writeAllowedToolNames: input.allowedToolNames } : input;
+        const { allowedToolNames: allowed } = input;
+        const wanted = input.writeAllowedToolNames?.trim() === '*' && allowed !== undefined && allowed.trim() !== '*'
+          ? { ...input, writeAllowedToolNames: allowed } : input;
         const next = input.authMode !== undefined || existing ? wanted : { ...wanted, authMode: 'none' };
         try { return await saveExternalMcpServer(deps, next); }
         catch (error) {
