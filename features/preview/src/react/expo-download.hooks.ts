@@ -4,6 +4,10 @@ import type { PreviewHost } from './host.ts';
 
 const checkEveryMs = 3000;
 
+/** A refused request keeps its code beside its reason. */
+const refusal = ({ message, code }: Error & { code?: string }) =>
+  code && !message.includes(code) ? `${message} [${code}]` : message;
+
 /** `auto` starts a missing download when shown. Leaving only stops the checking; the download carries on. */
 export function useExpoDownload({ id, host, auto }: { id: string; host: PreviewHost; auto: boolean }) {
   const [status, setStatus] = useState<ExpoDownloadStatus>();
@@ -19,7 +23,7 @@ export function useExpoDownload({ id, host, auto }: { id: string; host: PreviewH
       setStatus(next);
       setError('');
       if (next.state === 'downloading') timer = window.setTimeout(() => check('status'), checkEveryMs);
-    }, (failure: Error) => { if (!signal.aborted) setError(failure.message); });
+    }, (failure: Error) => { if (!signal.aborted) setError(refusal(failure)); });
     check(auto ? 'start' : 'status');
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [id, host, auto, round]);
@@ -29,7 +33,7 @@ export function useExpoDownload({ id, host, auto }: { id: string; host: PreviewH
     void host.expoDownload(id, 'retry', new AbortController().signal).then(next => {
       setStatus(next);
       setRound(value => value + 1);
-    }, (failure: Error) => setError(failure.message));
+    }, (failure: Error) => setError(refusal(failure)));
   };
   return { status, error, download };
 }
