@@ -54,3 +54,15 @@ A `create-<kind>` skill guides the user through authoring an artifact. The Creat
 5. **Publish to store.** Present the validated revision and destination. Keep the result as a draft until the user explicitly requests publication and completes any confirmation required by the store action. Report the resulting store identifier only after the action confirms success. If the outcome is ambiguous, reconcile with the store before retrying.
 
 A skill declares its kind, scaffold inputs, preview and validation actions, and the store action it expects. These may be instructions that resolve actions through the existing tool catalog. The skill introduces no new permissions. If an action is unavailable, report the missing capability and keep the draft available for the user.
+
+## Artifact validation
+
+Resolve the validators through the shared engine or an existing host action that delegates to it. Record the draft revision, each check outcome, and actionable diagnostics. A missing required validator leaves the draft unverified. Keep these checks separate from the host's activation settings.
+
+| Kind | Required checks |
+| --- | --- |
+| Theme | Run the shared theme package validator. Check the manifest, asset references and package limits. Verify required design tokens resolve in both light and dark schemes and that a preview consumes those tokens through the existing theme bindings. |
+| Plugin | Run the shared plugin manifest and package validator. Verify each declared entry resolves within the package and matches the supported runtime contract. For plugins that provide `tools.ts`, typecheck the entry and exercise registration and representative calls in the supported isolated test host. Verify tool schemas, host-mediated operations, and that deletion requests surface the visible approval card before any mutation. |
+| Resource | Validate the artifact against its declared schema and verify that migration reaches the current schema using representative data from supported prior versions. Check that retrying after an interrupted migration preserves data and that invalid input yields actionable errors. |
+
+Plugin checks verify package correctness and runtime compatibility. Valid plugins are on by default under the host's existing activation behavior. The authoring contract adds no default-deny policy, capability allowlist, or per-tool opt-in.
