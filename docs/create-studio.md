@@ -11,3 +11,17 @@
 Save the current step and draft revision so authors can leave and resume. Keep the publish action disabled while a submission is pending. After a timeout, reconcile against the original submission identifier before offering a retry. Surface review feedback alongside the submitted revision and let the author submit a new revision.
 
 Creation options ship as agent plugins. Installed plugins are on by default under the existing product policy. Any assistant-initiated deletion requires a visible approval card.
+
+## Launch artifact kinds
+
+The studio offers **Theme**, **Page**, and **Resource** in that order. Themes and pages give authors an immediate visual preview. Resources give authors a reusable, data-oriented artifact they can preview with sample records.
+
+| Choice | Draft contains | Preview and test |
+| --- | --- | --- |
+| Theme | Design tokens and appearance settings | Render the same sample surfaces in light and dark modes and validate token references. |
+| Page | Layout and component configuration | Render a sample route at narrow and wide widths and validate component and resource references. |
+| Resource | A schema and sample records | Show sample records and validate them against the schema. Omit live records and credentials from the release. |
+
+Action and Plugin Bundle follow once the shared runner can show and test action effects and validate bundles and dependencies. These are delivery priorities, so the studio omits a choice until its handler, preview, and tests are available.
+
+Theme, Page, and Resource are studio templates. Their handlers own the mapping from the Create option to the engine artifact. Keep the existing manifest discriminators and version semantics. The existing app and design-board creation contracts remain available to their host flows.
