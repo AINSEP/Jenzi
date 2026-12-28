@@ -5,8 +5,12 @@ import { AgentPluginArchiveAdmissionError, createYauzlAgentPluginArchiveReader,
   type ArchiveAdmissionError, type ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
 import type { AgentPluginErrorCode } from './errors.ts';
 
-export const maxZipBytes = 512_000;
-export const zipSizeError = () => new AgentPluginError('AGENT_PLUGIN_TOO_LARGE', 'Agent plugin ZIP files must be 512,000 bytes or smaller.');
+/** Jini's own install limits (@jini-ai/agent-plugins/lifecycle refuses anything larger). The ZIP reader needs
+ * bounds so a small archive cannot expand without end; Jenzi adds none of its own. */
+export const zipLimits = { maxArchiveBytes: 32 * 1024 * 1024, maxEntries: 4096,
+  maxEntryBytes: 16 * 1024 * 1024, maxTotalEntryBytes: 64 * 1024 * 1024 };
+export const maxZipBytes = zipLimits.maxArchiveBytes;
+export const zipSizeError = () => new AgentPluginError('AGENT_PLUGIN_TOO_LARGE', 'Agent plugin ZIP files must be 32 MiB or smaller.');
 
 export async function readLocalZip(path: string) {
   const file = await open(path, 'r');
@@ -14,9 +18,10 @@ export async function readLocalZip(path: string) {
     const info = await file.stat();
     if (!info.isFile()) throw new AgentPluginError('AGENT_PLUGIN_INVALID_MANIFEST', 'Pass a plugin folder or a .zip file.');
     if (info.size > maxZipBytes) throw zipSizeError();
-    const buffer = Buffer.allocUnsafe(maxZipBytes + 1);
+    // One byte past the reported size, to notice a file that grew.
+    const buffer = Buffer.allocUnsafe(info.size + 1);
     let size = 0;
-    while (size <= maxZipBytes) {
+    while (size <= info.size) {
       const { bytesRead } = await file.read(buffer, size, buffer.length - size, size);
       if (!bytesRead) return buffer.subarray(0, size);
       size += bytesRead;
@@ -26,8 +31,7 @@ export async function readLocalZip(path: string) {
 }
 
 const archiveReader = createYauzlAgentPluginArchiveReader({ yauzl }, {
-  maxArchiveBytes: maxZipBytes, maxEntries: 1500, maxNameBytes: 4096,
-  maxManifestBytes: 128_000, maxEntryBytes: 1_210_000, maxTotalEntryBytes: 7_200_000,
+  ...zipLimits, maxNameBytes: 4096, maxManifestBytes: 128_000,
 });
 const admissionCodes: Record<ArchiveAdmissionError, AgentPluginErrorCode> = {
   'unsafe-entry': 'AGENT_PLUGIN_UNSAFE_ARCHIVE',

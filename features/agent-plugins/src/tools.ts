@@ -59,10 +59,10 @@ export const agentPluginCapabilities = {
       'Install an Agent plugin from a local folder or .zip archive on this computer.\n' +
       'Use when: the user provides a local folder path or .zip file path (or base64 ZIP) for an Agent Plugins Specification package to add to Jenzi.\n' +
       'Don\'t use when: installing a regular HTML/JS plugin — use plugins.install instead; downloading a standalone skill from GitHub — use skills_install_github instead.\n' +
-      'Arguments: path (optional string, up to 4096 chars — preferred; path to a folder containing plugin.json or a .zip file); zipBase64 (optional string — base64-encoded .zip up to 512,000 raw bytes, used by the Add button).\n' +
+      'Arguments: path (optional string, up to 4096 chars — preferred; path to a folder containing plugin.json or a .zip file); zipBase64 (optional string — base64-encoded .zip up to 32 MiB of raw bytes, used by the Add button).\n' +
       'Returns: Updated array of all installed AgentPluginToolRow entries (same shape as agent_plugins.list) with the new plugin enabled.\n' +
       'Side effects: Validates plugin.json and archive entries, writes the plugin into the local Agent plugin store and reconciles linked provider faces without executing plugin code.\n' +
-      'Fails when: path/zipBase64 is missing or not a folder/.zip or plugin.json is invalid (AGENT_PLUGIN_INVALID_MANIFEST), archive exceeds 512,000 bytes or entry limits (AGENT_PLUGIN_TOO_LARGE), archive contains unsafe paths (AGENT_PLUGIN_UNSAFE_ARCHIVE), ID conflicts (AGENT_PLUGIN_ID_CONFLICT), or store installation fails (AGENT_PLUGIN_INSTALL_FAILED).\n' +
+      'Fails when: path/zipBase64 is missing or not a folder/.zip or plugin.json is invalid (AGENT_PLUGIN_INVALID_MANIFEST), archive exceeds 32 MiB or entry limits (AGENT_PLUGIN_TOO_LARGE), archive contains unsafe paths (AGENT_PLUGIN_UNSAFE_ARCHIVE), ID conflicts (AGENT_PLUGIN_ID_CONFLICT), or store installation fails (AGENT_PLUGIN_INSTALL_FAILED).\n' +
       'Keywords: install agent plugin, import skill zip, add skill pack. Example requests: "Install the agent plugin from this zip file"; "Add the skill package in this folder".',
     risk: 'write', properties: { path: { type: 'string' }, zipBase64: { type: 'string', description: 'The .zip contents, base64. Used by the Add button; prefer path.' } },
   },

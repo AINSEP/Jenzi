@@ -387,12 +387,13 @@ test('Agent plugins install refuses unsupported schemas without publishing', { t
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
 });
 
-test('Agent plugins reports the existing request-size ceiling', { timeout: 120_000 }, async t => {
+test('Agent plugins installs a ZIP upload larger than 512,000 bytes', { timeout: 120_000 }, async t => {
   const app = await openPluginsApp(t);
-  const large = await app.request('agent_plugins.install', { zipBase64: 'A'.repeat(512_000) });
-  assert.equal(large.status, 400);
-  assert.match((await large.json()).error, /512.?000 bytes/);
-  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
+  const zip = await pluginArchive('roomy-plugin', { padding: 600_000 });
+  assert.ok(zip.length > 512_000);
+  const response = await app.request('agent_plugins.install', { zipBase64: zip.toString('base64') });
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.ok((await app.call('agent_plugins.list', {})).some(row => row.id === 'roomy-plugin'));
 });
 
 test('the dock can land on Agent plugins and list them through the shared dispatcher', { timeout: 120_000 }, async t => {

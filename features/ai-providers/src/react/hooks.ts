@@ -23,6 +23,21 @@ async function request<T>(path: string, body?: object): Promise<T> {
   return value;
 }
 
+// jini-first: glue — Jini's execution ledger returns only the selected CLI's model and effort, so keep the
+// others that this window already holds when a saved copy is read back.
+export function reconcileKeepingCliPicks({ current, loaded }: { current: ExecutionConfig; loaded: ExecutionConfig }): ExecutionConfig {
+  const next = reconcileExecutionConfigRefresh({ current, loaded });
+  const { agentId } = next.localCli;
+  function keep(held: Record<string, string> = {}, saved: Record<string, string> = {}) {
+    const others = { ...held };
+    if (agentId) delete others[agentId]; // The saved copy decides the selected CLI, including "no pick".
+    return { ...others, ...saved };
+  }
+  return { ...next, localCli: { agentId,
+    modelByAgentId: keep(current.localCli.modelByAgentId, next.localCli.modelByAgentId),
+    reasoningByAgentId: keep(current.localCli.reasoningByAgentId, next.localCli.reasoningByAgentId) } };
+}
+
 // Project only non-secret fields across the autosave boundary.
 function nonSecret(config: ExecutionConfig) {
   const { providerId, protocol, baseUrl, model, maxTokens } = config.byok;
@@ -50,7 +65,7 @@ export function useExecutionSettings() {
       }
     },
     namespaces: [EXECUTION_NAMESPACE], refreshPort,
-    reconcileRefresh: reconcileExecutionConfigRefresh,
+    reconcileRefresh: reconcileKeepingCliPicks,
   });
   const onChange = useCallback((value: ExecutionConfig) => {
     pending.current?.finish(false);

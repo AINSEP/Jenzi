@@ -45,7 +45,9 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     // npm resolves sh through PATH, which can omit system bins in a desktop launch.
     if (!windows) args.push('--script-shell=/bin/sh');
     const result = await execFileBuffered(windows ? 'npm.cmd' : 'npm', args, {
-      cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
+      cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL',
+      // Not a product limit: past about 512 MB, Node cannot join the output into one string and the server would crash.
+      maxBuffer: 256 * 1024 * 1024,
     });
     signal.throwIfAborted();
     if (result.ok) return { status: 'passed', message: 'Tests passed' };

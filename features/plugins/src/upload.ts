@@ -3,8 +3,6 @@ import { PluginError } from './errors.ts';
 import { declaredFiles, isContainedPath, MANIFEST_FILENAME, parseManifest } from './manifest.ts';
 import type { PluginPackage } from './types.ts';
 
-const requestBytes = 512_000;
-const tooLarge = () => new PluginError('invalid-input', 'This upload exceeds the 512,000-byte request limit. Install from a local folder instead.');
 const picked = z.object({ confirmed: z.literal(true), upload: z.object({
   manifestRaw: z.string(), files: z.record(z.string(), z.string()),
 }).strict() }).strict();
@@ -25,12 +23,9 @@ export async function preparePluginUpload(files: readonly File[]) {
   const root = files[0]?.webkitRelativePath.split('/')[0] + '/';
   const selected = new Map(files.filter(file => file.webkitRelativePath.startsWith(root))
     .map(file => [file.webkitRelativePath.slice(root.length), file]));
-  let size = 0;
   async function read(path: string) {
     const file = selected.get(path);
     if (!file) throw new PluginError('missing-file', `Missing required file ${path}.`);
-    size += file.size;
-    if (size > requestBytes) throw tooLarge();
     try { return new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
     catch { throw new PluginError('invalid-input', `Could not read ${path} as UTF-8 text.`); }
   }
@@ -39,8 +34,6 @@ export async function preparePluginUpload(files: readonly File[]) {
   const assets: Record<string, string> = Object.create(null);
   for (const path of paths) assets[path] = await read(path);
   const upload = { manifestRaw, files: assets };
-  const body = JSON.stringify({ tool: 'plugins.install', input: { confirmed: true, upload } });
-  if (new TextEncoder().encode(body).length > requestBytes) throw tooLarge();
   return { name: manifest.name, version: manifest.version, upload };
 }
 

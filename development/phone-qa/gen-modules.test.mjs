@@ -43,3 +43,21 @@ test('Android Expo Go omits Brownfield from its module probe', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+test('Expo Go module probe does not require modules that need a development build', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'phone-qa-'));
+  try {
+    const manifest = join(dir, 'package.json');
+    const out = join(dir, 'modules.generated.ts');
+    writeFileSync(manifest, JSON.stringify({ dependencies: { expo: '*', 'expo-app-metrics': '*', 'expo-observe': '*' } }));
+    for (const platform of ['android', 'ios']) {
+      execFileSync(process.execPath, [
+        fileURLToPath(new URL('./gen-modules.mts', import.meta.url)), '--platform', platform, '--package', manifest, '--out', out,
+      ]);
+      const generated = readFileSync(out, 'utf8');
+      assert.match(generated, /require\("expo"\)/);
+      assert.doesNotMatch(generated, /expo-app-metrics|expo-observe/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

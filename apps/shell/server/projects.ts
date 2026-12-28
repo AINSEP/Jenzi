@@ -19,8 +19,8 @@ import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchiv
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, isExpoProjectPath, sourceLayout });
 
-// Jini's own file-count default. It sizes a preallocated metadata buffer from this number, so it cannot be left unbounded.
-export const maxProjectFiles = 2_000;
+// Owner rule: no file-count cap. Jini's project limits and file reader need a number, not an absence.
+const anyCount = Number.MAX_SAFE_INTEGER;
 const maxDepth = 32;
 
 async function skippedFiles(project: FileTreeProject, protectedAssets: ReadonlyMap<string, SkippedFile>) {
@@ -51,16 +51,9 @@ const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out
 
 function sourceReader(rootPath: string) {
   return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
-    limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1, // One past the file count, to detect overflow.
-      maxWalkDepth: maxDepth, maxWalkEntries: maxProjectFiles * (maxDepth + 1) },
+    limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, binarySniffBytes: 1024, maxListedFiles: anyCount,
+      maxWalkDepth: maxDepth, maxWalkEntries: anyCount },
   }, { excludedListingDirs: ignoredSourceDirs });
-}
-
-/** Refuse a tree the project store cannot hold before giving any bytes to a preview compiler. */
-function checkProposedTree(files: Files) {
-  if (Object.keys(files).filter(path => !isAssetLocation(path)).length > maxProjectFiles) {
-    throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
-  }
 }
 
 /** Host-owned tooling files are readable, but only provisioning or an owner opt-in may create them. */
@@ -187,7 +180,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   function sourcePaths(reader: ReturnType<typeof sourceReader>, platform: AppPlatform) {
     const listing = reader.list({});
     const paths = listing.files.filter(relativePath => sourcePolicy({ relativePath, platform }));
-    if (listing.truncated || paths.filter(path => !isAssetLocation(path)).length > maxProjectFiles) {
+    if (listing.truncated) {
       throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
     }
     return paths;
@@ -227,7 +220,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           ? !skipped.has(relativePath)
           : sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
-        maxTreeBytes: Number.MAX_SAFE_INTEGER, maxChanges: Number.MAX_SAFE_INTEGER, maxFiles: maxProjectFiles,
+        maxTreeBytes: Number.MAX_SAFE_INTEGER, maxChanges: Number.MAX_SAFE_INTEGER, maxFiles: anyCount,
         maxDepth }, historyLimit: 10 });
       try { return await use(project, skipped); } finally { await project.close(); }
     });
@@ -236,7 +229,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
   async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal, assets: Record<string, Uint8Array> = {}) {
     const files = prepareStarter(source);
-    checkProposedTree(files);
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
@@ -329,10 +321,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const { parts } = saved;
           const { platform } = await summary(id);
           const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
-          const sourceParts = Object.entries(files).filter(([path]) => !isBinaryAssetPath(path));
-          if (sourceParts.length > maxProjectFiles) {
-            throw new ProjectError({ code: 'LIMIT', message: 'The workspace exceeds its source file limit.' });
-          }
           const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = (typeof includeBytes === 'function' ? includeBytes(revision.revisionId) : includeBytes) ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
@@ -610,7 +598,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         }
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
-        checkProposedTree(files);
         // The manifest checks face entries. Expo resolves the selected app, including Router and custom hooks.
         const next = appFaces(platform, files);
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
@@ -738,7 +725,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           return;
         }
         const next = { ...files, ...patch };
-        checkProposedTree(next);
         committing.set(id, { files, platform });
         try {
           const result = await project.applyTurn({ expectedRevision, changes: changes.map(({ path, after }) =>

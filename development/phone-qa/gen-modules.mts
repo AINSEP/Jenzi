@@ -20,6 +20,9 @@ if (args.sdk) {
 // Build tools and type-only packages have no phone entry; requiring them breaks the bundle, not the capability.
 // @react-native-community/viewpager is deprecated and registers the same native view (RNCViewPager) as react-native-pager-view.
 const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash', '@react-native-community/viewpager']);
+// Expo Go has no ExpoAppMetrics or ExpoObserve native module (they need a development build), and expo-observe imports
+// expo-app-metrics. This only shortens the probe's own list: the app's packages and the SDK cache keep both.
+skip.add('expo-app-metrics').add('expo-observe');
 // Android Expo Go does not provide ExpoBrownfieldModule.
 if (args.platform === 'android') skip.add('expo-brownfield');
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();
