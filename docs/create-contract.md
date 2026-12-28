@@ -42,3 +42,15 @@ Default the platform to the host's existing starter default when the option omit
 4. Retain published manifest semantics within a schema version. Add optional fields with stable defaults. Increment the version for breaking changes and keep readers for supported versions.
 
 A manifest describes creation only. Plugin activation follows the host default and this contract grants no permissions. Deletion initiated by the assistant still requires a visible approval card. A plugin draft stays in the draft workspace until installation or publication is explicitly requested.
+
+## Assistant authoring protocol
+
+A `create-<kind>` skill guides the user through authoring an artifact. The Create hub manifest describes a selectable option. The artifact retains the manifest and entry points defined by its own shared engine contract.
+
+1. **Discover.** Find the enabled agent plugin that declares the skill and read its instructions. Identify the artifact kind, existing draft if any, and available authoring, preview, validation, and store actions.
+2. **Guide and scaffold.** Confirm the intended result with the user. Reuse a compatible draft or scaffold the minimum files in an editable draft. Use the kind's manifest and include `tools.ts` when the artifact exposes tools. Preserve existing files and require a visible approval card for any deletion.
+3. **Preview.** Open the draft through the kind's preview action when available. Show the user what would be created and iterate on their feedback. Report unavailable previews explicitly.
+4. **Validate.** When the user says the draft is ready, run the kind's checks on the exact revision they reviewed. Report failures, warnings, and unavailable checks. After any edits, rerun the checks against the new revision. Publication requires successful required checks.
+5. **Publish to store.** Present the validated revision and destination. Keep the result as a draft until the user explicitly requests publication and completes any confirmation required by the store action. Report the resulting store identifier only after the action confirms success. If the outcome is ambiguous, reconcile with the store before retrying.
+
+A skill declares its kind, scaffold inputs, preview and validation actions, and the store action it expects. These may be instructions that resolve actions through the existing tool catalog. The skill introduces no new permissions. If an action is unavailable, report the missing capability and keep the draft available for the user.
