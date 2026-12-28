@@ -171,7 +171,7 @@ jobs:
         run: |
           failed=0
           for project in . web mobile; do
-            npx --yes --package=tsrs@7.1.0-rc.2 tsrs --noEmit -p "$project" || failed=1
+            npx --no-install tsrs --noEmit -p "$project" || failed=1
           done
           exit "$failed"
       - name: Lint with the starter's oxlint.json
