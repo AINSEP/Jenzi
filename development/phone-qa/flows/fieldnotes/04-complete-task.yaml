@@ -6,4 +6,14 @@ name: Tick a task and the progress count moves
 - extendedWaitUntil:
     visible: "2 of .+ complete"
     timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "2 of .+ complete"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP tick-task" }
+      - longPressOn: { text: "Write the launch brief", point: "90%,50%" }
+- extendedWaitUntil:
+    visible: "2 of .+ complete"
+    timeout: 10000
 - takeScreenshot: fieldnotes-07-task-ticked

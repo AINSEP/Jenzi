@@ -3,13 +3,31 @@ name: Filter buttons narrow the list
 ---
 - tapOn: "To do"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Share kickoff notes"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP to-do" }
+      - longPressOn: "To do"
 - takeScreenshot: fieldnotes-03-filter-todo
 - assertNotVisible: "Share kickoff notes"
 - tapOn: "Done"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible: "Write the launch brief"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP done" }
+      - longPressOn: "Done"
 - takeScreenshot: fieldnotes-04-filter-done
 - assertVisible: "Share kickoff notes"
 - assertNotVisible: "Write the launch brief"
 - tapOn: "All tasks"
 - waitForAnimationToEnd
+- runFlow:
+    when:
+      notVisible: "Write the launch brief"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP all-tasks" }
+      - longPressOn: "All tasks"
 - assertVisible: "Write the launch brief"

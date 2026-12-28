@@ -139,12 +139,12 @@ function containsPoint(box, [x, y]) {
 }
 
 const yaml = (value) => JSON.stringify(value);
-async function tapFlow(index, target) {
+async function tapFlow(index, target, held = false) {
   const shot = `${args.prefix}-${String(index).padStart(2, '0')}-${target.text.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'item'}`;
-  const flow = join(args.shots, `.${shot}.yaml`);
+  const flow = join(args.shots, `.${shot}${held ? '-held' : ''}.yaml`);
   await writeFile(flow, [
     `appId: ${args['app-id']}`, '---',
-    `- tapOn:`, `    point: ${yaml(target.center.join(','))}`,
+    held ? '- longPressOn:' : '- tapOn:', `    point: ${yaml(target.center.join(','))}`,
     `- waitForAnimationToEnd:`, `    timeout: 3000`,
     `- takeScreenshot: ${yaml(shot)}`, '',
   ].join('\n'));
@@ -194,16 +194,25 @@ if (!before) {
       (report.noLongerVisible ??= []).push(firstTarget.text);
       continue;
     }
-    const tap = await tapFlow(index++, target);
-    const after = await hierarchy();
-    const now = after ? screenOf(after) : undefined;
+    const position0 = index++;
+    let tap = await tapFlow(position0, target);
+    let after = await hierarchy();
+    let now = after ? screenOf(after) : undefined;
+    // A CI iPhone simulator loses some short taps (Maestro reports them done). Press again, held, before calling the
+    // control dead: a dead control does not react to that either.
+    const retapped = !android && tap.ok && now?.signature === was.signature;
+    if (retapped) {
+      tap = await tapFlow(position0, target, true);
+      after = await hierarchy();
+      now = after ? screenOf(after) : undefined;
+    }
     const checked = checkedToggleAt(was, target);
     const unchangedToggle = checked !== undefined && checked === checkedToggleAt(now, target);
     report.taps.push({ label: target.text, input: target.input, point: target.center, tapped: tap.ok, screenshot: tap.shot,
       changed: now ? now.signature !== was.signature : undefined,
       appeared: now ? now.texts.filter((text) => !was.texts.includes(text)).slice(0, 12) : [],
       vanished: now ? was.texts.filter((text) => !now.texts.includes(text)).slice(0, 12) : [],
-      error: now?.error, unchangedToggle: unchangedToggle || undefined, log: tap.ok ? undefined : tap.log });
+      error: now?.error, unchangedToggle: unchangedToggle || undefined, retapped: retapped || undefined, log: tap.ok ? undefined : tap.log });
     if (!after || now?.error) break;
     before = after;
   }
@@ -223,6 +232,7 @@ for (const tap of report.taps.filter((tap) => tap.error)) console.log(`[phone-qa
 // Some effects are outside the hierarchy. An enabled toggle has an explicit checked-state contract.
 const failedTaps = report.taps.filter(tap => !tap.tapped || tap.changed === undefined || tap.error || tap.changed === false);
 for (const tap of failedTaps) console.log(`[phone-qa] crawl: could not verify the result of ${JSON.stringify(tap.label)}`);
+for (const tap of report.taps.filter(tap => tap.retapped)) console.log(`[phone-qa] crawl: the first tap on ${JSON.stringify(tap.label)} did nothing, so it was pressed again, held`);
 const unchangedToggles = report.taps.filter(tap => tap.unchangedToggle);
 for (const tap of unchangedToggles) console.log(`[phone-qa] crawl: the checked state of ${JSON.stringify(tap.label)} did not change`);
 if (!scrolled.ok) console.log('[phone-qa] crawl: scroll failed');

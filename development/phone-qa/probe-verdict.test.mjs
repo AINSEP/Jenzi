@@ -2,7 +2,7 @@
 // They are written by hand: no run had saved a real commands.json yet. Runs now keep each one in <app>/commands/.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeProbe, probeAccepted, probePassed, probeVerdict } from './probe-verdict.mjs';
+import { batchVerdicts, describeProbe, probeAccepted, probePassed, probeVerdict } from './probe-verdict.mjs';
 
 const LABEL = 'VERDICT ${maestro.copiedText}';
 const step = (command, evaluatedCommand, sequenceNumber, status = 'COMPLETED') =>
@@ -46,4 +46,27 @@ test('only the missing Android Expo Go mesh gradient adapter is a known limit', 
   assert.equal(probeVerdict(missing, { ...android, id: 'all-modules' }).outcome, 'failed');
   assert.equal(probeVerdict(commandsJson('VERDICT FAILED: invalid mesh colors'), android).outcome, 'failed');
   assert.equal(probeVerdict('', android).outcome, 'none');
+});
+
+const marked = (label, timestamp = 0, status = 'COMPLETED') => ({ command: read('x'), metadata: { status, timestamp, evaluatedCommand: read(label) } });
+
+test('one flow over several screens gives each its own row, and stops at the screen that stopped it', () => {
+  const json = JSON.stringify([
+    marked('VERDICT camera OK: fine', 1000), marked('DONE camera', 5000),
+    marked('RETAP blur-open', 6000), marked('VERDICT blur none', 7000), marked('DONE blur', 12000),
+    marked('VERDICT svg OK: drawn', 13000), marked('DONE svg', 14000, 'FAILED'),
+    marked('VERDICT image ${maestro.copiedText}', 15000, 'PENDING'),
+  ]);
+  const rows = batchVerdicts(json, ['camera', 'blur', 'svg', 'image'], { platform: 'ios', maestro: 1 });
+  assert.deepEqual(rows.map(({ id, maestro, outcome, seconds }) => [id, maestro, outcome, seconds]),
+    [['camera', 0, 'ok', 4], ['blur', 0, 'none', 7], ['svg', 1, 'ok', undefined]]);
+  assert.deepEqual(rows[1].retaps, ['open']);
+  assert.deepEqual(rows.map(probePassed), [true, false, false]);
+});
+
+test('a screen whose markers are missing never passes, even if Maestro exited 0', () => {
+  const rows = batchVerdicts(JSON.stringify([]), ['camera', 'blur'], { platform: 'ios', maestro: 0 });
+  assert.deepEqual(rows.map((entry) => [entry.id, probePassed(entry)]), [['camera', false]]);
+  assert.deepEqual(batchVerdicts('', ['camera', 'blur'], { maestro: 1 }), []);
+  assert.equal(batchVerdicts('', ['camera'], { maestro: 1 })[0].text, 'Maestro saved no readable commands.json');
 });

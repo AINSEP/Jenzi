@@ -1,9 +1,20 @@
+# Expo Go's first-run sheets and the iOS "Open in Expo Go?" prompt, if they show.
+# A CI iPhone simulator loses some short taps: Maestro reports them done and nothing happens. So every step that
+# matters checks what the tap did, and presses again, held, only when nothing happened. RETAP marks those in the log.
 appId: ${APP_ID}
 ---
-# Expo Go's first-run sheets and the iOS "Open in Expo Go?" prompt, if they show.
 - tapOn:
     text: "Open"
     optional: true
+- runFlow:
+    when:
+      visible: "Open in .*Expo Go.*"
+    commands:
+      - assertTrue: { condition: "${true}", label: "RETAP open-in-expo-go" }
+      - longPressOn:
+          text: "Open"
+          optional: true
+- assertNotVisible: "Open in .*Expo Go.*"
 - tapOn:
     text: "Continue"
     optional: true
@@ -17,3 +28,10 @@ appId: ${APP_ID}
       visible: "Toggle Dev Menu"
     commands:
       - tapOn: "Close"
+# Expo Go 58's menu is a sheet with no button by that name; Android's Back closes it.
+- runFlow:
+    when:
+      platform: Android
+      visible: "Toggle performance monitor"
+    commands:
+      - back
