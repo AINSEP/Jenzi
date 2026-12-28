@@ -18,15 +18,19 @@ const callDescription = (description: string | undefined, warning: string | unde
 type OutsideSpec = { title: string; description?: string; warning?: string; details: readonly SurfaceDetail[];
   detailDisclosure?: Confirmation['detailDisclosure'] };
 
-// Jini also flags any value over 60 characters as code. A one-line address or amount must stay readable.
-const openLine = ({ format, ...detail }: SurfaceDetail): SurfaceDetail => format === 'code' && typeof detail.value === 'string'
-  && !detail.value.includes('\n') && !/script|code|command|expression|sql|css/i.test(detail.label) ? detail : { ...detail, ...(format && { format }) };
+// Jini flags every long or multi-line string as code. Only a value named as code folds, so a caption,
+// description or address is readable before the owner answers.
+const CODE_WORD = /^(scripts?|code|commands?|expression|function|sql|css|javascript|js)$/i;
+const namesCode = (label: string) => label.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|[^A-Za-z0-9]+/)
+  .some(word => CODE_WORD.test(word));
+const openText = ({ format, ...detail }: SurfaceDetail): SurfaceDetail => format === 'code' && typeof detail.value === 'string'
+  && !namesCode(detail.label) ? detail : { ...detail, ...(format && { format }) };
 
 /** Jini's card for one outside call. A call with arguments keeps Jini's code flag and closed argument list, so
- * script stays folded while recipients, message text and one-line values stay open. */
+ * script stays folded while recipients, message text and other values stay open. */
 export const outsideCallCard = ({ title, description, warning, details, detailDisclosure }: OutsideSpec): Confirmation => ({
   title, description: callDescription(description, warning),
-  ...(detailDisclosure ? { details: details.map(openLine), detailDisclosure } : { details: display(details) }),
+  ...(detailDisclosure ? { details: details.map(openText), detailDisclosure } : { details: display(details) }),
 });
 type ProposedServer = { id: string; url?: string; authMode?: string };
 type SavedServer = (serverId: string) => Promise<{ url: string | null; authMode: string } | null | undefined>;
