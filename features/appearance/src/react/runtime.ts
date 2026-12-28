@@ -254,6 +254,14 @@ export function subscribeAppearance(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+let readError = '';
+export const getReadError = () => readError;
+function setReadError(next: string) {
+  if (next === readError) return;
+  readError = next;
+  for (const listener of listeners) listener();
+}
+
 async function reloadAppearance({ cache = true } = {}) {
   let legacy: string | null = null;
   try { legacy = localStorage.getItem(legacyModeKey); } catch { /* Storage can be unavailable. */ }
@@ -263,8 +271,13 @@ async function reloadAppearance({ cache = true } = {}) {
     if (isMode(legacy)) {
       try { localStorage.removeItem(legacyModeKey); } catch { /* Migration is idempotent on the server. */ }
     }
+    setReadError('');
     setAppearance(next, { cache });
-  } catch { /* Keep the cached look until the server answers. */ }
+  } catch (error) {
+    // Keep the cached look until the server answers, but say that it may be out of date.
+    setReadError('Jenzi could not read your appearance settings, so it kept the last look.' +
+      (error instanceof Error ? ' ' + error.message : ''));
+  }
 }
 
 /** Paint the cached look now, then reconcile with the server and follow agent changes. */
