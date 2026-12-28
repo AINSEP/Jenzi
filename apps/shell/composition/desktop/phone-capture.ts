@@ -2,14 +2,12 @@ import { BrowserWindow, session } from 'electron';
 
 const width = 390;
 const height = 844;
-let capturing = false;
 
 /**
  * Render only the isolated phone document. No owner preload, profile, network, popups or native
  * permissions reach generated code. A stalled app loses its window after ten seconds.
  */
 export async function capturePhone(html: string, screen?: string) {
-  if (capturing) throw new Error('Another phone capture is in progress.');
   if (typeof html !== 'string' || html.length > 8_000_000 ||
     (screen !== undefined && (typeof screen !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(screen)))) {
     throw new Error('Invalid phone capture.');
@@ -21,7 +19,6 @@ export async function capturePhone(html: string, screen?: string) {
   const window = new BrowserWindow({ width, height, useContentSize: true, show: false, frame: false,
     webPreferences: { session: isolated, nodeIntegration: false, sandbox: true, contextIsolation: true,
       webSecurity: true, disableDialogs: true, backgroundThrottling: false } });
-  capturing = true;
   const contents = window.webContents;
   const expire = setTimeout(() => { if (!window.isDestroyed()) window.destroy(); }, 10_000);
   try {
@@ -52,6 +49,5 @@ export async function capturePhone(html: string, screen?: string) {
   } finally {
     clearTimeout(expire);
     if (!window.isDestroyed()) window.destroy();
-    capturing = false;
   }
 }

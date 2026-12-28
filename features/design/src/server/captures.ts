@@ -32,7 +32,6 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
     }
     const cached = cache.get(key);
     if (cached) return cached;
-    if (jobs.size >= 8) return invalid('The capture renderer is busy. Try again shortly.');
     const job: Job = { requestId: randomUUID(), id, boardId, screen };
     jobs.set(job.requestId, job);
     try {

@@ -15,13 +15,13 @@ import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
 import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
-import { withValidatedZip } from './zip.ts';
+import { withValidatedZip, zipLimits } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 
 const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
 // Jini's per-file limit stays; the whole-package limits cover anything that can be installed.
-const viewLimits = { ...PLUGIN_PACKAGE_FILE_LIMITS, maxFiles: installLimits.maxFiles, maxEntries: 5000, maxTotalBytes: installLimits.maxTotalBytes };
+const viewLimits = { ...PLUGIN_PACKAGE_FILE_LIMITS, maxFiles: zipLimits.maxEntries, maxEntries: 5000, maxTotalBytes: zipLimits.maxTotalEntryBytes };
 
 const installCodes: Record<string, AgentPluginErrorCode> = {
   MANIFEST_MISSING: 'AGENT_PLUGIN_INVALID_MANIFEST', MANIFEST_INVALID: 'AGENT_PLUGIN_INVALID_MANIFEST',

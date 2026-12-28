@@ -159,7 +159,7 @@ test('large source files and lock files are read whole', async t => {
   assert.equal((await projects.readSource('fixture')).files['core/logic.ts'], source);
 });
 
-test('2,000 small source files survive a revisioned edit, while a 2,001st file is refused before preview', async t => {
+test('a project with more than 2,000 source files is read, edited and reread whole', async t => {
   const { files, projects, read, update, builds } = await budgetFixture(t);
   for (let index = 0; index < 2000; index++) await writeFile(join(files, 'core', index + '.ts'), 'export {};');
   assert.equal(Object.keys((await read()).files).length, 2000);
@@ -169,15 +169,15 @@ test('2,000 small source files survive a revisioned edit, while a 2,001st file i
   assert.equal(Object.keys(saved.files).length, 2000);
   assert.notEqual(saved.revision.revisionId, before.revision.revisionId);
   await assert.rejects(update(before.revision, { 'core/1999.ts': 'export {};' }, true), /project changed/i);
-  await assert.rejects(update(saved.revision, { 'core/2000.ts': 'export {};' }), /2000 files/);
-  assert.equal(builds(), 0);
-  const reread = await projects.readSource('fixture');
-  assert.deepEqual(reread.revision, saved.revision);
-  assert.equal(reread.files['core/1999.ts'], 'export const last = true;');
-  assert.equal(Object.hasOwn(reread.files, 'core/2000.ts'), false);
   await writeFile(join(files, 'core/2000.ts'), 'export {};');
-  await assert.rejects(read(), /source tree limits/);
-  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+  assert.equal(Object.keys((await read()).files).length, 2001);
+  const found = await projects.readSource('fixture');
+  assert.equal(Object.keys(found.files).length, 2001);
+  const grown = await update(found.revision, { 'core/2000.ts': 'export const more = true;' }, true);
+  assert.equal(grown.files['core/2000.ts'], 'export const more = true;');
+  assert.equal(Object.keys(grown.files).length, 2001);
+  assert.equal(builds(), 0);
+  assert.deepEqual((await projects.readSource('fixture')).revision, grown.revision);
 });
 
 test('a large source tree is read, saved and captured whole', async t => {
@@ -248,12 +248,11 @@ test('an undo that restored the files is not reported as failed when only its hi
   assert.match(result.warning, /files were restored/);
 });
 
-test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
-  const { files, projects, signal, builds } = await budgetFixture(t);
+test('feature extraction accepts a proposed tree of more than 2,000 files', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
   const sources = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => ['core/' + index + '.ts', '//']));
-  await assert.rejects(projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal), /2000 files/);
-  assert.equal(builds(), 0);
-  assert.deepEqual(await readdir(join(files, 'core')), []);
+  await projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal);
+  assert.equal((await readdir(join(files, 'core'))).filter(name => /^\d+\.ts$/.test(name)).length, 2001);
 });
 
 // Owner 12-10 (option b): one React for Jenzi, its React apps and the phone, pinned to Expo's.

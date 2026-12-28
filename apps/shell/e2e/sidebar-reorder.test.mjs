@@ -190,6 +190,8 @@ test('Dragging a Jenzi sidebar link changes only the Jenzi sidebar order', { tim
   await jenziTab.click();
   await dragAppsAboveDashboard(page, nav);
   await waitForOrder(nav, ['Apps', 'Dashboard']);
+  // dnd-kit swallows clicks for 50 ms after a drop, so an immediate tab click can be lost.
+  await sleep(100);
   await appTab.click();
   assert.deepEqual(await order(nav), appOrder);
   await jenziTab.click();
