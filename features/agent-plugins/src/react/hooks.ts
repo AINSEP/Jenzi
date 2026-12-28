@@ -117,11 +117,6 @@ export function useAgentPluginsPanel({ client, requestedTab, onTabChange, onRefr
     async addZip(file: File | undefined) {
       if (!file) return;
       if (fileInput.current) fileInput.current.value = '';
-      // JSON carries base64, in addition to the tool envelope, under the shell's 512,000-byte cap.
-      if (file.size > 383_900) {
-        plugins.fileError('This ZIP is too large to upload under the 512,000-byte request limit. Use a local folder or ZIP path.');
-        return;
-      }
       try { if (await plugins.installZip(file.name, new Uint8Array(await file.arrayBuffer()))) installed(); }
       catch (error) { plugins.fileError(describe(error)); }
     },

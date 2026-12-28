@@ -135,7 +135,6 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
         catch (error) { active.throwIfAborted(); throw error; }
         if (!open(id)) return invalid(noPreviewMessage);
       }
-      if (jobs.size >= 4) return invalid('A preview screenshot is already in progress. Try again shortly.');
       return requestShot(id, boardId, name, active, target);
     },
     updateViewers,

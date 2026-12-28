@@ -115,3 +115,26 @@ test.each(['restart', 'deadline'])('a saved screenshot stays successful when %s 
   const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets: { name: string }[] };
   expect(board.assets.map(asset => asset.name)).toEqual(['Saved']);
 });
+
+test('a fifth screenshot request waits its turn instead of being refused', async () => {
+  const { tools, signal, boardId } = await setup();
+  const { send, stop } = viewer(tools, 'desktop');
+  const stopping = new AbortController();
+  const results = [1, 2, 3, 4, 5, 6].map(n => tools.previewShots.request(appId, boardId, 'Shot ' + n,
+    AbortSignal.any([signal, stopping.signal])));
+  const settled = Promise.allSettled(results);
+  for (let done = 0; done < 6; done++) {
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(done + 1));
+    await tools.previewShots.complete(send.mock.calls[done]![0].requestId, 'desktop', Readable.from([png]), signal);
+  }
+  expect((await settled).map(row => row.status)).toEqual(Array(6).fill('fulfilled'));
+  stop();
+});
+
+test('a drawing with many elements and much text is saved whole', async () => {
+  const { tools, signal, boardId } = await setup();
+  const drawing = Array.from({ length: 2500 }, (_, n) => ({ id: 'e' + n, type: 'text', x: n, y: 0, version: 1, text: 'x'.repeat(250) }));
+  await tools.dispatch('design.board.layout', appId, { boardId, expectedRevision: 1, items: [], drawing }, signal);
+  const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { drawing?: unknown[] };
+  expect(board.drawing).toHaveLength(2500);
+});

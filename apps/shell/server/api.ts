@@ -81,12 +81,6 @@ async function readJson(request: IncomingMessage, maxBytes = standardJsonMaxByte
   let parsed: unknown;
   try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result.value)); }
   catch { throw new BadRequest('Invalid JSON.'); }
-  // The expanded tool-call budget accommodates Canvas and themes. Agent plugin
-  // installs retain their existing wire budget, which includes the JSON envelope.
-  if (result.value.byteLength > standardJsonMaxBytes &&
-      parsed && typeof parsed === 'object' && 'tool' in parsed && parsed.tool === 'agent_plugins.install') {
-    throw oversizedJson(standardJsonMaxBytes);
-  }
   return parsed;
 }
 

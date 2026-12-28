@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { bindCanvasDesignCommands, type CanvasScreen, type CanvasSnapshot } from '@jini-ai/canvas';
-import { frames, maxDrawingChars, maxDrawingElements, maxItemScale, minItemScale, referenceSize,
+import { frames, maxItemScale, minItemScale, referenceSize,
   type BoardPlacementInput, type DesignBoard, type DrawingElement, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
@@ -260,11 +260,10 @@ function placements(value: unknown, allowEmpty: boolean): BoardPlacementInput[] 
   });
 }
 type BoardLayout = Pick<DesignBoard, 'screens' | 'assets' | 'sketch' | 'drawing'>;
-// The board editor owns this JSON. Validate its shape and size; leave the drawing details to the editor.
+// The board editor owns this JSON. Validate its shape; leave the drawing details to the editor.
 const drawingTypes = new Set(['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'frame']);
 function drawingElements(value: unknown): DrawingElement[] {
-  if (!Array.isArray(value) || value.length > maxDrawingElements) invalid('The drawing has too many elements.');
-  if (JSON.stringify(value).length > maxDrawingChars) invalid('The drawing is too large to save.');
+  if (!Array.isArray(value)) invalid('Invalid drawing.');
   const ids = new Set<string>();
   // Pictures need files the board does not store. Reference images come in through upload and drop instead.
   return value.filter(element => drawingTypes.has((element as DrawingElement | null)?.type as string)).map(element => {
