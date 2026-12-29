@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { replay } from './trace.mjs';
 
 export function failureStatus(item, engine, message) {
@@ -31,8 +31,17 @@ export function suiteSummary(dir, run) {
 }
 
 export function report(dir, run, result) {
-  writeFileSync(join(dir, 'result.json'), JSON.stringify(run, null, 2) + '\n');
-  const lines = [`# ${run.scenario} · ${run.engine}`, '', `Trace · \`${run.trace}\``, ''];
+  const savedRun = {
+    ...run,
+    trace: basename(run.trace),
+    // Run failures can quote tool input or model output. The private trace retains that detail.
+    cases: run.cases.map(item => ({
+      ...item,
+      runs: item.runs.map(({ error_message: _errorMessage, ...receipt }) => receipt),
+    })),
+  };
+  writeFileSync(join(dir, 'result.json'), JSON.stringify(savedRun, null, 2) + '\n');
+  const lines = [`# ${run.scenario} · ${run.engine}`, '', `Trace · \`${savedRun.trace}\``, ''];
   for (const c of run.cases) {
     const actual = c.runs.map(r => r.agent_id + '/' + r.model).join(' → ') || 'no traced model';
     lines.push(`- **${c.status}** ${c.id} · ${(c.ms / 1000).toFixed(1)}s · ${actual}`,

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { restrictAgentAccess } from './agent-access.mjs';
+import { report } from './report.mjs';
 import { runSession } from './session-suite.mjs';
 
 test('serial cases share the profile and browser and a dirty reset skips only its case', async () => {
@@ -68,6 +72,42 @@ test('a saved case result names the failed check without the reply or form text 
   assert.match(results[1].error, /Saved entry differs/);
   assert.match(results[2].error, /Leftover state: .*app-1/);
   assert.match(results[3].error, /Timeout 5ms exceeded/);
+});
+
+test('saved reports locate the trace beside the report files', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-report-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const trace = join(dir, 'trace.sqlite');
+  const result = { id: 'fixture', status: 'pass', ms: 0, runs: [], evidence: [], warnings: [], incidents: [] };
+  report(dir, { scenario: 'fixture', engine: 'fixture', trace, cases: [result] }, result);
+
+  const json = await readFile(join(dir, 'result.json'), 'utf8');
+  const markdown = await readFile(join(dir, 'report.md'), 'utf8');
+  assert.deepEqual(
+    {
+      resultTrace: JSON.parse(json).trace,
+      reportTrace: markdown.match(/^Trace · `([^`]+)`$/m)?.[1],
+      includesAbsolutePath: [json, markdown].some(content => content.includes(dir)),
+    },
+    { resultTrace: 'trace.sqlite', reportTrace: 'trace.sqlite', includesAbsolutePath: false },
+    'both reports should use the run-relative trace filename',
+  );
+});
+
+test('saved eval receipts omit raw trace error text', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-report-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const trace = join(dir, 'trace.sqlite');
+  const receipt = { agent_id: 'fixture', model: 'fixture', trace_id: 'fixture-turn', outcome: 'failed' };
+  const runRow = { ...receipt, error_message: 'unsaved form value from the fixture' };
+  const result = { id: 'fixture', status: 'pass', ms: 0, runs: [runRow], evidence: [], warnings: [], incidents: [] };
+  report(dir, { scenario: 'fixture', engine: 'fixture', trace, cases: [result] }, result);
+
+  const json = await readFile(join(dir, 'result.json'), 'utf8');
+  const markdown = await readFile(join(dir, 'report.md'), 'utf8');
+  assert.doesNotMatch(json + markdown, /unsaved form value from the fixture/, 'raw trace errors belong only in the trace');
+  assert.deepEqual(JSON.parse(json).cases[0].runs, [receipt]);
+  assert.equal(result.runs[0].error_message, 'unsaved form value from the fixture');
 });
 
 test('AI cases run with full CLI access off, except on an engine that needs it to run at all', async () => {
