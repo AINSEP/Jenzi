@@ -263,7 +263,9 @@ test('scripted Claude subagent spending reaches the same approval card as main-a
       onApproval, message: delegated ? 'Fixture subagent: request purchase.' : 'Request purchase.',
     });
     assert.equal(approvals, 1);
-    assert.match(JSON.stringify(results[0]), /denied|did not confirm|declined/i);
+    const outcome = toolOutput(results[0], toolId(buy));
+    assert.equal(outcome.ran, false);
+    assert.equal(outcome.cancelled, true);
   }
   const rows = (await log()).filter(row => row.toolId === toolId(buy));
   assert.equal(rows.length, 2);

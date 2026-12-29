@@ -29,7 +29,7 @@ record({ args, prompt, resume, session, cwd: process.cwd() });
 emit({ type: 'system', subtype: 'init', session_id: session });
 const current = envelope.message.content;
 let subagentTask;
-// Run the scripted work inside the stand-in's owner process, as a native subagent would.
+// Represent delegated work inside the stand-in's owner process.
 if (JSON.stringify(current).includes('Fixture subagent:')) {
   const start = args.indexOf('--disallowedTools');
   const end = args.findIndex((arg, index) => index > start && arg.startsWith('--'));
