@@ -1,3 +1,4 @@
+import { embedAppScreenPictures, maxScreenHtml, type ReadScreenAsset } from './screen-pictures.ts';
 import { randomUUID } from 'node:crypto';
 import { bindCanvasDesignCommands, type CanvasScreen, type CanvasSnapshot } from '@jini-ai/canvas';
 import { frames, maxItemScale, minItemScale, referenceSize,
@@ -84,7 +85,7 @@ export const designCapabilities = {
       'Add an HTML/CSS mockup as one movable card on a Design board.\n' +
       'Use when: creating a phone, tablet, or desktop mockup whose layout is edited through its HTML. Use design.sketch.add for independently movable notes, arrows, and boxes.\n' +
       'Don\'t use when: editing an existing screen — use design.screen.update instead; copying an existing screen — use design.screen.duplicate instead; adding a PNG/JPEG image — use design.image.add instead; writing real app source code — use workspace.write_files instead.\n' +
-      'Arguments: boardId (required string UUID, from design.board.list); title (required string, 1–100 chars); frame (required: "phone", "tablet", or "desktop"); html (required string up to 1,000,000 chars of plain HTML and <style> CSS, no scripts or remote resources; a picture shows only when embedded as a base64 data: URL of a PNG, JPEG, WebP or GIF, in img src or CSS url()); x and y (optional canvas pixel numbers within ±100,000; default places the card to the right of existing items at y=0).\n' +
+      'Arguments: boardId (required string UUID, from design.board.list); title (required string, 1–100 chars); frame (required: "phone", "tablet", or "desktop"); html (required string up to 1,000,000 chars of plain HTML and <style> CSS, no scripts or remote resources; use a saved app PNG or JPEG path such as assets/photo.png in img src, or a base64 PNG, JPEG, WebP or GIF data: URL in img src or CSS url()); x and y (optional canvas pixel numbers within ±100,000; default places the card to the right of existing items at y=0).\n' +
       'Returns: Created Screen { id, title, frame, x, y, html, contentHeight, revision }. Use id and revision for later edits.\n' +
       'Side effects: Appends the screen to the board JSON, increments board revision, and records the change in the active AI design turn for design.undo_turn; does not modify app source files.\n' +
       'Fails when: board is missing/trashed, board already has 50 screens, or boardId/title/frame/html/x/y is invalid (ToolInputError).\n' +
@@ -373,7 +374,7 @@ async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens'
     ids: { newId: randomUUID },
     policy: { startingRevision: 1, bumpRevisionOnNoOpPatch: true },
     authorize: async () => ({ boardId: board.id, principal: { id: appId }, run: { id: board.id } }),
-  });
+  }, maxScreenHtml);
   const { title, frame: device, html, x, y } = input;
   const patch = {
     ...(title !== undefined && { title: name(title) }),
@@ -411,6 +412,7 @@ function serialized(screen: Screen | null) {
 type DesignPorts = DesignStorePorts & {
   loadSampleBoard: (signal: AbortSignal) => Promise<{ screens: Screen[]; sketch: SketchMark[] }>;
   sampleBoardTitle: string;
+  readScreenAsset?: ReadScreenAsset;
   designPath: (appId: string, boardId: string) => string;
   reverseChanges: (changes: readonly { path: string; before: Screen | null; after: Screen | null }[],
     screens: Readonly<Record<string, Screen>>, equals: (a: Screen | null, b: Screen | null) => boolean) =>
@@ -424,6 +426,12 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
   const assets = designAssets(store);
   const captures = createCaptures(store);
   const previewShots = createPreviewShots(store, (...args) => assets.add(...args));
+
+  async function screenInput(appId: string, input: Record<string, unknown>, signal: AbortSignal) {
+    const { html } = input;
+    if (!ports.readScreenAsset || typeof html !== 'string' || html.length > maxScreenHtml) return input;
+    return { ...input, html: await embedAppScreenPictures(html, appId, signal, ports.readScreenAsset) };
+  }
 
   function pick(screens: Screen[], value: unknown) {
     const id = designId(value, 'screen');
@@ -569,14 +577,14 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         return screen;
       }
       case 'design.screen.add': return changeScreens(id, boardId, signal, turn, async board => {
-        const screen = await editScreen(board, id, input, signal);
+        const screen = await editScreen(board, id, await screenInput(id, input, signal), signal);
         board.screens.push(screen);
         return screen;
       });
       case 'design.screen.update': return changeScreens(id, boardId, signal, turn, async board => {
         const screen = pick(board.screens, screenId);
         if (input.revision !== screen.revision) invalid('Stale screen revision. Read the screen before editing it.');
-        const next = await editScreen(board, id, input, signal, screen);
+        const next = await editScreen(board, id, await screenInput(id, input, signal), signal, screen);
         board.screens[board.screens.indexOf(screen)] = next;
         return next;
       });

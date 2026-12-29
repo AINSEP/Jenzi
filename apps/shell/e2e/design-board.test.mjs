@@ -128,3 +128,30 @@ test('overlapping copies of a Design screen have distinct saved titles', { timeo
   const saved = await call('design.board.open', { id, boardId });
   assert.deepEqual(saved.screens.map(screen => screen.title).sort(), ['Hero', 'Hero (copy 2)', 'Hero (copy)']);
 });
+
+test('a Design screen uses a saved app picture without fetching it from the iframe', { timeout: 100_000 }, async t => {
+  const { call, page } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Design picture fixture', platform: 'react' });
+  const { revision } = await call('workspace.read_source', { id });
+  const name = 'assets/picture.png';
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSwQAAAAASUVORK5CYII=';
+  await call('workspace.write_files', { id, revision, assets: { [name]: png }, files: {
+    'web/src/App.jsx': 'export default function App() { return <main>Picture fixture</main>; }',
+  } });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Pictures' });
+  const title = 'Picture screen';
+  const html = '<img alt="App picture" src="' + name + '"><img alt="Remote picture" src="https://example.invalid/picture.png">';
+  const screen = await call('design.screen.add', { id, boardId, title, frame: 'phone', html });
+  const dataUrl = 'data:image/png;base64,' + png;
+  assert.ok(screen.html.includes(dataUrl), 'The saved app picture was not embedded');
+
+  const tab = await page('/design?app=' + id + '&board=' + boardId);
+  const frame = tab.frameLocator(`iframe[title="${title}"]`);
+  const picture = frame.getByRole('img', { name: 'App picture' });
+  await picture.waitFor();
+  assert.equal(await picture.getAttribute('src'), dataUrl);
+  assert.equal(await picture.evaluate(async img => { await img.decode(); return img.naturalWidth; }), 1);
+  assert.equal(await frame.getByRole('img', { name: 'Remote picture' }).getAttribute('src'), null);
+  const response = await call('design.screen.update', { id, boardId, screenId: screen.id, revision: screen.revision, html });
+  assert.ok(response.html.includes(dataUrl));
+});
