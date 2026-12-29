@@ -251,10 +251,10 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
     const settings = execution.toolRegistrations(async ({ ctx, namespace, key, scope: level, value }) => {
       const scope = scopeOf({ runId: ctx.run.id });
       if (!scope?.onConfirm) throw new ToolInputError({ message: 'AI agent settings can only be changed from an active chat.' });
-      if (namespace === 'core.chat') {
-        return await scope.onConfirm({ title: 'Change what the assistant can do?', toolSignal: ctx.signal,
-          description: 'This changes an Agent permissions switch for the assistant on this computer.',
-          details: [{ label: 'Permission', value: key }, { label: 'New setting', value: value === false ? 'Off' : 'On' }],
+      if (namespace === 'core.chat' && key === 'allowDeleteWithoutApproval') {
+        return await scope.onConfirm({ title: 'Change deletion approval?', toolSignal: ctx.signal,
+          description: 'This changes whether the assistant can delete files when the engine cannot show a card.',
+          details: [{ label: 'Allow deleting without a card', value: value === false ? 'Off' : 'On' }],
         }) === 'confirm';
       }
       const valid = key === 'byok.maxTokens' ? Number.isInteger(value) && Number(value) >= 0
@@ -270,7 +270,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
     }).map((registration): ToolRegistration => ({
       ...registration,
       descriptor: { ...registration.descriptor, description: registration.descriptor.description?.replace(
-        'Protected changes require human confirmation.', 'There is no approval card, except for changing your own permissions. Tell the owner what you changed.') },
+        'Protected changes require human confirmation.', 'Only the deletion approval setting opens a card. Tell the owner what you changed.') },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? registration.policy.authorize(input) : 'deny' },
       async handler(input, options) {
