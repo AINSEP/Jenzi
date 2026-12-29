@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
@@ -246,6 +247,40 @@ test('MCP AI enforces per-call protected approval and stale revocation', timeout
   const accepted = await turn([invoke(remove, 'approved')], undefined, { onApproval: () => 'approve' });
   assert.equal(accepted.approvals, 1);
   assert.deepEqual(calls, [{ name: remove, arguments: { item: 'approved' } }]);
+});
+
+test('scripted Claude subagent spending reaches the same approval card as main-agent spending', timeout, async t => {
+  const buy = 'buy_fixture';
+  const { save, turn, calls, call, log } = await fixture(t, { extraTools: [descriptor(buy, false)] });
+  await save({ allowedToolNames: buy, writeAllowedToolNames: buy });
+  await setPermissions(call, false);
+  const { id: appId } = await call('apps.create', { name: 'Spending approval', platform: 'react' });
+  const cards = [];
+  const onApproval = ({ card, html }) => {
+    assert.deepEqual(calls, []);
+    assert.match(html, /buy_fixture/);
+    assert.match(html, /Allow once/);
+    assert.match(html, />Deny</);
+    cards.push(card);
+    return 'deny';
+  };
+  for (const delegated of [false, true]) {
+    await call('chat.multi_agent_preference', { value: delegated });
+    const { approvals, results } = await turn([invoke(buy, 'purchase')], appId, {
+      onApproval, message: delegated ? 'Fixture subagent: request purchase.' : 'Request purchase.',
+    });
+    assert.equal(approvals, 1);
+    const outcome = toolOutput(results[0], toolId(buy));
+    assert.equal(outcome.ran, false);
+    assert.equal(outcome.cancelled, true);
+  }
+  const rows = (await log()).filter(row => row.toolId === toolId(buy));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].subagentTask, undefined);
+  assert.ok(rows[1].subagentTask);
+  assert.equal(cards[0].title, 'Run buy_fixture on Round B fixture?');
+  assert.deepEqual(cards[0], cards[1]);
+  assert.deepEqual(calls, []);
 });
 
 // Outside tools that spend money, send or publish, or delete. Each must ask; nothing else may.
