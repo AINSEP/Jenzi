@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { watchBoundaryErrors } from './fixtures/boundary-errors.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +39,8 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   });
   await mkdir(shots, { recursive: true });
   await mkdir(join(scratch, 'profile'));
-  const electron = createRequire(import.meta.url)('electron');
+  const electron = process.env.JENZI_PACKAGED_EXECUTABLE;
+  assert.ok(electron, 'Build Jenzi’s unpacked desktop package before starting the smoke test');
   isolated = await sandboxShell(scratch);
   // Electron hands outside links to xdg-open on Linux. This stand-in records them and opens nothing.
   const openedLinks = join(scratch, 'opened-links.txt');
@@ -49,7 +49,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   const keys = ['DISPLAY', 'XAUTHORITY', 'HOME', 'PATH', 'TMPDIR', 'SHELL', 'AGENT_RUNTIME_HOME',
     'AGENT_RUNTIME_RESOURCE_ROOT', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'];
   const env = Object.fromEntries(keys.filter(key => process.env[key]).map(key => [key, process.env[key]]));
-  desktop = launchDesktop(scratch, { command: electron, args: [fileURLToPath(new URL('../desktop.mjs', import.meta.url)), '--force-device-scale-factor=1'],
+  desktop = launchDesktop(scratch, { command: electron, args: ['--force-device-scale-factor=1'],
     env: { ...env, JENZI_PORT_RANGE: '5740-5749' }, port, cdp });
   assert.ok((await desktop.waitForStart()).includes(debug));
   browser = await chromium.connectOverCDP(debug, { timeout: 10_000 });
