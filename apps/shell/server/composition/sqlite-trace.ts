@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -7,6 +6,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
+import { buildCommit } from './build-commit.ts';
 import { pathContains } from '@jini-ai/core/primitives';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost,
   type PluginProviderLease } from '@jini-ai/plugins/host';
@@ -59,12 +59,6 @@ export function validateTraceOverride(file: string, dataDir: string) {
   return target;
 }
 
-function revision() {
-  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
-  try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
-  catch { return 'unknown'; }
-}
-
 async function traceHost(onFailure: (error: unknown) => void) {
   const load = createRequire(import.meta.url);
   const path = load.resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
@@ -91,7 +85,7 @@ async function traceHost(onFailure: (error: unknown) => void) {
 
 export async function startSqliteTrace(file: string, dataDir: string, onFailure: (error: unknown) => void) {
   const path = validateTraceOverride(file, dataDir);
-  const input = { path, app: 'jenzi', scenario: process.env.JENZI_TRACE_SCENARIO || 'dev', commit: revision() };
+  const input = { path, app: 'jenzi', scenario: process.env.JENZI_TRACE_SCENARIO || 'dev', commit: process.env.GITHUB_SHA || buildCommit() || 'unknown' };
   const exactSecrets = Object.entries(process.env).flatMap(([key, value]) =>
     value && /(?:_KEY|_TOKEN|_SECRET|_PASSWORD)$/i.test(key) ? [value] : []);
   const factoryOptions = { open, exactSecrets, onFailure: ({ error }: { error: unknown }) => onFailure(error) };
