@@ -8,6 +8,7 @@ import { createExecutionSettingsLedger, EXECUTION_NAMESPACE } from '@jini-ai/adm
 import { CHAT_DISPLAY_NAMESPACE } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, PREFER_SUBAGENTS_KEY } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import type { Principal } from '@jini-ai/core';
+import { ensureChatExecutionPickSettings } from '@jini-ai/cms/settings/site/chat-execution-write';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
@@ -58,6 +59,10 @@ const definitions: readonly SettingDefinitionSpec[] = [
   { key: 'localCli.model', schema: { type: 'string' }, defaultValue: '', scopes: SCOPE_BIT.user },
   { key: 'localCli.reasoning', schema: { type: 'string' }, defaultValue: '', scopes: SCOPE_BIT.user },
 ];
+
+// Every CLI's model and effort. Jini registers these two maps; only the owner's picker writes them.
+const pickMapKeys = ['localCli.modelByAgentId', 'localCli.reasoningByAgentId'];
+const ledgerKeys = [...definitions.map(({ key }) => key), ...pickMapKeys];
 
 // ensureSettingDefinitions reconciles defaults and scopes only. An identity upgrade is total
 // when every previously allowed value remains valid, including an owner's explicit selection.
@@ -142,6 +147,8 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
       definitions: [{ key: PREFER_SUBAGENTS_KEY, schema: { type: 'boolean' },
         defaultValue: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.preferSubagents, scopes: SCOPE_BIT.user }],
     });
+    await ensureChatExecutionPickSettings(
+      { settingsRepo: repo, clock, ids, principals, ensureSettingDefinitions }, { systemPrincipalId: operator.id });
     await expandProviderChoices(deps, operator.id);
     await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
       namespace: chatBehaviorNamespace, definitions: chatBehaviorDefinitions, systemPrincipalId: operator.id,
@@ -166,7 +173,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
       isUnregisteredNamespace: () => false,
       reportRestoreFailure: ({ error }) => { reporter?.record({ error: error as Error, step: 'Restore execution settings', operation: 'jenzi.settings' }); },
       port: {
-        getSettingsEffective: ({ namespace }) => Promise.all(definitions.map(async ({ key }) => ({
+        getSettingsEffective: ({ namespace }) => Promise.all(ledgerKeys.map(async key => ({
           key, value: (await getEffective({ deps, namespace, key, scopeContext: owner }))?.value,
         }))),
         setSetting: ({ namespace, key, scope, valueJson }) => set({ deps, input: {
@@ -208,7 +215,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
             // The assistant may ask to change its own access; the owner approves it on a card.
             ...Object.keys(permissions).map(key => ({ namespace: chatBehaviorNamespace, key,
               reason: 'Changes what the assistant can do on this computer.' }))],
-          extraDeniedSettings: [...definitions.map(({ key }) => key), 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))
+          extraDeniedSettings: [...ledgerKeys, 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))
             .map(key => ({ namespace: EXECUTION_NAMESPACE, key, reason: 'Only the owner can change this in AI agent Settings.' })),
           confirmWrite,
         }).filter(({ descriptor }) => executionToolIds.has(descriptor.id))

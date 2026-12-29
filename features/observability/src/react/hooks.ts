@@ -42,10 +42,13 @@ const localCopy: Readonly<Record<string, string>> = {
     'Errors and crashes are available locally without a provider.',
   'Bash and file-edit tool gaps, plus other native CLI tool use.':
     'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.',
-  // Jenzi records no timings, so these two page descriptions must not promise them.
   'How long the assistant and its tools take, and where it fell back.':
-    'Where the assistant had to work without a Jenzi tool.',
-  'How each launch ended, and the newest errors the server logged.': 'The newest errors Jenzi has logged.',
+    'Time spent on replies and tools, and when Jenzi switched to a backup.',
+  'How each launch ended, and the newest errors the server logged.':
+    'Recent errors and whether Jenzi closed normally.',
+  // Jenzi is a desktop app, not a site.
+  'Use the site for a moment, then refresh, or choose a longer time window.':
+    'Use Jenzi for a moment, then refresh, or choose a longer time window.',
 };
 
 const spanish: Readonly<Record<string, string>> = {
@@ -64,8 +67,12 @@ const spanish: Readonly<Record<string, string>> = {
   'Errors and crashes are available locally without a provider.': 'Los errores y cierres están disponibles en este equipo sin un proveedor.',
   'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.':
     'Veces que el asistente ejecutó un comando de terminal o editó un archivo en lugar de usar una herramienta de Jenzi.',
-  'Where the assistant had to work without a Jenzi tool.': 'Dónde el asistente tuvo que trabajar sin una herramienta de Jenzi.',
-  'The newest errors Jenzi has logged.': 'Los errores más recientes que Jenzi ha registrado.',
+  'Time spent on replies and tools, and when Jenzi switched to a backup.':
+    'Tiempo dedicado a las respuestas y herramientas, y cuándo Jenzi usó una alternativa.',
+  'Recent errors and whether Jenzi closed normally.':
+    'Errores recientes y si Jenzi se cerró con normalidad.',
+  'Use Jenzi for a moment, then refresh, or choose a longer time window.':
+    'Usa Jenzi un momento y actualiza, o elige un periodo más largo.',
 };
 const localize = (text: string, locale: string) => locale.startsWith('es') ? spanish[text] ?? text : text;
 
@@ -88,7 +95,8 @@ export function bindObservabilityHooks({ request, describeError, replaceRoute }:
         // The shared Overview already renders a refresh action. Offer it only after a failed read.
         refresh: controller.error ? controller.refresh : undefined,
         t(key: string) {
-          if (key === 'Refresh') return localize('Try again', copy.locale);
+          // The filter bar's Refresh is always on screen, so it says "Try again" only after a failed read.
+          if (key === 'Refresh' && controller.error) return localize('Try again', copy.locale);
           if (capture?.capturing === false && key === 'OpenTelemetry is OFF (the default) — nothing is being recorded.') {
             return localize('Export is off. Durable capture is unavailable.', copy.locale);
           }

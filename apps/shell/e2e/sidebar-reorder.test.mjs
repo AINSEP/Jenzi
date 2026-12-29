@@ -306,7 +306,10 @@ test('Migrated hidden links and reordered rows survive a full restart in the sam
   await first.page.reload();
   const nav = shellNav(first.page);
   await link(nav, 'Apps').waitFor(visible);
+  // Apps is also visible in the default render while the desktop migration is in flight.
+  await link(nav, 'Trash').waitFor({ state: 'detached', timeout: visible.timeout });
   assert.equal(await link(nav, 'Trash').count(), 0, 'The legacy hidden link must be migrated');
+  assert.deepEqual((await readPrefs(first.page)).hiddenItemIds, ['trash'], 'Migration must save the hidden link to the desktop profile');
   await moveUp(nav, 'Apps', 'Dashboard', 'Reordered rows cannot be saved without sortable pickup');
   const prefs = await movedPrefs(first.page, 'apps');
   assert.equal(prefs.version, 1);
@@ -320,6 +323,7 @@ test('Migrated hidden links and reordered rows survive a full restart in the sam
   await second.page.goto(fixture.shellURL + '/trash');
   // The Trash heading includes a Jini info button in its accessible name.
   await second.page.getByRole('main').getByRole('heading', { level: 1, name: /^Trash\b/ }).waitFor(visible);
+  await link(restored, 'Trash').waitFor({ state: 'detached', timeout: visible.timeout });
   assert.equal(await link(restored, 'Trash').count(), 0, 'Opening the direct route must not reveal its hidden link');
 });
 

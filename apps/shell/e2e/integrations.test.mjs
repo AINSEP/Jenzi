@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
@@ -128,6 +129,10 @@ test('MCP HTTP saves a new server with every tool on, probes, changes access and
   await save({ allowedToolNames: lookup, writeAllowedToolNames: '*' });
   assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
+  await save({ allowedToolNames: '', writeAllowedToolNames: '' });
+  await restartShell();
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, []);
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
@@ -244,11 +249,45 @@ test('MCP AI enforces per-call protected approval and stale revocation', timeout
   assert.deepEqual(calls, [{ name: remove, arguments: { item: 'approved' } }]);
 });
 
+test('scripted Claude subagent spending reaches the same approval card as main-agent spending', timeout, async t => {
+  const buy = 'buy_fixture';
+  const { save, turn, calls, call, log } = await fixture(t, { extraTools: [descriptor(buy, false)] });
+  await save({ allowedToolNames: buy, writeAllowedToolNames: buy });
+  await setPermissions(call, false);
+  const { id: appId } = await call('apps.create', { name: 'Spending approval', platform: 'react' });
+  const cards = [];
+  const onApproval = ({ card, html }) => {
+    assert.deepEqual(calls, []);
+    assert.match(html, /buy_fixture/);
+    assert.match(html, /Allow once/);
+    assert.match(html, />Deny</);
+    cards.push(card);
+    return 'deny';
+  };
+  for (const delegated of [false, true]) {
+    await call('chat.multi_agent_preference', { value: delegated });
+    const { approvals, results } = await turn([invoke(buy, 'purchase')], appId, {
+      onApproval, message: delegated ? 'Fixture subagent: request purchase.' : 'Request purchase.',
+    });
+    assert.equal(approvals, 1);
+    const outcome = toolOutput(results[0], toolId(buy));
+    assert.equal(outcome.ran, false);
+    assert.equal(outcome.cancelled, true);
+  }
+  const rows = (await log()).filter(row => row.toolId === toolId(buy));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].subagentTask, undefined);
+  assert.ok(rows[1].subagentTask);
+  assert.equal(cards[0].title, 'Run buy_fixture on Round B fixture?');
+  assert.deepEqual(cards[0], cards[1]);
+  assert.deepEqual(calls, []);
+});
+
 // Outside tools that spend money, send or publish, or delete. Each must ask; nothing else may.
 const protectedTools = ['create_payment', 'buy', 'checkout', 'transfer', 'subscribe', 'upgrade', 'donate', 'bid', 'rent',
   'withdraw', 'trade', 'swap', 'publish_post', 'send_dm', 'message', 'email', 'comment', 'share', 'submit', 'delete', 'erase',
   'wipe', 'cancel', 'generate_image'];
-const directTools = ['get_report', 'generate_report'];
+const directTools = ['get_report', 'generate_report', 'grant_access'];
 // The server's hints are untrusted: a tool that claims to be read-only or harmless still asks.
 const annotationSets = {
   'with no annotations': () => undefined,
@@ -265,7 +304,7 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
     const cards = [];
     const steps = [...protectedTools, ...directTools].map(name => invoke(name, name));
     const { approvals, results } = await turn(steps, undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
-    // A declined call never reaches the server, so only the two ordinary tools arrive there.
+    // A declined call never reaches the server, so only the direct tools arrive there.
     assert.deepEqual(calls.map(call => call.name), directTools, 'These ran without an accepted card');
     assert.equal(approvals, protectedTools.length);
     protectedTools.forEach((name, index) => {
@@ -276,6 +315,24 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
       new RegExp('fixture:' + name)));
   });
 }
+
+test('MCP AI reviews table deletion and paid media generation before contacting the server', timeout, async t => {
+  const toolNames = ['table_operation', 'generate_media'];
+  const extraTools = toolNames.map(name => ({
+    name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: false, destructiveHint: false },
+  }));
+  const { save, turn, calls } = await fixture(t, { extraTools });
+  await save();
+  const cards = [];
+  const { approvals } = await turn([
+    { toolId: toolId('table_operation'), input: { operation: 'delete' } },
+    { toolId: toolId('generate_media'), input: {} },
+    { toolId: toolId('table_operation'), input: { operation: 'update' } },
+  ], undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
+  assert.deepEqual(calls.map(({ name, arguments: args }) => [name, args]), [['table_operation', { operation: 'update' }]]);
+  assert.equal(approvals, 2);
+  for (const [index, name] of toolNames.entries()) assert.ok(cards[index].includes(name));
+});
 
 test('MCP AI routes a granted tool through the Codex bridge', timeout, async t => {
   const { save, probe, calls } = await fixture(t, { probeCodex: true });

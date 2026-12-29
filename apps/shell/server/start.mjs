@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
+import { livePreviewRoute } from '../src/shared/paths.ts';
+import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
 import { createApi } from './api.ts';
 import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
@@ -13,6 +15,11 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
+// Serve the document for legacy bookmarks so the shell can redirect them with their query intact.
+const shellPages = new Set([
+  livePreviewRoute, ...Object.values(pagePaths),
+  '/board', '/admin/addons/plugins', ...Object.keys(addonsPaths).map(panel => '/' + panel),
+]);
 
 const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
   .filter(name => name.startsWith('@jini-ai/'));
@@ -44,6 +51,7 @@ export async function startupPhase(phase, work) {
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, providerFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * importSavedCrashes?: Parameters<typeof import('./composition/observability.ts').createObservability>[1],
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
  * renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer,
  * speechPort?: import('@jini-ai/voice/desktop').TranscriptionPort,
@@ -65,8 +73,21 @@ export async function startShell({
   const url = shellOrigin(host, shellPort);
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
+  const startedAt = Date.now();
   const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
-  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  api.recordStartup({ name: 'Jenzi API', startedAt, durationMs: Date.now() - startedAt, outcome: 'ready' });
+  const listenerStartedAt = Date.now();
+  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture }).then(server => {
+    api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
+      durationMs: Date.now() - listenerStartedAt, outcome: 'ready' });
+    return server;
+  }, async error => {
+    api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
+      durationMs: Date.now() - listenerStartedAt, outcome: 'failed' });
+    // The API owns the restored preview listeners even if Vite never started.
+    await api.close().catch(() => console.warn('[Jenzi] Cleanup after shell startup failed.'));
+    throw error;
+  });
   api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
@@ -111,6 +132,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
+    appType: 'mpa',
     define: {
       '__JENZI_STORE_FIXTURE__': JSON.stringify(Boolean(storeFixture)),
       '__PREBLURRED_WALLPAPER__': JSON.stringify(process.env.SHELL_PREBLURRED_WALLPAPER === '1'),
@@ -209,11 +231,14 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
-    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts); } }],
-  })).catch(async error => {
+    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts);
+      vite.middlewares.use((request, _response, next) => {
+        const path = request.url?.split('?', 1)[0]?.replace(/\/+$/, '') || '/';
+        if (shellPages.has(path)) request.url = '/index.html';
+        next();
+      }); } }],
+  })).catch(error => {
     markStartup('vite', 'error');
-    // The API can already own restored listeners before Vite creates the shell server.
-    await api.close().catch(() => {});
     throw error;
   });
   try {
@@ -221,7 +246,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     await server.listen();
   } catch (error) {
     markStartup('vite', 'error');
-    await Promise.allSettled([api.close(), closeVite(server)]);
+    await closeVite(server).catch(() => {});
     if (portInUse(error)) {
       throw Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
         { code: 'JENZI_SHELL_PORT_IN_USE' });

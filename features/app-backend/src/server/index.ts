@@ -1,4 +1,5 @@
 import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
+import type { SqliteObservationOptions } from '@jini-ai/db/kernel/sqlite';
 import { TurnLock } from '@jini-ai/db/kernel';
 import type { AppBackendStatus } from '../index.ts';
 import { appStoreExists, openAppStore } from './store.ts';
@@ -10,7 +11,7 @@ export { bindEntries, entryRoutes } from './entries.ts';
 export type { AppBackendStatus } from '../index.ts';
 
 /** Own all app connections for this Jenzi shell. App lookup/eligibility belongs to the host. */
-export function createAppStores(profile: string, opener: SqliteOpener, host: MemberHost) {
+export function createAppStores(profile: string, opener: SqliteOpener, host: MemberHost, observation?: SqliteObservationOptions) {
   const sites = new Map<string, Awaited<ReturnType<typeof serveMembers>>>();
   const stores = new Map<string, Awaited<ReturnType<typeof openAppStore>>>();
   const stopped = new Set<string>();
@@ -40,7 +41,7 @@ export function createAppStores(profile: string, opener: SqliteOpener, host: Mem
     enable(id: string): Promise<AppBackendStatus> {
       return transition(async () => {
         if (closed) throw new Error('The Jenzi shell is closing.');
-        if (!stores.has(id)) stores.set(id, await openAppStore({ profile, id, opener }));
+        if (!stores.has(id)) stores.set(id, await openAppStore({ profile, id, opener }, observation));
         stopped.delete(id);
         return { id, state: 'ready' };
       });
@@ -63,7 +64,7 @@ export function createAppStores(profile: string, opener: SqliteOpener, host: Mem
         let store = stores.get(id);
         if (!store) {
           if (!await appStoreExists(profile, id)) return undefined;
-          store = await openAppStore({ profile, id, opener });
+          store = await openAppStore({ profile, id, opener }, observation);
           stores.set(id, store);
         }
         return run(store);

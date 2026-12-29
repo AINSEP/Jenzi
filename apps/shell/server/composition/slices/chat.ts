@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
+import type { JobRunSignal, ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { AGENT_BEHAVIOR_SWITCHES, type AgentBehaviorSettings } from '@jini-ai/core/settings';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
@@ -36,7 +38,7 @@ const connector = (script: URL) => ({ command: process.execPath, args: [fileURLT
 type ChatRuntime = ReturnType<typeof createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>>;
 type HistoryStore = Awaited<ReturnType<typeof createChatHistory>>;
 type ChatHistory = Omit<HistoryStore, 'dispatch' | 'close'> & {
-  startCompaction(signal: AbortSignal): void;
+  startCompaction(signal: AbortSignal): Promise<void>;
   close(): Promise<void>;
   dispatch(tool: string, input: Record<string, unknown>): Promise<
     Awaited<ReturnType<HistoryStore['dispatch']>> | Awaited<ReturnType<ExecutionSettings['chatBehavior']['get']>>>;
@@ -47,16 +49,29 @@ type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport
 
 // jini-first: glue — start Jini's one-shot compaction when the Jenzi listener is ready and drain it before closing SQLite.
 function bindHistoryCompaction(history: HistoryStore, chatBehavior: ExecutionSettings['chatBehavior'],
-  reporter: ShellObservability['reporter']) {
+  reporter: ShellObservability['reporter'], signals?: ObservabilitySignalSink) {
   let compaction: Promise<void> | undefined;
   return {
     startCompaction(signal: AbortSignal) {
-      compaction ??= nextTurn().then(async () => {
+      return compaction ??= nextTurn().then(async () => {
         if (signal.aborted) return;
         const { historyCompaction } = await chatBehavior.get();
         if (signal.aborted) return;
-        await history.compressFinishedFrames(signal);
-        if (historyCompaction && !signal.aborted) await history.compactHistory(signal);
+        const startedAt = Date.now();
+        const job = { kind: 'job_run', jobId: randomUUID(), name: 'Chat history compaction',
+          queue: null, attempt: 1, maxAttempts: 1, enqueuedAt: null, startedAt } as const;
+        signals?.record({ ...job, state: 'running', at: startedAt, endedAt: null, errorCode: null });
+        let state: JobRunSignal['state'] = 'succeeded';
+        try {
+          await history.compressFinishedFrames(signal);
+          if (historyCompaction && !signal.aborted) await history.compactHistory(signal);
+        } catch (error) {
+          state = 'failed';
+          throw error;
+        } finally {
+          const endedAt = Date.now();
+          signals?.record({ ...job, state: signal.aborted ? 'canceled' : state, at: endedAt, endedAt, errorCode: null });
+        }
       }).catch(error => { reporter.record({ error, step: 'Compact chat history', operation: 'jenzi.chat' }); });
     },
     async close() {
@@ -81,6 +96,9 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
+    onAgentChildCrash: ({ agentId, signal }) => observability.recordCrash({
+      role: 'cli-child', reason: signal, exitCode: null, lastOperation: 'agent.' + agentId,
+    }),
     approvals: scopeOf => agentPermissionApprovals(operator, scopeOf),
     readAlwaysOn: async () => (await chatBehavior.get()).alwaysOn,
     readAgentBehavior: async () => ({ ...agentBehaviorDefaults,
@@ -153,7 +171,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
   const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
     workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets,
     onDeleted: runtime.forgetConversation });
-  return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter), async dispatch(tool, input) {
+  return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter, observability.traceSignals), async dispatch(tool, input) {
     if (tool === 'chat.behavior.get') return chatBehavior.get();
     if (tool === 'chat.behavior.set') {
       const { key, value } = input;

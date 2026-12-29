@@ -84,7 +84,7 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
 
 function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<Model['undoOffer']> }) {
   const dialog = useUndoDialog();
-  return <dialog ref={dialog} className="jenzi-agy-approval" aria-label={unverifiedUndoTitle}
+  return <dialog ref={dialog} className="workspace-dialog jenzi-agy-approval" aria-label={unverifiedUndoTitle}
     onCancel={event => { event.preventDefault(); model.cancelUndo(); }}>
     <h2>{unverifiedUndoTitle}</h2>
     <p>{unverifiedUndoDescription}</p>
@@ -226,7 +226,7 @@ function WorkspaceResult({ model, updating, openOutput }: { model: Model; updati
   const status = model.tab !== 'Preview' && updating ? 'Updating…' : model.buildStatus;
   return <>
     {check && <div className="workspace-result">
-      <pre className="code-check-result" role={check.ok ? 'status' : 'alert'}>{check.output}</pre>
+      <pre className="code-check-result" role={check.ok ? 'status' : 'alert'}>{check.output.trim().replace(/\s*\n\s*/g, ' · ')}</pre>
       {(check.output.trim().includes('\n') || check.output.length > 80) && <Button variant="ghost" onPress={openOutput}>Details</Button>}
     </div>}
     {status && <span role="status" className="build-status" title={status}>{status}</span>}

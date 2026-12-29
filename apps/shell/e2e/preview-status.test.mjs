@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { pageMessageRedactorSource, redactPageMessage } from '@jini-ai/observability/redaction/secrets-only';
 import { plainPreviewMessage, previewErrorScript, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -78,8 +78,8 @@ test('Preview message redactors compare masking on the same inputs', async t => 
     ['URL credentials and query token', 'Fetch https://fixture-user:fixture-password@example.test/path?token=fixture-query failed',
       'Fetch [URL] failed', 'Fetch [REDACTED] failed'],
     ['Expo URL', 'Open exp://example.test:8081 failed', 'Open [URL] failed', 'Open [REDACTED] failed'],
-    ['Expo URL without slashes', 'Open exp:fixture-preview failed', 'Open [URL] failed', 'Open exp:fixture-preview failed'],
-    ['WebSocket URL without slashes', 'Open wss:fixture-socket failed', 'Open [URL] failed', 'Open wss:fixture-socket failed'],
+    ['Expo URL without slashes', 'Open exp:fixture-preview failed', 'Open [URL] failed', 'Open [REDACTED] failed'],
+    ['WebSocket URL without slashes', 'Open wss:fixture-socket failed', 'Open [URL] failed', 'Open [REDACTED] failed'],
     ['Unix and Windows paths', 'Open /fixture-root/preview.js and D:\\fixture-root\\preview.js',
       'Open [path] and [path]', 'Open [REDACTED] and [REDACTED]'],
     ['Quoted label and value', '"api_key": "fixture value"', '"api_key": [redacted]', '[REDACTED]'],
@@ -122,6 +122,21 @@ test('Preview script redacts before posting across the frame boundary', () => {
     assert.equal(posted.at(-1).message, expected);
     assert.equal(redactPreviewMessage(message, 500), expected);
   }
+});
+
+test('Preview script keeps the reason when the browser says only "Uncaught"', () => {
+  const posted = [];
+  let onError;
+  const window = { addEventListener(type, listener) { if (type === 'error') onError = listener; },
+    parent: { postMessage: report => posted.push(report) } };
+  const console = { log() {}, info() {}, warn() {}, error() {} };
+  const context = createContext({ window, console, setTimeout: run => run() });
+  runInContext(previewErrorScript, context);
+  // The reporter checks "instanceof Error", so the thrown value has to come from the same realm.
+  const error = runInContext(`Object.assign(new Error("Failed to execute 'pushState' on 'History'"), { name: 'SecurityError' })`, context);
+  // Chrome's event for an uncaught DOMException: the event message carries no reason at all.
+  onError({ message: 'Uncaught ', error, lineno: 1, colno: 2 });
+  assert.equal(posted.at(-1).message, "SecurityError: Failed to execute 'pushState' on 'History'");
 });
 
 test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {

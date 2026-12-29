@@ -35,6 +35,9 @@
   background: var(--jini-chat-subtle); color: var(--jini-chat-text); font-size: var(--text-sm);
 }
 .jenzi-chat-retry > span { flex: 1 1 auto; min-width: 0; }
+/* Jenzi's notices sit in Jini's one-line row of reply actions: give each its own line, or it squeezes the app link. */
+.admin-chat-dock .jini-message-actions { flex-wrap: wrap; }
+.admin-chat-dock .jini-message-actions > .jenzi-chat-retry { flex: 1 1 100%; border-bottom: 0; border-radius: var(--r-sm); }
 .jenzi-chat-notice { flex: none; padding: 6px 12px; color: var(--jini-chat-text); font-size: var(--text-sm); }
 .jenzi-turn-line {
   flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 10px;
@@ -58,7 +61,7 @@
 .jenzi-chat-opening .jini-runtime-picker { visibility: hidden; }
 .jenzi-app-link {
   color: var(--jini-chat-accent); font-size: var(--text-sm); font-weight: var(--weight-strong);
-  margin-left: var(--space-2); overflow-wrap: anywhere; text-underline-offset: 3px;
+  flex: none; max-width: 100%; margin-left: var(--space-2); overflow-wrap: anywhere; text-underline-offset: 3px;
 }
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }

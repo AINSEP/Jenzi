@@ -140,9 +140,32 @@
 .preview-status { color: var(--muted); font-size: var(--text-xs); }
 .preview-error {
   flex: none; max-height: 32%; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
-  margin: 0; padding: var(--space-2) var(--space-3); background: var(--danger-bg); font-size: var(--text-sm);
+  margin: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); font-size: var(--text-sm);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md, var(--r-sm));
 }
 .preview-retry { flex: none; padding: var(--space-2) var(--space-3); }
+/* A failed preview with a way to fix it: a small card, not a red slab of browser text. */
+.preview-issue {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-3);
+  flex: none; max-height: 45%; overflow: auto; margin: var(--space-2) var(--space-3); padding: var(--space-3);
+  color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md, var(--r-sm));
+  font-size: var(--text-sm);
+}
+.preview-issue > svg, .preview-issue > i { margin-top: 2px; color: var(--danger); }
+.preview-issue-text { min-width: 0; }
+.preview-issue p { margin: 0; color: var(--muted); }
+.preview-issue .preview-issue-failure { color: var(--danger); }
+.preview-issue details { margin-top: var(--space-1); }
+.preview-issue summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: var(--text-xs); }
+.preview-error summary { width: fit-content; cursor: pointer; color: var(--muted); }
+.preview-issue pre, .preview-error pre {
+  max-height: 8rem; margin: var(--space-2) 0 0; padding: var(--space-2); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--fg-2); background: var(--surface-2); border-radius: var(--r-sm); font: var(--text-xs)/1.6 var(--font-mono);
+}
+.preview-issue .jenzi-agy-approval-actions { display: flex; gap: var(--space-2); align-self: center; margin: 0; }
+@container workbench (max-width: 32rem) {
+  .preview-issue .jenzi-agy-approval-actions { grid-column: 2 / -1; justify-self: start; }
+}
 .preview-render { flex: 1; min-width: 0; min-height: 0; }
 .preview-render iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--jini-admin-site-preview-bg, #fff); }
 .live-preview-window { height: 100dvh; }
@@ -354,8 +377,13 @@
 }
 .workspace-dialog[open] { display: flex; flex-direction: column; gap: var(--space-3); }
 .workspace-dialog::backdrop { background: var(--jini-theme-overlay-bg); }
-.workspace-dialog .jini-dialog-title { margin: 0; font: var(--weight-heading) var(--text-lg)/1.3 var(--font-display); }
+/* The kit puts Close before the title in its header; show the title first and Close at the far end. */
+.workspace-dialog .jini-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.workspace-dialog .jini-dialog-header > .jini-dialog-title { order: -1; }
+.workspace-dialog :is(.jini-dialog-title, h2) { margin: 0; font: var(--weight-heading) var(--text-lg)/1.3 var(--font-display); }
 .workspace-dialog :is(p, ul) { margin: 0; }
+.workspace-dialog ul { padding-left: var(--space-5); overflow-wrap: anywhere; }
+.workspace-dialog .jenzi-agy-approval-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .workspace-dialog button:not(.jini-btn) {
   min-height: 36px; padding: 6px var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   background: var(--surface); color: var(--fg); font: var(--weight-strong) var(--text-sm)/1.3 var(--font-ui); cursor: pointer;

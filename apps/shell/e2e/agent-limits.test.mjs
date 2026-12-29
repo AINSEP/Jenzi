@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { setPermissions } from './fixtures/agent-permissions.mjs';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { createShippingOperations } from '@jenzi/shipping/server';
 import { startTurnWatchdog, turnLimitMs } from '../server/turn-limit.ts';
@@ -160,3 +162,72 @@ for (const words of ['with', 'without']) {
     assert.equal(parseEvents(stream).at(-1)?.kind, 'end', stream.slice(-1500));
   });
 }
+
+test('the assistant settings tools share the persisted multi-agent preference with chat', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  const namespace = 'core.interface';
+  const key = 'preferSubagents';
+  await fx.call('chat.multi_agent_preference', { value: true });
+  const changed = await fx.turn([
+    { toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value: false } },
+    { toolId: 'settings_get_effective', input: { namespace } },
+  ], undefined, { onApproval: () => 'deny' });
+  assert.equal(changed.approvals, 0);
+  toolOutput(changed.results[0], 'settings_set_value');
+  const read = toolOutput(changed.results[1], 'settings_get_effective');
+  assert.equal(read.data.find(setting => setting.key === key)?.value, false);
+  assert.deepEqual(await fx.call('chat.multi_agent_preference', {}), { value: false });
+});
+
+test('Stop ends a working scripted Claude subagent', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  await setPermissions(fx.call, false);
+  await fx.call('chat.multi_agent_preference', { value: true });
+  const { id } = await fx.call('apps.create', { name: 'Stop delegation', platform: 'react' });
+  const { id: threadId } = await fx.call('chat.create', { appId: id });
+  const replyId = randomUUID();
+  const message = 'Fixture subagent: wait for Stop.';
+  const response = await fx.request('agent.reply.start', { id, threadId, replyId, prompt: message, message,
+    selection: { agentId: 'claude', model: 'claude-sonnet-fixture' } });
+  assert.equal(response.status, 202);
+  const run = await response.json();
+  const started = async () => {
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
+      const entry = (await fx.log()).find(row => row.subagent);
+      if (entry) return entry;
+      await wait(25);
+    }
+  };
+  const worker = await started();
+  assert.equal(worker?.subagent, 'working', JSON.stringify(worker));
+  await fx.call('agent.reply.stop', { id, threadId, runId: run.runId });
+  const deadline = Date.now() + 10_000;
+  const alive = () => {
+    try { process.kill(worker.pid, 0); return true; }
+    catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  };
+  while (alive() && Date.now() < deadline) await wait(25);
+  assert.equal(alive(), false);
+  assert.equal((await fx.call('agent.reply.status', { id, threadId, replyId })).status, 'canceled');
+  assert.ok(!(await fx.log()).some(row => row.subagent === 'finished'));
+});
+
+test('the assistant can clear the local trace only after owner approval', { timeout: 80_000 }, async t => {
+  // Clear the private profile's trace, never the shared trace artifact of a CI shard.
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const fx = await fixture(t).finally(() => {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  });
+  const { id } = await fx.call('apps.create', { name: 'Trace approval fixture', platform: 'react' });
+  const toolId = 'observability_clear_trace';
+  const steps = [{ toolId, input: {} }];
+  const denied = await fx.turn(steps, id, { onApproval: () => 'deny' });
+  assert.equal(denied.approvals, 1);
+  assert.match(JSON.stringify(denied.results[0]), /owner denied/i);
+  const allowed = await fx.turn(steps, id, { onApproval: () => 'approve' });
+  assert.equal(allowed.approvals, 1);
+  const value = toolOutput(allowed.results[0], toolId);
+  assert.equal(typeof value.removed, 'number');
+});

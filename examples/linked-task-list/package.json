@@ -7,7 +7,7 @@
     "build:web": "vite build web --outDir ../dist-web",
     "ios": "cd mobile && expo run:ios --port 5413",
     "lint": "oxlint -c oxlint.json",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p mobile",
+    "typecheck": "tsrs --noEmit && tsrs --noEmit -p web && tsrs --noEmit -p mobile",
     "check": "node jenzi-check.mjs",
     "test": "node --test"
   },
@@ -19,7 +19,7 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-web": "0.21.4",
-    "@jini-ai/ui": "0.7.61",
+    "@jini-ai/ui": "0.7.64",
     "react-native-safe-area-context": "~5.11.1",
     "lucide-react": "0.468.0"
   },
@@ -31,6 +31,7 @@
     "eslint": "10.8.0",
     "eslint-plugin-sonarjs": "4.2.0",
     "oxlint": "1.95.0",
+    "tsrs": "7.1.0-rc.2",
     "typescript": "5.9.3",
     "vite": "7.3.8"
   }

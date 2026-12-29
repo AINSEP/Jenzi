@@ -63,34 +63,51 @@ function PreviewToolbar({ input, model }: { input: WorkspacePreviewInput; model:
 }
 
 function RepairOfferActions({ model }: { model: WorkspacePreviewModel }) {
-  const { offer, setSkipped, sendingRepair, submitRepair, repair } = model;
-  if (!offer) return repair.state?.outcome === 'stopped'
-    ? <p>This failure has had one repair attempt. Change source to try again.</p> : null;
+  const { offer, setSkipped, sendingRepair, submitRepair } = model;
+  if (!offer) return null;
   return <div className="jenzi-agy-approval-actions">
     <Button variant="secondary" agentHandle={false} disabled={sendingRepair} onPress={() => setSkipped(offer)}>Skip</Button>
     <Button agentHandle={false} disabled={sendingRepair} onPress={() => void submitRepair()}>Fix it</Button>
   </div>;
 }
 
-function repairHeading({ offer, outcome }: { offer: string | undefined; outcome: string | undefined }) {
-  return offer ? 'Try a fix with Jenzi?' : outcome === 'running' ? 'Repair in progress' : 'Preview repair stopped';
+function repairSummary({ offer, outcome }: { offer: string | undefined; outcome: string | undefined }) {
+  if (offer) return 'Jenzi can try to fix it.';
+  if (outcome === 'running') return 'You can follow along in the chat.';
+  // One automatic fix per app version, so this can be a newer error than the one that was tried.
+  return outcome === 'stopped' ? 'Jenzi already tried one fix on this version. Describe what is wrong in the chat to keep going.' : null;
 }
 
 function RepairFailure({ error, offer }: { error: WorkspacePreviewModel['repairError']; offer: string | undefined }) {
-  return error?.offer === offer ? <p>{error?.message}</p> : null;
+  return error?.offer === offer ? <p className="preview-issue-failure">{error?.message}</p> : null;
+}
+
+// Skipped is still failing: keep one quiet line, with the browser wording folded under it.
+function SkippedError({ diagnostic }: { diagnostic: string }) {
+  return <div role="alert" className="preview-error">
+    <details><summary>Your app hit an error</summary><pre>{diagnostic}</pre></details>
+  </div>;
 }
 
 function RepairDiagnostic({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { offer, skipped, repairError, repair: { state }, preview } = model;
   if (preview.retry) return <PreviewRequestFailure other={input.previewWindow.error} preview={preview} />;
-  if (!state?.diagnostic || (offer === skipped && !state.outcome)) {
-    return <PreviewError error={input.previewWindow.error || preview.error || state?.diagnostic} />;
+  const other = input.previewWindow.error || preview.error;
+  if (!state?.diagnostic) return <PreviewError error={other} />;
+  if (offer === skipped && !state.outcome) {
+    return other ? <PreviewError error={other} /> : <SkippedError diagnostic={state.diagnostic} />;
   }
-  return <Notice tone="danger" className="preview-error page-error">
-    <strong>{repairHeading({ offer, outcome: state.outcome })}</strong>
-    <p>{state.diagnostic}</p>
+  const summary = repairSummary({ offer, outcome: state.outcome });
+  return <Notice tone="danger" className="preview-issue">
+    <RemixIcon name="error-warning-line" size={18} />
+    <div className="preview-issue-text">
+      <strong>{state.outcome === 'running' ? 'Fixing the error…' : 'Your app hit an error'}</strong>
+      {summary && <p>{summary}</p>}
+      <RepairFailure error={repairError} offer={offer} />
+      {/* Browser wording is for whoever wants it; the card says what happened in plain words. */}
+      <details><summary>Error details</summary><pre>{state.diagnostic}</pre></details>
+    </div>
     <RepairOfferActions model={model} />
-    <RepairFailure error={repairError} offer={offer} />
   </Notice>;
 }
 

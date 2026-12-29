@@ -11,6 +11,7 @@ import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai
 import { workspacePath } from '../shared/paths';
 import { toolActionNotice } from '../shared/api';
 import { addonsPaths, carriesAppId, pagePaths, shellPage } from '../shared/shell-pages';
+import { ringPageOnChatLink } from '../shared/chat-arrival.mjs';
 
 export { navigation } from './history.hooks';
 const base = '';
@@ -115,6 +116,10 @@ export function useSkipLinkFocus() {
     document.addEventListener('click', mark, true);
     return () => document.removeEventListener('click', mark, true);
   }, []);
+}
+
+export function useChatLinkArrival() {
+  useEffect(() => ringPageOnChatLink(document), []);
 }
 
 /** The pages share one scroller, so a new page starts at its top. Tabs and app picks keep the place. */

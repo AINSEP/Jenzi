@@ -50,15 +50,17 @@ async function fixture(t) {
   return { fx, github };
 }
 
-function scopedClaudeSettings(args) {
+function scopedClaudeSettings(args, subagents = false) {
   const start = args.indexOf('--disallowedTools');
   assert.ok(start >= 0, 'The CLI received no native tool restrictions');
   const end = args.findIndex((value, i) => i > start && value.startsWith('--'));
   const denied = args.slice(start + 1, end === -1 ? undefined : end);
   for (const name of ['Bash', 'BashOutput', 'KillShell', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit',
-    'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage']) {
+    'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage', 'TeamCreate', 'TeamDelete']) {
     assert.ok(denied.includes(name), name + ' remains available outside the scoped bridge');
   }
+  for (const tool of ['Task', 'Agent']) assert.equal(denied.includes(tool), !subagents, tool);
+  if (subagents) assert.ok(!denied.includes('SubagentHandback'));
   assert.ok(args.includes('--strict-mcp-config'));
   assert.ok(!args.includes('bypassPermissions') && !args.includes('--dangerously-skip-permissions'));
   const allowed = args.indexOf('--allowedTools');
@@ -76,12 +78,12 @@ function scopedClaudeSettings(args) {
 }
 
 // A current CLI is launched reusable: Jini's owner-turn guard, and its tool servers sent over stdin.
-function assertBounded(launch) {
+function assertBounded(launch, subagents = false) {
   assert.ok(launch, 'No fixture CLI launch');
   assert.ok(launch.args.includes('--replay-user-messages'));
   assert.ok(!launch.args.includes('--mcp-config'), 'A reusable child must not pin the first run’s MCP configuration');
   assert.deepEqual(launch.bridge, ['jini'], 'The scoped bridge must be the only tool server');
-  const settings = scopedClaudeSettings(launch.args);
+  const settings = scopedClaudeSettings(launch.args, subagents);
   assert.equal(settings.crossSessionInbound, 'accept');
   const command = settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command;
   assert.match(command, /^test -f \/(?:private\/)?var\/tmp\/jini-[a-zA-Z0-9]{6}\/owner-turn \|\| exit 2$/);
@@ -175,7 +177,8 @@ test('the in-app check remains required when a personal Claude rule prohibits lo
   assert.doesNotMatch(guidance, /PERSONAL_POLICY_FIXTURE/);
   assert.match(guidance, /workspace\.check_code.{0,230}(?:permitted|allowed|authorized|required|must run)/i);
   assert.match(guidance, /workspace\.check_code.{0,260}\btsc\b|\btsc\b.{0,260}workspace\.check_code/i);
-  assertBounded(launch);
+  // Multiple agents is on by default, so Claude may delegate inside the same bounds.
+  assertBounded(launch, true);
 });
 
 test('creation, app and resumed turns keep shipping and screenshot requests inside the run-scoped bridge',
@@ -195,9 +198,9 @@ test('creation, app and resumed turns keep shipping and screenshot requests insi
     const first = launches.find(row => row.prompt.includes('Push this app to GitHub.'));
     const resumed = launches.find(row => row.prompt.includes('Capture the app preview'));
     assert.equal(resumed.resume, first.session);
-    assertBounded(launches.find(row => row.prompt.includes('Create a workspace for the bounded fixture.')));
-    assertBounded(first);
-    assertBounded(resumed);
+    assertBounded(launches.find(row => row.prompt.includes('Create a workspace for the bounded fixture.')), true);
+    assertBounded(first, true);
+    assertBounded(resumed, true);
     const runtime = createNativeAgentRuntime({ env: {} });
     t.after(() => runtime.dispose({}));
     const def = runtime.getAgentDef({ id: 'claude' });
@@ -268,13 +271,27 @@ test('the subagent preference cannot restore host command or personal connector 
         { id, supportsNativeToolAccess: true, supportsSubagents: true });
       assert.equal(options.nativeToolAccess, false, id);
       assert.equal(options.cliParity, false, id);
-      for (const key of ['shell', 'fileWrite', 'workflows', 'loginEnvironment', 'userSettings', 'subagents', 'web']) {
+      for (const key of ['shell', 'fileWrite', 'workflows', 'loginEnvironment', 'userSettings', 'web']) {
         assert.equal(options.nativeCapabilities[key], false, id + ' still permits ' + key);
       }
+      assert.equal(options.nativeCapabilities.subagents, id === 'claude' && prefer);
       // Codex's separate home staging below enforces the MCP boundary instead.
       assert.equal(options.nativeCapabilities.userMcp, id === 'codex');
     }
   }
+});
+
+test('the saved preference gives a scripted Claude subagent the restricted Jenzi bridge', timeout, async t => {
+  const { fx } = await fixture(t);
+  const { id: appId } = await fx.call('apps.create', { name: 'Delegated read', platform: 'react' });
+  await fx.call('chat.multi_agent_preference', { value: true });
+  const prompt = 'Fixture subagent: inspect this workspace.';
+  const roster = await fx.probe('claude', prompt, { appId });
+  const launches = await fx.log();
+  scopedClaudeSettings(launches.find(row => row.prompt?.includes(prompt)).args, true);
+  assert.ok(launches.some(row => row.subagent === 'working'));
+  assert.deepEqual(Object.keys(roster), ['jini']);
+  assert.ok(roster.jini.length);
 });
 
 test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s MCP servers or settings', timeout, async t => {

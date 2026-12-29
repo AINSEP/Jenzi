@@ -83,3 +83,27 @@ test('a settings restore that fails too is reported', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('each CLI keeps its model and effort after a restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-picks-settings-'));
+  const principal = { id: 'owner' } as Principal;
+  const picks = { modelByAgentId: { claude: 'claude-model', codex: 'codex-model' },
+    reasoningByAgentId: { claude: 'medium', codex: 'high' } };
+  try {
+    const settings = await openExecutionSettings(dir, principal);
+    try {
+      const previous = await settings.load();
+      await settings.save({ ...previous, localCli: { agentId: 'claude', ...picks } }, previous);
+    } finally {
+      settings.close();
+    }
+    const reopened = await openExecutionSettings(dir, principal);
+    try {
+      expect((await reopened.load()).localCli).toEqual({ agentId: 'claude', ...picks });
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

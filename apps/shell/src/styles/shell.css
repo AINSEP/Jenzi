@@ -32,6 +32,11 @@ body {
   outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: var(--r-sm);
 }
 .jini-admin-sidebar-backdrop { display: none; }
+
+/* A chat link rings the page it opens, so a link to the page already shown still answers the click. */
+.jini-admin-content[data-arrived] { outline: 3px solid var(--jini-accent); outline-offset: -3px; animation: jenzi-arrived 1.4s ease-out; }
+@keyframes jenzi-arrived { 60% { outline-color: var(--jini-accent); } 100% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .jini-admin-content[data-arrived] { animation: none; } }
 .jini-admin-skip-link {
   position: absolute; z-index: 60; top: var(--space-2); left: var(--space-2);
   padding: var(--space-2) var(--space-3); color: var(--fg); background: var(--surface);
