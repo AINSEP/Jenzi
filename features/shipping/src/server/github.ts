@@ -258,6 +258,9 @@ export function createShippingGitHub(transport?: ShippingTransport, reporter?: P
       signal.throwIfAborted();
       const response = await send({ method: 'GET', url: api + path, headers: { Authorization: authorization,
         Accept: 'application/vnd.github+json' }, timeoutMs: 10_000, signal });
+      if (path === '/pages' && response.status !== 200 && response.status !== 404) {
+        return refuse('Could not read the GitHub Pages settings.');
+      }
       if (response.status !== 200) return null;
       return JSON.parse(response.bodyText);
     };
