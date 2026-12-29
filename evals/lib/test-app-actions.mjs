@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import { openDownloads } from '../../apps/shell/e2e/browser-tab.mjs';
@@ -43,7 +45,9 @@ async function webZip({ page, url }, id, source) {
     page.getByRole('button', { name: 'Download web ZIP', exact: true }).click(),
   ]);
   assert.equal((await receipt.json()).revision, source.revision.revisionId);
-  const file = await zip.path();
+  // The browser is shared over a connection, so the download has no local path until it is saved.
+  const file = join(tmpdir(), 'jenzi-web-zip-' + randomUUID() + '.zip');
+  await zip.saveAs(file);
   const extract = async (flag, ...args) => (await promisify(execFile)('/usr/bin/unzip', [flag, file, ...args],
     { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })).stdout;
   const paths = (await extract('-Z1')).trim().split('\n');
@@ -54,6 +58,7 @@ async function webZip({ page, url }, id, source) {
   const web = await extract('-p', 'web/src/App.jsx');
   assert.equal(web, source.files['web/src/App.jsx']);
   assert.equal(await extract('-p', 'core/counter.ts'), source.files['core/counter.ts']);
+  await rm(file);
   return paths.length + ' files · web/src/App.jsx ' + digest(web);
 }
 
