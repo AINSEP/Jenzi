@@ -99,3 +99,26 @@ it('leaves a collection draft unpublished when its publication card is declined'
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Publish this record?' }));
   expect(entries).toHaveBeenCalledOnce();
 });
+
+it('unpublishes an existing collection record without an action card', async () => {
+  const confirm = vi.fn(async () => 'deny' as const);
+  const entry = { id: 'entry', type: 'records', slug: 'keyboard', version: 1, status: 'published',
+    title: 'Keyboard', fieldsJson: { ext: { site: { quantity: 7 } } }, publishedAt: '2026-01-01T00:00:00.000Z' };
+  const save = vi.fn(async () => {});
+  const deps = { workspaceId: 'app', authorize: async () => ({ allowed: true }),
+    clock: { nowMs: () => 1 }, idGen: { newId: () => 'event' }, contentTypeRepo: { findByKey: async () => null },
+    entryRepo: {
+      findById: async () => entry, save, appendRevision: async () => {},
+      transaction: async ({ fn }: { fn: () => Promise<unknown> }) => fn(),
+    },
+    outbox: { enqueue: async () => {} },
+  };
+  const entries = (run: (ownerId: string, deps: unknown) => unknown) => run('owner', deps);
+  const unpublish = appEntryRegistrations(() => ({ appId: 'app', entries: () => entries as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'collections_entry_unpublish')!;
+  const result = await unpublish.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: { id: entry.id, expectedVersion: entry.version }, signal: new AbortController().signal });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({ entry: { ...entry, status: 'unpublished', version: 2 } });
+});

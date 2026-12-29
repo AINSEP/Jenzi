@@ -26,7 +26,7 @@ type Scope = { appId?: string; entries: (appId: string) => OwnerEntriesAccess;
   onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
 const appIdProperty = { type: 'string', description: 'App ID from apps.list. Required in main chat. An app chat defaults to its own app.' };
 
-// Jenzi has separate publish and unpublish handlers with owner confirmation.
+// Jenzi exposes separate publish and unpublish commands with their own effects.
 const ownerEntryTools = entriesAgentToolCatalog.filter(tool => tool.name !== 'collection_entry_set_visibility');
 
 const entryTools = ownerEntryTools.map(tool => {
@@ -98,7 +98,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
       });
     };
   }
-  function live(tool: string, action: 'update' | 'publish' | 'unpublish'): ToolHandler {
+  function live(tool: string, action: 'update' | 'publish'): ToolHandler {
     return humanConfirmedHandler({
       async prepare({ ctx }) {
         const active = scope(ctx);
@@ -115,7 +115,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
         if (action === 'update' && entry.status !== 'published') return { confirmed: true };
         const { onConfirm, input } = scope(ctx);
         if (!onConfirm) return { confirmed: false, result: { approved: false } };
-        const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
+        const title = action === 'update' ? 'Save changes to this published record?' : 'Publish this record?';
         const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];
         if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
         if (action === 'update' && input.fieldsJson) details.push(...newFieldDetails(input.fieldsJson));
@@ -161,7 +161,7 @@ export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefi
       collections_entry_create: invoke('collections_entry_create'),
       collections_entry_update: live('collections_entry_update', 'update'),
       collections_entry_publish: live('collections_entry_publish', 'publish'),
-      collections_entry_unpublish: live('collections_entry_unpublish', 'unpublish'),
+      collections_entry_unpublish: invoke('collections_entry_unpublish'),
     },
   })].map((registration): ToolRegistration => ({ ...registration, policy: { authorize: ({ principal, run }) =>
     principal.id === hostPrincipalId && scopeOf(run.id) ? 'allow' : 'deny' } }));
