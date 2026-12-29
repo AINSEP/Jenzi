@@ -1,5 +1,5 @@
 import { RemixIcon } from '@jini-ai/ui';
-import { Button, IconButton } from '@jini-ai/ui-kit/react';
+import { Button } from '@jini-ai/ui-kit/react';
 import { useWorkspaceTerminal, type TerminalPort } from './hooks';
 import './terminal.css';
 
@@ -10,10 +10,11 @@ export function WorkspaceTerminal({ appId, port }: { appId: string; port: Termin
   const label = busy && !session ? 'Opening…' : !session ? 'Open terminal' : expanded ? 'Hide terminal' : 'Show terminal';
 
   return <div className="terminal-dock" ref={dock}>
-    <IconButton label={label} variant="ghost" className="terminal-toggle" disabled={busy && !session}
-      onPress={toggle} attrs={{ 'aria-expanded': expanded }}>
+    {/* A worded button, not the kit's IconButton: that one is an icon-only square and stacks the word under the icon. */}
+    <Button variant="ghost" className="terminal-toggle" disabled={busy && !session}
+      onPress={toggle} attrs={{ 'aria-expanded': expanded, 'aria-label': label }}>
       <RemixIcon name="terminal-box-line" size={16} /> Terminal
-    </IconButton>
+    </Button>
     {(session || error) && <form className={session ? 'terminal is-open' : 'terminal'} aria-label="Terminal"
       hidden={!!session && !expanded} onSubmit={(event) => {
         event.preventDefault();
