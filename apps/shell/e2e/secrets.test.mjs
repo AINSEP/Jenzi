@@ -57,6 +57,8 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   const tab = await page('/secrets');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   await tab.getByRole('link', { name: 'Dashboard' }).waitFor();
+  // The page's code loads on demand, so the navigation is on screen before the vault is.
+  await tab.getByRole('heading', { name: 'Secrets', exact: true }).waitFor();
   assert.equal(await tab.getByRole('heading', { name: 'Secrets', exact: true }).count(), 1, 'The Secrets route does not render the vault');
   const field = tab.getByLabel('Secret value', { exact: true });
   assert.equal(await field.getAttribute('type'), 'password');

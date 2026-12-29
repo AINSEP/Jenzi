@@ -61,7 +61,8 @@ function PreviewShots() { usePreviewShots(openPreview); return null; }
 function createShellRoot(container: Element, options?: RootOptions) {
   const root = createRoot(container, options);
   return { render: (node: ReactNode) => root.render(
-    isValidElement<{ children?: ReactNode }>(node) && node.type === StrictMode ? node.props.children : node) };
+    isValidElement<{ children?: ReactNode }>(node) && node.type === StrictMode ? node.props.children : node),
+    unmount: () => root.unmount() };
 }
 
 mountRecoveringRenderer({
