@@ -280,7 +280,6 @@ export async function startDesktop({ speechPort } = {}) {
     closeBindings = () => { closeSidebar(); closeMemory(); closeSpeech(); };
     const window = openShellWindow();
     if (cdpURL) await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
-    console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
     // Hidden capture windows also count as windows, so ask for the owner's window itself.
     app.on('activate', () => { if (quitPhase === 'idle' && !ownerContents()) openShellWindow(); });
     app.on('window-all-closed', () => app.quit());
@@ -303,6 +302,8 @@ export async function startDesktop({ speechPort } = {}) {
       forceExit: () => app.exit(1),
       deadlineMs: 15_000,
     });
+    // Printed last: whoever reads it may stop Jenzi at once, so the quit handlers must be in place.
+    console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
   } catch (error) {
     closeBindings();
     await shell.close().catch((closing) => console.error('Could not close Jenzi shell:', closing));
