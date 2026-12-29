@@ -348,6 +348,6 @@ test('an unavailable local guidance cache does not prevent an existing chat from
 test('the Jenzi guide requires visual evidence and a way back on every phone screen', async () => {
   const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
   assert.match(guide, /Before calling a phone screen done, inspect it on a simulator or in a picture from a phone/);
-  assert.match(guide, /say plainly which screens you have not visually checked/);
-  assert.match(guide, /Every screen must have a way back/);
+  assert.match(guide, /Name which screens and return paths remain unchecked/);
+  assert.match(guide, /Every non-home screen must have a reachable way back/);
 });
