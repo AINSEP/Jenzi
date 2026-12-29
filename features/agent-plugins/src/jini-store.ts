@@ -135,7 +135,10 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       return fallback;
     });
   }
-  const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
+  const readBundledDigests = () => lifecycle.readBundledAgentPluginDigests({ workspaceRoot });
+  async function listInstalled(pluginId?: string) {
+    return lifecycle.listInstalledPlugins({ workspaceRoot }, { pluginId, bundled: await readBundledDigests() });
+  }
   const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
   const setAgentPluginEnabled = createSetAgentPluginEnabled({
     createLifecycle: () => lifecycle,
@@ -176,7 +179,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       await mcpRoster.refresh();
     },
     async readSkill({ id, skill, file }) {
-      const candidates = (await listInstalled()).filter(plugin => plugin.pluginId === id);
+      const candidates = await listInstalled(id);
       for (const plugin of candidates) {
         const selected = skill === undefined
           ? plugin.skills.find(entry => entry.name === id) ?? plugin.skills[0]
@@ -190,8 +193,9 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
     async readFile({ id, file, archiveDigest }) {
-      const plugin = (await listInstalled()).find(entry => entry.pluginId === id
-        && (archiveDigest === undefined || entry.archiveDigest === archiveDigest));
+      const candidates = archiveDigest === undefined ? await listInstalled(id)
+        : await lifecycle.listInstalledPlugins({ workspaceRoot }, { pluginId: id });
+      const plugin = candidates.find(entry => archiveDigest === undefined || entry.archiveDigest === archiveDigest);
       if (!plugin) throw new ToolInputError({ message: 'Choose a plugin from agent_plugins.list.' });
       // Jini walks the package without following links, so only a file inside it can match.
       const listing = await readPluginPackageFiles({ input: { rootDir: plugin.packageRoot, containerDir: dirname(plugin.packageRoot) } },
@@ -206,8 +210,8 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       return found;
     },
     async list() {
-      const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
-        lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
+      const [activations, digests] = await Promise.all([lifecycle.readAgentPluginActivations({ workspaceRoot }), readBundledDigests()]);
+      const plugins = await lifecycle.listInstalledPlugins({ workspaceRoot }, { bundled: digests });
       const rows: AgentPluginRow[] = [];
       for (const plugin of plugins) {
         const manifest = await tracked(plugin.pluginId, 'manifest', 'plugin.json', readManifest(plugin.packageRoot), {});
