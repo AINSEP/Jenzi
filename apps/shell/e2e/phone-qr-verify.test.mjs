@@ -68,8 +68,8 @@ async function phoneBundle(qr) {
 }
 
 // The time limits only catch a hang. Each test copies the whole Expo SDK and builds two cold bundles: about 75 seconds
-// on a Linux machine, over 90 on a CI Mac.
-test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 240_000 }, async (t) => {
+// on a Linux machine, four minutes on a CI Mac.
+test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 360_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-qr-rule-'));
   process.env.JENZI_PORT = port;
   let shell, browser;
@@ -144,7 +144,7 @@ async function waitUntil(predicate, message, tries = 60) {
 }
 
 test('Electron phone preview closes its listeners and Metro process tree on window close and quit', {
-  timeout: 300_000, skip: process.platform !== 'darwin',
+  timeout: 420_000, skip: process.platform !== 'darwin',
 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-qr-desktop-'));
   const data = join(scratch, 'data');

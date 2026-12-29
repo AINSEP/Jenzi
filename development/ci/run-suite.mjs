@@ -87,7 +87,8 @@ function runFile(file) {
   rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
   const args = testCommand(file, name);
   console.log(`\n▶ ${file}`);
-  const timeout = file.endsWith('.ts') ? '70s' : '480s';
+  // A lane file may build several real phone bundles; on a CI Mac one such test alone takes four minutes.
+  const timeout = file.endsWith('.ts') ? '70s' : lane ? '900s' : '480s';
   // macOS has no `timeout`; its job installs coreutils, which names it gtimeout.
   const limiter = process.platform === 'darwin' ? 'gtimeout' : 'timeout';
   const result = spawnSync(limiter, ['--kill-after=10s', timeout, ...args], { env, stdio: 'inherit' });
