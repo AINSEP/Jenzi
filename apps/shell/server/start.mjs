@@ -62,7 +62,7 @@ export async function startupPhase(phase, work) {
  * localServerLanAddress?: () => string | undefined,
  * androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
- * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, toolCallJsonMaxBytes?: number, evalSession?: boolean }} options */
+ * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, crashDumps?: string, toolCallJsonMaxBytes?: number, evalSession?: boolean }} options */
 export async function startShell({
   host = '127.0.0.1', port, portPlan = createPortPlan(port),
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'), repoRoot = checkoutRoot,
@@ -89,6 +89,7 @@ export async function startShell({
     throw error;
   });
   api.startHistoryCompaction();
+  api.startRetention();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),

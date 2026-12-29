@@ -116,6 +116,8 @@ export type MemoryStop = { id: string; token: string };
 type ExpoBuildStarted = { buildId: string; url: string; startedAt: string;
   platform: 'android' | 'ios'; profile: 'development' | 'preview' | 'production' };
 export type Operations = DesignOperations & ChatOperations & {
+  'settings.storage_retention.get': { input: Record<string, never>; output: StorageRetention };
+  'settings.storage_retention.set': { input: StorageRetention; output: StorageRetention };
   'settings.chat_edits.get': { input: Record<string, never>; output: { enabled: boolean } };
   'settings.chat_edits.set': { input: { enabled: boolean; previous: boolean }; output: { enabled: boolean } };
   'settings.local_access.get': { input: Record<string, never>; output: { mode: 'open' | 'locked' } };
@@ -213,3 +215,5 @@ export type Invoke = <K extends keyof Operations>(
 export function supportsLocalAppBackend(app: Pick<AppSummary, 'platform' | 'facesError'>) {
   return !app.facesError && app.platform !== 'linked';
 }
+
+export type StorageRetention = { enabled: boolean; days: number };
