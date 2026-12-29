@@ -9,7 +9,7 @@ import {
 import { createServerAdmissionsReader } from '@jini-ai/mcp/federation/external-mcp-admissions';
 import { createExternalMcpProbe } from '@jini-ai/mcp/federation/external-mcp-probe';
 import { createHostedMcpConnectionGate, toResolvedFederatedConnections } from '@jini-ai/mcp/federation/hosted';
-import { classifyJenziExtensionCall } from './tool-approval.ts';
+import { classifyJenziExtensionCall, jenziExtensionApprovalCards } from './tool-approval.ts';
 import { mcpHttpSession } from './mcp-http-session.ts';
 import { McpSignInNeeded } from './sign-in.ts';
 import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore } from './store.ts';
@@ -56,6 +56,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     },
     assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
     onAuthFailed: ({ connectionId, error }) => store.signIn.reportAuthFailure(connectionId, error),
+    readApprovalCards: () => jenziExtensionApprovalCards,
     hostConfirmation: ({ remoteName, arguments: args, declaredAnnotations }) =>
       classifyJenziExtensionCall({ toolName: remoteName, args, annotations: declaredAnnotations }).confirmation,
     ...(confirmCall ? { confirmCall: ({ context, request }) => confirmCall({ context, request: {
