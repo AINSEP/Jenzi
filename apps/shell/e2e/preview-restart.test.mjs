@@ -493,7 +493,7 @@ test('React reopens the last shown frame after a newer unseen edit', { timeout: 
   const route = f.url + '/workspace?app=' + id;
   await page.goto(route);
   await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
-  assert.equal(await page.locator('iframe[title="React app preview"]').getAttribute('sandbox'), 'allow-scripts allow-forms');
+  assert.equal(await page.locator('iframe[title="React app preview"]').getAttribute('sandbox'), 'allow-scripts allow-forms allow-downloads');
   await page.reload();
   await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
   assert.deepEqual(f.builds, before, 'Boot, first read and re-entry do not build');
