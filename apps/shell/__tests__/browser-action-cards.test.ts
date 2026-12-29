@@ -25,3 +25,18 @@ it('asks before a browser step that deletes, spends, posts or sends, and runs ot
   expect(confirm).toHaveBeenCalledTimes(5);
   expect(call).toHaveBeenCalledTimes(2);
 });
+
+it('checks protected actions even through the advertised read-only browser route', async () => {
+  const call = vi.fn(async () => ({ content: [] }));
+  const confirm = vi.fn(async () => 'deny' as const);
+  const read = ainsepRegistrations(() => ({ ainsep: { call } as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'jenzi.bridge_read')!;
+  const context = { executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    signal: new AbortController().signal };
+  await read.handler({ ...context, input: { id: 'ainsep.browser_snapshot', arguments: { tabId: 1 } } });
+  expect(confirm).not.toHaveBeenCalled();
+  await expect(read.handler({ ...context, input: { id: 'ainsep.browser_click',
+    arguments: { tabId: 1, ref: 'a:1', action_summary: 'Click Send' } } })).rejects.toThrow('not approved');
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(call).toHaveBeenCalledTimes(1);
+});
