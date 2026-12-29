@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
-import published from './assets/expo/bundledNativeModules.json' with { type: 'json' };
 
 /**
  * The shared phone SDK cache: every package the SDK's own expo/bundledNativeModules.json lists, at the versions it lists
@@ -26,11 +25,19 @@ export async function readBundledModules(nodeModules: string): Promise<unknown> 
   }
 }
 
+async function readOfflineCatalog() {
+  try {
+    return (await import('./assets/expo/bundledNativeModules.json', { with: { type: 'json' } })).default;
+  } catch (cause) {
+    throw new Error('Offline Expo SDK catalog could not be loaded.', { cause });
+  }
+}
+
 /** A phone may add packages before the owner downloads Expo. The linked-starter CI job checks
  * the offline copy against the exact expo package. After setup the SDK's own catalog wins. */
 export async function sdkPackages(nodeModules: string, core: Readonly<Record<string, string>> = {}): Promise<Record<string, string>> {
-  const bundled = await readBundledModules(nodeModules);
-  return { ...expoGoDependencies(bundled ?? published, Object.keys(core)), ...core };
+  const bundled = await readBundledModules(nodeModules) ?? await readOfflineCatalog();
+  return { ...expoGoDependencies(bundled, Object.keys(core)), ...core };
 }
 
 /** `names` plus the peers their installed copies require, as far as the SDK has them. npm would otherwise pick the newest
