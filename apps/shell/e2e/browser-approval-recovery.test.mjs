@@ -126,7 +126,7 @@ for (const lost of ['start', 'follow', 'answer']) {
         assert.ok(!frames.some(row => row.kind === 'window'));
       }
       const replay = await tab.context().request.post(fx.url + '/api/tools/call', {
-        headers: { origin: fx.url, 'sec-fetch-site': 'same-origin' }, data: { tool: answer, input },
+        headers: { origin: fx.url, 'sec-fetch-site': 'same-origin', connection: 'close' }, data: { tool: answer, input },
       });
       assert.equal(replay.status(), 400);
       const records = (await fx.log()).filter(row => row.target === step.target);
