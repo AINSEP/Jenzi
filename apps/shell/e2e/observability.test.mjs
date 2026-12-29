@@ -794,3 +794,26 @@ test('clearing the trace requires local owner admission and explicit confirmatio
   assert.equal(response.status, 200);
   assert.equal(typeof (await response.json()).removed, 'number');
 });
+
+test('Jenzi records AI tool counts, token totals and available cost locally', async t => {
+  await mkdir(scratch, { recursive: true });
+  const dataDir = await mkdtemp(join(scratch, 'ai-cost-'));
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const trace = await createObservability(dataDir).finally(() => {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  });
+  t.after(() => trace.close());
+  const sink = trace.sqlite.ai.sink;
+  const at = Date.now();
+  const traceId = randomUUID();
+  sink.record({ kind: 'run_started', traceId, runId: traceId, at, agentId: 'fixture', provider: 'fixture', model: 'fixture', sessionId: null, input: null, tags: [] });
+  sink.record({ kind: 'run_finished', traceId, at: at + 1, outcome: 'succeeded', error: null,
+    totals: { turns: 1, toolCalls: 2, toolErrors: 0, inputTokens: 12, outputTokens: 5, costUsd: 0.0123 } });
+  await sink.flush();
+  const { rows: [total] } = await trace.traceReader.readAiTotals();
+  assert.equal(total.usage.inputTokens, 12);
+  assert.equal(total.costUsd, 0.0123);
+  const { rows: [run] } = await trace.traceReader.readAiRuns();
+  assert.equal(run.toolCalls, 2);
+});

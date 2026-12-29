@@ -92,7 +92,7 @@ export async function createObservability(dataDir: string) {
       const local = tagged
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
         : (localTrace = openDefaultLocalTrace(required, { ...options,
-          appVersion: versions.app, processRole: 'main',
+          appVersion: versions.app, processRole: 'main', recordAiCost: true,
           retention: { maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 },
           onFailure: ({ error }) => onFailure(error),
         }));
