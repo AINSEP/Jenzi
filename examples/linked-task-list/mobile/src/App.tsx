@@ -57,7 +57,8 @@ function Board({ deps }: { deps: Dependencies }) {
             : <Column alignment="center" spacing={6} style={s.state}><Text textStyle={s.stateText}>No tasks here yet</Text>
               <Text textStyle={s.muted}>Add a task or try a different filter.</Text></Column>)}
           <Column alignment="start" spacing={8} style={s.footer}>
-            <Text testID={`theme-${themeId}`} textStyle={s.label}>Appearance</Text>
+            {/* The theme's id goes on a Row: Expo UI's iPhone Text ignores testID. */}
+            <Row testID={`theme-${themeId}`}><Text textStyle={s.label}>Appearance</Text></Row>
             {/* Two to a row: four do not fit a phone, and Android squeezes the last to one letter per line. */}
             {[themeChoices.slice(0, 2), themeChoices.slice(2)].map((pair) => <Row key={pair[0]} spacing={8}>{pair.map((id) =>
               <Button key={id} label={themes[id].short} variant={theme === themes[id] ? 'filled' : 'outlined'}

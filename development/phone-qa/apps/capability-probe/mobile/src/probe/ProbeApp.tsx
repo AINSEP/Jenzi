@@ -18,11 +18,14 @@ export function ProbeApp({ title, screens }: { title: string; screens: ProbeScre
           </Pressable>
           <Text style={styles.barTitle} numberOfLines={1}>{open.title}</Text>
         </View>
-        <Boundary>
-          {loadError
-            ? <View testID="probe-error" style={styles.failed}><Text>FAILED: import {open.pkg}: {loadError.slice(0, 300)}</Text></View>
-            : Screen ? <Screen /> : null}
-        </Boundary>
+        {/* A screen that fills its parent (the glass backdrop) must not cover the bar above, or Back cannot be pressed. */}
+        <View style={styles.body}>
+          <Boundary>
+            {loadError
+              ? <View testID="probe-error" style={styles.failed}><Text>FAILED: import {open.pkg}: {loadError.slice(0, 300)}</Text></View>
+              : Screen ? <Screen /> : null}
+          </Boundary>
+        </View>
       </View>
     );
   }
@@ -41,6 +44,7 @@ export function ProbeApp({ title, screens }: { title: string; screens: ProbeScre
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#fff', paddingTop: 54 },
+  body: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingBottom: 8 },
   back: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 18, backgroundColor: '#eee' },
   backText: { fontSize: 16, fontWeight: '600' },

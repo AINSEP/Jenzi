@@ -23,8 +23,11 @@ const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', '
 // Expo Go has no ExpoAppMetrics or ExpoObserve native module (they need a development build), and expo-observe imports
 // expo-app-metrics. This only shortens the probe's own list: the app's packages and the SDK cache keep both.
 skip.add('expo-app-metrics').add('expo-observe');
-// Android Expo Go does not provide ExpoBrownfieldModule.
-if (args.platform === 'android') skip.add('expo-brownfield');
+// Android Expo Go does not provide ExpoBrownfieldModule or ExpoWidgets (both need a development build).
+if (args.platform === 'android') skip.add('expo-brownfield').add('expo-widgets');
+// react-server-dom-webpack's root entry throws on every client by design ("Use react-server-dom-webpack/client"), and
+// its client entry needs a bundler runtime. It is a build dependency of expo-router, not a phone capability.
+skip.add('react-server-dom-webpack');
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();
 const configPlugins = new Set(args.sdk ? await sdkConfigPlugins(args.sdk, names) : []);
 names = names.filter(name => !configPlugins.has(name));

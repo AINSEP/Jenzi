@@ -1,16 +1,17 @@
 appId: ${APP_ID}
 name: Appearance buttons switch the theme
 ---
-# The task field keeps the iPhone keyboard up, which covers the theme buttons. On Android Maestro's hideKeyboard is the
-# Back button: with no keyboard up it leaves the app, so it is not used there.
+# The task field can keep the iPhone keyboard up, which covers the theme buttons. Close it with its done key, if it is
+# up (the "delete" key shows that). On Android no keyboard command is sent: Maestro's is Back, which leaves the app.
 - runFlow:
-    when:
-      platform: iOS
+    when: { platform: iOS, visible: { id: "delete" } }
     commands:
-      - hideKeyboard
+      - pressKey: Enter
+# Centered: at the bottom edge of an iPhone, the second row of buttons is half off screen and a press on it is lost.
 - scrollUntilVisible:
     element: "Pastel"
     direction: DOWN
+    centerElement: true
 # The screen names the theme it is drawn in (testID "theme-<id>"), so each button has something to prove.
 - tapOn: "Light"
 - extendedWaitUntil: { visible: { id: "theme-light" }, timeout: 10000, optional: true }

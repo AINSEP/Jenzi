@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startShell } from '../server/start.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
 test('the shared title rule is enforced at the board API for the active preview revision', { timeout: 150_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-board-rule-'));
@@ -11,7 +12,10 @@ test('the shared title rule is enforced at the board API for the active preview 
   let shell;
   t.after(async () => {
     try { await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    finally {
+      await unsealDirs({ root: data });
+      await rm(data, { recursive: true, force: true });
+    }
   });
   shell = await startShell({ defaultDataDir: data });
   async function call(tool, input) {

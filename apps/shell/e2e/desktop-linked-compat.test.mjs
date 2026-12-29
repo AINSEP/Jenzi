@@ -86,6 +86,8 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   desktop = spawn('pnpm', ['desktop', `--remote-debugging-port=${debugPort}`], {
     cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: {
       ...process.env, JENZI_PORT: port, JENZI_SHELL_DATA_DIR: data, JENZI_ELECTRON_PROFILE: profile,
+      // The desktop reads this over the command-line switch, so an inherited "off" would close the port under test.
+      JENZI_CDP_PORT: debugPort,
       PATH: `${bin}:${process.env.PATH}`,
     },
   });
@@ -124,7 +126,10 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
     prompt: 'Fixture load operations guidance', preferSubagents: false });
   assert.equal(reply.error, undefined);
   const record = (await readFile(toolLog, 'utf8')).trim().split('\n').map(JSON.parse).find(row => row.skillResult)?.skillResult;
-  assert.ok(record && !record.isError && JSON.stringify(record).includes('jini-observability-boundaries') && JSON.stringify(record).includes('0.1.0'),
+  assert.ok(record && !record.isError, 'The pinned new skill did not load through the desktop app’s real bridge');
+  const { output } = JSON.parse(record.content[0].text);
+  // The operations guide version Jenzi pins (server/agent-guidance.ts).
+  assert.deepEqual([output.skillName, output.pluginVersion], ['jini-observability-boundaries', '0.1.2'],
     'The pinned new skill did not load through the desktop app’s real bridge');
 
   const separate = context.waitForEvent('page', timeout);
@@ -139,8 +144,14 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
     await page.screenshot({ path: join(process.env.JENZI_E2E_SCREENSHOTS, '08-normal-desktop.png') });
   }
 
-  assert.deepEqual((await call('apps.list', {})).filter(app => app.id !== id), existingApps);
-  assert.deepEqual(await Promise.all(existingApps.map(({ id }) => call('workspace.read_source', { id }))), existingSources);
+  // Today's shell adds a URL slug to apps the baseline saved without one; everything the baseline saved must be unchanged.
+  const kept = (await call('apps.list', {})).filter(app => app.id !== id);
+  assert.ok(kept.every(app => app.slug), 'Each pre-build app gets a URL slug');
+  assert.deepEqual(kept.map(({ slug: _added, ...app }) => app), existingApps);
+  // Source reads now also list uploaded assets: there must be none, and the rest must be unchanged.
+  const sources = await Promise.all(existingApps.map(({ id }) => call('workspace.read_source', { id })));
+  assert.deepEqual(sources.map(({ assets = {}, ...source }) => { assert.deepEqual(assets, {}); return source; }),
+    existingSources.map(({ assets: _none, ...source }) => source));
   assert.ok((await call('workspace.preview', { id: webApp.id })).artifact.html.includes('Todo list'));
   for (const { scope, id, messages } of threadIds) assert.deepEqual(await call('chat.messages', { ...scope, id }), messages);
   assert.deepEqual(await call('chat.list', { appId: id }), []);

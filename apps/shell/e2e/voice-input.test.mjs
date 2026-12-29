@@ -61,7 +61,10 @@ async function desktop(t) {
   for (let i = 0; i < 75 && !output.includes('Jenzi desktop is running at') && child.exitCode === null; i++) await sleep(200);
   assert.match(output, /Jenzi desktop is running at/, output);
   browser = await chromium.connectOverCDP('http://127.0.0.1:' + cdpPort, { timeout: 10_000 });
-  const page = browser.contexts()[0].pages().find(page => page.url().startsWith(url));
+  // The desktop reports it is running before its window has finished loading the shell.
+  const shellPage = () => browser.contexts()[0].pages().find(page => page.url().startsWith(url));
+  for (let i = 0; i < 75 && !shellPage(); i++) await sleep(200);
+  const page = shellPage();
   assert.ok(page, 'The isolated Jenzi shell window did not open');
   await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor(visible);
   await page.setViewportSize({ width: 1440, height: 950 });

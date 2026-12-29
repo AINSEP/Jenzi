@@ -15,7 +15,12 @@ name: Add a task from the phone
       - eraseText
       - inputText: "Phone QA task"
 - takeScreenshot: fieldnotes-05-typing
-- hideKeyboard
+# Android's keyboard covers "Add task"; the iPhone's does not, and Maestro cannot hide an iPhone keyboard here.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - tapOn: "Add task"
 - extendedWaitUntil:
     visible: "1 of 5 complete"

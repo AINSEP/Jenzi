@@ -128,13 +128,16 @@ test('linked web crash reaches the AI log and stale or foreign frame does not', 
   }
   const toolId = 'system_read_server_logs';
   const { results: [result] } = await turn([{ toolId, input: { limit: 10 }, read: true }], id);
-  const { entries, matched } = toolOutput(result, toolId);
-  assert.equal(matched, 1, 'The linked web fallback rendered, but the app-scoped AI tool did not read exactly one incident.');
+  // An app chat reads the whole installation, so pick out this app's entries (see observability-agent.test.mjs).
+  const { entries } = toolOutput(result, toolId);
+  const own = entries.filter(row => row.appId === id);
+  assert.equal(own.length, 1, 'The linked web fallback rendered, but the AI tool did not read exactly one incident for this app.');
+  assert.ok(entries.some(row => row.errorId === foreignId), 'The AI tool must read the whole incident log.');
   assert.equal(rows.length, 1);
-  assert.deepEqual(entries.map(row => [row.errorId, row.revision]), [[rows[0].errorId, saved.revision.revisionId]]);
+  assert.deepEqual(own.map(row => [row.errorId, row.revision]), [[rows[0].errorId, saved.revision.revisionId]]);
   assert.match(rows[0].errorId, /^ERR-/);
   assert.ok((await getRows()).some(row => row.errorId === foreignId), 'The owner log must include the foreign-scope control row.');
-  assert.doesNotMatch(JSON.stringify(result), new RegExp(secret + '|' + foreignId));
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(secret));
   assert.equal(reports.length, 1);
   assert.equal(reports[0].status(), 200);
   const observed = reports[0].request().postDataJSON();

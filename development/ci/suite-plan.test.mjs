@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planSuite } from './suite-plan.mjs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { isE2E, laneFile, lanes, planSuite } from './suite-plan.mjs';
+
+test('every browser test file has a job that runs it', () => {
+  const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(isE2E)
+    .filter(file => !file.startsWith('evals/'));
+  const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const inLanes = Object.values(lanes).flatMap(lane => Object.keys(lane).map(laneFile));
+  for (const file of inLanes) assert.ok(tracked.includes(file), 'A lane names a missing file: ' + file);
+  for (const lane of Object.keys(lanes)) assert.match(workflow, new RegExp('run-suite\\.mjs ' + lane), lane + ' has no job');
+  const planned = new Set([...planSuite(5).flatMap(shard => shard.files), ...inLanes]);
+  const elsewhere = tracked.filter(file => !planned.has(file));
+  assert.deepEqual(elsewhere, ['apps/shell/e2e/sidebar-reorder.test.mjs']);
+  assert.ok(workflow.includes('node --test ' + elsewhere[0]));
+});
 
 test('CI suite ignores evals on every shard', () => {
   const files = planSuite(3).flatMap(shard => shard.files);

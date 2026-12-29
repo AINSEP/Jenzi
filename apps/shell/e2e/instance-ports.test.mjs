@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { chromium } from 'playwright';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
 const host = '127.0.0.1';
 const shellPort = 5415;
@@ -38,9 +39,10 @@ async function eventually(predicate, message) {
 test('Web + Expo renders and syncs inside a scratch port range with the owner ports taken', { timeout: 150_000 }, async (t) => {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-instance-ports-'));
   const blockers = [];
-  let desktop, browser, exited;
+  let desktop, browser, outside, exited;
   t.after(async () => {
     try {
+      await outside?.close();
       await browser?.close();
     } finally {
       try {
@@ -53,6 +55,7 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
         }
       } finally {
         await Promise.all(blockers.map(close => close()));
+        await unsealDirs({ root: scratch });
         await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       }
     }
@@ -86,19 +89,26 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
   assert.ok(artifact?.webUrl, `Web + Expo should build with 5412 and 5414 occupied: ${error}`);
   assert.ok(inRange(Number(new URL(artifact.webUrl).port)), `Preview URL is outside the scratch range: ${artifact.webUrl}`);
 
-  // Never let the test browser request the owner's endpoints, even on a regression.
-  await context.route('http://**/*', route => {
-    const url = new URL(route.request().url());
-    return url.hostname === host && inRange(Number(url.port)) ? route.continue() : route.abort();
-  });
+  // Never let a test browser request the owner's endpoints, even on a regression.
   const boardPorts = new Set();
-  context.on('response', response => {
-    const url = new URL(response.url());
-    if (response.ok() && url.pathname.endsWith('/board')) boardPorts.add(Number(url.port));
-  });
+  async function guard(target) {
+    await target.route('http://**/*', route => {
+      const url = new URL(route.request().url());
+      return url.hostname === host && inRange(Number(url.port)) ? route.continue() : route.abort();
+    });
+    target.on('response', response => {
+      const url = new URL(response.url());
+      if (response.ok() && url.pathname.endsWith('/board')) boardPorts.add(Number(url.port));
+    });
+  }
+  await guard(context);
   await page.goto(origin + '/live-preview?app=' + id);
   const web = page.frameLocator('iframe[title="React web preview"]');
-  const other = await openPreviewFrame(await context.newPage(), origin, artifact.webUrl);
+  // Electron has no CDP "new page", so the outside page is a browser of its own, held to the same ports.
+  outside = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const outsideContext = await outside.newContext();
+  await guard(outsideContext);
+  const other = await openPreviewFrame(await outsideContext.newPage(), origin, artifact.webUrl);
   const visible = locator => locator.waitFor({ state: 'visible', timeout: 20_000 });
   await Promise.all([web, other].map(frame => visible(frame.getByRole('heading', { name: /Small steps/ }))));
   const task = 'Sync across scratch previews';
