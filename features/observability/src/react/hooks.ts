@@ -42,6 +42,10 @@ const localCopy: Readonly<Record<string, string>> = {
     'Errors and crashes are available locally without a provider.',
   'Bash and file-edit tool gaps, plus other native CLI tool use.':
     'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.',
+  'How long the assistant and its tools take, and where it fell back.':
+    'Time spent on replies and tools, and when Jenzi switched to a backup.',
+  'How each launch ended, and the newest errors the server logged.':
+    'Recent errors and whether Jenzi closed normally.',
   // Jenzi is a desktop app, not a site.
   'Use the site for a moment, then refresh, or choose a longer time window.':
     'Use Jenzi for a moment, then refresh, or choose a longer time window.',
@@ -63,6 +67,10 @@ const spanish: Readonly<Record<string, string>> = {
   'Errors and crashes are available locally without a provider.': 'Los errores y cierres están disponibles en este equipo sin un proveedor.',
   'Times the assistant ran a terminal command or edited a file itself instead of using a Jenzi tool.':
     'Veces que el asistente ejecutó un comando de terminal o editó un archivo en lugar de usar una herramienta de Jenzi.',
+  'Time spent on replies and tools, and when Jenzi switched to a backup.':
+    'Tiempo dedicado a las respuestas y herramientas, y cuándo Jenzi usó una alternativa.',
+  'Recent errors and whether Jenzi closed normally.':
+    'Errores recientes y si Jenzi se cerró con normalidad.',
   'Use Jenzi for a moment, then refresh, or choose a longer time window.':
     'Usa Jenzi un momento y actualiza, o elige un periodo más largo.',
 };

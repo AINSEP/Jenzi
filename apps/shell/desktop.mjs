@@ -1,4 +1,5 @@
-import { app, BrowserWindow, crashReporter, dialog, ipcMain, session, shell as systemShell } from 'electron';
+import * as electron from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell as systemShell } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -223,7 +224,8 @@ export async function startDesktop({ speechPort } = {}) {
   const cdpURL = cdpPort === undefined ? undefined : `http://127.0.0.1:${cdpPort}`;
   // Enable local-only dumps before Electron is ready. Import the previous launch's
   // saved reports when the trace writer is available and before it opens its reader.
-  crashReporter.start({ uploadToServer: false });
+  const electronModule = /** @type {typeof electron & { default?: typeof electron }} */ (electron);
+  (electronModule.crashReporter ?? electronModule.default?.crashReporter)?.start({ uploadToServer: false });
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await startupPhase('electron-ready', () => app.whenReady());
   applyDesktopDockIcon({ dock: app.dock });

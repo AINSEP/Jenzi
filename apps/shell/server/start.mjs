@@ -84,7 +84,8 @@ export async function startShell({
   }, async error => {
     api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
       durationMs: Date.now() - listenerStartedAt, outcome: 'failed' });
-    await api.close();
+    // The API owns the restored preview listeners even if Vite never started.
+    await api.close().catch(() => console.warn('[Jenzi] Cleanup after shell startup failed.'));
     throw error;
   });
   api.startHistoryCompaction();
@@ -236,10 +237,8 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         if (shellPages.has(path)) request.url = '/index.html';
         next();
       }); } }],
-  })).catch(async error => {
+  })).catch(error => {
     markStartup('vite', 'error');
-    // The API can already own restored listeners before Vite creates the shell server.
-    await api.close().catch(() => {});
     throw error;
   });
   try {
@@ -247,7 +246,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     await server.listen();
   } catch (error) {
     markStartup('vite', 'error');
-    await Promise.allSettled([api.close(), closeVite(server)]);
+    await closeVite(server).catch(() => {});
     if (portInUse(error)) {
       throw Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
         { code: 'JENZI_SHELL_PORT_IN_USE' });
