@@ -68,6 +68,7 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
   return {
     status: async (id: string, includeSite = false): Promise<AppBackendStatus> => (await service()).status(id, includeSite),
     release: async (id: string) => { if (stores) await (await stores).stop(id); },
+    purge: async (id: string) => (await service()).purge(id),
     available: async (id: string) => (await service()).available(id),
     enable: async (id: string): Promise<AppBackendStatus> => (await service()).enable(id),
     stop: async (id: string): Promise<AppBackendStatus> => (await service()).stop(id),
