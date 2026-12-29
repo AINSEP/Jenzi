@@ -616,6 +616,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ...(guidance ? { guidance } : {}), ...unpublished(id, output) };
   }
 
+  async function reviewPluginInstall(scope: AgentToolScope, signal: AbortSignal, kind: 'plugin' | 'Agent plugin',
+    id: string, version: string | undefined, name?: string) {
+    if (!scope.onConfirm) throw new ToolInputError({ message: 'Install the plugin from a Jenzi window to review it.' });
+    const decision = await scope.onConfirm({ title: `Install this ${kind}?`, toolSignal: signal,
+      description: 'This adds and enables the reviewed plugin in Jenzi.',
+      details: [...(name ? [{ label: 'Plugin', value: name }] : []), { label: 'ID', value: id },
+        ...(version ? [{ label: 'Version', value: version }] : [])] });
+    signal.throwIfAborted();
+    if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied the plugin install.' });
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -623,18 +634,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
+    if (tool === 'agent_plugins.install') return agentPlugins.dispatch(tool, input, scope.workspace?.id,
+      ({ pluginId, version }) => reviewPluginInstall(scope, signal, 'Agent plugin', pluginId, version));
     if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input, scope);
     if (tool === 'plugins.install') {
       const path = string(input.path, 1024);
       if (!path) throw new BadRequest('Choose a plugin folder.');
-      return plugins.installFolder({ path }, async ({ id, name, version }) => {
-        if (!scope.onConfirm) throw new ToolInputError({ message: 'Install the plugin from a Jenzi window to review it.' });
-        const decision = await scope.onConfirm({ title: 'Install this plugin?', toolSignal: signal,
-          description: 'This adds and enables the reviewed plugin in Jenzi.',
-          details: [{ label: 'Plugin', value: name }, { label: 'ID', value: id }, { label: 'Version', value: version }] });
-        signal.throwIfAborted();
-        if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied the plugin install.' });
-      });
+      return plugins.installFolder({ path }, ({ id, name, version }) => reviewPluginInstall(scope, signal, 'plugin', id, version, name));
     }
     if (isPluginsTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'settings.local_access.get') return access.get();

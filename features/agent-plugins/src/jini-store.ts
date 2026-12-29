@@ -14,7 +14,7 @@ import { PLUGIN_PACKAGE_FILE_LIMITS, PluginPackagePathError, readPluginPackageFi
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginInstallReview, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
 import { withValidatedZip, zipLimits } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
@@ -42,7 +42,7 @@ const detachedRoster: PluginMcpRoster = { async provision() {}, async refresh() 
 
 /** `step` names what was being done, for a failure whose own reason (a disk error, say) does not. */
 function mapError(error: unknown, step?: string): never {
-  if (error instanceof AgentPluginError) throw error;
+  if (error instanceof AgentPluginError || error instanceof ToolInputError) throw error;
   if (error instanceof AgentPluginNotInstalledError) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', error.message, { cause: error });
   const code = (error instanceof AgentPluginInstallError && installCodes[error.code]) || 'AGENT_PLUGIN_INSTALL_FAILED';
   const reason = error instanceof Error ? error.message : String(error);
@@ -103,8 +103,12 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     await mcpRoster.provision(pluginId, plan.toUpsert);
   }
 
-  async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader']) {
-    return lifecycle.installAgentPlugin({ archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId }, { pruneSupersededRevisions: false });
+  async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader'],
+    review?: AgentPluginInstallReview) {
+    const input = { archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId };
+    // Stage the exact bytes for review without holding a lifecycle lock while the card is open.
+    if (review) await review(await lifecycle.installAgentPlugin(input, { previewOnly: true }));
+    return lifecycle.installAgentPlugin(input, { pruneSupersededRevisions: false });
   }
 
   for (const source of bundled) {
@@ -228,24 +232,24 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       }
       return rows.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
     },
-    async installFolder(path) {
+    async installFolder(path, review) {
       let step = 'read the plugin folder';
       try {
         const packed = await lifecycle.packAgentPluginDirectory({ sourceDir: path }, { digestEncoding: 'canonical-files-v1',
           symlinkPolicy: 'reject', specialFilePolicy: 'reject', limits: installLimits });
         step = 'save the plugin files';
-        const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!);
+        const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!, review);
         step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
       } catch (error) { mapError(error, step); }
     },
-    async installZip(bytes, validated) {
+    async installZip(bytes, validated, review) {
       let step = 'read the plugin ZIP';
       async function install(source: ValidatedPluginArchive) {
         const { createHash } = await import('node:crypto');
         const { archive, archiveReader } = source.installSource();
         step = 'save the plugin files';
-        const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader);
+        const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader, review);
         step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
       }
