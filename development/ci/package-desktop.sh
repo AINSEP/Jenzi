@@ -10,7 +10,7 @@ git archive HEAD | tar -x -C "$app"
 
 # Preserve pnpm's relative workspace and virtual-store links inside the bundle.
 cp -a node_modules "$app/"
-find apps features -name node_modules -type d -prune -print0 |
+find apps features examples/linked-task-list -name node_modules -type d -prune -print0 |
   while IFS= read -r -d '' directory; do
     mkdir -p "$app/$(dirname "$directory")"
     cp -a "$directory" "$app/$directory"

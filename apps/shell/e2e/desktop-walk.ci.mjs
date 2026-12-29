@@ -3,7 +3,6 @@ import { watchBoundaryErrors } from './fixtures/boundary-errors.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { observeBrowserTool } from './browser-tab.mjs';
 import { launchChromium } from './browser.mjs';
