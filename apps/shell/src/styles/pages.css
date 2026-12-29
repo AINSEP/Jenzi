@@ -47,7 +47,7 @@
 .app-list li + li { border-top: 1px solid var(--border); }
 .text-link { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--selected-text); text-decoration: none; font-weight: var(--weight-strong); }
 .text-link:hover { text-decoration: underline; }
-.integrations-link { align-self: flex-start; text-decoration: none; }
+.action-link { align-self: flex-start; text-decoration: none; }
 /* Tovu's CreateSiteOnboarding sheet, section rhythm and database radio cards. */
 .dash-panel.new-app { max-width: 40rem; overflow: visible; }
 .new-app-section { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-6); }
