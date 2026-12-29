@@ -49,3 +49,39 @@ it('preserves an expired owner card as an expiry for external tools', async () =
     .resolves.toEqual({ confirmed: false, reason: 'expired' });
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ toolSignal: context.signal }));
 });
+
+it.each([
+  { id: 'table_operation', input: { operation: 'delete' }, card: true },
+  { id: 'generate_media', input: {}, card: true },
+  { id: 'render_asset', input: {}, card: true, sideEffects: 'spends-money' as const },
+  { id: 'post_announcement', input: {}, card: true },
+  { id: 'send_message', input: {}, card: true },
+  { id: 'table_operation', input: { operation: 'update' }, card: false },
+  { id: 'save_draft', input: {}, card: false },
+])('reviews installed tool $id with $input according to its action', async ({ id, input, card, sideEffects }) => {
+  const execute = vi.fn(async () => 'done');
+  const confirm = vi.fn(async () => 'deny' as const);
+  const registration = withGuideApproval({
+    descriptor: { id, readOnly: false, sideEffects },
+    handler: execute, policy: { authorize: () => 'allow' },
+  }, undefined, 'owner', () => confirm);
+  const result = registration.handler({ executionId: 'execution', principal: { id: 'owner' },
+    run: { id: 'run' }, input, signal: new AbortController().signal });
+  if (card) await expect(result).rejects.toThrow('not approved');
+  else await expect(result).resolves.toBe('done');
+  expect(confirm).toHaveBeenCalledTimes(card ? 1 : 0);
+  expect(execute).toHaveBeenCalledTimes(card ? 0 : 1);
+});
+
+it('leaves a collection draft unpublished when its publication card is declined', async () => {
+  const confirm = vi.fn(async () => 'deny' as const);
+  const entry = { id: 'entry', version: 1, status: 'draft', title: 'Keyboard' };
+  const entries = vi.fn((run: (ownerId: string, deps: never) => unknown) =>
+    run('owner', { workspaceId: 'app', entryRepo: { findById: async () => entry } } as never));
+  const publish = appEntryRegistrations(() => ({ appId: 'app', entries: () => entries as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'collections_entry_publish')!;
+  await expect(publish.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: { id: 'entry', expectedVersion: 1 }, signal: new AbortController().signal })).resolves.toEqual({ approved: false });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Publish this record?' }));
+  expect(entries).toHaveBeenCalledOnce();
+});

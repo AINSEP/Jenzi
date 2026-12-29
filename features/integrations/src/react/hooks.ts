@@ -4,7 +4,6 @@ import { createIntegrationsApi, type IntegrationsRequestFn } from '@jini-ai/admi
 import { VERSION_CONFLICT_MESSAGE } from '@jini-ai/admin/shell/lib/version-conflict';
 import { t as translate } from '@jini-ai/admin/screens/settings/external-mcp-i18n';
 import { EXTERNAL_MCP_DRIFT_COPY } from '@jini-ai/admin/screens/settings/external-mcp-drift-copy';
-import { describeAdmissionDrift } from '@jini-ai/admin/screens/settings/external-mcp-connection-drift';
 import { admissionRestartHelps } from '@jini-ai/admin/screens/settings/external-mcp-tool-drift';
 import { buildExternalMcpFieldSpecs, mergeSourceUpdate } from '@jini-ai/admin/screens/settings/rules';
 import { useExternalMcpOAuthConnect } from '@jini-ai/admin/screens/settings/hooks/use-external-mcp-oauth-connect.hooks';
@@ -17,6 +16,7 @@ import { bindExternalMcpAdmissions } from '@jini-ai/mcp/react/external-mcp/hooks
 import { useExternalMcpAddForm, useExternalMcpDriftCopy } from '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel.hooks';
 import type { ExternalMcpSettingsPanelProps } from '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel';
 import { integrationsWorkspaceId, mcpSignInMessage } from '../scope.ts';
+import { describeRosterDrift } from './roster-drift.ts';
 
 export type IntegrationsRequest = IntegrationsRequestFn;
 type PanelHooks = ExternalMcpSettingsPanelProps['hooks'];
@@ -107,7 +107,7 @@ export function bindIntegrationsHooks(request: IntegrationsRequest) {
         me: async () => ({ effectivePermissions: ['admin.integrations.manage'] }),
         restartAssistantDaemon: async () => ({ ok: false }),
       },
-      hasPermission, describeAdmissionDrift, admissionRestartHelps, driftCopy: EXTERNAL_MCP_DRIFT_COPY,
+      hasPermission, describeAdmissionDrift: describeRosterDrift, admissionRestartHelps, driftCopy: EXTERNAL_MCP_DRIFT_COPY,
       describeApiError, isApiError, apiUnreachableCode: 'API_UNREACHABLE', requestTimeoutCode: 'REQUEST_TIMEOUT',
       setTimeout, clearTimeout, reportRestartFailure: () => {},
     },

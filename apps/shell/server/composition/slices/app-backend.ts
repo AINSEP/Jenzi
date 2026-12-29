@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { formatIncidentCopy, isIncidentId, NOOP_OPERATION_TRACKER, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { ToolInputError } from '@jini-ai/core';
 import { jsonResponse } from '@jini-ai/core/contracts/server';
-import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
+import type { NativeSqliteObservability, SqliteOpener } from '@jini-ai/core/contracts/storage';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/rate-limit';
 import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
@@ -47,7 +47,8 @@ const openSqlite: SqliteOpener = (name, { readonly }) => {
 };
 
 /** Plain apps need neither a backend module load nor a storage directory at shell startup. */
-export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter, portPlan: PortPlan) {
+export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter, portPlan: PortPlan,
+  observability?: NativeSqliteObservability) {
   let stores: Promise<Stores> | undefined;
   const service = () => stores ??= import('@jenzi/app-backend/server')
     .then(({ createAppStores }) => createAppStores(dataDir, openSqlite, {
@@ -59,7 +60,7 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
         }),
       }),
       report: error => reporter.record({ error, step: 'Serve member request', operation: 'jenzi.app-backend' }),
-    }));
+    }, { observability }));
   const expected = new URL(origin);
   const host = routeHost(() => Number(expected.port), reporter);
   const limiter = createRateLimiter({ profile: { max: 10, windowSeconds: 60, burst: 0 }, clock: { nowMs: Date.now }, store: createMemoryCounterStore({}) });

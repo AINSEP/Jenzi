@@ -1,4 +1,5 @@
 // jini-first: glue — puts Jenzi's one-shot owner-window card behind Jini's two Agent-permission cards.
+import { jenziExtensionApprovalCards } from '@jenzi/integrations';
 import type { Principal } from '@jini-ai/core';
 import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import { createAgentPermissionApprovals } from '@jini-ai/mcp/federation/approvals';
@@ -21,5 +22,5 @@ export function agentPermissionApprovals(owner: Principal, scopeOf: ScopeLookup)
       const answer = await askIntegrationOwner(context, { ...outsideCallCard(spec), toolSignal: context.signal }, owner.id, scopeOf({ runId: context.run.id })?.onConfirm);
       return answer.confirmed ? answer : { confirmed: false, result: notConfirmedResult(answer) };
     } },
-  });
+  }, { readApprovalCards: () => jenziExtensionApprovalCards });
 }

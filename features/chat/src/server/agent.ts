@@ -82,7 +82,7 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 
 type AttemptTiming = { alwaysOn: boolean; mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
   completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild;
-  loginEnv?: Record<string, string> };
+  signal: AbortSignal; loginEnv?: Record<string, string> };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
 // Jini's discovery probes run before the executor applies its own launch policy.
@@ -315,7 +315,14 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             // Record the actual handle before exit or reparenting so cleanup
             // can prove this child stopped instead of trusting a reused PID.
             if (timing?.agentId === opencodeEngineId) timing.nativeChild = trackNativeChild(child, 'opencode');
-            if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
+            if (timing) {
+              child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
+              child.once('exit', (_code, signal) => {
+                if (signal && !child.killed && !timing.signal.aborted) {
+                  ports.onAgentChildCrash?.({ agentId: timing.agentId, signal });
+                }
+              });
+            }
             // An engine can sit silent for minutes writing one large tool call; CPU use shows it is alive.
             if (timing) {
               const stopLiveness = watchEngineLiveness({ pid: child.pid, onProgress: timing.onProgress });
@@ -677,7 +684,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const { scope, signal, conversationId } = turn;
     return async (resume: string | null) => {
       const alwaysOn = await ports.readAlwaysOn?.() ?? true;
-      const timing: AttemptTiming = { alwaysOn, mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
+      const timing: AttemptTiming = { alwaysOn, mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, signal, onProgress: turn.onProgress, onEvent: turn.onEvent };
       timings.push(timing);
       const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
       if (!tracing) return execute();

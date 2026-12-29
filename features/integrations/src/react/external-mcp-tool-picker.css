@@ -53,6 +53,8 @@
   min-width: 0;
 }
 .external-mcp-source-row .jini-ui-source-config-item-card { border: 0; background: transparent; }
+/* The status line sits outside Jini's padded card head, so it would touch this card's edge. */
+.external-mcp-source-row .jini-ui-source-config-item-card-status { margin: 0; padding: 0 12px 10px; }
 .external-mcp-source-connect,
 .external-mcp-source-tools-open {
   flex: 0 0 auto;

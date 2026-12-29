@@ -51,6 +51,7 @@ export async function startupPhase(phase, work) {
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, providerFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * importSavedCrashes?: Parameters<typeof import('./composition/observability.ts').createObservability>[1],
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
  * renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer,
  * speechPort?: import('@jini-ai/voice/desktop').TranscriptionPort,
@@ -72,8 +73,21 @@ export async function startShell({
   const url = shellOrigin(host, shellPort);
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
+  const startedAt = Date.now();
   const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
-  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture });
+  api.recordStartup({ name: 'Jenzi API', startedAt, durationMs: Date.now() - startedAt, outcome: 'ready' });
+  const listenerStartedAt = Date.now();
+  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture }).then(server => {
+    api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
+      durationMs: Date.now() - listenerStartedAt, outcome: 'ready' });
+    return server;
+  }, async error => {
+    api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
+      durationMs: Date.now() - listenerStartedAt, outcome: 'failed' });
+    // The API owns the restored preview listeners even if Vite never started.
+    await api.close().catch(() => console.warn('[Jenzi] Cleanup after shell startup failed.'));
+    throw error;
+  });
   api.startHistoryCompaction();
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow, recordDesktopCrash: api.recordDesktopCrash,
@@ -223,10 +237,8 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         if (shellPages.has(path)) request.url = '/index.html';
         next();
       }); } }],
-  })).catch(async error => {
+  })).catch(error => {
     markStartup('vite', 'error');
-    // The API can already own restored listeners before Vite creates the shell server.
-    await api.close().catch(() => {});
     throw error;
   });
   try {
@@ -234,7 +246,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     await server.listen();
   } catch (error) {
     markStartup('vite', 'error');
-    await Promise.allSettled([api.close(), closeVite(server)]);
+    await closeVite(server).catch(() => {});
     if (portInUse(error)) {
       throw Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
         { code: 'JENZI_SHELL_PORT_IN_USE' });

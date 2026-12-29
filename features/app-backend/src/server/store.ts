@@ -2,7 +2,7 @@ import { lstat, mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
 import { SqlOutboxAdapter } from '@jini-ai/db/events';
-import { openSqliteFileKernel } from '@jini-ai/db/kernel/sqlite';
+import { openSqliteFileKernel, type SqliteObservationOptions } from '@jini-ai/db/kernel/sqlite';
 import { migrateAppStore, outboxTables } from './migrations.ts';
 
 const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -38,7 +38,7 @@ export async function appStoreExists(profile: string, id: string) {
 }
 
 /** Tovu's app-data placement: one owned kernel, migrate before serving, close on failed boot. */
-export async function openAppStore({ profile, id, opener }: { profile: string; id: string; opener: SqliteOpener }) {
+export async function openAppStore({ profile, id, opener }: { profile: string; id: string; opener: SqliteOpener }, observation?: SqliteObservationOptions) {
   const { parents, file } = storePath(profile, id);
   for (const path of parents) {
     await mkdir(path, { mode: 0o700 }).catch(error => { if (!exists(error)) throw error; });
@@ -46,7 +46,7 @@ export async function openAppStore({ profile, id, opener }: { profile: string; i
   }
   await open(file, 'wx', 0o600).then(handle => handle.close(), error => { if (!exists(error)) throw error; });
   await checkPrivate(file, 'file');
-  const kernel = openSqliteFileKernel<unknown>({ filePath: file, open: opener });
+  const kernel = openSqliteFileKernel<unknown>({ filePath: file, open: opener }, observation);
   try {
     await migrateAppStore(kernel);
     // Same claim lease as Tovu's SQLite outbox binding.
