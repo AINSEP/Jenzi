@@ -29,6 +29,20 @@ it('waits for owner approval before sending and runs ordinary writes directly', 
   expect(confirm).toHaveBeenCalledTimes(2);
 });
 
+it('runs an ordinary guide edit even when its descriptor requests confirmation', async () => {
+  const execute = vi.fn(async () => 'done');
+  const confirm = vi.fn(async () => 'deny' as const);
+  const edit = withGuideApproval({
+    descriptor: { id: 'save_draft', requiresConfirmation: true,
+      metadata: { approval: { class: 'edit', confirmation: 'policy' } } },
+    handler: execute, policy: { authorize: () => 'allow' },
+  }, ['write'], 'owner', () => confirm);
+  await expect(edit.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: {}, signal: new AbortController().signal })).resolves.toBe('done');
+  expect(confirm).not.toHaveBeenCalled();
+  expect(execute).toHaveBeenCalledOnce();
+});
+
 it('shows every new field on the approval card for a published record', async () => {
   const confirm = vi.fn(async (_card: { details: { label: string; value: string }[] }): Promise<'deny' | 'confirm'> => 'deny');
   const entry = { id: 'entry', version: 1, status: 'published', title: 'Keyboard' };
@@ -84,4 +98,27 @@ it('leaves a collection draft unpublished when its publication card is declined'
     input: { id: 'entry', expectedVersion: 1 }, signal: new AbortController().signal })).resolves.toEqual({ approved: false });
   expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Publish this record?' }));
   expect(entries).toHaveBeenCalledOnce();
+});
+
+it('unpublishes an existing collection record without an action card', async () => {
+  const confirm = vi.fn(async () => 'deny' as const);
+  const entry = { id: 'entry', type: 'records', slug: 'keyboard', version: 1, status: 'published',
+    title: 'Keyboard', fieldsJson: { ext: { site: { quantity: 7 } } }, publishedAt: '2026-01-01T00:00:00.000Z' };
+  const save = vi.fn(async () => {});
+  const deps = { workspaceId: 'app', authorize: async () => ({ allowed: true }),
+    clock: { nowMs: () => 1 }, idGen: { newId: () => 'event' }, contentTypeRepo: { findByKey: async () => null },
+    entryRepo: {
+      findById: async () => entry, save, appendRevision: async () => {},
+      transaction: async ({ fn }: { fn: () => Promise<unknown> }) => fn(),
+    },
+    outbox: { enqueue: async () => {} },
+  };
+  const entries = (run: (ownerId: string, deps: unknown) => unknown) => run('owner', deps);
+  const unpublish = appEntryRegistrations(() => ({ appId: 'app', entries: () => entries as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'collections_entry_unpublish')!;
+  const result = await unpublish.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: { id: entry.id, expectedVersion: entry.version }, signal: new AbortController().signal });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({ entry: { ...entry, status: 'unpublished', version: 2 } });
 });

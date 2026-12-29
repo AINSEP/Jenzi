@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { PluginError, type PluginErrorCode } from './errors.ts';
-import { pluginIdSchema } from './manifest.ts';
+import { parseManifest, pluginIdSchema, type ParsedManifest } from './manifest.ts';
 import { confirmedPluginUpload } from './upload.ts';
 import type { PluginsService } from './service.ts';
 import type { InstalledPlugin, PluginPackage } from './types.ts';
@@ -46,7 +46,7 @@ const definitions = [
       'Don\'t use when: installing an Agent plugin skill package from a folder or ZIP — use agent_plugins.install instead; for a GitHub standalone skill — use skills_install_github instead; for a remote MCP server — use external_mcp_save instead.\n' +
       'Arguments: path (required string, 1–1024 chars): local folder path containing jenzi.plugin.json.\n' +
       'Returns: PluginSummary { id, name, version, enabled, surfaces, description?, agentPlugin? } with enabled set to true.\n' +
-      'Side effects: Copies validated plugin files into Jenzi\'s plugin store and records the installation without executing plugin code.\n' +
+      'Side effects: In chat, asks the owner before installing. Copies validated plugin files into Jenzi\'s plugin store and records the installation without executing plugin code.\n' +
       'Fails when: path is missing/invalid or extra keys are sent (invalid-input), jenzi.plugin.json is invalid (invalid-manifest), files escape or are missing (path-escape, missing-file), a plugin with the same id already exists (conflict), or the folder cannot be read (install-failed).\n' +
       'Keywords: install plugin, add extension, load local plugin. Example requests: "Install the plugin from this folder"; "Add my custom plugin from disk".',
     input: z.object({ path: z.string().min(1).max(1024) }).strict(),
@@ -105,14 +105,16 @@ export const pluginToolCatalog = definitions.map(definition => ({ ...definition,
 export function createPluginTools(deps: { readonly service: PluginsService; readonly readPackage: (path: string) => Promise<PluginPackage> }) {
   const { service } = deps;
   const tools: readonly PluginTool[] = pluginToolCatalog;
+  async function installFolder({ path }: { path: string }, review?: (manifest: ParsedManifest) => Promise<void>) {
+    let pkg: PluginPackage;
+    try { pkg = await deps.readPackage(path); }
+    catch (error) { if (error instanceof PluginError) throw error; throw new PluginError('install-failed', 'That folder could not be read.'); }
+    if (review) await review(parseManifest(pkg.manifestRaw));
+    return summarize(await service.install(pkg));
+  }
   const runners: Record<string, (input: any) => Promise<unknown>> = {
     plugins_list: async () => ({ plugins: (await service.list()).map(summarize) }),
-    plugins_install: async ({ path }: { path: string }) => {
-      let pkg: PluginPackage;
-      try { pkg = await deps.readPackage(path); }
-      catch (error) { if (error instanceof PluginError) throw error; throw new PluginError('install-failed', 'That folder could not be read.'); }
-      return summarize(await service.install(pkg));
-    },
+    plugins_install: installFolder,
     plugins_enable: async ({ id }: { id: string }) => {
       const wasOn = service.isEnabled(id);
       return { ...summarize(await service.enable(id)), changed: !wasOn };
@@ -134,5 +136,5 @@ export function createPluginTools(deps: { readonly service: PluginsService; read
   }
   // The browser picker supplies bytes after owner review. Keep the delegated
   // tool's existing folder-only schema and the same registry install.
-  return { tools, call, installUpload: async (input: unknown) => summarize(await service.install(confirmedPluginUpload(input))) };
+  return { tools, call, installFolder, installUpload: async (input: unknown) => summarize(await service.install(confirmedPluginUpload(input))) };
 }

@@ -179,6 +179,23 @@ test('the assistant settings tools share the persisted multi-agent preference wi
   assert.deepEqual(await fx.call('chat.multi_agent_preference', {}), { value: false });
 });
 
+test('agent permission preferences save from chat without an action card', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  const namespace = 'core.chat';
+  const key = 'loginEnvironment';
+  const before = await fx.call('chat.behavior.get', {});
+  const value = !before[key];
+  const changed = await fx.turn([
+    { toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value } },
+    { toolId: 'settings_get_effective', input: { namespace } },
+  ], undefined, { onApproval: () => 'deny' });
+  assert.equal(changed.approvals, 0);
+  toolOutput(changed.results[0], 'settings_set_value');
+  const read = toolOutput(changed.results[1], 'settings_get_effective');
+  assert.equal(read.data.find(setting => setting.key === key)?.value, value);
+  assert.equal((await fx.call('chat.behavior.get', {}))[key], value);
+});
+
 test('Stop ends a working scripted Claude subagent', { timeout: 80_000 }, async t => {
   const fx = await fixture(t);
   await setPermissions(fx.call, false);

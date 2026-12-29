@@ -678,13 +678,11 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   assert.deepEqual((await response.json()).records, [{ title: 'Agent keyboard', quantity: 7 }]);
   const unpublish = 'collections_entry_unpublish', update = 'collections_entry_update';
   const published = toolOutput(approved, publish).entry;
-  const withdrawal = fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
-    'Unpublish the keyboard record.');
-  const allow = approvalOption(aAdmin, 'Allow once');
-  await Promise.race([allow.waitFor(), withdrawal.then(() => assert.fail('Unpublish finished without approval'))]);
   assert.deepEqual(await ownerRecords(aAdmin), [['published', 'Agent keyboard', 7]]);
-  await answerApproval(aAdmin, 'Allow once');
-  const withdrawn = toolOutput((await withdrawal).results[0], unpublish).entry;
+  const withdrawal = await fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
+    'Unpublish the keyboard record.');
+  assert.ok(!withdrawal.events.some(event => event.kind === 'window' && event.data.type === 'confirmation' && event.data.html));
+  const withdrawn = toolOutput(withdrawal.results[0], unpublish).entry;
   assert.equal(withdrawn.status, 'unpublished');
   assert.equal(withdrawn.id, entry.id);
   const hidden = await visitor.request.get(aRecords);

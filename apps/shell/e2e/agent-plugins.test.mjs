@@ -515,7 +515,19 @@ test('the lobby agent installs and toggles a local skills-only plugin through th
     { toolId: 'agent_plugins.enable', input: { id } },
     { toolId: 'agent_plugins.disable', input: { id } },
   ];
-  const { results } = await app.turn(steps);
+  const confirm = async ({ html }) => {
+    assert.match(html, /Install this Agent plugin/);
+    assert.match(html, /agent-switch/);
+    assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
+    return 'approve';
+  };
+  const declined = await app.turn(steps.slice(0, 1), undefined, { onApproval: () => 'deny' });
+  assert.equal(declined.approvals, 1);
+  assert.match(JSON.stringify(declined.results[0]), /denied|declined/i);
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
+
+  const { results, approvals } = await app.turn(steps, undefined, { onApproval: confirm });
+  assert.equal(approvals, 1);
   const [installed, enabled, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   const row = installed.find(plugin => plugin.id === id);
   assert.equal(row.enabled, true);
@@ -535,7 +547,15 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
     { toolId: 'plugins.list', input: {}, read: true },
     { toolId: 'plugins.disable', input: { id } },
   ];
-  const { results } = await app.turn(steps);
+  const { results, approvals } = await app.turn(steps, undefined, {
+    onApproval: async ({ html }) => {
+      assert.match(html, /Install this plugin/);
+      assert.match(html, /Probe Widget/i);
+      assert.ok(!(await app.call('plugins.list', {})).plugins.some(plugin => plugin.id === id));
+      return 'approve';
+    },
+  });
+  assert.equal(approvals, 1);
   const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   assert.equal(installed.id, id);
   assert.equal(installed.enabled, true);
