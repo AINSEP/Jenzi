@@ -129,6 +129,10 @@ test('MCP HTTP saves a new server with every tool on, probes, changes access and
   await save({ allowedToolNames: lookup, writeAllowedToolNames: '*' });
   assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
+  await save({ allowedToolNames: '', writeAllowedToolNames: '' });
+  await restartShell();
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, []);
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
@@ -283,7 +287,7 @@ test('scripted Claude subagent spending reaches the same approval card as main-a
 const protectedTools = ['create_payment', 'buy', 'checkout', 'transfer', 'subscribe', 'upgrade', 'donate', 'bid', 'rent',
   'withdraw', 'trade', 'swap', 'publish_post', 'send_dm', 'message', 'email', 'comment', 'share', 'submit', 'delete', 'erase',
   'wipe', 'cancel', 'generate_image'];
-const directTools = ['get_report', 'generate_report'];
+const directTools = ['get_report', 'generate_report', 'grant_access'];
 // The server's hints are untrusted: a tool that claims to be read-only or harmless still asks.
 const annotationSets = {
   'with no annotations': () => undefined,
@@ -300,7 +304,7 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
     const cards = [];
     const steps = [...protectedTools, ...directTools].map(name => invoke(name, name));
     const { approvals, results } = await turn(steps, undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
-    // A declined call never reaches the server, so only the two ordinary tools arrive there.
+    // A declined call never reaches the server, so only the direct tools arrive there.
     assert.deepEqual(calls.map(call => call.name), directTools, 'These ran without an accepted card');
     assert.equal(approvals, protectedTools.length);
     protectedTools.forEach((name, index) => {
@@ -311,6 +315,24 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
       new RegExp('fixture:' + name)));
   });
 }
+
+test('MCP AI reviews table deletion and paid media generation before contacting the server', timeout, async t => {
+  const toolNames = ['table_operation', 'generate_media'];
+  const extraTools = toolNames.map(name => ({
+    name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: false, destructiveHint: false },
+  }));
+  const { save, turn, calls } = await fixture(t, { extraTools });
+  await save();
+  const cards = [];
+  const { approvals } = await turn([
+    { toolId: toolId('table_operation'), input: { operation: 'delete' } },
+    { toolId: toolId('generate_media'), input: {} },
+    { toolId: toolId('table_operation'), input: { operation: 'update' } },
+  ], undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
+  assert.deepEqual(calls.map(({ name, arguments: args }) => [name, args]), [['table_operation', { operation: 'update' }]]);
+  assert.equal(approvals, 2);
+  for (const [index, name] of toolNames.entries()) assert.ok(cards[index].includes(name));
+});
 
 test('MCP AI routes a granted tool through the Codex bridge', timeout, async t => {
   const { save, probe, calls } = await fixture(t, { probeCodex: true });

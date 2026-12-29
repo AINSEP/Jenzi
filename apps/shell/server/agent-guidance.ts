@@ -20,11 +20,11 @@ const workspaceId = guidanceWorkspaceId;
 // CI verifies the installed payload against the matching published @jini-ai/plugin-catalog.
 export const jiniPins = [
   { pluginId: 'software-engineering', version: '0.4.5' },
-  { pluginId: 'react', version: '0.1.2' },
+  { pluginId: 'react', version: '0.1.3' },
   { pluginId: 'expo-rn', version: '0.1.6' },
   { pluginId: 'design-taste', version: '0.3.0' },
   { pluginId: 'database', version: '0.1.0' },
-  { pluginId: 'operations', version: '0.1.1' },
+  { pluginId: 'operations', version: '0.1.2' },
   { pluginId: 'ai-engineering', version: '0.1.0' },
 ] as const;
 const design = {

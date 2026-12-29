@@ -4,7 +4,7 @@ import { listToolIdsHiddenForScope, type AgentPluginScopeResolver, type ScopeHid
 import { bindMcpFederation } from '@jenzi/integrations';
 import { createSkillRefresher } from '@jini-ai/agentic/skills/install';
 import { registerInstalledSkillTools } from '@jini-ai/agentic/skills/site/tool-registrations';
-import { createToolRegistrationScope, createToolRegistry, ToolInputError, type ToolExecutionContext, type ToolExecutionOptions, type ToolRegistration, type ToolRegistry } from '@jini-ai/core';
+import { createToolRegistrationScope, createToolRegistry, ToolInputError, type ToolDescriptor, type ToolExecutionContext, type ToolExecutionOptions, type ToolRegistration, type ToolRegistry } from '@jini-ai/core';
 import { createToolExecutor } from '@jini-ai/daemon';
 import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -140,7 +140,8 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       if (platform === 'mobile-ui') return required;
       return [guides.prompt(hidden), required, guides.skillMenu(platform, hidden).trim()].filter(Boolean).join(' ');
     },
-    async prepare({ onConfirm, message, pluginScope }: Pick<AgentToolScope, 'onConfirm'> & { message?: object; pluginScope?: string } = {}) {
+    async prepare({ onConfirm, message, pluginScope }: Pick<AgentToolScope, 'onConfirm'> & { message?: object; pluginScope?: string } = {}):
+      Promise<{ descriptors: ToolDescriptor[]; executor: ReturnType<typeof createToolExecutor> }> {
       await Promise.all([refreshSkills(), refreshGuidanceFor(message)]);
       await federation.awaitFederation({ timeoutMs: 5_000 }).catch(() => undefined);
       // Native and hosted turns each build their own catalog from this descriptor set.
