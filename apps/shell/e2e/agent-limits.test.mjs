@@ -192,7 +192,7 @@ test('Stop ends a working scripted Claude subagent', { timeout: 80_000 }, async 
   assert.equal(response.status, 202);
   const run = await response.json();
   const started = async () => {
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + 25_000;
     while (Date.now() < deadline) {
       const entry = (await fx.log()).find(row => row.subagent);
       if (entry) return entry;

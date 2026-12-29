@@ -26,7 +26,9 @@ test('an old global MCP registration cannot re-enable a full-access adapter', ()
 
 test('the dock reflects only effective access, including the locked Codex home', () => {
   for (const agentId of ['claude', 'opencode', undefined]) {
-    expect(displayedLaunchOptions(true, agentId)).toEqual(launchOptions(true, agentId));
+    const { multipleAgentsGuidance, ...options } = launchOptions(true, agentId);
+    expect(multipleAgentsGuidance).toBeUndefined();
+    expect(displayedLaunchOptions(true, agentId)).toEqual(options);
   }
   expect(displayedLaunchOptions(false, 'claude').nativeCapabilities.subagents).toBe(false);
   expect(displayedLaunchOptions(true, 'codex').nativeToolAccess).toBe(false);

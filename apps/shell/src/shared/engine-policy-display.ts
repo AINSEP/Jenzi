@@ -15,7 +15,7 @@ export const supportsMultiAgent = (agentId: string | null | undefined, row?: Eng
   !!row && row.id === agentId && row.supportsSubagents === true;
 
 // Enable native subagents only after an engine's launch policy is ready for delegation.
-export const enginesWithNativeSubagents: ReadonlySet<string> = new Set([]);
+export const enginesWithNativeSubagents: ReadonlySet<string> = new Set(['claude']);
 
 export function supportsLaunchSubagents(agentId: string | null | undefined, row?: EngineHints | null) {
   return !!agentId && enginesWithNativeSubagents.has(agentId) && supportsMultiAgent(agentId, row)

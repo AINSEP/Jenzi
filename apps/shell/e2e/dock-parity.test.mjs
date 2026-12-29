@@ -725,14 +725,6 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
-async function showMultipleAgentsForFixture(page) {
-  // Exercise the settings port while the server's production launch list stays empty.
-  await page.route('**/src/shared/engine-policy-display.ts*', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()) + "\nenginesWithNativeSubagents.add('claude');" });
-  });
-}
-
 const multiAgentSwitch = page => page.getByRole('switch', { name: 'Use multiple agents', exact: true });
 async function openAgentBehavior(page) {
   await dock(page).getByRole('button', { name: 'Settings', exact: true }).click();
@@ -741,13 +733,12 @@ async function openAgentBehavior(page) {
 }
 const closeChatSettings = page => page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'Close', exact: true }).click();
 
-test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
+test('the multi-agent preference persists and only enables Claude delegation', async (t) => {
   // The shell is shared by this file, so put the switches back afterwards.
   const save = async (tool, input) => assert.ok((await call(tool, input)).ok);
   await setPermissions(save, false);
   t.after(() => setPermissions(save, true));
   const { page, id } = await workspace(t, { setupPage: async page => {
-    await showMultipleAgentsForFixture(page);
     await page.addInitScript(() => {
       if (!sessionStorage.getItem('multi-agent-fixture')) {
         localStorage.setItem('jenzi:preferSubagents', 'false');
@@ -816,7 +807,6 @@ test('the multi-agent preference persists without granting native tools or subpr
   await openAgentBehavior(page);
   await checked(false);
   const other = await workspace(t, { setupPage: async page => {
-    await showMultipleAgentsForFixture(page);
     await page.addInitScript(() => localStorage.setItem('jenzi:preferSubagents', 'true'));
   } });
   await openAgentBehavior(other.page);
@@ -841,9 +831,11 @@ test('the multi-agent preference persists without granting native tools or subpr
     const end = args.findIndex((arg, index) => index > start && arg.startsWith('-'));
     return args.slice(start + 1, end < 0 ? undefined : end);
   };
-  for (const run of runs) {
-    assert.deepEqual(denied(run).sort(), denied(runs[0]).sort());
-    for (const tool of ['Agent', 'Task', 'Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'SendMessage', 'TaskOutput', 'TeamCreate', 'TeamDelete', 'Skill', 'WebFetch']) {
+  assert.deepEqual(denied(runs[0]).sort(), denied(runs[2]).sort());
+  for (const [index, run] of runs.entries()) {
+    for (const tool of ['Agent', 'Task']) assert.equal(denied(run).includes(tool), index === 1, tool);
+    if (index !== 1) assert.ok(!denied(run).includes('SubagentHandback'));
+    for (const tool of ['Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'SendMessage', 'TaskOutput', 'TeamCreate', 'TeamDelete', 'Skill', 'WebFetch']) {
       assert.ok(denied(run).includes(tool), tool + ' was restored by the dock preference');
     }
     assert.ok(!run.args.includes('bypassPermissions'));
@@ -852,7 +844,7 @@ test('the multi-agent preference persists without granting native tools or subpr
 });
 
 test('two quick multi-agent flips show and save the last choice', async t => {
-  const { page } = await workspace(t, { setupPage: showMultipleAgentsForFixture });
+  const { page } = await workspace(t);
   const release = Promise.withResolvers();
   const writes = [];
   const delaySave = async route => {
