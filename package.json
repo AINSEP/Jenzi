@@ -19,6 +19,8 @@
   "pnpm": {
     "overrides": {
       "@jini-ai/protocol": "0.7.61",
+      "@jini-ai/core": "0.7.62",
+      "@jini-ai/observability": "0.7.62",
       "react": "19.3.0",
       "react-dom": "19.3.0",
       "@tiptap/core": "3.27.2",

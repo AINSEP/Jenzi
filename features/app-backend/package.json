@@ -13,7 +13,7 @@
   "dependencies": {
     "@jini-ai/admin": "0.7.61",
     "@jini-ai/cms": "0.7.61",
-    "@jini-ai/core": "0.7.61",
+    "@jini-ai/core": "0.7.62",
     "@jini-ai/db": "0.7.61",
     "@jini-ai/http-kit": "0.7.61",
     "@jini-ai/ui": "0.7.61",

@@ -18,7 +18,7 @@
     "@jini-ai/admin": "0.7.61",
     "@jini-ai/agent-runtime": "0.7.61",
     "@jini-ai/chat": "0.7.61",
-    "@jini-ai/core": "0.7.61",
+    "@jini-ai/core": "0.7.62",
     "@jini-ai/daemon": "0.7.61",
     "@jini-ai/db": "0.7.61",
     "@jini-ai/mcp": "0.7.61",
