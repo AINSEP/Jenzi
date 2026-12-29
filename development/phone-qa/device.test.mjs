@@ -133,3 +133,18 @@ test('a failed probe dismissal stays fatal if a later readiness check and dismis
   assert.match(result.stdout, /dismiss flow failed/);
   assert.equal(result.status, 1, result.stderr);
 });
+
+for (const app of ['probe', 'probe-vanilla']) {
+  test(app + ' preparation fails when module generation fails', t => {
+    const { stage, stub } = fixture(t, app);
+    stub('npm', 'exit 0');
+    stub('node', `case "$1" in
+      */gen-modules.mts) echo 'fixture module generation failed'; exit 2 ;;
+      */serve.mts) exit 0 ;;
+    esac
+    exec "${process.execPath}" "$@"`);
+    const result = stage('prepare');
+    assert.match(result.stdout, /fixture module generation failed/);
+    assert.equal(result.status, 1, result.stderr);
+  });
+}
