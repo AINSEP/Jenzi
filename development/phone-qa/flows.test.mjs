@@ -149,3 +149,13 @@ test("Expo Go's developer menu on Android is closed with Back", () => {
     screen: () => (open ? text('Toggle performance monitor') : []) });
   assert.equal(open, false);
 });
+
+test("Expo Go's Android dismiss flow fails if Close leaves the menu on screen", () => {
+  const phone = { platform: 'Android', press: () => {}, screen: () => text('Toggle Dev Menu', 'Close') };
+  assert.throws(() => run(flow('common/dismiss.yaml'), phone, { dead: ['Close'] }), /still visible: "Toggle Dev Menu"/);
+});
+
+test("Expo Go's Android dismiss flow fails if Back leaves the menu on screen", () => {
+  const phone = { platform: 'Android', press: () => {}, back: () => {}, screen: () => text('Toggle performance monitor') };
+  assert.throws(() => run(flow('common/dismiss.yaml'), phone), /still visible: "Toggle performance monitor"/);
+});
