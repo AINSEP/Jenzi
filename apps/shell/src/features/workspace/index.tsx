@@ -84,7 +84,7 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
 
 function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<Model['undoOffer']> }) {
   const dialog = useUndoDialog();
-  return <dialog ref={dialog} className="jenzi-agy-approval" aria-label={unverifiedUndoTitle}
+  return <dialog ref={dialog} className="workspace-dialog jenzi-agy-approval" aria-label={unverifiedUndoTitle}
     onCancel={event => { event.preventDefault(); model.cancelUndo(); }}>
     <h2>{unverifiedUndoTitle}</h2>
     <p>{unverifiedUndoDescription}</p>
