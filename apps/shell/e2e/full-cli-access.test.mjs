@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { evalProfilePrefix } from '../../../features/chat/src/contract.ts';
+import { evalProfilePrefix } from '@jenzi/chat';
 import { startShell } from '../server/start.mjs';
 import { actionFixture } from './action-fixture.mjs';
 import { setPermissions } from './fixtures/agent-permissions.mjs';
