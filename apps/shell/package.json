@@ -86,7 +86,7 @@
     "@types/react-dom": "19.2.2",
     "@typescript-eslint/parser": "8.65.0",
     "dependency-cruiser": "18.1.0",
-    "electron": "43.8.13",
+    "electron": "45.8.2",
     "eslint": "10.8.0",
     "eslint-plugin-sonarjs": "4.2.0",
     "jsqr": "1.4.0",
