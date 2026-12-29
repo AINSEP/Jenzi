@@ -1,6 +1,6 @@
 import { FONT_FAMILY, convertToExcalidrawElements, restoreElements } from '@excalidraw/excalidraw';
 import type { CanvasSnapshot } from '@jini-ai/canvas';
-import { excalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
+import { createExcalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
 import { projectBoard, type BoardSceneController, type BoardSceneElement, type BoardScenePort, type BoardStorePort } from '@jini-ai/canvas/board';
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ToggleEvent } from 'react';
 import { useBoardRenderer } from './board-renderer.hooks';
@@ -280,11 +280,16 @@ function canvasSnapshot(board: DesignBoard, sent: Map<string, Cached>, marks: Ma
   };
 }
 
+// The editor's toolbar floats over the top of the canvas, so a board opens panned far enough that
+// whatever sits at its origin starts below the toolbar, not under it.
+const openingView = { scrollX: 16, scrollY: 72 };
+const boardScene = createExcalidrawBoardScene({ initialAppState: openingView });
+
 /** Wraps the Jini Excalidraw surface so the page can fit the board and read the editor's scene. */
 function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
   const live: { controller: BoardSceneController | null; scene: readonly BoardSceneElement[] } = { controller: null, scene: [] };
   let opening = true;
-  const Base = excalidrawBoardScene.Surface;
+  const Base = boardScene.Surface;
   const Surface: BoardScenePort['Surface'] = props => {
     const { onConnect, onChange } = props;
     if (!live.scene.length) live.scene = props.initialScene;
@@ -299,7 +304,7 @@ function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
       if (opening && live.controller && change.scene.length) {
         opening = false;
         const { x, y, zoom } = change.viewport;
-        if (x === 0 && y === 0 && zoom === 1 && props.initialScene.length && props.initialScene.every(row => row.kind === 'image')) {
+        if (x === openingView.scrollX && y === openingView.scrollY && zoom === 1 && props.initialScene.length && props.initialScene.every(row => row.kind === 'image')) {
           live.controller.fit({ scene: change.scene });
         }
       }
