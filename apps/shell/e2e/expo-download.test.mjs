@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 import { expoDependencies } from '../server/starter.ts';
 import { fixtureGoModules } from './fake-expo-install.mjs';
@@ -33,9 +33,9 @@ test('a cold Expo preview downloads Expo by itself, then the phone preview opens
     `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify(`import * as fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(expoReceipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`)});`,
   ].join('\n')}\n`, { mode: 0o700 });
   process.env.PATH = `${bin}:${isolatedPath}`;
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -65,8 +65,8 @@ test('a cold Expo preview downloads Expo by itself, then the phone preview opens
 
   await call('workspace.build', { id });
   assert.deepEqual(await runs(), [], 'A build alone started the download');
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage();
+  context = await newCase();
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   // Opening the preview of a Mobile app is enough: there is nothing to click.
   await page.goto(`${shell.url}/live-preview?app=${id}`);

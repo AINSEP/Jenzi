@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { bindShellSession } from '../server/browser-session.mjs';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium } from './chromium.mjs';
 
 test('the phone panel shows the code and reason of a refused check, with a retry', { timeout: 90_000 }, async t => {
   const data = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-expo-refusal-'));
