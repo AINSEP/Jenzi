@@ -72,3 +72,16 @@ it.each([
   expect(confirm).toHaveBeenCalledTimes(card ? 1 : 0);
   expect(execute).toHaveBeenCalledTimes(card ? 0 : 1);
 });
+
+it('leaves a collection draft unpublished when its publication card is declined', async () => {
+  const confirm = vi.fn(async () => 'deny' as const);
+  const entry = { id: 'entry', version: 1, status: 'draft', title: 'Keyboard' };
+  const entries = vi.fn((run: (ownerId: string, deps: never) => unknown) =>
+    run('owner', { workspaceId: 'app', entryRepo: { findById: async () => entry } } as never));
+  const publish = appEntryRegistrations(() => ({ appId: 'app', entries: () => entries as never, onConfirm: confirm }), 'owner')
+    .find(({ descriptor }) => descriptor.id === 'collections_entry_publish')!;
+  await expect(publish.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: { id: 'entry', expectedVersion: 1 }, signal: new AbortController().signal })).resolves.toEqual({ approved: false });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Publish this record?' }));
+  expect(entries).toHaveBeenCalledOnce();
+});
