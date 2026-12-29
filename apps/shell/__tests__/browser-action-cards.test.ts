@@ -13,17 +13,18 @@ it('asks before a browser step that deletes, spends, posts or sends, and runs ot
     input: { id: 'ainsep.browser_click', arguments: { tabId: 1, ref: 'a:1', action_summary } } } as ToolExecutionContext);
 
   await click('Click Next');
+  await click('Click Sign in');
   expect(confirm).not.toHaveBeenCalled();
-  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledTimes(2);
   for (const summary of ['Click Delete', 'Click Send', 'Click Buy now', 'Click Post']) {
     await expect(click(summary)).rejects.toThrow('not approved');
   }
   expect(confirm).toHaveBeenCalledTimes(4);
-  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledTimes(2);
   confirm.mockResolvedValueOnce('confirm');
   await click('Click Delete');
   expect(confirm).toHaveBeenCalledTimes(5);
-  expect(call).toHaveBeenCalledTimes(2);
+  expect(call).toHaveBeenCalledTimes(3);
 });
 
 it('checks protected actions even through the advertised read-only browser route', async () => {
