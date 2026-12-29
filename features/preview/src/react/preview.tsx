@@ -176,6 +176,9 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
   return <div className="panel-empty"><RemixIcon name={icon} size={23} /><div>{children}</div></div>;
 }
 
+/** Built apps can save files, as they can once published. linked.ts sends the same list in its CSP, and the browser applies the stricter one. */
+const previewSandbox = 'allow-scripts allow-forms allow-downloads';
+
 export function PreviewFrame({ artifact, updating, error, reportScope, loaded, empty, host, platform, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'error' | 'reportScope' | 'loaded'> & {
   empty: string; host: PreviewHost; platform: PreviewApp['platform']; onReport?: () => void; onLoad?: (key: string) => void;
 }) {
@@ -191,7 +194,7 @@ export function PreviewFrame({ artifact, updating, error, reportScope, loaded, e
       loaded(artifact.key);
       onLoad?.(artifact.key);
     }}
-      sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
+      sandbox={previewSandbox} referrerPolicy="no-referrer" />
       : <PaneEmpty icon={error ? 'error-warning-line' : 'window-line'}>
         {updating ? 'Preparing preview…' : error ? 'Preview failed. The reason is shown above.' : empty}
       </PaneEmpty>}
@@ -208,7 +211,7 @@ function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStat
     <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={event => {
       event.currentTarget.dataset.loaded = artifact.revision;
       onLoad();
-    }} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+    }} src={webUrl} sandbox={previewSandbox} referrerPolicy="no-referrer"/>
   </div>;
 }
 

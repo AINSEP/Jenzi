@@ -79,3 +79,18 @@ for (const [title, files] of [
     if (files['web/src/fixture.css']) assert.equal(await tab.locator('#root').evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 0)');
   });
 }
+
+test('a built app can save a file from the linked preview', timeout, async t => {
+  const f = await fixture(t, 'linked');
+  await f.save({ [main]: `
+    const link = document.createElement('a');
+    link.textContent = 'Save card';
+    link.download = 'score-card.txt';
+    link.href = URL.createObjectURL(new Blob(['82']));
+    document.getElementById('root')!.append(link);` });
+  const page = await f.open();
+  const link = page.frameLocator('iframe[title="React web preview"]').getByText('Save card', { exact: true });
+  await link.waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+  assert.equal(download.suggestedFilename(), 'score-card.txt');
+});
