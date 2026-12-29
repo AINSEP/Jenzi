@@ -277,9 +277,11 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
       }
       const { ainsep } = scope, { id, arguments: args } = input;
       return whileToolRuns(scope.onToolActivity, async () => {
-        if (!readOnly && browserObject(args)) {
+        // The companion's read-only annotation does not authorize a protected action.
+        if (browserObject(args)) {
           const answer = await approvalReport.run(options?.onApprovalStateChange, () => cards.approve({
             callId: run.id, serverName: 'ainsep', toolName: id.slice(browserNamespace.length), input: args,
+            annotations: { readOnlyHint: readOnly },
           }, { conversationId: run.id, principalId, turnId: run.id, signal }));
           if (!answer.approved) throw new ToolInputError({ message: answer.reason });
           signal.throwIfAborted();
