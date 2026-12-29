@@ -29,6 +29,20 @@ it('waits for owner approval before sending and runs ordinary writes directly', 
   expect(confirm).toHaveBeenCalledTimes(2);
 });
 
+it('runs an ordinary guide edit even when its descriptor requests confirmation', async () => {
+  const execute = vi.fn(async () => 'done');
+  const confirm = vi.fn(async () => 'deny' as const);
+  const edit = withGuideApproval({
+    descriptor: { id: 'save_draft', requiresConfirmation: true,
+      metadata: { approval: { class: 'edit', confirmation: 'policy' } } },
+    handler: execute, policy: { authorize: () => 'allow' },
+  }, ['write'], 'owner', () => confirm);
+  await expect(edit.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
+    input: {}, signal: new AbortController().signal })).resolves.toBe('done');
+  expect(confirm).not.toHaveBeenCalled();
+  expect(execute).toHaveBeenCalledOnce();
+});
+
 it('shows every new field on the approval card for a published record', async () => {
   const confirm = vi.fn(async (_card: { details: { label: string; value: string }[] }): Promise<'deny' | 'confirm'> => 'deny');
   const entry = { id: 'entry', version: 1, status: 'published', title: 'Keyboard' };
