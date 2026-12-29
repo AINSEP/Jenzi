@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
+import { livePreviewRoute } from '../src/shared/paths.ts';
+import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
 import { createApi } from './api.ts';
 import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
@@ -13,6 +15,11 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
+// Serve the document for legacy bookmarks so the shell can redirect them with their query intact.
+const shellPages = new Set([
+  livePreviewRoute, ...Object.values(pagePaths),
+  '/board', '/admin/addons/plugins', ...Object.keys(addonsPaths).map(panel => '/' + panel),
+]);
 
 const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
   .filter(name => name.startsWith('@jini-ai/'));
@@ -111,6 +118,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
+    appType: 'mpa',
     define: {
       '__JENZI_STORE_FIXTURE__': JSON.stringify(Boolean(storeFixture)),
       '__PREBLURRED_WALLPAPER__': JSON.stringify(process.env.SHELL_PREBLURRED_WALLPAPER === '1'),
@@ -209,7 +217,12 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
-    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts); } }],
+    plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts);
+      vite.middlewares.use((request, _response, next) => {
+        const path = request.url?.split('?', 1)[0]?.replace(/\/+$/, '') || '/';
+        if (shellPages.has(path)) request.url = '/index.html';
+        next();
+      }); } }],
   })).catch(async error => {
     markStartup('vite', 'error');
     // The API can already own restored listeners before Vite creates the shell server.

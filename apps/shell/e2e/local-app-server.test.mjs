@@ -176,3 +176,10 @@ test('only a separate LAN request and the owning tab’s approval may expose the
     assert.equal((await fetch(local, { redirect: 'error' })).status, 200);
     await closesListener(local, () => run({ action: 'stop', sessionId: approved.sessionId }));
   });
+
+test('the shell serves known pages and refuses filesystem paths as pages', timeout, async t => {
+  const { url, sessionHeaders } = await actionFixture(t, { sandbox: true });
+  const visit = path => fetch(url + path, { headers: { ...sessionHeaders(), accept: 'text/html' } });
+  assert.equal((await visit('/workspace?app=fixture')).status, 200);
+  assert.equal((await visit('/local-files/downloads/report.html')).status, 404);
+});

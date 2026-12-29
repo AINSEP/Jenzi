@@ -7,6 +7,7 @@ import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/pr
 import { createServer, get } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { bindAppBackend } from '../server/composition/slices/app-backend.ts';
 import { createObservability } from '../server/composition/observability.ts';
@@ -57,7 +58,11 @@ async function fixture(t, options = {}) {
   });
   async function restart() { await close(); await start(); }
   const get = path => fetch(origin + path, { headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin' } });
-  return { dataDir, origin, client, restart, close, get };
+  const post = (path, headers = {}) => fetch(origin + path, {
+    method: 'POST', headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin',
+      'content-type': 'application/json', ...headers }, body: '{}',
+  });
+  return { dataDir, origin, client, restart, close, get, post };
 }
 
 async function profileTraceFixture(t) {
@@ -762,4 +767,53 @@ test('App Admin reuses each recorded route failure without exposing diagnostics 
   }
   assert.notEqual(ids[0], ids[1]);
   assert.deepEqual((await incidentRows(dataDir)).map(row => row.errorId), ids);
+});
+
+test('the local trace records Jenzi launches and clean stops', async t => {
+  const { dataDir, get, close } = await profileTraceFixture(t);
+  const readLaunches = async () => {
+    const response = await get('/api/admin/v1/local-observability/timings/launches');
+    assert.equal(response.status, 200);
+    return (await response.json()).launches;
+  };
+  const [current] = await readLaunches();
+  assert.ok(current?.appVersion, 'Jenzi must record the current launch with its app version');
+  await close();
+  const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
+  try { assert.ok(db.prepare('SELECT stopped_at FROM launches').get()?.stopped_at); }
+  finally { db.close(); }
+});
+
+test('clearing the trace requires local owner admission and explicit confirmation', async t => {
+  const { post } = await profileTraceFixture(t);
+  const path = '/api/admin/v1/local-observability/clear';
+  const confirmed = { 'x-jenzi-confirm-clear': 'true' };
+  assert.equal((await post(path, { ...confirmed, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await post(path)).status, 403);
+  const response = await post(path, confirmed);
+  assert.equal(response.status, 200);
+  assert.equal(typeof (await response.json()).removed, 'number');
+});
+
+test('Jenzi records AI tool counts, token totals and available cost locally', async t => {
+  await mkdir(scratch, { recursive: true });
+  const dataDir = await mkdtemp(join(scratch, 'ai-cost-'));
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const trace = await createObservability(dataDir).finally(() => {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  });
+  t.after(() => trace.close());
+  const sink = trace.sqlite.ai.sink;
+  const at = Date.now();
+  const traceId = randomUUID();
+  sink.record({ kind: 'run_started', traceId, runId: traceId, at, agentId: 'fixture', provider: 'fixture', model: 'fixture', sessionId: null, input: null, tags: [] });
+  sink.record({ kind: 'run_finished', traceId, at: at + 1, outcome: 'succeeded', error: null,
+    totals: { turns: 1, toolCalls: 2, toolErrors: 0, inputTokens: 12, outputTokens: 5, costUsd: 0.0123 } });
+  await sink.flush();
+  const { rows: [total] } = await trace.traceReader.readAiTotals();
+  assert.equal(total.usage.inputTokens, 12);
+  assert.equal(total.costUsd, 0.0123);
+  const { rows: [run] } = await trace.traceReader.readAiRuns();
+  assert.equal(run.toolCalls, 2);
 });

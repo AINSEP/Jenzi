@@ -843,7 +843,7 @@ test('the multi-agent preference persists without granting native tools or subpr
   };
   for (const run of runs) {
     assert.deepEqual(denied(run).sort(), denied(runs[0]).sort());
-    for (const tool of ['Agent', 'Task', 'Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'Skill', 'WebFetch']) {
+    for (const tool of ['Agent', 'Task', 'Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'SendMessage', 'TaskOutput', 'TeamCreate', 'TeamDelete', 'Skill', 'WebFetch']) {
       assert.ok(denied(run).includes(tool), tool + ' was restored by the dock preference');
     }
     assert.ok(!run.args.includes('bypassPermissions'));

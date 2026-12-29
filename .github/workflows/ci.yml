@@ -108,9 +108,14 @@ jobs:
       - name: Fetch the locked Electron binary with its packaged checksums
         if: ${{ !cancelled() }}
         run: node apps/shell/node_modules/electron/install.js
-      - name: Walk the Electron owner window and verify stored web and Expo web captures
+      - name: Build the unpacked Jenzi desktop package
+        if: ${{ !cancelled() }}
+        run: bash development/ci/package-desktop.sh
+      - name: Launch the packaged owner window and verify stored web and Expo web captures
         if: ${{ !cancelled() }}
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs
+        env:
+          JENZI_PACKAGED_EXECUTABLE: ${{ runner.temp }}/jenzi-linux/electron
       # Keep the locked starter and approve the shared Expo Go SDK in the test's
       # disposable profile before timing either QR start.
       - name: Check real Metro hot updates and record cold and reopened QR times
