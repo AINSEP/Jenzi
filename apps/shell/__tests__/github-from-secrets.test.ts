@@ -14,7 +14,7 @@ function setup(options: { token?: string; asset?: { path: string; bytes: Uint8Ar
   github.folder = 'jenzi-' + appId;
   const rows: { id: string; providerId: 'github' | 'github-pages'; repository: string; account: string; savedAt: string }[] = [];
   const savedIds = new Map<string, string>();
-  const live = { token: options.token, id: 'source-id', pages: 'github_pat_pages_only' };
+  const live = { token: options.token, id: 'source-id', pages: 'github_pat_pages_only', revision: 'r1' };
   const ops = createShippingOperations({
     location: () => '/tmp/none', ownerId: 'owner', transport: { http: { send: async ({ request }) => {
       if (request.method === 'GET' && new URL(request.url).pathname === '/user') {
@@ -28,7 +28,7 @@ function setup(options: { token?: string; asset?: { path: string; bytes: Uint8Ar
       return github.send(request);
     } } },
     resolveApp: async () => ({ id: appId, name: 'Notes' }),
-    readSource: async () => ({ files: { 'package.json': '{"name":"notes"}', 'web/src/main.jsx': 'export default 1;' }, revision: 'r1',
+    readSource: async () => ({ files: { 'package.json': '{"name":"notes"}', 'web/src/main.jsx': 'export default 1;' }, revision: live.revision,
       ...(options.asset && { assetBytes: { [options.asset.path]: options.asset.bytes },
         assetMetadata: { [options.asset.path]: { size: options.asset.bytes.length, sha256: options.asset.sha256 } } }) }),
     windowBinding: value => JSON.stringify(['owner', value]), isId,
@@ -140,6 +140,22 @@ describe('Ship works with an empty GitHub repository', () => {
     expect(github.writeRoutes()[0]).toBe('PUT /contents/README.md');
     expect([...github.files.keys()]).toContain('jenzi-' + appId + '/jenzi-source.json');
     expect(github.unexpected).toEqual([]);
+  });
+
+  it('leaves an empty repository untouched when the reviewed revision becomes stale', async () => {
+    const { ops, github, live } = setup();
+    github.state.empty = true;
+    await save(ops);
+    const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string };
+    const approval = { windowId, onConfirm: async () => {
+      live.revision = 'r2';
+      return 'confirm' as const;
+    } };
+
+    await expect(ops.dispatch('shipping.push', { id: appId, planId: plan.planId }, signal, approval))
+      .rejects.toThrow('The saved source or dependency pins changed. Plan again.');
+    expect(github.writeRoutes()).toEqual([]);
+    expect(github.state.empty).toBe(true);
   });
 
   it.each([

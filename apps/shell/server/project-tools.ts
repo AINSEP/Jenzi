@@ -173,7 +173,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
       await managedServer.remove(target.id);
-      await appBackend.release(target.id);
+      if (target.permanent) await appBackend.purge(target.id);
+      else await appBackend.release(target.id);
       return move();
     }),
   });

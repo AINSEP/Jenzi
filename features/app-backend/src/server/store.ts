@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
 import { SqlOutboxAdapter } from '@jini-ai/db/events';
 import { openSqliteFileKernel, type SqliteObservationOptions } from '@jini-ai/db/kernel/sqlite';
+import { removePathBestEffort } from '@jini-ai/platform/fs';
 import { migrateAppStore, outboxTables } from './migrations.ts';
 
 const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -14,7 +15,7 @@ function storePath(profile: string, id: string) {
   const privateDir = join(profile, 'private');
   const stores = join(privateDir, 'app-backend');
   const app = join(stores, id);
-  return { parents: [privateDir, stores, app], file: join(app, 'app.sqlite') };
+  return { parents: [privateDir, stores, app], app, file: join(app, 'app.sqlite') };
 }
 
 async function checkPrivate(path: string, kind: 'file' | 'directory') {
@@ -35,6 +36,19 @@ export async function appStoreExists(profile: string, id: string) {
     if (missing(error)) return false;
     throw error;
   }
+}
+
+// jini-first: glue — only a trashed Jenzi app's profile-owned backend is removed.
+export async function removeAppStore(profile: string, id: string) {
+  const { parents, app } = storePath(profile, id);
+  try {
+    for (const path of parents) await checkPrivate(path, 'directory');
+  } catch (error) {
+    if (missing(error)) return;
+    throw error;
+  }
+  const { removed } = await removePathBestEffort({ path: app });
+  if (!removed) throw new Error('Could not remove this app’s local data.');
 }
 
 /** Tovu's app-data placement: one owned kernel, migrate before serving, close on failed boot. */

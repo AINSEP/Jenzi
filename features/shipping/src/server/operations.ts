@@ -305,10 +305,24 @@ export function createShippingOperations(ports: ShippingPorts) {
         return refuse('The GitHub source connection changed. Plan again.');
       }
       const backup = await github.backup({ repository: plan.repository, token: credential.token, appId: id, folder: plan.folder, signal: active });
+      async function recheckSource() {
+        const current = await inventory(id, active);
+        if (current.digest !== plan.inventory.digest || current.revision !== plan.inventory.revision) {
+          return refuse('The saved source or dependency pins changed. Plan again.');
+        }
+        const slot = (await secrets.shippingRows(id)).find(row => row.id === plan.credentialId);
+        if (!slot || slot.savedAt !== plan.savedAt || (await githubSecret(id, 'github')).id !== plan.secretId) return refuse('The GitHub source connection changed. Plan again.');
+        active.throwIfAborted();
+        return current;
+      }
       let remote = await backup.inspect();
       // An empty repository gets its first commit now, after approval, then the app goes in as the second.
       const initialize = plan.remote.empty && remote.empty;
-      if (initialize) { await backup.seed(remote); remote = await backup.inspect(); }
+      if (initialize) {
+        await recheckSource();
+        await backup.seed(remote);
+        remote = await backup.inspect();
+      }
       if (remote.empty || remote.branch !== plan.remote.branch || (!initialize && (remote.parentCommitSha !== plan.remote.parentCommitSha ||
           remote.baseTreeSha !== plan.remote.baseTreeSha))) {
         return refuse('Nothing was pushed. The GitHub branch changed since you reviewed this push. Review a new plan before pushing.');
@@ -317,13 +331,7 @@ export function createShippingOperations(ports: ShippingPorts) {
         return refuse('The GitHub target folder changed since you reviewed this push. Review a new plan before pushing.');
       }
       await backup.assertOwnedFolder(remote);
-      const current = await inventory(id, active);
-      if (current.digest !== plan.inventory.digest || current.revision !== plan.inventory.revision) {
-        return refuse('The saved source or dependency pins changed. Plan again.');
-      }
-      const slot = (await secrets.shippingRows(id)).find(row => row.id === plan.credentialId);
-      if (!slot || slot.savedAt !== plan.savedAt || (await githubSecret(id, 'github')).id !== plan.secretId) return refuse('The GitHub source connection changed. Plan again.');
-      active.throwIfAborted();
+      const current = await recheckSource();
       const result = await backup.commit(remote, plan.inventory, progress);
       const { repository, branch, commitSha, commitUrl } = result;
       const skipped = current.skipped;
