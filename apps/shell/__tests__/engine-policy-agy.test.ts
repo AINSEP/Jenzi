@@ -1,6 +1,6 @@
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { displayedLaunchOptions, enginesWithNativeSubagents, launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../src/shared/engine-policy';
 
 // The shape Jini's agent.inventory returns for agy: effort lives in the model id, so every
@@ -50,17 +50,15 @@ test('capability hints are tied to the selected agent, and a newly detected CLI 
   expect(options.nativeToolAccess).toBe(false);
 });
 
-test('a launch-ready Claude grants only native subagents when the preference is on', () => {
-  expect(enginesWithNativeSubagents.size).toBe(0);
-  const ready = vi.spyOn(enginesWithNativeSubagents, 'has').mockImplementation(id => id === 'claude');
+test('the preference enables Claude delegation while keeping the owner’s other permissions', () => {
+  expect([...enginesWithNativeSubagents]).toEqual(['claude']);
   const claude = { id: 'claude', supportsNativeToolAccess: true, supportsSubagents: true };
-  try {
-    const enabled = launchOptions(true, claude.id, false, false, claude);
-    expect(enabled.nativeCapabilities).toEqual({ ...nativeLaunchOptions.nativeCapabilities, subagents: true });
+  const locked = nativeLaunchOptions.nativeCapabilities;
+  for (const saved of [undefined, locked, { ...locked, shell: true, userSettings: true }]) {
+    const enabled = launchOptions(true, claude.id, false, false, claude, saved);
+    expect(enabled.nativeCapabilities).toEqual({ ...(saved ?? locked), subagents: true });
     expect(enabled.multipleAgentsGuidance).toContain('subagents');
-    expect(launchOptions(false, claude.id, false, false, claude).nativeCapabilities).toEqual(nativeLaunchOptions.nativeCapabilities);
-    expect(launchOptions(true, claude.id, false, true, claude).nativeCapabilities).toEqual(nativeLaunchOptions.nativeCapabilities);
-  } finally {
-    ready.mockRestore();
   }
+  expect(launchOptions(false, claude.id, false, false, claude, locked).nativeCapabilities).toEqual(locked);
+  expect(launchOptions(true, claude.id, false, true, claude, locked).nativeCapabilities).toEqual(locked);
 });

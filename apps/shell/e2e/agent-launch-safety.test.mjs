@@ -50,15 +50,17 @@ async function fixture(t) {
   return { fx, github };
 }
 
-function scopedClaudeSettings(args) {
+function scopedClaudeSettings(args, subagents = false) {
   const start = args.indexOf('--disallowedTools');
   assert.ok(start >= 0, 'The CLI received no native tool restrictions');
   const end = args.findIndex((value, i) => i > start && value.startsWith('--'));
   const denied = args.slice(start + 1, end === -1 ? undefined : end);
   for (const name of ['Bash', 'BashOutput', 'KillShell', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit',
-    'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage']) {
+    'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage', 'TeamCreate', 'TeamDelete']) {
     assert.ok(denied.includes(name), name + ' remains available outside the scoped bridge');
   }
+  for (const tool of ['Task', 'Agent']) assert.equal(denied.includes(tool), !subagents, tool);
+  if (subagents) assert.ok(!denied.includes('SubagentHandback'));
   assert.ok(args.includes('--strict-mcp-config'));
   assert.ok(!args.includes('bypassPermissions') && !args.includes('--dangerously-skip-permissions'));
   const allowed = args.indexOf('--allowedTools');
@@ -268,13 +270,27 @@ test('the subagent preference cannot restore host command or personal connector 
         { id, supportsNativeToolAccess: true, supportsSubagents: true });
       assert.equal(options.nativeToolAccess, false, id);
       assert.equal(options.cliParity, false, id);
-      for (const key of ['shell', 'fileWrite', 'workflows', 'loginEnvironment', 'userSettings', 'subagents', 'web']) {
+      for (const key of ['shell', 'fileWrite', 'workflows', 'loginEnvironment', 'userSettings', 'web']) {
         assert.equal(options.nativeCapabilities[key], false, id + ' still permits ' + key);
       }
+      assert.equal(options.nativeCapabilities.subagents, id === 'claude' && prefer);
       // Codex's separate home staging below enforces the MCP boundary instead.
       assert.equal(options.nativeCapabilities.userMcp, id === 'codex');
     }
   }
+});
+
+test('the saved preference gives a scripted Claude subagent the restricted Jenzi bridge', timeout, async t => {
+  const { fx } = await fixture(t);
+  const { id: appId } = await fx.call('apps.create', { name: 'Delegated read', platform: 'react' });
+  await fx.call('chat.multi_agent_preference', { value: true });
+  const prompt = 'Fixture subagent: inspect this workspace.';
+  const roster = await fx.probe('claude', prompt, { appId });
+  const launches = await fx.log();
+  scopedClaudeSettings(launches.find(row => row.prompt?.includes(prompt)).args, true);
+  assert.ok(launches.some(row => row.subagent === 'working'));
+  assert.deepEqual(Object.keys(roster), ['jini']);
+  assert.ok(roster.jini.length);
 });
 
 test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s MCP servers or settings', timeout, async t => {

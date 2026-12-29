@@ -28,6 +28,27 @@ const resume = turns++ ? session : resumed;
 record({ args, prompt, resume, session, cwd: process.cwd() });
 emit({ type: 'system', subtype: 'init', session_id: session });
 const current = envelope.message.content;
+let subagentTask;
+// Run the scripted work inside the stand-in's owner process, as a native subagent would.
+if (JSON.stringify(current).includes('Fixture subagent:')) {
+  const start = args.indexOf('--disallowedTools');
+  const end = args.findIndex((arg, index) => index > start && arg.startsWith('--'));
+  const denied = start < 0 ? [] : args.slice(start + 1, end < 0 ? undefined : end);
+  if (denied.includes('Agent') || denied.includes('Task')) {
+    record({ subagent: 'blocked' });
+  } else {
+    subagentTask = randomUUID();
+    emit({ type: 'assistant', session_id: session, message: {
+      id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: subagentTask, name: 'Agent', input: { prompt: 'Run the scripted fixture work.' } }],
+    } });
+    record({ subagent: 'working', pid: process.pid });
+    if (JSON.stringify(current).includes('Fixture subagent: wait for Stop.')) {
+      await wait(60_000);
+      record({ subagent: 'finished' });
+    }
+  }
+}
 const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
 if (rosterTarget) {
   try {
@@ -173,10 +194,14 @@ if (scripted || repairSteps) {
         const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
           /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
             : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, resolved]] : []));
+        if (subagentTask) emit({ type: 'assistant', session_id: session, parent_tool_use_id: subagentTask, message: {
+          id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: randomUUID(), name: 'mcp__jini__' + name, input: params }],
+        } });
         const result = await readSavedResults(await request('tools/call', { name, arguments: params }));
         const raw = result?.content?.find(block => block.type === 'text')?.text;
         outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
-        record({ target, toolId, input, result, wire: name, readToolResultPages });
+        record({ target, toolId, input, result, wire: name, readToolResultPages, ...(subagentTask && { subagentTask }) });
       }
     } finally { mcp.kill(); }
   } catch (error) { record({ fixtureError: error.message }); }
