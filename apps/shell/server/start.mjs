@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { livePreviewRoute } from '../src/shared/paths.ts';
-import { pagePaths } from '../src/shared/shell-pages.ts';
+import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
 import { createApi } from './api.ts';
 import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
@@ -15,7 +15,11 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
-const shellPages = new Set([/** @type {string} */ ('/integrations'), livePreviewRoute, ...Object.values(pagePaths)]);
+// Serve the document for legacy bookmarks so the shell can redirect them with their query intact.
+const shellPages = new Set([
+  livePreviewRoute, ...Object.values(pagePaths),
+  '/board', '/admin/addons/plugins', ...Object.keys(addonsPaths).map(panel => '/' + panel),
+]);
 
 const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
   .filter(name => name.startsWith('@jini-ai/'));
@@ -215,7 +219,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts);
       vite.middlewares.use((request, _response, next) => {
-        const path = request.url?.split('?', 1)[0] ?? '/';
+        const path = request.url?.split('?', 1)[0]?.replace(/\/+$/, '') || '/';
         if (shellPages.has(path)) request.url = '/index.html';
         next();
       }); } }],
