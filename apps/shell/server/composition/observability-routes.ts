@@ -39,8 +39,8 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
   mountObservabilityRoutes({
     reader,
     host: { mount(route) {
-      // Mount only reads and browser ingest behind the local session and owner browser checks.
-      if (route.access !== 'read' && route.access !== 'ingest') return;
+      // Keep writes limited to Clear behind the local browser gate and explicit confirmation.
+      if (route.access !== 'read' && route.access !== 'ingest' && route.id !== 'clear') return;
       const path = route.access === 'ingest' ? browserObservabilityPath : observationsPath + route.path;
       dispatcher.server.route({ ...route, path, handler: context => {
         const headers = context.request.headers;
@@ -49,10 +49,14 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
             || headers.has('authorization') || (from !== null && from !== origin)) {
           return jsonResponse({ status: 403, body: { error: 'Use the local shell to read timings.' } });
         }
+        if (route.id === 'clear' && headers.get('x-jenzi-confirm-clear') !== 'true') {
+          return jsonResponse({ status: 403, body: { error: 'Confirm before clearing recorded data.' } });
+        }
         return route.handler(context);
       } });
     } },
   }, {
+    clear: observability.clearTrace,
     ingest: { observability: outbound, signals: observability.traceSignals },
     origin: host.context,
     onError: ({ error }) => reporter.record({ error, step: 'Handle local telemetry', operation: 'observability.telemetry' }),

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
+import { buildObservabilityRegistrations } from '@jini-ai/observability/tool-registrations';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shared/contracts.ts';
@@ -218,6 +219,34 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
         return whileToolRuns(scope.onToolActivity, async () => published!.handler({ ...input, input: filters }, options));
       },
     };
+    const clearId = 'observability_clear_trace';
+    const clear = observability.clearTrace && buildObservabilityRegistrations({
+      workspaceId: observabilityWorkspaceId,
+      authorize: async ({ principalId: requester, workspaceId, permission }) => ({
+        allowed: requester === principalId && workspaceId === observabilityWorkspaceId && permission === 'system.write',
+        reason: 'Only the local owner can clear recorded data.',
+      }),
+      clearTrace: observability.clearTrace,
+    }).find(entry => entry.descriptor.id === clearId);
+    const traceTools: ToolRegistration[] = clear ? [{
+      ...clear,
+      descriptor: { ...clear.descriptor, requiresConfirmation: false },
+      policy: { authorize: input => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
+        ? clear.policy.authorize(input) : 'deny' },
+      async handler(input, options) {
+        const scope = scopeOf({ runId: input.run.id });
+        if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
+        const before = object(input.input ?? {}).beforeIso;
+        await reviewTool(clearId, input, options, scope, async () => ({
+          title: 'Clear recorded observability data?',
+          description: 'This permanently deletes recorded data from the local trace.',
+          danger: true,
+          details: [{ label: 'Scope', value: typeof before === 'string'
+            ? 'Recorded trace data before ' + before : 'All recorded trace data' }],
+        }));
+        return clear.handler(input, options);
+      },
+    }] : [];
     // AI agent settings change without a card (owner decision). The scope and value checks stay.
     const settings = execution.toolRegistrations(async ({ ctx, namespace, key, scope: level, value }) => {
       const scope = scopeOf({ runId: ctx.run.id });
@@ -270,7 +299,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
     }, principalId);
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
-    return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
+    return [logs, ...traceTools, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
       // Shipping plans own their own review inside callFromAgent. Package changes have no card (owner decision);
       // their catalog effects stay truthful and authorizePackages still checks them.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && !isPackageChange(tool) &&

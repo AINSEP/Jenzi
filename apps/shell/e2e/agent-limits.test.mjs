@@ -176,3 +176,17 @@ test('the assistant settings tools share the persisted multi-agent preference wi
   assert.equal(read.data.find(setting => setting.key === key)?.value, false);
   assert.deepEqual(await fx.call('chat.multi_agent_preference', {}), { value: false });
 });
+
+test('the assistant can clear the local trace only after owner approval', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  const { id } = await fx.call('apps.create', { name: 'Trace approval fixture', platform: 'react' });
+  const toolId = 'observability_clear_trace';
+  const steps = [{ toolId, input: {} }];
+  const denied = await fx.turn(steps, id, { onApproval: () => 'deny' });
+  assert.equal(denied.approvals, 1);
+  assert.match(JSON.stringify(denied.results[0]), /owner denied/i);
+  const allowed = await fx.turn(steps, id, { onApproval: () => 'approve' });
+  assert.equal(allowed.approvals, 1);
+  const value = toolOutput(allowed.results[0], toolId);
+  assert.equal(typeof value.removed, 'number');
+});

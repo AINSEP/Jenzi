@@ -7,6 +7,7 @@ import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/pr
 import { createServer, get } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { bindAppBackend } from '../server/composition/slices/app-backend.ts';
 import { createObservability } from '../server/composition/observability.ts';
@@ -57,7 +58,11 @@ async function fixture(t, options = {}) {
   });
   async function restart() { await close(); await start(); }
   const get = path => fetch(origin + path, { headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin' } });
-  return { dataDir, origin, client, restart, close, get };
+  const post = (path, headers = {}) => fetch(origin + path, {
+    method: 'POST', headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin',
+      'content-type': 'application/json', ...headers }, body: '{}',
+  });
+  return { dataDir, origin, client, restart, close, get, post };
 }
 
 async function profileTraceFixture(t) {
@@ -762,4 +767,30 @@ test('App Admin reuses each recorded route failure without exposing diagnostics 
   }
   assert.notEqual(ids[0], ids[1]);
   assert.deepEqual((await incidentRows(dataDir)).map(row => row.errorId), ids);
+});
+
+test('the local trace records Jenzi launches and clean stops', async t => {
+  const { dataDir, get, close } = await profileTraceFixture(t);
+  const readLaunches = async () => {
+    const response = await get('/api/admin/v1/local-observability/timings/launches');
+    assert.equal(response.status, 200);
+    return (await response.json()).launches;
+  };
+  const [current] = await readLaunches();
+  assert.ok(current?.appVersion, 'Jenzi must record the current launch with its app version');
+  await close();
+  const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
+  try { assert.ok(db.prepare('SELECT stopped_at FROM launches').get()?.stopped_at); }
+  finally { db.close(); }
+});
+
+test('clearing the trace requires local owner admission and explicit confirmation', async t => {
+  const { post } = await profileTraceFixture(t);
+  const path = '/api/admin/v1/local-observability/clear';
+  const confirmed = { 'x-jenzi-confirm-clear': 'true' };
+  assert.equal((await post(path, { ...confirmed, 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await post(path)).status, 403);
+  const response = await post(path, confirmed);
+  assert.equal(response.status, 200);
+  assert.equal(typeof (await response.json()).removed, 'number');
 });
