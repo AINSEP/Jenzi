@@ -344,3 +344,10 @@ test('an unavailable local guidance cache does not prevent an existing chat from
   assert.equal((await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse).filter(row => row.session).length, 1);
   assert.deepEqual(await call('chat.messages', { appId, id }), history);
 });
+
+test('the Jenzi guide requires visual evidence and a way back on every phone screen', async () => {
+  const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
+  assert.match(guide, /Before calling a phone screen done, inspect it on a simulator or in a picture from a phone/);
+  assert.match(guide, /say plainly which screens you have not visually checked/);
+  assert.match(guide, /Every screen must have a way back/);
+});
