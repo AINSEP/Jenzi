@@ -53,15 +53,16 @@ it('preserves an expired owner card as an expiry for external tools', async () =
 it.each([
   { id: 'table_operation', input: { operation: 'delete' }, card: true },
   { id: 'generate_media', input: {}, card: true },
+  { id: 'render_asset', input: {}, card: true, sideEffects: 'spends-money' as const },
   { id: 'post_announcement', input: {}, card: true },
   { id: 'send_message', input: {}, card: true },
   { id: 'table_operation', input: { operation: 'update' }, card: false },
   { id: 'save_draft', input: {}, card: false },
-])('reviews installed tool $id with $input according to its action', async ({ id, input, card }) => {
+])('reviews installed tool $id with $input according to its action', async ({ id, input, card, sideEffects }) => {
   const execute = vi.fn(async () => 'done');
   const confirm = vi.fn(async () => 'deny' as const);
   const registration = withGuideApproval({
-    descriptor: { id, readOnly: false },
+    descriptor: { id, readOnly: false, sideEffects },
     handler: execute, policy: { authorize: () => 'allow' },
   }, undefined, 'owner', () => confirm);
   const result = registration.handler({ executionId: 'execution', principal: { id: 'owner' },

@@ -18,7 +18,8 @@ export function withGuideApproval(registration: ToolRegistration, declaredEffect
     ...registration,
     descriptor: { ...descriptor, requiresConfirmation: false },
     async handler(context, options) {
-      const risk = classifyJenziExtensionCall({ toolName: descriptor.id, args: context.input });
+      const effect = descriptor.sideEffects === 'spends-money' ? 'spends-money' : undefined;
+      const risk = classifyJenziExtensionCall({ toolName: descriptor.id, args: context.input, effect });
       if (!needsCard && risk.confirmation === 'none') return handler(context, options);
       const answer = await askIntegrationOwner(context, {
         title: 'Approve guide tool action?',

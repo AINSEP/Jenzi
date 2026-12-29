@@ -128,6 +128,10 @@ test('MCP HTTP saves a new server with every tool on, probes, changes access and
   await save({ allowedToolNames: lookup, writeAllowedToolNames: '*' });
   assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [lookup]);
+  await save({ allowedToolNames: '', writeAllowedToolNames: '' });
+  await restartShell();
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, []);
   await save({ enabled: false, allowedToolNames: lookup });
   await restartShell();
   assert.equal((await list())[0].enabled, false);
