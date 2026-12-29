@@ -151,7 +151,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
     host => ({ ...bindWorkspacePreview(apps.location, expo, host), syncPhone: expo.phone.sync }), onChanged, observability.reporter);
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
-  const design: DesignTools = bindDesignTools(dataDir);
+  const design: DesignTools = bindDesignTools(dataDir, projects.readDesignScreenAsset);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list, observability.reporter);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,

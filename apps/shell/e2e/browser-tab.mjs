@@ -33,7 +33,8 @@ function observeServer(context, origin) {
 export async function browserTab(fixture, path = '/agent-chat', navigationOptions) {
   return fixture.page(path, navigationOptions, async context => {
     const endpoint = fixture.url + '/api/tools/call';
-    const headers = { ...fixture.sessionHeaders(), origin: fixture.url, 'sec-fetch-site': 'same-origin' };
+    // Do not leave a Playwright HTTP socket idle while Chromium exercises the flow.
+    const headers = { ...fixture.sessionHeaders(), origin: fixture.url, 'sec-fetch-site': 'same-origin', connection: 'close' };
     for (const [tool, input] of [['settings.local_access.set', { mode: 'locked' }], ['settings.local_access.session', {}]]) {
       const response = await context.request.post(endpoint, { headers, data: { tool, input } });
       assert.equal(response.status(), 200, tool);

@@ -1,4 +1,5 @@
-import { createRoot } from 'react-dom/client';
+import { isValidElement, StrictMode, type ReactNode } from 'react';
+import { createRoot, type RootOptions } from 'react-dom/client';
 import { I18nProvider, TooltipLayer } from '@jini-ai/ui';
 import { mountRecoveringRenderer } from '@jini-ai/ui/browser';
 import { resolveColorScheme } from '@jini-ai/ui/theme';
@@ -54,8 +55,17 @@ document.documentElement.dataset.colorScheme = resolveColorScheme({ preference: 
 const openPreview = (id: string) => navigation.navigate({ base: '', routePath: workspaceLandingPath(id, 'Preview') });
 function PreviewShots() { usePreviewShots(openPreview); return null; }
 
+// jini-first: glue — Jini's mount always adds StrictMode and has no option to leave it out.
+// Jenzi serves React's development build, where StrictMode runs every mount effect twice,
+// so every page asked the local server for everything twice.
+function createShellRoot(container: Element, options?: RootOptions) {
+  const root = createRoot(container, options);
+  return { render: (node: ReactNode) => root.render(
+    isValidElement<{ children?: ReactNode }>(node) && node.type === StrictMode ? node.props.children : node) };
+}
+
 mountRecoveringRenderer({
-  document, createRoot, reporter: rendererReporter,
+  document, createRoot: createShellRoot, reporter: rendererReporter,
   title: 'Jenzi could not open. Try again, or reload the window.',
   renderIncident: { step: 'Render Jenzi', operation: 'jenzi.ui.root' },
   bootIncident: { step: 'Open Jenzi', operation: 'jenzi.ui.boot' },

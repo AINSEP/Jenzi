@@ -3,7 +3,6 @@ import type { AdminShellPanel } from '@jini-ai/admin/react/shell';
 import { navigation } from '../app/history.hooks';
 import { pagePaths } from '../shared/shell-pages';
 import { AgentPluginsPage } from './slices/agent-plugins';
-import { PluginsPanel } from './slices/plugins';
 
 export type { AgentPluginFile, AgentPluginFileInput, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
 export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
@@ -11,6 +10,7 @@ export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
 const Skills = lazy(() => import('./slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
 const Connectors = lazy(() => import('./slices/connectors').then(({ ConnectorsPage }) => ({ default: ConnectorsPage })));
 const Integrations = lazy(() => import('./slices/integrations').then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
+const PluginsPanel = lazy(() => import('./slices/plugins').then(({ PluginsPanel }) => ({ default: PluginsPanel })));
 const group = 'Add-ons';
 
 /** Keeps a page's tab in its address. A change that finishes after the owner left the page is dropped. */
@@ -31,7 +31,7 @@ export function buildAddOnPanels({ focusedPlugin, requestedTab, onRefresh, loadi
   return [
     { id: 'plugins', description: 'Manage local plugins and open their views',
       nav: { label: 'Plugins', group, order: 40 },
-      render: () => <PluginsPanel focusedId={focusedPlugin} requestedTab={requestedTab} onTabChange={writePluginsTab} onRefresh={onRefresh} /> },
+      render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><PluginsPanel focusedId={focusedPlugin} requestedTab={requestedTab} onTabChange={writePluginsTab} onRefresh={onRefresh} /></Suspense> },
     { id: 'agent-plugins', description: 'Manage Agent plugins and inspect skill packages',
       nav: { label: 'Agent plugins', group, order: 41 },
       render: () => <AgentPluginsPage requestedTab={requestedTab} onTabChange={writeAgentPluginsTab} onRefresh={onRefresh} /> },

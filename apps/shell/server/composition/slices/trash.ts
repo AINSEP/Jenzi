@@ -9,8 +9,9 @@ import { loadSampleBoard, sampleBoardTitle } from '../../design/samples.ts';
 
 const checkout = fileURLToPath(new URL('../../../../../', import.meta.url));
 
-export const bindDesignTools = (dataDir: string): DesignTools => createDesignTools(dataDir, {
-  checkout, trashRecord, isId: value => appIdPattern.test(value), designPath, reverseChanges, loadSampleBoard, sampleBoardTitle,
+export const bindDesignTools = (dataDir: string,
+  readScreenAsset?: Parameters<typeof createDesignTools>[1]['readScreenAsset']): DesignTools => createDesignTools(dataDir, {
+  checkout, trashRecord, isId: value => appIdPattern.test(value), designPath, reverseChanges, loadSampleBoard, sampleBoardTitle, readScreenAsset,
 });
 
 const isPlatform = (value: string): value is AppPlatform => Object.hasOwn(appPlatforms, value);
