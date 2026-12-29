@@ -1,5 +1,6 @@
 import { ToolInputError, type ToolRegistry } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
+import { DEFAULT_APPROVAL_CARDS, type ApprovalCardsSettings } from '@jini-ai/core/settings';
 import { ToolAccessLoweringError } from '@jini-ai/core/tool-access-change';
 import {
   attachFederatedMcpTools, createFederationReloadCoordinator, createFederationRuntime,
@@ -16,6 +17,7 @@ import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore 
 type Store = ReturnType<typeof openIntegrationsStore>;
 const settings = '/addons/connectors';
 const messages = defaultFederationMessages;
+export const jenziExtensionApprovalCards: ApprovalCardsSettings = Object.freeze({ ...DEFAULT_APPROVAL_CARDS, access: false });
 const authError = () => new McpSignInNeeded();
 
 type PluginGate = Parameters<typeof createHostedMcpConnectionGate>[0];
@@ -55,6 +57,7 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     },
     assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
     onAuthFailed: ({ connectionId, error }) => store.signIn.reportAuthFailure(connectionId, error),
+    readApprovalCards: () => jenziExtensionApprovalCards,
     ...(confirmCall ? { confirmCall } : {}),
   };
   let configFailures: Array<{ connectionId: string; reason: string }> = [];
