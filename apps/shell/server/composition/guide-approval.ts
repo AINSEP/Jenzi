@@ -1,5 +1,5 @@
-import { classifyJenziExtensionCall } from '@jenzi/integrations';
-import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
+import { jenziExtensionApprovalCards } from '@jenzi/integrations';
+import { classifyToolCallApproval, ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import { needsApproval, type ToolEffect } from '../../src/shared/engine-policy.ts';
 import type { AgentToolScope } from '../project-tools.ts';
@@ -19,7 +19,9 @@ export function withGuideApproval(registration: ToolRegistration, declaredEffect
     descriptor: { ...descriptor, requiresConfirmation: false },
     async handler(context, options) {
       const effect = descriptor.sideEffects === 'spends-money' ? 'spends-money' : undefined;
-      const risk = classifyJenziExtensionCall({ toolName: descriptor.id, args: context.input, effect });
+      const risk = classifyToolCallApproval({
+        toolName: descriptor.id, args: context.input, effect, settings: jenziExtensionApprovalCards,
+      });
       if (!needsCard && risk.confirmation === 'none') return handler(context, options);
       const answer = await askIntegrationOwner(context, {
         title: 'Approve guide tool action?',

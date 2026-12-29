@@ -252,7 +252,7 @@ test('MCP AI enforces per-call protected approval and stale revocation', timeout
 const protectedTools = ['create_payment', 'buy', 'checkout', 'transfer', 'subscribe', 'upgrade', 'donate', 'bid', 'rent',
   'withdraw', 'trade', 'swap', 'publish_post', 'send_dm', 'message', 'email', 'comment', 'share', 'submit', 'delete', 'erase',
   'wipe', 'cancel', 'generate_image'];
-const directTools = ['get_report', 'generate_report'];
+const directTools = ['get_report', 'generate_report', 'grant_access'];
 // The server's hints are untrusted: a tool that claims to be read-only or harmless still asks.
 const annotationSets = {
   'with no annotations': () => undefined,
@@ -269,7 +269,7 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
     const cards = [];
     const steps = [...protectedTools, ...directTools].map(name => invoke(name, name));
     const { approvals, results } = await turn(steps, undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
-    // A declined call never reaches the server, so only the two ordinary tools arrive there.
+    // A declined call never reaches the server, so only the direct tools arrive there.
     assert.deepEqual(calls.map(call => call.name), directTools, 'These ran without an accepted card');
     assert.equal(approvals, protectedTools.length);
     protectedTools.forEach((name, index) => {
