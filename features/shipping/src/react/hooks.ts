@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { GitBackupPort } from '@jini-ai/admin/screens/import-export/hooks/git-backup-port.hooks';
 import type { CloudflareConnection, SkippedSourceFile } from '../receipt';
 
-export function useSourceDownload(download: () => Promise<{ url: string; filename: string; skipped?: SkippedSourceFile[] }>) {
+export function useSourceDownload(download: () => Promise<{ url: string; filename: string; skipped?: SkippedSourceFile[] }>,
+  describeFailure: DescribeShippingFailure) {
   const [busy, setBusy] = useState(false);
   const [skipped, setSkipped] = useState<SkippedSourceFile[]>([]);
   const [error, setError] = useState<string>();
@@ -18,7 +19,7 @@ export function useSourceDownload(download: () => Promise<{ url: string; filenam
       link.download = filename;
       link.click();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not download the source ZIP.');
+      setError(describeFailure(cause, 'Could not download the source ZIP.', 'SOURCE_DOWNLOAD_FAILED'));
     } finally { setBusy(false); }
   }
   return { busy, error, skipped, start };

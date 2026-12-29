@@ -16,8 +16,8 @@ export function PublishedLinks({ id }: { id: string }) {
 /** The source ZIPs behind "Download source…": the web ZIP for a web app, the whole source for a phone or linked app. */
 export function SourceDownloads({ id, web, full }: { id: string; web: boolean; full: boolean }) {
   return <>
-    {full && <SourceDownload webOnly={false} download={() => invoke('shipping.download', { id })} />}
-    {web && <SourceDownload webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />}
+    {full && <SourceDownload describeFailure={toolActionNotice} webOnly={false} download={() => invoke('shipping.download', { id })} />}
+    {web && <SourceDownload describeFailure={toolActionNotice} webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />}
   </>;
 }
 
