@@ -7,8 +7,10 @@ import { ApiError } from '../../shared/api';
 import { navigation } from '../../app/history.hooks';
 import { useMemoryPorts } from './observability.hooks';
 
-const data = createObservabilityClient({ baseUrl: observationsPath, fetch: (url, init) => fetch(url, init) },
-  { reads: ['readTimings', 'readExamples', 'readTraceSpans', 'readLaunches'] });
+// The server refuses Clear without this header. Only the screen's confirm dialog calls clearTrace.
+const data = createObservabilityClient({ baseUrl: observationsPath, fetch: (url, init) => fetch(url,
+  url === `${observationsPath}/clear` ? { ...init, headers: { ...init?.headers, 'x-jenzi-confirm-clear': 'true' } } : init) },
+  { reads: ['readTimings', 'readExamples', 'readTraceSpans', 'readLaunches'], clear: true });
 
 const loadObservability = () => import('@jenzi/observability/react');
 const ObservabilityPage = lazy(async () => ({ default: (await loadObservability()).bindObservability({

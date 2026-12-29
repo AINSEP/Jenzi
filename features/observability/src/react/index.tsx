@@ -12,7 +12,8 @@ export { MemoryChip } from './memory-chip.tsx';
 const layoutClassNames = {
   page: 'jini-page', header: 'jini-page-header', headerText: 'jini-page-header-text',
   kicker: 'jini-page-kicker', title: 'jini-page-title observability-page-title', description: 'jini-page-description',
-  section: 'settings-ui-section settings-ui-section--page-flow observability-section',
+  // jini-settings-section: Jini styles its buttons only inside one, and the filter bar sits outside the tabs.
+  section: 'jini-settings-section settings-ui-section settings-ui-section--page-flow observability-section',
 };
 
 export function bindObservability(host: Parameters<typeof bindObservabilityHooks>[0] & { readSpeed?: ObservabilityProps['readSpeed'] }) {
