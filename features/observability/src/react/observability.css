@@ -35,7 +35,7 @@
   flex-wrap: wrap;
   align-items: stretch;
   gap: 0 2px;
-  padding: 0 var(--jini-modal-padding);
+  padding: 0; /* Tovu page-flow: the tabs line up with the filters and the content. */
   background: transparent;
   border-right: none;
   border-bottom: 1px solid var(--jini-border);
@@ -98,4 +98,9 @@
 .observability-section a[data-agent-element="observability-otel-docs-link"]:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* Jini's filter-bar buttons match the height of the selects beside them. */
+.observability-section .jini-observability-speed-filters {
+  --jini-control-h: 34px;
 }
