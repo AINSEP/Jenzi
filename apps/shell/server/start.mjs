@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer, transformWithEsbuild } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { livePreviewRoute } from '../src/shared/paths.ts';
 import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
@@ -124,12 +124,25 @@ function serveSketchFonts(request, _response, next) {
   next();
 }
 
+/** Start Vite's long-lived esbuild process with a soft Go heap limit before it bundles shell dependencies. */
+function startViteEsbuild() {
+  if (process.env.GOMEMLIMIT !== undefined) return transformWithEsbuild('', 'start.js');
+  process.env.GOMEMLIMIT = '600MiB';
+  try {
+    // For this JavaScript transform, Vite spawns esbuild before returning the promise.
+    return transformWithEsbuild('', 'start.js');
+  } finally {
+    delete process.env.GOMEMLIMIT;
+  }
+}
+
 /** @typedef {Awaited<ReturnType<typeof createApi>>} ShellApi */
 
 /** @param {{ api: ShellApi, host: string, shellPort: number, dataDir: string,
  * storeFixture: Parameters<typeof createApi>[0]['storeFixture'] }} options */
 async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   markStartup('vite', 'start');
+  await startViteEsbuild();
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     appType: 'mpa',

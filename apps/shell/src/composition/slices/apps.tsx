@@ -1,7 +1,6 @@
 import type { ComponentProps } from 'react';
-import { AppsPage as Page, AppRows as Rows, useApps as useModel, type AppsPort } from '@jenzi/apps/react';
+import { AppRows as Rows, useApps as useModel, type AppsPort } from '@jenzi/apps/react';
 import { invoke } from '../../shared/api';
-import { PageHeader } from '@jini-ai/admin/react/shell';
 import { workspacePath } from '../../shared/paths';
 import type { AppSummary } from '../../shared/contracts';
 
@@ -15,5 +14,4 @@ const port: AppsPort = {
 };
 
 export const useApps = (props: Omit<Parameters<typeof useModel>[0], 'port'>) => useModel({ ...props, port });
-export const AppsPage = (props: Pick<ComponentProps<typeof Page>, 'useAppsHook'>) => <Page {...props} Header={PageHeader} appHref={appWorkspacePath} />;
 export const AppRows = (props: Pick<ComponentProps<typeof Rows>, 'apps'>) => <Rows {...props} appHref={appWorkspacePath} />;
