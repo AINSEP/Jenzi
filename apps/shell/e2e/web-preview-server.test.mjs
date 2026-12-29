@@ -29,6 +29,8 @@ const entry = 'server/worker.ts';
 const handler = 'export default { fetch() { return Response.json({ greeting: "Room joined" }); } };';
 const toolId = 'workspace.local_server';
 const route = id => '/workspace?app=' + id + '&tab=preview';
+const secureFixture = 'https://preview-network.example.test/room';
+const socketFixture = 'wss://preview-network.example.test/room';
 
 async function room(fx, platform) {
   const { id } = await fx.call('apps.create', { name: 'Room ' + platform, platform });
@@ -67,7 +69,7 @@ async function refresh(tab, id) {
 }
 
 for (const platform of ['react', 'linked']) {
-  test(platform + ' Preview allows only its active room server and revokes that origin on Stop', { timeout: 140_000 }, async t => {
+  test(platform + ' Preview allows secure network requests and revokes its active room on Stop', { timeout: 140_000 }, async t => {
     useFixturePorts(t, '5760-5769');
     const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true });
     let hits = 0;
@@ -103,5 +105,19 @@ for (const platform of ['react', 'linked']) {
     await refresh(tab, id);
     await probe(tab, opened.url, 'Blocked by CSP');
     assert.equal(hits, 0);
+    await tab.route(secureFixture, request => request.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' }, json: { greeting: 'Secure room joined' },
+    }));
+    await probe(tab, secureFixture, 'Secure room joined');
+
+    await tab.routeWebSocket(socketFixture, socket => socket.send('Secure socket opened'));
+    const app = tab.frameLocator('iframe[title="React app preview"],iframe[title="React web preview"]');
+    const socketResult = await app.locator('body').evaluate((_, url) => new Promise(resolve => {
+      const socket = new WebSocket(url);
+      socket.onmessage = event => { socket.close(); resolve(event.data); };
+      socket.onerror = () => resolve('WebSocket failed');
+    }), socketFixture);
+    assert.equal(socketResult, 'Secure socket opened');
+    assert.equal(await app.locator('body').evaluate(() => window.origin), 'null');
   });
 }
