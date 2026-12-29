@@ -1,4 +1,5 @@
 import { isReadOnlyTool, ToolInputError, type ToolRegistration } from '@jini-ai/core';
+import { notConfirmedResult } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import { needsApproval, type ToolEffect } from '../../src/shared/engine-policy.ts';
 import type { AgentToolScope } from '../project-tools.ts';
 import { askIntegrationOwner } from './integration-confirmation.ts';
@@ -22,7 +23,8 @@ export function withGuideApproval(registration: ToolRegistration, declaredEffect
         description: descriptor.metadata?.summary ?? descriptor.description ?? descriptor.id,
         details: [{ label: 'Tool', value: descriptor.id }],
       }, ownerId, ownerConfirmation(), options);
-      if (!answer.confirmed) throw new ToolInputError({ message: 'The guide tool action was not approved.' });
+      if (!answer.confirmed) throw new ToolInputError({ message: answer.reason === 'declined'
+        ? 'The guide tool action was not approved.' : notConfirmedResult(answer).note });
       context.signal.throwIfAborted();
       return handler(context, options);
     },

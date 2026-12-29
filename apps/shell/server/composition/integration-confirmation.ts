@@ -8,6 +8,7 @@ import { approvalToolHandler, notConfirmedResult, requireAccessApprover } from '
 import { createRandomUuidGenerator, createSystemClock } from '@jini-ai/platform/system';
 import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
 import type { AgentToolScope } from '../project-tools.ts';
+import { ApprovalExpired } from '../tool-approval.ts';
 
 type Confirmation = Parameters<NonNullable<AgentToolScope['onConfirm']>>[0];
 const display = (details: readonly SurfaceDetail[]) => details.map(({ label, value }) => ({
@@ -44,8 +45,15 @@ async function sameConnection(proposed: ProposedServer, savedServer: SavedServer
 export function askIntegrationOwner(ctx: Pick<ToolExecutionContext, 'principal' | 'signal'>, card: Confirmation, ownerId: string,
   confirm: AgentToolScope['onConfirm'], options?: ToolExecutionOptions) {
   if (!confirm || ctx.principal.id !== ownerId) throw new ToolInputError({ message: 'This action needs confirmation in the owning Jenzi window.' });
-  return resolveApproval({ signal: ctx.signal, askHuman: async () =>
-    await confirm(card) === 'confirm' ? { confirmed: true } : { confirmed: false, reason: 'declined' } }, options);
+  return resolveApproval({ signal: ctx.signal, async askHuman() {
+    try {
+      return await confirm({ ...card, toolSignal: ctx.signal }) === 'confirm'
+        ? { confirmed: true } : { confirmed: false, reason: 'declined' };
+    } catch (error) {
+      if (error instanceof ApprovalExpired) return { confirmed: false, reason: 'expired' };
+      throw error;
+    }
+  } }, options);
 }
 
 /**
@@ -105,6 +113,7 @@ export function integrationConfirmation(ownerId: string, scopeOf: (required: { r
           details: display([...(proposal.details ?? []), ...fields.map(field => ({ label: field.label, value: field.value }))]),
         }, options);
         if (ctx.signal.aborted) return (await args.handle({ status: 'abandoned' })).result;
+        if (!answer.confirmed && answer.reason !== 'declined') return (await args.handle({ status: answer.reason })).result;
         const delivered = surfaceExchanges.deliver({ exchangeId: args.exchange.id, principalId: ctx.principal.id,
           params: answer.confirmed ? values : { [SURFACE_DISMISSED_PARAM]: true },
         }, { toolId: spec.toolId, channel: 'mcp-ui' });

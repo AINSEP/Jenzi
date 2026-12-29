@@ -1,6 +1,8 @@
 import { appEntryRegistrations } from '@jenzi/app-backend/server/tools';
 import type { ToolExecutionContext, ToolRegistration } from '@jini-ai/core';
 import { expect, it, vi } from 'vitest';
+import { askIntegrationOwner } from '../server/composition/integration-confirmation.ts';
+import { ApprovalExpired } from '../server/tool-approval.ts';
 import { withGuideApproval } from '../server/composition/guide-approval.ts';
 
 it('waits for owner approval before sending and runs ordinary writes directly', async () => {
@@ -38,4 +40,12 @@ it('shows every new field on the approval card for a published record', async ()
   await update.handler({ executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
     input: { id: 'entry', expectedVersion: 1, fieldsJson }, signal: new AbortController().signal });
   expect(confirm.mock.calls[0]![0].details).toContainEqual({ label: 'New fields', value: JSON.stringify(fieldsJson) });
+});
+
+it('preserves an expired owner card as an expiry for external tools', async () => {
+  const context = { principal: { id: 'owner' }, signal: new AbortController().signal };
+  const confirm = vi.fn(async () => { throw new ApprovalExpired(); });
+  await expect(askIntegrationOwner(context, { title: 'Review external tool', details: [] }, 'owner', confirm))
+    .resolves.toEqual({ confirmed: false, reason: 'expired' });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ toolSignal: context.signal }));
 });
