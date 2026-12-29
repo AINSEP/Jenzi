@@ -17,11 +17,12 @@ import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnos
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { parseTraceparent } from '@jini-ai/ui/browser';
+import { createLogBuffer, createRotatingLogFileSink, readLogFileEntries, type LogEntry, type LogInput } from '@jini-ai/observability/log-file';
+import type { ServerLogEntry } from '@jini-ai/core/contracts/site/platform-server-logs';
 import { phoneStartCause } from '@jenzi/preview/server';
 import { loggedFailureFields } from '../chat-failure.ts';
 import { buildCommit } from './build-commit.ts';
 import manifest from '../../package.json' with { type: 'json' };
-import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
 export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type MemorySnapshot, type ReadMemorySnapshot } from '@jenzi/observability/server';
 
@@ -31,15 +32,28 @@ export const versions = {
 };
 
 type AppIncidentScope = { appId: string; revision?: string };
+// jini-first: glue — Jini's log writer keeps only its own record keys, so Jenzi's incident facts are saved under `fields`.
+type IncidentFields = { appVersion: string; jiniVersion: string } & Partial<AppIncidentScope> & ReturnType<typeof loggedFailureFields>;
+type IncidentLogEntry = ServerLogEntry & Partial<IncidentFields>;
+
+/** Lines saved before `fields` hold the same facts at the top level and pass through unchanged. */
+function incidentRow({ fields, ...line }: LogEntry & { fields?: Partial<IncidentFields> }) {
+  return { ...line, ...fields } as IncidentLogEntry;
+}
 
 /** One incident sink per private shell profile. Nothing is exported or captured from stdout. */
 export async function createObservability(dataDir: string, importSavedCrashes?: (fatal: FatalCrashReporter) => void) {
   const filePath = join(dataDir, 'observability', 'incidents.jsonl');
-  const buffer = createLogBuffer({ redact: ({ text }) => redactSecretShapes({ text, policy: {} }).text }, {
-    metadata: () => ({ release: 'jenzi@' + versions.app, environment: process.versions.electron ? 'desktop' : 'local' }),
-  });
-  const file = createRotatingLogFileSink({ filePath });
-  buffer.subscribe({ listener: entry => file.write({ entry }) });
+  const redact = ({ text }: { text: string }) => redactSecretShapes({ text, policy: {} }).text;
+  const buffer = createLogBuffer({ redact, maxMessageLength: 8_000 });
+  const file = createRotatingLogFileSink({ filePath }, { redact });
+  buffer.subscribe({ listener: (entry: LogEntry & { fields?: Partial<IncidentFields> }) => { file.write({ entry, fields: entry.fields }); } });
+  function keep({ fields, ...line }: Pick<LogInput, 'level' | 'message' | 'errorId' | 'traceId' | 'spanId'> & { fields?: Partial<IncidentFields> }) {
+    const input = { ...line, source: 'server', release: 'jenzi@' + versions.app,
+      environment: process.versions.electron ? 'desktop' : 'local',
+      fields: { appVersion: versions.app, jiniVersion: versions.jini, ...fields } };
+    buffer.append(input);
+  }
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
@@ -58,9 +72,8 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
     const identity = app ? '\nApp: ' + app.appId : '';
     const failure = activeFailure.getStore();
     const cause = failure?.phoneCause ? '\nCause: ' + failure.phoneCause : '';
-    buffer.append({ level, source: 'server', message: headline + identity + cause + '\ncorrelationId: ' + meta.errorId, metadata: {
-      errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...app, ...failure?.fields,
-    } });
+    keep({ level, message: headline + identity + cause + '\ncorrelationId: ' + meta.errorId,
+      errorId: meta.errorId, ...activeTrace.getStore(), fields: { ...app, ...failure?.fields } });
   };
   const reporting = {
     ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
@@ -169,20 +182,21 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   }) {
     recordCrash({ role: processType, reason, exitCode });
     const errorId = reporting.ids.newId();
-    buffer.append({ level: 'error', source: 'server',
+    keep({ level: 'error',
       message: `[incident] Desktop ${processType} process (${reason}, exit code ${exitCode}) failed
 correlationId: ${errorId}`,
-      metadata: { errorId, appVersion: versions.app, jiniVersion: versions.jini, exitCode },
+      errorId, fields: { exitCode },
     });
   }
   function read(): readonly IncidentLogEntry[] | null {
-    const memory = buffer.entries();
+    const memory = buffer.entries().map(incidentRow);
     try {
-      const disk = readLogFileTail({ filePath }, { maxEntries: DEFAULT_MAX_ENTRIES });
+      // 2,000 lines, as many as the memory buffer keeps.
+      const disk = readLogFileEntries({ filePath }, { maxBytes: 2_000_000 })?.map(incidentRow);
       if (file.isHealthy()) return disk ?? memory;
       if (!disk) return memory.length ? memory : null;
-      const persisted = new Set(disk.map(row => (row as IncidentLogEntry).errorId).filter(Boolean));
-      return [...disk, ...memory.filter(row => !persisted.has(row.errorId))].slice(-DEFAULT_MAX_ENTRIES);
+      const persisted = new Set(disk.map(row => row.errorId).filter(Boolean));
+      return [...disk, ...memory.filter(row => !persisted.has(row.errorId))].slice(-2_000);
     } catch {
       return memory.length ? memory : null;
     }
