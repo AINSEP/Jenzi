@@ -277,6 +277,24 @@ for (const [variant, annotate] of Object.entries(annotationSets)) {
   });
 }
 
+test('MCP AI reviews table deletion and paid media generation before contacting the server', timeout, async t => {
+  const toolNames = ['table_operation', 'generate_media'];
+  const extraTools = toolNames.map(name => ({
+    name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: false, destructiveHint: false },
+  }));
+  const { save, turn, calls } = await fixture(t, { extraTools });
+  await save();
+  const cards = [];
+  const { approvals } = await turn([
+    { toolId: toolId('table_operation'), input: { operation: 'delete' } },
+    { toolId: toolId('generate_media'), input: {} },
+    { toolId: toolId('table_operation'), input: { operation: 'update' } },
+  ], undefined, { onApproval: card => { cards.push(card.html); return 'deny'; } });
+  assert.deepEqual(calls.map(({ name, arguments: args }) => [name, args]), [['table_operation', { operation: 'update' }]]);
+  assert.equal(approvals, 2);
+  for (const [index, name] of toolNames.entries()) assert.ok(cards[index].includes(name));
+});
+
 test('MCP AI routes a granted tool through the Codex bridge', timeout, async t => {
   const { save, probe, calls } = await fixture(t, { probeCodex: true });
   await save({ allowedToolNames: lookup });

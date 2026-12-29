@@ -2,13 +2,14 @@ import { ToolInputError, type ToolRegistry } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { ToolAccessLoweringError } from '@jini-ai/core/tool-access-change';
 import {
-  attachFederatedMcpTools, classifyPersonalToolCall, createFederationReloadCoordinator, createFederationRuntime,
+  attachFederatedMcpTools, createFederationReloadCoordinator, createFederationRuntime,
   createMcpRosterChangeBus, defaultFederationMessages, readFrozenFederationToolNames,
   type FederationDeps, type McpSessionPort,
 } from '@jini-ai/mcp/federation';
 import { createServerAdmissionsReader } from '@jini-ai/mcp/federation/external-mcp-admissions';
 import { createExternalMcpProbe } from '@jini-ai/mcp/federation/external-mcp-probe';
 import { createHostedMcpConnectionGate, toResolvedFederatedConnections } from '@jini-ai/mcp/federation/hosted';
+import { classifyJenziExtensionCall } from './tool-approval.ts';
 import { mcpHttpSession } from './mcp-http-session.ts';
 import { McpSignInNeeded } from './sign-in.ts';
 import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore } from './store.ts';
@@ -55,11 +56,13 @@ export function bindMcpFederation({ registry, store, ownerId, reporter, testOrig
     },
     assertConnectionUsable: ({ connectionId, call, run, principal }) => gate(connectionId, call, { run, principal }),
     onAuthFailed: ({ connectionId, error }) => store.signIn.reportAuthFailure(connectionId, error),
-    // Outside tools keep the approval card for deletes, spends, posts and sends. Jini's federation gate applies
-    // that rule itself; this port asks the same personal-tool rule and can add a card, never remove one.
     hostConfirmation: ({ remoteName, arguments: args, declaredAnnotations }) =>
-      classifyPersonalToolCall({ toolName: remoteName, args, annotations: declaredAnnotations }).confirmation,
-    ...(confirmCall ? { confirmCall } : {}),
+      classifyJenziExtensionCall({ toolName: remoteName, args, annotations: declaredAnnotations }).confirmation,
+    ...(confirmCall ? { confirmCall: ({ context, request }) => confirmCall({ context, request: {
+      ...request,
+      ...(classifyJenziExtensionCall({ toolName: request.remoteName, args: request.arguments }).spends
+        && { requiresFreshApproval: true }),
+    } }) } : {}),
   };
   let configFailures: Array<{ connectionId: string; reason: string }> = [];
   const resolveConnections = async () => {

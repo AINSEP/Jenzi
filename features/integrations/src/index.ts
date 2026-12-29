@@ -2,3 +2,5 @@ export { integrationsClock, integrationsWorkspaceId, McpEndpointUnavailable, ope
 export { bindMcpFederation } from './federation.ts';
 export { McpSignInNeeded, mcpSignInErrorClasses, mcpSignInPath, newMcpSignInBinding, renderMcpSignInPage, type McpSignInLink } from './sign-in.ts';
 export { mcpSignInMessage } from './scope.ts';
+
+export { classifyJenziExtensionCall } from './tool-approval.ts';
