@@ -30,7 +30,6 @@ const handler = 'export default { fetch() { return Response.json({ greeting: "Ro
 const toolId = 'workspace.local_server';
 const route = id => '/workspace?app=' + id + '&tab=preview';
 const secureFixture = 'https://preview-network.example.test/room';
-const socketFixture = 'wss://preview-network.example.test/room';
 
 async function room(fx, platform) {
   const { id } = await fx.call('apps.create', { name: 'Room ' + platform, platform });
@@ -110,14 +109,17 @@ for (const platform of ['react', 'linked']) {
     }));
     await probe(tab, secureFixture, 'Secure room joined');
 
-    await tab.routeWebSocket(socketFixture, socket => socket.send('Secure socket opened'));
-    const app = tab.frameLocator('iframe[title="React app preview"],iframe[title="React web preview"]');
-    const socketResult = await app.locator('body').evaluate((_, url) => new Promise(resolve => {
-      const socket = new WebSocket(url);
-      socket.onmessage = event => { socket.close(); resolve(event.data); };
-      socket.onerror = () => resolve('WebSocket failed');
-    }), socketFixture);
-    assert.equal(socketResult, 'Secure socket opened');
+    const frame = tab.locator('iframe[title="React app preview"],iframe[title="React web preview"]');
+    const app = frame.contentFrame();
+    const policy = platform === 'react'
+      ? await app.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+      : (await tab.request.get(await frame.getAttribute('src'))).headers()['content-security-policy'];
+    assert.match(policy, /(?:^|; )connect-src https: wss:(?: |;)/);
+    for (const directive of ['img', 'media', 'font', 'script', 'style', 'frame']) {
+      const sources = policy.split('; ').find(part => part.startsWith(directive + '-src ')).split(' ');
+      assert.ok(sources.includes('https:'), directive + '-src allows HTTPS');
+      assert.ok(!sources.includes('http:'), directive + '-src blocks unrestricted HTTP');
+    }
     assert.equal(await app.locator('body').evaluate(() => window.origin), 'null');
   });
 }

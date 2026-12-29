@@ -1,3 +1,4 @@
+import { previewContentSecurityPolicy } from '../network-policy.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -345,10 +346,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
               // export may use its own currently managed server alongside Board.
               const room = host.serverOrigin?.(id);
               res.setHeader('Cache-Control', 'no-store');
-              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox allow-scripts allow-forms allow-downloads; frame-ancestors " + shellOrigin
-                + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
-                + "; connect-src " + apiOrigin + (room ? ' ' + room : '') + "; img-src data: " + origin + "; media-src data: blob: " + origin + "; font-src data: " + origin
-                + "; base-uri 'none'; form-action 'none'");
+              const policy = previewContentSecurityPolicy({ assetOrigin: origin, connectionOrigins: room ? [apiOrigin, room] : [apiOrigin] });
+              res.setHeader('Content-Security-Policy', policy
+                + '; sandbox allow-scripts allow-forms allow-downloads; frame-ancestors ' + shellOrigin);
               next();
             });
           } }],

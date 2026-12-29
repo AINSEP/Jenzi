@@ -1,6 +1,7 @@
 import { dirname, posix } from 'node:path';
 import { build, type Loader } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
+import { previewContentSecurityPolicy } from '../network-policy.ts';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 
 // Jenzi's own synthetic module names. Any other bare import is a package: the SDK's node_modules decides (owner 2026-12-16).
@@ -52,7 +53,7 @@ export async function expoWebCapture({ files, modules, entry, core, screen }: {
     } }],
   }).catch((error: Error) => { throw new ToolInputError({ message: 'Expo web capture failed. ' + error.message.slice(0, 800) }); });
   const script = bundle.outputFiles[0]!.text.replace(/<\/script/gi, '<\\/script');
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${previewContentSecurityPolicy({ blobImages: true })}">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <style>html,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}</style>
     <div id="root"></div><script>${screen ? 'location.hash=' + JSON.stringify(screen) + ';' : ''}${script}</script>`;
