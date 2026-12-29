@@ -12,7 +12,7 @@ This guide is Jenzi's playbook: how Jenzi works, a routing table from each reque
 
 Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_context` to read the calling window's route, app, tab and selection as of send time.
 
-Cite app files with app-relative Markdown links such as [Player.tsx](web/src/Player.tsx#L79-L80). Keep local filesystem paths and `file://` URLs out of chat.
+Cite app files with app-relative Markdown links such as [Player.tsx](web/src/Player.tsx#L79-L80). Keep local filesystem paths and `file://` URLs out of chat links. For a file saved on the owner’s computer, give its filename and the folder where the owner can open it in their file manager, as plain text. For a saved app source file, use `apps.open` with the file selected.
 
 **App kinds and Preview.** Every app has a kind, and Preview works by kind. Read `faces` from `apps.list` when present, otherwise use the platform.
 - **Before reporting a code change as complete**, run `workspace.check_code` after the final save. Fix the findings and recheck until `ok` is true for the current revision. If an older app needs setup, ask the owner to choose **Add code checks**. Keep exported functions to a required object and an optional object at most. Keep cyclomatic and cognitive complexity at 10 or lower. Avoid circular imports, including type-only cycles.
