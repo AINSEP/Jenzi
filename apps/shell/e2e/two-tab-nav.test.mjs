@@ -113,7 +113,8 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await switcher.waitFor(visible);
   assert.equal(await panel.getByText(/to see its Build, Design and Preview/).count(), 0, 'The pick-an-app hint is gone');
   assert.equal(await panel.getByText('Pick an app', { exact: true }).count(), 0, 'The pick-an-app hint is gone');
-  assert.equal(tab.url(), url + '/', 'Switching sidebar tabs must not navigate');
+  await tab.waitForURL(url + '/apps');
+  assert.equal(await selectedTab(tabs), 'App', 'With no app the App tab opens the Apps list and stays selected');
   await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
   const options = await switcher.locator('option').allInnerTexts();
   assert.ok(options.includes('All apps') && options.includes('Chore Board') && options.includes('Garden Log'),

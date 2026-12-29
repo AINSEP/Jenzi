@@ -97,7 +97,12 @@ export function useAppNav({ apps, loading, failed = false, activeApp, pathname, 
   ];
   return {
     tab: picked.route === route ? picked.tab : routeTab,
-    selectTab: (tab: SidebarTab) => setPicked({ route, tab }),
+    selectTab: (tab: SidebarTab) => {
+      // With no app chosen the App tab has nothing to show, so the Apps list opens to pick one.
+      const pickApp = tab === 'app' && status === 'none';
+      setPicked({ route: pickApp ? pagePaths.apps : route, tab });
+      if (pickApp) navigate(pagePaths.apps);
+    },
     app, status, sections, options, switcherValue: app?.id ?? '', switchApp,
     appLabel: app?.name ?? (status === 'unavailable' ? 'Unavailable app' : 'App'),
     facesError: app?.facesError,
