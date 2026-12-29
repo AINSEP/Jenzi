@@ -262,10 +262,12 @@
   content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--primary);
 }
 .jini-plugin-row-main, .jini-agent-plugin-row-main {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding-inline-end: 14px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 12px; padding-inline-end: 14px;
 }
+/* The wide basis moves a row's controls onto their own line before the name gets cut off,
+   as happens in a narrow window or with the assistant open. */
 .jini-plugin-row-summary, .jini-agent-plugin-row-summary {
-  flex: 1 1 14rem; min-width: 0; display: flex; align-items: center; gap: 12px;
+  flex: 1 1 22rem; min-width: 0; display: flex; align-items: center; gap: 12px;
   border: 0; border-radius: var(--r-sm); padding: 13px 8px 13px 17px;
   background: transparent; text-align: start; color: inherit; font: inherit; cursor: pointer;
 }
