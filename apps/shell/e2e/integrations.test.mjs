@@ -252,9 +252,12 @@ test('scripted Claude subagent spending reaches the same approval card as main-a
   await setPermissions(call, false);
   const { id: appId } = await call('apps.create', { name: 'Spending approval', platform: 'react' });
   const cards = [];
-  const onApproval = ({ html }) => {
+  const onApproval = ({ card, html }) => {
     assert.deepEqual(calls, []);
-    cards.push(html);
+    assert.match(html, /buy_fixture/);
+    assert.match(html, /Allow once/);
+    assert.match(html, />Deny</);
+    cards.push(card);
     return 'deny';
   };
   for (const delegated of [false, true]) {
@@ -271,7 +274,8 @@ test('scripted Claude subagent spending reaches the same approval card as main-a
   assert.equal(rows.length, 2);
   assert.equal(rows[0].subagentTask, undefined);
   assert.ok(rows[1].subagentTask);
-  assert.equal(cards[0], cards[1]);
+  assert.equal(cards[0].title, 'Run buy_fixture on Round B fixture?');
+  assert.deepEqual(cards[0], cards[1]);
   assert.deepEqual(calls, []);
 });
 
