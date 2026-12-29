@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -34,5 +34,19 @@ it('keeps a grown web app React, isolates a broken manifest, and still detects o
       expect.objectContaining({ name: 'Broken', platform: 'react', facesError: expect.stringContaining('jenzi.json') }),
       expect.objectContaining({ name: 'Legacy', platform: 'expo' }),
     ]));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('removes partially written starter files when creating an app fails', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'jenzi-create-'));
+  try {
+    const apps = createAppDirectory(root, {
+      starters: { react: () => ({ 'src': 'first starter file', 'src/index.ts': 'second starter file' }) },
+      invalid(message) { throw new Error(message); },
+    });
+
+    await expect(apps.create('Broken starter', 'react')).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await readdir(root)).toEqual([]);
+    expect(await apps.list()).toEqual([]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
