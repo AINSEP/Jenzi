@@ -178,7 +178,12 @@ test('the assistant settings tools share the persisted multi-agent preference wi
 });
 
 test('the assistant can clear the local trace only after owner approval', { timeout: 80_000 }, async t => {
-  const fx = await fixture(t);
+  // Clear the private profile's trace, never the shared trace artifact of a CI shard.
+  const previous = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const fx = await fixture(t).finally(() => {
+    if (previous !== undefined) process.env.JENZI_TRACE_SQLITE = previous;
+  });
   const { id } = await fx.call('apps.create', { name: 'Trace approval fixture', platform: 'react' });
   const toolId = 'observability_clear_trace';
   const steps = [{ toolId, input: {} }];
