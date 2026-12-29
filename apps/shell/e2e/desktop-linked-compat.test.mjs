@@ -129,7 +129,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   assert.ok(record && !record.isError, 'The pinned new skill did not load through the desktop app’s real bridge');
   const { output } = JSON.parse(record.content[0].text);
   // The operations guide version Jenzi pins (server/agent-guidance.ts).
-  assert.deepEqual([output.skillName, output.pluginVersion], ['jini-observability-boundaries', '0.1.1'],
+  assert.deepEqual([output.skillName, output.pluginVersion], ['jini-observability-boundaries', '0.1.2'],
     'The pinned new skill did not load through the desktop app’s real bridge');
 
   const separate = context.waitForEvent('page', timeout);
