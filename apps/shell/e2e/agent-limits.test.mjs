@@ -160,3 +160,19 @@ for (const words of ['with', 'without']) {
     assert.equal(parseEvents(stream).at(-1)?.kind, 'end', stream.slice(-1500));
   });
 }
+
+test('the assistant settings tools share the persisted multi-agent preference with chat', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  const namespace = 'core.interface';
+  const key = 'preferSubagents';
+  await fx.call('chat.multi_agent_preference', { value: true });
+  const changed = await fx.turn([
+    { toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value: false } },
+    { toolId: 'settings_get_effective', input: { namespace } },
+  ], undefined, { onApproval: () => 'deny' });
+  assert.equal(changed.approvals, 0);
+  toolOutput(changed.results[0], 'settings_set_value');
+  const read = toolOutput(changed.results[1], 'settings_get_effective');
+  assert.equal(read.data.find(setting => setting.key === key)?.value, false);
+  assert.deepEqual(await fx.call('chat.multi_agent_preference', {}), { value: false });
+});
