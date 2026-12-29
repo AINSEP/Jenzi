@@ -94,6 +94,22 @@ test('saved reports locate the trace beside the report files', async t => {
   );
 });
 
+test('saved eval receipts omit raw trace error text', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-report-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const trace = join(dir, 'trace.sqlite');
+  const receipt = { agent_id: 'fixture', model: 'fixture', trace_id: 'fixture-turn', outcome: 'failed' };
+  const runRow = { ...receipt, error_message: 'unsaved form value from the fixture' };
+  const result = { id: 'fixture', status: 'pass', ms: 0, runs: [runRow], evidence: [], warnings: [], incidents: [] };
+  report(dir, { scenario: 'fixture', engine: 'fixture', trace, cases: [result] }, result);
+
+  const json = await readFile(join(dir, 'result.json'), 'utf8');
+  const markdown = await readFile(join(dir, 'report.md'), 'utf8');
+  assert.doesNotMatch(json + markdown, /unsaved form value from the fixture/, 'raw trace errors belong only in the trace');
+  assert.deepEqual(JSON.parse(json).cases[0].runs, [receipt]);
+  assert.equal(result.runs[0].error_message, 'unsaved form value from the fixture');
+});
+
 test('AI cases run with full CLI access off, except on an engine that needs it to run at all', async () => {
   const run = async engine => {
     const switches = {};

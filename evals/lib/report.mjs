@@ -31,7 +31,15 @@ export function suiteSummary(dir, run) {
 }
 
 export function report(dir, run, result) {
-  const savedRun = { ...run, trace: basename(run.trace) };
+  const savedRun = {
+    ...run,
+    trace: basename(run.trace),
+    // Run failures can quote tool input or model output. The private trace retains that detail.
+    cases: run.cases.map(item => ({
+      ...item,
+      runs: item.runs.map(({ error_message: _errorMessage, ...receipt }) => receipt),
+    })),
+  };
   writeFileSync(join(dir, 'result.json'), JSON.stringify(savedRun, null, 2) + '\n');
   const lines = [`# ${run.scenario} · ${run.engine}`, '', `Trace · \`${savedRun.trace}\``, ''];
   for (const c of run.cases) {
