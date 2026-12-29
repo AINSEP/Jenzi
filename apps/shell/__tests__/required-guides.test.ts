@@ -78,6 +78,17 @@ it('teaches core/<feature>/hooks.ts, with no exception for a one-feature app', (
   expect(excerpt).toMatch(/an app's only one too, lives in `core\/<feature>\/`[^\n]*`hooks\.ts`/);
 });
 
+it('tells app chat how to hand off a saved local file', () => {
+  const excerpt = jenziGuideExcerpt(guideFile('skills/how-jenzi-works/SKILL.md'));
+  expect(excerpt).toMatch(/give its filename and the folder[^\n]+as plain text/);
+});
+
+it('requires a return path from native screens opened without navigation history', () => {
+  const excerpt = jenziGuideExcerpt(guideFile('skills/how-jenzi-works/SKILL.md'));
+  expect(excerpt).toMatch(/without navigation history[^\n]+fallback/);
+  expect(excerpt).toMatch(/which screens and return paths[^\n]+unchecked/);
+});
+
 it('routes phone notification requests to package setup from the injected guide', () => {
   const excerpt = jenziGuideExcerpt(guideFile('skills/how-jenzi-works/SKILL.md'));
   expect(excerpt).toMatch(/in-app notifications.*@jini-ai\/rn-app-modules.*references\/phone\.json/i);

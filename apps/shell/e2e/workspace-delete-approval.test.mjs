@@ -9,6 +9,28 @@ import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 const toolId = 'workspace.delete_files';
 const timeout = { timeout: 135_000 };
 
+test('approved deletion removes unused files from both faces of a fresh Both app', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Fresh Both cleanup', platform: 'linked' });
+  const read = () => fx.call('workspace.read_source', { id });
+  const paths = ['web/src/designs/unused.ts', 'mobile/src/designs/unused.ts'];
+  await fx.call('workspace.write_files', { id, revision: (await read()).revision,
+    files: Object.fromEntries(paths.map(path => [path, 'export {};'])) });
+  const before = await read();
+  for (const path of paths) assert.equal(before.files[path], 'export {};');
+
+  const { approvals, results: [result] } = await fx.turn([{ toolId, input: { paths } }], id, {
+    onApproval: ({ html }) => {
+      for (const path of paths) assert.ok(html.includes(path), path);
+      return 'approve';
+    },
+  });
+  assert.equal(approvals, 1);
+  assert.deepEqual(toolOutput(result, toolId).deleted, paths);
+  assert.deepEqual((await read()).files,
+    Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
+});
+
 async function deletion(t, count, { createdThisTurn = false } = {}) {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Reviewed cleanup', platform: 'react' });
