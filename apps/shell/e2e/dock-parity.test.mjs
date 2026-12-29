@@ -802,7 +802,12 @@ test('the multi-agent preference persists and only enables Claude delegation', a
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await page.unroute('**/api/tools/call', legacyReply);
   assert.equal(Object.hasOwn(originalReplyInput, 'preferSubagents'), false);
-  await page.reload();
+  const restored = page.waitForResponse(response => {
+    const request = response.request().postDataJSON();
+    return request?.tool === 'chat.messages' && request.input.id === second.threadId;
+  });
+  const [history] = await Promise.all([restored, page.reload()]);
+  assert.ok(history.ok());
   await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await openAgentBehavior(page);
   await checked(false);
@@ -844,6 +849,7 @@ test('the multi-agent preference persists and only enables Claude delegation', a
 });
 
 test('two quick multi-agent flips show and save the last choice', async t => {
+  assert.ok((await call('chat.multi_agent_preference', { value: true })).ok);
   const { page } = await workspace(t);
   const release = Promise.withResolvers();
   const writes = [];
