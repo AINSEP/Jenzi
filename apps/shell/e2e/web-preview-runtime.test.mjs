@@ -98,7 +98,38 @@ function recordPreviewRequests() {
   };
 }
 
-async function waitForReport(t, tab, match) {
+// Keep only the test's event categories, never raw browser messages, locations or request URLs.
+function observePreviewFaults(tab) {
+  const events = [];
+  const note = (source, kind) => {
+    events.push({ source, kind });
+    if (events.length > 40) events.shift();
+  };
+  tab.on('pageerror', error => {
+    if (error.message.includes('crash-test-7731')) note('pageerror', 'error');
+    if (/failed to fetch/i.test(error.message)) note('pageerror', 'unhandledrejection');
+  });
+  tab.on('console', message => {
+    if (message.type() !== 'error') return;
+    if (message.text().includes('crash-test-7731')) note('console', 'error');
+    if (/failed to fetch/i.test(message.text())) note('console', 'unhandledrejection');
+    if (message.text().includes('fixture-query') && message.text().includes('connect-src')) {
+      note('console', 'securitypolicyviolation');
+    }
+  });
+  return events;
+}
+
+async function diagnosePreview(t, tab, rendererEvents, waitingFor) {
+  const trace = await tab.evaluate(() => ({
+    now: Math.round(performance.now()),
+    requests: window.previewReportRequests?.map(({ report, status, delivery }) => ({ kind: report.kind, status, delivery })),
+    rows: window.previewFrameTrace,
+  })).catch(() => 'page unavailable');
+  t.diagnostic('preview trace: ' + JSON.stringify({ waitingFor, rendererEvents, shell: trace }));
+}
+
+async function waitForReport(t, tab, match, rendererEvents) {
   try {
     const receipt = await tab.waitForFunction(({ kind, messageIncludes }) =>
       window.previewReportRequests.find(({ report, delivery }) => delivery === 'accepted'
@@ -107,13 +138,7 @@ async function waitForReport(t, tab, match) {
     try { return (await receipt.jsonValue()).report; }
     finally { await receipt.dispose(); }
   } catch (error) {
-    // Only kinds, status and frame state belong in failure diagnostics.
-    const trace = await tab.evaluate(() => ({
-      now: Math.round(performance.now()),
-      requests: window.previewReportRequests?.map(({ report, status, delivery }) => ({ kind: report.kind, status, delivery })),
-      rows: window.previewFrameTrace,
-    })).catch(() => 'page unavailable');
-    t.diagnostic('preview frame trace: ' + JSON.stringify(trace));
+    await diagnosePreview(t, tab, rendererEvents, match.kind);
     throw error;
   }
 }
@@ -128,14 +153,22 @@ async function fixture(t, prepare) {
   await tab.addInitScript(recordPreviewFrames);
   await tab.addInitScript(recordPreviewRequests);
   await prepare?.(tab);
-  const shown = action(tab, 'workspace.preview_shown', input => input.visible);
-  await tab.goto(fx.url + route);
-  await shown;
+  const rendererEvents = observePreviewFaults(tab);
+  try {
+    await Promise.all([
+      action(tab, 'workspace.preview_shown', input => input.visible),
+      tab.goto(fx.url + route),
+    ]);
+  } catch (error) {
+    await diagnosePreview(t, tab, rendererEvents, 'preview_shown');
+    throw error;
+  }
   const click = async (button, match, ...related) => {
+    rendererEvents.length = 0;
     await tab.evaluate(() => { window.previewReportRequests.length = 0; });
     const [report] = await Promise.all([
-      waitForReport(t, tab, match),
-      ...related.map(report => waitForReport(t, tab, report)),
+      waitForReport(t, tab, match, rendererEvents),
+      ...related.map(report => waitForReport(t, tab, report, rendererEvents)),
       frame(tab).getByRole('button', { name: button, exact: true }).click(),
     ]);
     return report;

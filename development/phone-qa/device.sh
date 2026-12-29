@@ -271,7 +271,7 @@ probe_ready() {
   local flow=$shots/.ready.yaml code=0
   printf 'appId: %s\n---\n- tapOn: { text: "Continue", optional: true }\n- extendedWaitUntil:\n    visible: { id: "probe-list" }\n    timeout: 120000\n' "$app_id" > "$flow" || return 1
   # A first-run sheet or the developer menu can show after the first dismiss: clear it and wait once more.
-  maestro_test "$flow" "$shots" || { dismiss || true; maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }; }
+  maestro_test "$flow" "$shots" || { dismiss || code=1; maestro_test "$flow" "$shots" || { code=1; explain "$shots"; }; }
   dismiss || code=1
   return $code
 }
