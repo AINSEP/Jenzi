@@ -3,18 +3,21 @@ set -euo pipefail
 
 bundle="$RUNNER_TEMP/jenzi-linux"
 app="$bundle/resources/app"
+workspace=${JENZI_CI_WORKSPACE:-$(cd .. && pwd -P)}
+export COREPACK_HOME="${COREPACK_HOME:-$workspace/.ci/corepack}"
+store=${JENZI_CI_PNPM_STORE:-$workspace/.ci/pnpm}
 mkdir -p "$bundle"
 cp -a apps/shell/node_modules/electron/dist/. "$bundle/"
 mkdir -p "$app"
 git archive HEAD | tar -x -C "$app"
 
-# Preserve pnpm's relative workspace and virtual-store links inside the bundle.
-cp -a node_modules "$app/"
-find apps features examples/linked-task-list -name node_modules -type d -prune -print0 |
-  while IFS= read -r -d '' directory; do
-    mkdir -p "$app/$(dirname "$directory")"
-    cp -a "$directory" "$app/$directory"
-  done
+# The package gets its own production-only install: no devDependencies, unlike the checkout's node_modules.
+# Do not add --no-optional. esbuild, Rollup, Oxlint and the canvas editor arrive as optional packages.
+(cd "$app" && ELECTRON_SKIP_BINARY_DOWNLOAD=1 corepack pnpm install --prod --frozen-lockfile --prefer-offline \
+  --store-dir "$store")
+# The linked starter is its own npm project; its phone preview is compiled from these libraries.
+cp -a examples/linked-task-list/node_modules "$app/examples/linked-task-list/"
+node development/ci/desktop-package.mjs prune "$app"
 
 # Electron starts this unpacked package through its manifest without a source argv.
 commit=$(git rev-parse --verify HEAD)
@@ -29,3 +32,11 @@ const { name, version, type } = shell;
 writeFileSync(shellPath, JSON.stringify({ ...shell, buildCommit }));
 writeFileSync(join(app, 'package.json'), JSON.stringify({ name, version, type, main: 'apps/shell/desktop.mjs' }));
 JS
+
+echo 'Installed libraries in the checkout, which the package used to copy whole:'
+du -sch node_modules apps/*/node_modules features/*/node_modules examples/linked-task-list/node_modules | tail -n 1
+echo 'Installed libraries in the package:'
+du -sch "$app"/node_modules "$app"/apps/*/node_modules "$app"/features/*/node_modules \
+  "$app"/examples/linked-task-list/node_modules | tail -n 1
+echo 'Whole packaged app:'
+du -sh "$app"
