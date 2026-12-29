@@ -535,7 +535,15 @@ test('the lobby agent can manage a regular plugin and needs approval to remove i
     { toolId: 'plugins.list', input: {}, read: true },
     { toolId: 'plugins.disable', input: { id } },
   ];
-  const { results } = await app.turn(steps);
+  const { results, approvals } = await app.turn(steps, undefined, {
+    onApproval: async ({ html }) => {
+      assert.match(html, /Install this plugin/);
+      assert.match(html, /Probe Widget/i);
+      assert.ok(!(await app.call('plugins.list', {})).plugins.some(plugin => plugin.id === id));
+      return 'approve';
+    },
+  });
+  assert.equal(approvals, 1);
   const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
   assert.equal(installed.id, id);
   assert.equal(installed.enabled, true);

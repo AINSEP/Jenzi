@@ -624,6 +624,18 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
     if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input, scope);
+    if (tool === 'plugins.install') {
+      const path = string(input.path, 1024);
+      if (!path) throw new BadRequest('Choose a plugin folder.');
+      return plugins.installFolder({ path }, async ({ id, name, version }) => {
+        if (!scope.onConfirm) throw new ToolInputError({ message: 'Install the plugin from a Jenzi window to review it.' });
+        const decision = await scope.onConfirm({ title: 'Install this plugin?', toolSignal: signal,
+          description: 'This adds and enables the reviewed plugin in Jenzi.',
+          details: [{ label: 'Plugin', value: name }, { label: 'ID', value: id }, { label: 'Version', value: version }] });
+        signal.throwIfAborted();
+        if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied the plugin install.' });
+      });
+    }
     if (isPluginsTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'settings.local_access.get') return access.get();
     if (tool === 'settings.local_access.set') {
