@@ -21,7 +21,7 @@ export function screenDocument(html: string) {
         continue;
       }
       node.attrs = node.attrs.filter(attr => !attr.name.startsWith('on') && !blockedAttributes.has(attr.name)
-        && (attr.name !== 'src' || node.tagName === 'img' && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(attr.value)))
+        && (attr.name !== 'src' || node.tagName === 'img' && inlinePicture.test(attr.value)))
         .map(attr => attr.name === 'style' ? { ...attr, value: localCss(attr.value) } : attr);
       if (node.tagName === 'style') {
         for (const child of node.childNodes) if ('value' in child) child.value = localCss(child.value);
@@ -34,6 +34,8 @@ export function screenDocument(html: string) {
   return output.startsWith('<!DOCTYPE') ? output : '<!doctype html>' + output;
 }
 
+// A picture carried inside the screen itself. Nothing here can reach the network.
+const inlinePicture = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
 const htmlNamespace = 'http://www.w3.org/1999/xhtml';
 const svgNamespace = 'http://www.w3.org/2000/svg';
 // Geometry only. Leave out links, external images, animation, and foreign HTML
@@ -50,7 +52,13 @@ const blockedAttributes = new Set(['href', 'srcset', 'ping', 'action', 'formacti
 function localCss(css: string) {
   return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\\/g, '')
     .replace(/@import\b[^;]*(?:;|$)/gi, '')
-    .replace(/\b(?:url|(?:-webkit-)?image-set)\s*\([^)]*\)/gi, 'none');
+    .replace(/\b(?:url|(?:-webkit-)?image-set)\s*\([^)]*\)/gi, keepInlinePicture);
+}
+
+// Base64 has no quotes, brackets or `*`, so the passes above cannot split a data URL.
+function keepInlinePicture(token: string) {
+  const target = /^url\(\s*(["']?)([^"')]*)\1\s*\)$/i.exec(token)?.[2];
+  return target && inlinePicture.test(target) ? token : 'none';
 }
 
 /** A screen card on the board. Build in app lives in the inspector: the board editor owns pointer input on cards. */
