@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import { join } from 'node:path';
@@ -209,29 +210,38 @@ test('incident survives restart and rotation', async t => {
 test('sink failure does not break the caller', async t => {
   const { dataDir, client } = await fixture(t);
   const file = incidents(dataDir);
-  // A directory occupying the incident file gives the real Node writer EISDIR.
-  await mkdir(file, { recursive: true });
+  // The incident file's append fails, as on a full or read-only disk.
   const append = fs.appendFileSync;
   let attempts = 0;
   t.mock.method(fs, 'appendFileSync', (path, ...args) => {
-    if (path === file) attempts++;
-    return append(path, ...args);
+    if (path !== file) return append(path, ...args);
+    attempts++;
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
   });
+  // Jini's writer imports appendFileSync by name, which sees the mock only once the ESM bindings are synced.
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const failed = await client('folders.pick', {});
   assert.ok(failed.status >= 400 && failed.status < 600);
   assert.match(JSON.stringify(await failed.json()), /Synthetic failure|could not finish/i);
   const status = await client('folders.probe', {});
   assert.equal(status.status, 200);
-  assert.equal((await stat(file)).isDirectory(), true);
+  await assert.rejects(stat(file), { code: 'ENOENT' });
   assert.equal(attempts, 1, 'The API did not attempt to write the incident to its faulting sink.');
 });
+
+/** An incident line with the app facts Jini's writer saves under `fields` put back beside the rest. */
+const incidentRow = line => {
+  const { fields, ...row } = JSON.parse(line);
+  return { ...row, ...fields };
+};
 
 async function incidentRows(dataDir) {
   const text = await readFile(incidents(dataDir), 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
     throw error;
   });
-  return text.trim().split('\n').filter(Boolean).map(JSON.parse);
+  return text.trim().split('\n').filter(Boolean).map(incidentRow);
 }
 
 test('unexpected tool failure is one safe 500', async t => {
@@ -489,7 +499,7 @@ test('Errors and crashes groups delegated failures by app, tool and safe cause, 
   assert.equal(new Set(ids).size, cases.length);
   const raw = await readFile(incidents(dataDir), 'utf8');
   assert.doesNotMatch(raw, /fixture-observability-token|incident-owner|private\/file|Synthetic failure/);
-  const rows = raw.trim().split('\n').map(JSON.parse);
+  const rows = raw.trim().split('\n').map(incidentRow);
   for (const [index, [appId, tool, cause]] of cases.entries()) {
     const row = rows.find(item => item.errorId === ids[index]);
     assert.equal(row?.appId, appId);
