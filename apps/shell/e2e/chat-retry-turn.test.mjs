@@ -160,3 +160,36 @@ test('an engine that dies halfway through a tool step ends the reply, and Retry 
   assert.equal((await read()).files[path], undefined);
   assert.equal((await fx.log()).filter(row => row.args).length, 2, 'Retry must launch exactly once');
 });
+
+test('the crash reader identifies a killed agent child', { timeout: 90_000 }, async t => {
+  const taggedTrace = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const fx = await actionFixture(t, {
+    scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, selectFixtureModel: true,
+  }).finally(() => {
+    if (taggedTrace !== undefined) process.env.JENZI_TRACE_SQLITE = taggedTrace;
+  });
+  const engine = join(fx.scratch, 'bin', 'claude');
+  const source = await readFile(engine, 'utf8');
+  const marker = 'record({ args, prompt, resume, session, cwd: process.cwd() });';
+  assert.ok(source.includes(marker));
+  await writeFile(engine, source.replace(marker, marker + "\nprocess.kill(process.pid, 'SIGKILL');"));
+  const reply = await fx.request('agent.reply', {
+    prompt: 'Fixture child crash', selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
+  }, 'text/event-stream', AbortSignal.timeout(30_000));
+  assert.equal(reply.status, 200);
+  await reply.text();
+  const crashResponse = await fetch(fx.url + '/api/admin/v1/local-observability/crashes', {
+    headers: { ...fx.sessionHeaders(), 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(crashResponse.status, 200);
+  const startupResponse = await fetch(fx.url + '/api/admin/v1/local-observability/startup', {
+    headers: { ...fx.sessionHeaders(), 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(startupResponse.status, 200);
+  assert.deepEqual((await startupResponse.json()).rows.map(row => row.name).sort(), ['Jenzi API', 'Jenzi listener']);
+  const { rows } = await crashResponse.json();
+  assert.deepEqual(rows.map(({ role, reason, lastOperation }) => ({ role, reason, lastOperation })), [
+    { role: 'cli-child', reason: 'SIGKILL', lastOperation: 'agent.claude' },
+  ]);
+});

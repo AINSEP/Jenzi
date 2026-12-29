@@ -1,5 +1,7 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -62,7 +64,7 @@ async function fixture(t, options = {}) {
     method: 'POST', headers: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin',
       'content-type': 'application/json', ...headers }, body: '{}',
   });
-  return { dataDir, origin, client, restart, close, get, post };
+  return { dataDir, origin, client, restart, close, get, post, startHistoryCompaction: () => api.startHistoryCompaction() };
 }
 
 async function profileTraceFixture(t) {
@@ -778,10 +780,81 @@ test('the local trace records Jenzi launches and clean stops', async t => {
   };
   const [current] = await readLaunches();
   assert.ok(current?.appVersion, 'Jenzi must record the current launch with its app version');
+  assert.match(current.commit, /^[0-9a-f]{7,40}$/i);
   await close();
   const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
   try { assert.ok(db.prepare('SELECT stopped_at FROM launches').get()?.stopped_at); }
   finally { db.close(); }
+});
+
+test('the host samples process usage and the next launch reports a hard kill', { timeout: 75_000 }, async t => {
+  await mkdir(scratch, { recursive: true });
+  const dataDir = await mkdtemp(join(scratch, 'killed-host-'));
+  const module = new URL('../server/composition/observability.ts', import.meta.url).href;
+  const env = { ...process.env };
+  delete env.JENZI_TRACE_SQLITE;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { setTimeout as wait } from 'node:timers/promises';
+    import { createObservability } from ${JSON.stringify(module)};
+    const trace = await createObservability(process.argv[1]);
+    while (true) {
+      const { rows } = await trace.traceReader.readResourceSamples();
+      if (rows.length) {
+        const { launches } = await trace.traceReader.readLaunches();
+        process.send({ sample: rows[0], launchId: launches[0].launchId });
+        break;
+      }
+      await wait(1000);
+    }
+    process.on('message', () => {});
+  `, dataDir], { env, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  });
+  const [{ sample, launchId }] = await once(child, 'message', { signal: AbortSignal.timeout(55_000) });
+  assert.equal(sample.pid, child.pid);
+  assert.equal(sample.role, 'main');
+  assert.ok(sample.rss > 0);
+  assert.ok(typeof sample.cpuCores === 'number' && sample.cpuCores >= 0);
+  assert.ok(child.kill('SIGKILL'));
+  assert.deepEqual(await exited, [null, 'SIGKILL']);
+
+  const taggedTrace = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  const trace = await createObservability(dataDir).finally(() => {
+    if (taggedTrace !== undefined) process.env.JENZI_TRACE_SQLITE = taggedTrace;
+  });
+  t.after(() => trace.close());
+  const { rows } = await trace.traceReader.readCrashes();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].role, 'main');
+  assert.equal(rows[0].reason, 'ended_unexpectedly');
+  assert.equal(rows[0].launchId, launchId);
+});
+
+test('App Admin database work is available through the shared timing reader', async t => {
+  const { client, get } = await profileTraceFixture(t);
+  const app = await client('apps.create', { name: 'Observed app', platform: 'react' });
+  assert.equal(app.status, 200);
+  const { id } = await app.json();
+  assert.equal((await client('workspace.backend_enable', { id })).status, 200);
+  assert.equal((await get('/api/app-backend/' + id + '/admin/status')).status, 200);
+  const reply = await get('/api/admin/v1/local-observability/timings?kinds=db.query');
+  assert.equal(reply.status, 200);
+  assert.ok((await reply.json()).rows.length > 0, 'App Admin statements should be recorded as database work');
+});
+
+test('history compaction is available through the shared jobs reader', async t => {
+  const { get, startHistoryCompaction } = await profileTraceFixture(t);
+  await startHistoryCompaction();
+  const reply = await get('/api/admin/v1/local-observability/jobs');
+  assert.equal(reply.status, 200);
+  const { rows } = await reply.json();
+  assert.deepEqual(rows.map(({ name, state }) => ({ name, state })), [
+    { name: 'Chat history compaction', state: 'succeeded' },
+  ]);
 });
 
 test('clearing the trace requires local owner admission and explicit confirmation', async t => {

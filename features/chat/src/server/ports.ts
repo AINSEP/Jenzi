@@ -60,6 +60,7 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   /** The owner's behavior switches; Jini reads allowDeleteWithoutApproval when no delete card can be shown. */
   readAgentBehavior?: () => Promise<AgentBehaviorSettings>;
   tracing?: ChatTracing;
+  onAgentChildCrash?: (input: { agentId: string; signal: NodeJS.Signals }) => void;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
   launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean,
