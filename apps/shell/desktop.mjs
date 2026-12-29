@@ -1,3 +1,4 @@
+import * as electron from 'electron';
 import { app, BrowserWindow, dialog, ipcMain, session, shell as systemShell } from 'electron';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -13,6 +14,7 @@ import { capturePhone } from './composition/desktop/phone-capture.ts';
 import { renderBrowserPreview } from './composition/desktop/browser-capture.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startElectronLocalCrashCapture } from '@jini-ai/desktop-host/electron';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
 import { createShutdownTracker, decideBeforeQuit, routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
@@ -220,6 +222,10 @@ export async function startDesktop({ speechPort } = {}) {
   const cdpPort = configureCdp(initialPortPlan);
   const portPlan = cdpPort === undefined ? initialPortPlan : createPortPlan(undefined, undefined, cdpPort);
   const cdpURL = cdpPort === undefined ? undefined : `http://127.0.0.1:${cdpPort}`;
+  // Enable local-only dumps before Electron is ready. Import the previous launch's
+  // saved reports when the trace writer is available and before it opens its reader.
+  const electronModule = /** @type {typeof electron & { default?: typeof electron }} */ (electron);
+  (electronModule.crashReporter ?? electronModule.default?.crashReporter)?.start({ uploadToServer: false });
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await startupPhase('electron-ready', () => app.whenReady());
   applyDesktopDockIcon({ dock: app.dock });
@@ -231,6 +237,10 @@ export async function startDesktop({ speechPort } = {}) {
   const shell = await startShell({
     renderBrowserPreview, speechPort,
     portPlan, readMemorySnapshot, warmCliInventory: true,
+    importSavedCrashes: fatal => startElectronLocalCrashCapture({
+      fatal, directory: app.getPath('crashDumps'), start: () => {},
+      onFailure: () => console.warn('[Jenzi] A saved desktop crash could not be imported.'),
+    }),
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);

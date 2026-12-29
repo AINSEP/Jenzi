@@ -148,7 +148,7 @@ export async function loadAinsepTools() {
   try {
     return {
       tools: descriptors(await catalog.listTools()),
-      guidance: 'For browser work, use search_tools to find AINSEP browser tools (for example browser_open). Use browser_handoff when the user must log in or type something sensitive. Respect requests to work offline or not use the browser. Ask first before posting, sending, buying or deleting.',
+      guidance: 'For browser work, use search_tools to find AINSEP browser tools (for example browser_open). For questions about what a linked video shows, open the video in the connected browser and inspect its frames when available. If you cannot inspect the video, say exactly what you could verify. Use browser_handoff when the user must log in or type something sensitive. Respect requests to work offline or not use the browser. Ask first before posting, sending, buying or deleting.',
     };
   } finally { await catalog.close(); }
 }
@@ -277,9 +277,11 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
       }
       const { ainsep } = scope, { id, arguments: args } = input;
       return whileToolRuns(scope.onToolActivity, async () => {
-        if (!readOnly && browserObject(args)) {
+        // The companion's read-only annotation does not authorize a protected action.
+        if (browserObject(args)) {
           const answer = await approvalReport.run(options?.onApprovalStateChange, () => cards.approve({
             callId: run.id, serverName: 'ainsep', toolName: id.slice(browserNamespace.length), input: args,
+            annotations: { readOnlyHint: readOnly },
           }, { conversationId: run.id, principalId, turnId: run.id, signal }));
           if (!answer.approved) throw new ToolInputError({ message: answer.reason });
           signal.throwIfAborted();

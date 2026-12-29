@@ -28,7 +28,7 @@ mock.module('@jini-ai/registry/tool-catalog-builder', { namedExports: {
 test('a 300-tool MCP catalog reaches the assistant whole, and the allow-list filters it after discovery',
   { timeout: 120_000 }, async t => {
     const { actionFixture } = await import('./action-fixture.mjs');
-    const { browserGate } = await import('../server/ainsep-tools.ts');
+    const { browserGate, loadAinsepTools } = await import('../server/ainsep-tools.ts');
     const f = await actionFixture(t, { sandbox: true });
     const browser = join(f.isolated.home, '.local/share/ainsep');
     await mkdir(browser, { recursive: true });
@@ -36,6 +36,9 @@ test('a 300-tool MCP catalog reaches the assistant whole, and the allow-list fil
     await copyFile(new URL('./fixtures/ainsep-bridge-companion.mjs', import.meta.url), entry);
     await writeFile(join(browser, 'catalog.json'), JSON.stringify({ chrome: tools, firefox: tools, pageSize: PAGE_SIZE }));
     await writeFile(join(browser, 'companion.json'), JSON.stringify({ schema: 1, node: process.execPath, entry }));
+
+    const { guidance } = await loadAinsepTools();
+    assert.match(guidance, /open the video in the connected browser and inspect its frames/);
 
     assembled.length = 0;
     const { results: [search] } = await f.turn([{ toolId: 'search_tools', input: { query: 'Fixture catalog tool' }, mcp: true }]);

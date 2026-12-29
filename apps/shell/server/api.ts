@@ -159,7 +159,7 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress, androidPhoneRun,
-  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory,
+  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory, importSavedCrashes,
   toolCallJsonMaxBytes = jsonBodyMaxBytes }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
@@ -174,6 +174,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   guideDirectory?: GuideDirectory;
   /** JSON wire bytes for direct and delegated tool calls, including base64 package fonts. */
   toolCallJsonMaxBytes?: number;
+  importSavedCrashes?: Parameters<typeof createObservability>[1];
   /** Scan the local CLIs now, so the first Dashboard chat finds them already known. */ warmCliInventory?: boolean;
 }) {
   if (!Number.isSafeInteger(toolCallJsonMaxBytes) || toolCallJsonMaxBytes <= 0) {
@@ -184,7 +185,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   });
   const chatEdits = await chatEditPolicy(dataDir);
   const speechPort = localSpeechPort(dataDir, suppliedSpeech);
-  const observability = await createObservability(dataDir);
+  const observability = await createObservability(dataDir, importSavedCrashes);
   const { reporter, ingress } = observability;
   const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture, reporter);
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
@@ -253,7 +254,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
   const execution = await openExecutionSettings(dataDir, operator, reporter);
-  const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
+  const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan, observability.outbound);
   // The owner is host identity, never a caller-selected field on a delegated read.
   const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
@@ -1689,7 +1690,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, drainPreviewReplies, recordDesktopCrash: observability.recordDesktopCrash, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
+  return { handle, drainPreviewReplies, recordStartup: observability.recordStartup, recordDesktopCrash: observability.recordDesktopCrash, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
     projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();

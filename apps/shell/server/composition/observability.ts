@@ -2,7 +2,9 @@ import { createPluginContributionRegistry, createPluginProviderHost } from '@jin
 import { bindDefaultObservabilityProviders, defaultObservabilityProviderContracts } from '@jini-ai/server/observability';
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomBytes } from 'node:crypto';
+import { createObservabilityServer } from '@jini-ai/observability/server';
+import type { AppStartupStepSignal, FatalCrashReporter, ProcessCrashSignal } from '@jini-ai/core/contracts/observability-module';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { OperationTracker, TraceIds } from '@jini-ai/core/contracts/observability';
@@ -17,6 +19,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import { parseTraceparent } from '@jini-ai/ui/browser';
 import { phoneStartCause } from '@jenzi/preview/server';
 import { loggedFailureFields } from '../chat-failure.ts';
+import { buildCommit } from './build-commit.ts';
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
@@ -30,7 +33,7 @@ export const versions = {
 type AppIncidentScope = { appId: string; revision?: string };
 
 /** One incident sink per private shell profile. Nothing is exported or captured from stdout. */
-export async function createObservability(dataDir: string) {
+export async function createObservability(dataDir: string, importSavedCrashes?: (fatal: FatalCrashReporter) => void) {
   const filePath = join(dataDir, 'observability', 'incidents.jsonl');
   const buffer = createLogBuffer({ redact: ({ text }) => redactSecretShapes({ text, policy: {} }).text }, {
     metadata: () => ({ release: 'jenzi@' + versions.app, environment: process.versions.electron ? 'desktop' : 'local' }),
@@ -92,7 +95,7 @@ export async function createObservability(dataDir: string) {
       const local = tagged
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
         : (localTrace = openDefaultLocalTrace(required, { ...options,
-          appVersion: versions.app, processRole: 'main', recordAiCost: true,
+          appVersion: versions.app, commit: buildCommit(), processRole: 'main', recordAiCost: true,
           retention: { maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 },
           onFailure: ({ error }) => onFailure(error),
         }));
@@ -100,6 +103,12 @@ export async function createObservability(dataDir: string) {
       return local;
     },
   }, {}, { path });
+  const store = localTrace;
+  if (store?.fatal) importSavedCrashes?.(store.fatal);
+  // The provider owns the store. The Jini server adapter owns process sampling and its timers.
+  const server = createObservabilityServer({ appName: 'jenzi', dataDir,
+    openStore: () => store && { ...store, close: async () => {} },
+  }, { warnings: false, store: { onFailure: ({ error }) => onFailure(error) } });
   const outbound = bound.observability;
   const sqlite = enabled ? {
     ai: { sink: bound.aiTraceSink, onFailure, exactSecrets: tagged?.ai.exactSecrets ?? Object.entries(process.env).flatMap(([key, value]) =>
@@ -145,9 +154,20 @@ export async function createObservability(dataDir: string) {
     if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
     return { ingressId, errorId };
   }
+  // jini-first: glue — map the outcomes of Jenzi-owned processes to Jini's crash signal.
+  function recordCrash({ role, reason, exitCode, lastOperation }: Pick<ProcessCrashSignal,
+    'role' | 'reason' | 'exitCode' | 'lastOperation'>) {
+    const crashId = randomUUID();
+    server.recorder.record({ kind: 'process_crash', crashId, at: Date.now(), role, reason, exitCode,
+      launchId: null, appVersion: versions.app, lastOperation });
+  }
+  function recordStartup(input: Omit<AppStartupStepSignal, 'kind' | 'role' | 'step' | 'errorCode'>) {
+    server.recorder.record({ kind: 'startup_step', role: 'main', step: 'server', errorCode: null, ...input });
+  }
   function recordDesktopCrash({ processType, reason, exitCode }: {
     processType: string; reason: string; exitCode: number;
   }) {
+    recordCrash({ role: processType, reason, exitCode });
     const errorId = reporting.ids.newId();
     buffer.append({ level: 'error', source: 'server',
       message: `[incident] Desktop ${processType} process (${reason}, exit code ${exitCode}) failed
@@ -178,7 +198,11 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, source, status, sqlite, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals: localTrace?.signals, close: () => sqlite?.dispose() ?? bound.close().finally(() => host.dispose({})),
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, recordCrash, recordStartup, source, status, sqlite, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals: store && server.recorder,
+    async close() {
+      try { await server.close(); }
+      finally { await (sqlite?.dispose() ?? bound.close().finally(() => host.dispose({}))); }
+    },
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }
