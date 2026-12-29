@@ -99,7 +99,9 @@ function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
   /** @param {string} kind @param {unknown} value @param {string} [browserMessage] */
   const reportMessage = (kind, value, browserMessage) => {
     // ErrorEvent.message includes the exception type. Keep the original Error for its stack.
-    const text = browserMessage || (typeof value === 'string' ? value : value instanceof Error ? value.message : '');
+    let text = browserMessage || (typeof value === 'string' ? value : value instanceof Error ? value.message : '');
+    // Chrome sends only "Uncaught " for a thrown DOMException (a blocked pushState), so read the Error itself.
+    if (value instanceof Error && /^Uncaught\s*$/.test(text)) text = value.name + ': ' + value.message;
     return clean(text || '', limit) || fallbackMessage(kind);
   };
   /** @param {string} kind @param {unknown} value @param {string} [browserMessage] @param {string} [location] */
