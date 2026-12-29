@@ -28,7 +28,7 @@ test('the linked starter locks the same development-only code checks as the shel
   assert.equal(linked.scripts.check, 'node jenzi-check.mjs');
   assert.equal(linked.scripts.test, 'node --test');
   for (const name of ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint']) {
-    const pin = shell.devDependencies[name];
+    const pin = shell.dependencies[name];
     assert.match(pin, /^\d+\.\d+\.\d+$/, name);
     assert.equal(linked.devDependencies[name], pin, name);
     assert.equal(lock.packages[''].devDependencies[name], pin, name);

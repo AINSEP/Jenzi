@@ -192,7 +192,7 @@ test('Add code checks preserves an existing 48-file app and checks the expanded 
   assert.equal(Object.keys(after.files).length, 49);
   const shell = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const pins = ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint'];
-  const devDependencies = { ...pkg.devDependencies, ...Object.fromEntries(pins.map(name => [name, shell.devDependencies[name]])) };
+  const devDependencies = { ...pkg.devDependencies, ...Object.fromEntries(pins.map(name => [name, shell.dependencies[name]])) };
   assert.deepEqual(JSON.parse(after.files['package.json']), { ...pkg, scripts: { ...pkg.scripts, check: 'node ' + script }, devDependencies });
   const trusted = await readFile(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
   assert.deepEqual(after.files, { ...sources, 'package.json': after.files['package.json'], [script]: trusted });
