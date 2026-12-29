@@ -78,12 +78,12 @@ function scopedClaudeSettings(args, subagents = false) {
 }
 
 // A current CLI is launched reusable: Jini's owner-turn guard, and its tool servers sent over stdin.
-function assertBounded(launch) {
+function assertBounded(launch, subagents = false) {
   assert.ok(launch, 'No fixture CLI launch');
   assert.ok(launch.args.includes('--replay-user-messages'));
   assert.ok(!launch.args.includes('--mcp-config'), 'A reusable child must not pin the first run’s MCP configuration');
   assert.deepEqual(launch.bridge, ['jini'], 'The scoped bridge must be the only tool server');
-  const settings = scopedClaudeSettings(launch.args);
+  const settings = scopedClaudeSettings(launch.args, subagents);
   assert.equal(settings.crossSessionInbound, 'accept');
   const command = settings.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command;
   assert.match(command, /^test -f \/(?:private\/)?var\/tmp\/jini-[a-zA-Z0-9]{6}\/owner-turn \|\| exit 2$/);
@@ -177,7 +177,8 @@ test('the in-app check remains required when a personal Claude rule prohibits lo
   assert.doesNotMatch(guidance, /PERSONAL_POLICY_FIXTURE/);
   assert.match(guidance, /workspace\.check_code.{0,230}(?:permitted|allowed|authorized|required|must run)/i);
   assert.match(guidance, /workspace\.check_code.{0,260}\btsc\b|\btsc\b.{0,260}workspace\.check_code/i);
-  assertBounded(launch);
+  // Multiple agents is on by default, so Claude may delegate inside the same bounds.
+  assertBounded(launch, true);
 });
 
 test('creation, app and resumed turns keep shipping and screenshot requests inside the run-scoped bridge',
@@ -197,9 +198,9 @@ test('creation, app and resumed turns keep shipping and screenshot requests insi
     const first = launches.find(row => row.prompt.includes('Push this app to GitHub.'));
     const resumed = launches.find(row => row.prompt.includes('Capture the app preview'));
     assert.equal(resumed.resume, first.session);
-    assertBounded(launches.find(row => row.prompt.includes('Create a workspace for the bounded fixture.')));
-    assertBounded(first);
-    assertBounded(resumed);
+    assertBounded(launches.find(row => row.prompt.includes('Create a workspace for the bounded fixture.')), true);
+    assertBounded(first, true);
+    assertBounded(resumed, true);
     const runtime = createNativeAgentRuntime({ env: {} });
     t.after(() => runtime.dispose({}));
     const def = runtime.getAgentDef({ id: 'claude' });

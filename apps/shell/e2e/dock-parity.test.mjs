@@ -1205,5 +1205,6 @@ test('the dock does not expose a gear menu that history restoration will replace
   assert.equal(await toggle.getAttribute('aria-checked'), String(before !== 'true'));
   await settings.click();
   await openAgentBehavior(page);
-  assert.equal(await multiAgentSwitch(page).count(), 0);
+  // Claude supports multiple agents, so Agent behavior offers the switch.
+  assert.equal(await multiAgentSwitch(page).count(), 1);
 });
