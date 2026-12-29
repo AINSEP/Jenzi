@@ -148,7 +148,7 @@ export async function loadAinsepTools() {
   try {
     return {
       tools: descriptors(await catalog.listTools()),
-      guidance: 'For browser work, use search_tools to find AINSEP browser tools (for example browser_open). Use browser_handoff when the user must log in or type something sensitive. Respect requests to work offline or not use the browser. Ask first before posting, sending, buying or deleting.',
+      guidance: 'For browser work, use search_tools to find AINSEP browser tools (for example browser_open). For questions about what a linked video shows, open the video in the connected browser and inspect its frames when available. If you cannot inspect the video, say exactly what you could verify. Use browser_handoff when the user must log in or type something sensitive. Respect requests to work offline or not use the browser. Ask first before posting, sending, buying or deleting.',
     };
   } finally { await catalog.close(); }
 }
