@@ -803,6 +803,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'design.preview.capture') return captureDesignPreview(workspace.id, input, signal, scope);
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
+    if (tool === 'design.undo_turn') return design.undoTurn(workspace.id, args, signal, scope.designTurn, async (board, screens) => {
+      if (!scope.onConfirm) throw new ToolInputError({ message: 'Open the app chat to review which screens will move to Trash.' });
+      const decision = await scope.onConfirm({ title: 'Move these Design screens to Trash?', toolSignal: signal,
+        description: 'Undo will move these screens to Trash. You can restore them from Trash.',
+        details: [{ label: 'Board', value: board }, ...screens.map(screen => ({ label: 'Screen', value: screen.title }))] });
+      signal.throwIfAborted();
+      if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied moving these screens to Trash.' });
+    });
     if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.check_code') {

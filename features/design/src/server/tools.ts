@@ -199,7 +199,7 @@ export const designCapabilities = {
       'Don\'t use when: undoing source code edits to the app — use workspace.undo_turn instead; restoring a single trashed board or screen from Trash — use trash.restore instead.\n' +
       'Arguments: boardId (required string UUID, from design.board.list); turnId (required string UUID, from turns[].turnId returned by design.board.open).\n' +
       'Returns: { revision, conflicts: string[] }. When conflicts is non-empty, no screens were changed.\n' +
-      'Side effects: When conflict-free, restores previous screen versions, moves turn-created screens to Trash, increments board revision, and marks the turn undone; does not alter app source files or sketch marks.\n' +
+      'Side effects: When conflict-free, restores previous screen versions, moves turn-created screens to Trash after owner approval in chat, increments board revision, and marks the turn undone; does not alter app source files or sketch marks.\n' +
       'Fails when: boardId or turnId is invalid, the board is missing/trashed, or the turn is unknown or already undone (ToolInputError).\n' +
       'Keywords: undo design, revert mockup edits, roll back board. Example requests: "Undo the changes you just made to my design board"; "Revert the last AI turn on this board".',
     risk: 'write', properties: { ...board, turnId: { type: 'string' } }, required: ['boardId', 'turnId'], inputExample: { boardId: 'board-example', turnId: 'turn-example' },
@@ -515,6 +515,74 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
     return result;
   }
 
+  async function undoTurn(id: string, input: Record<string, unknown>, signal: AbortSignal, turn?: DesignTurn,
+    review?: (boardTitle: string, screens: readonly Screen[]) => Promise<void>) {
+    const { boardId } = input;
+    const turnId = designId(input.turnId, 'turn');
+    function plan(board: Awaited<ReturnType<typeof store.read>>) {
+      const record = board.turns?.find(item => item.turnId === turnId && !item.undone);
+      if (!record) invalid('This turn is not available to undo.');
+      const inverse = reverseChanges(record.changes.map(({ screenId, before, after }) => ({ path: screenId, before, after })),
+        Object.fromEntries(board.screens.map(screen => [screen.id, screen])), (a, b) => serialized(a) === serialized(b));
+      const conflicts = [...new Set([
+        ...record.changes.filter(change => change.interleaved).map(change => change.screenId), ...inverse.conflicts,
+      ])];
+      return { record, inverse, conflicts };
+    }
+
+    let reviewedRevision: number | undefined;
+    if (review) {
+      const board = await store.read(id, boardId);
+      const { inverse, conflicts } = plan(board);
+      if (conflicts.length) return { revision: board.revision, conflicts };
+      if (inverse.needsDelete.length) {
+        await review(board.title, board.screens.filter(screen => inverse.needsDelete.includes(screen.id)));
+        reviewedRevision = board.revision;
+      }
+    }
+
+    let outcome = { revision: 0, conflicts: [] as string[] };
+    let inverse: ReturnType<typeof reverseChanges>;
+    let target: ReturnType<typeof plan>['record'];
+    await store.change(id, boardId, signal, board => {
+      const positions = new Map(board.screens.map((screen, index) => [screen.id, index]));
+      const tombstones = new Map(board.removed.map(screen => [screen.id, screen]));
+      for (const [screenId, before] of Object.entries(inverse.patch)) {
+        const index = positions.get(screenId);
+        const current = index === undefined ? tombstones.get(screenId) : board.screens[index];
+        const contentHeight = current && current.html === before.html && current.frame === before.frame ? current.contentHeight : before.contentHeight;
+        const screen = { ...before, revision: Math.max(before.revision, current?.revision ?? 0) + 1, contentHeight };
+        if (index === undefined) board.screens.push(screen);
+        else board.screens[index] = screen;
+        tombstones.delete(screenId);
+        if (board.removedTrash) delete board.removedTrash[screenId];
+      }
+      const remove = new Set(inverse.needsDelete);
+      board.screens = board.screens.filter(screen => {
+        if (!remove.has(screen.id)) return true;
+        tombstones.set(screen.id, screen);
+        (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
+        return false;
+      });
+      board.removed = [...tombstones.values()];
+      target.undone = true;
+      outcome = { revision: board.revision + 1, conflicts: [] };
+    }, { expected: board => {
+      const planned = plan(board);
+      inverse = planned.inverse;
+      target = planned.record;
+      if (planned.conflicts.length) {
+        outcome = { revision: board.revision, conflicts: planned.conflicts };
+        return false;
+      }
+      if (review && inverse.needsDelete.length && reviewedRevision !== board.revision) {
+        invalid('The board changed while the Trash review was open. Read the latest board before undoing.');
+      }
+      return true;
+    } });
+    return outcome;
+  }
+
   async function dispatch(tool: string, id: string, input: Record<string, unknown>, signal: AbortSignal, turn?: DesignTurn, target?: PreviewTarget) {
     const { boardId, screenId } = input;
     switch (tool) {
@@ -604,50 +672,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         board.screens.push(copy);
         return copy;
       });
-      case 'design.undo_turn': {
-        const turnId = designId(input.turnId, 'turn');
-        let outcome = { revision: 0, conflicts: [] as string[] };
-        let inverse: ReturnType<typeof reverseChanges>;
-        let target: NonNullable<Awaited<ReturnType<typeof store.read>>['turns']>[number];
-        await store.change(id, boardId, signal, board => {
-          const positions = new Map(board.screens.map((screen, index) => [screen.id, index]));
-          const tombstones = new Map(board.removed.map(screen => [screen.id, screen]));
-          for (const [screenId, before] of Object.entries(inverse.patch)) {
-            const index = positions.get(screenId);
-            const current = index === undefined ? tombstones.get(screenId) : board.screens[index];
-            const contentHeight = current && current.html === before.html && current.frame === before.frame ? current.contentHeight : before.contentHeight;
-            const screen = { ...before, revision: Math.max(before.revision, current?.revision ?? 0) + 1, contentHeight };
-            if (index === undefined) board.screens.push(screen);
-            else board.screens[index] = screen;
-            tombstones.delete(screenId);
-            if (board.removedTrash) delete board.removedTrash[screenId];
-          }
-          const remove = new Set(inverse.needsDelete);
-          board.screens = board.screens.filter(screen => {
-            if (!remove.has(screen.id)) return true;
-            tombstones.set(screen.id, screen);
-            (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
-            return false;
-          });
-          board.removed = [...tombstones.values()];
-          target.undone = true;
-          outcome = { revision: board.revision + 1, conflicts: [] };
-        }, { expected: board => {
-          const record = board.turns?.find(item => item.turnId === turnId && !item.undone);
-          if (!record) invalid('This turn is not available to undo.');
-          target = record;
-          inverse = reverseChanges(record.changes.map(({ screenId, before, after }) => ({ path: screenId, before, after })),
-            Object.fromEntries(board.screens.map(screen => [screen.id, screen])), (a, b) => serialized(a) === serialized(b));
-          const conflicts = [...new Set([
-            ...record.changes.filter(change => change.interleaved).map(change => change.screenId),
-            ...inverse.conflicts,
-          ])];
-          if (!conflicts.length) return true;
-          outcome = { revision: board.revision, conflicts };
-          return false;
-        } });
-        return outcome;
-      }
+      case 'design.undo_turn': return undoTurn(id, input, signal, turn);
       case 'design.sketch.add': return store.change(id, boardId, signal, (board) => {
         const { kind } = input;
         if (kind !== 'note' && kind !== 'arrow' && kind !== 'box') invalid('Choose note, arrow or box.');
@@ -687,5 +712,5 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
       default: return invalid('Unknown Design action.');
     }
   }
-  return { designId, dispatch, readForAgent, assets, captures, previewShots, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
+  return { designId, dispatch, undoTurn, readForAgent, assets, captures, previewShots, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
 }

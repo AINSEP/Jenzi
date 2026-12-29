@@ -23,6 +23,37 @@ test('removing a screen and undoing an AI screen creation record restorable Tras
   assert.deepEqual((await read()).screens.map(screen => screen.id).sort(), [owner.id, agent.id].sort());
 });
 
+test('removing a screen and approving Design undo record restorable Trash items', { timeout: 60_000 }, async t => {
+  const { call, turn } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Design Trash fixture', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Design Trash' });
+  const input = { boardId, frame: 'phone', html: '<h1>Restore me</h1>' };
+  const owner = await call('design.screen.add', { id, ...input, title: 'Owner screen' });
+  const added = await turn([{ toolId: 'design.screen.add', input: { ...input, title: 'AI screen' } }], id);
+  const agent = toolOutput(added.results[0], 'design.screen.add');
+  const read = () => call('design.board.open', { id, boardId });
+  await call('design.screen.remove', { id, boardId, screenId: owner.id, revision: owner.revision });
+  const before = await read();
+  const undo = { toolId: 'design.undo_turn', input: { boardId, turnId: before.turns[0].turnId } };
+  const choices = ['deny', 'approve'];
+  const { approvals, results: [denied, approved] } = await turn([undo, undo], id, {
+    onApproval: async ({ html }) => {
+      assert.match(html, /AI screen/);
+      assert.deepEqual(await read(), before);
+      return choices.shift();
+    },
+  });
+  assert.equal(approvals, 2);
+  assert.match(JSON.stringify(denied), /denied/i);
+  assert.deepEqual(toolOutput(approved, undo.toolId).conflicts, []);
+  assert.deepEqual((await read()).screens, []);
+  const { items } = await call('trash.list', {});
+  assert.deepEqual(items.map(({ entityType, entityId }) => [entityType, entityId]).sort(),
+    [['Screen', owner.id], ['Screen', agent.id]].sort());
+  assert.equal((await call('trash.restore', { items: items.map(({ entityId, entityType }) => ({ entityId, entityType })) })).restored, 2);
+  assert.deepEqual((await read()).screens.map(screen => screen.id).sort(), [owner.id, agent.id].sort());
+});
+
 test("undo an AI turn without losing the owner's board edit", { timeout: 150_000 }, async t => {
   const { call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Undo fixture', platform: 'react' });
