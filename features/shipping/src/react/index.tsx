@@ -15,8 +15,10 @@ function SkippedFiles({ files }: { files?: SkippedSourceFile[] }) {
   </details>;
 }
 
-export function SourceDownload({ download, webOnly }: { download: () => Promise<{ url: string; filename: string; skipped?: SkippedSourceFile[] }>; webOnly: boolean }) {
-  const state = useSourceDownload(download);
+export function SourceDownload({ download, webOnly, describeFailure }: {
+  download: () => Promise<{ url: string; filename: string; skipped?: SkippedSourceFile[] }>; webOnly: boolean; describeFailure: DescribeShippingFailure;
+}) {
+  const state = useSourceDownload(download, describeFailure);
   return <>
     <Button variant="secondary" disabled={state.busy} aria-busy={state.busy} onPress={() => void state.start()}>
       {state.busy ? 'Preparing ZIP…' : webOnly ? 'Download web ZIP' : 'Download source ZIP'}

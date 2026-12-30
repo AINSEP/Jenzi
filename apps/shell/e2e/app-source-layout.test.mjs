@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 
@@ -12,9 +12,9 @@ import { unseal } from './action-fixture.mjs';
 // Apps made before that keep src/ and still preview (moving them needs the owner's OK).
 test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app still previews', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-source-layout-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -46,8 +46,8 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
     }
   };
   const heading = text => `export default function App() { return <h1>${text}</h1>; }\n`;
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  context = await newCase({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const preview = async (id, text) => {

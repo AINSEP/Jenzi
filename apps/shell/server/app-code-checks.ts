@@ -22,7 +22,7 @@ const previousCheckers = new Set([
 const knownChecker = (text: string, trusted: string) => text === trusted || previousCheckers.has(createHash('sha256').update(text).digest('hex'));
 const toolchain = fileURLToPath(new URL('../node_modules/', import.meta.url));
 const tools = ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint'];
-const pins = shell.devDependencies as Record<string, string>;
+const pins = shell.dependencies as Record<string, string>;
 
 function bundledChecker() {
   try {

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { startShell } from '../server/start.mjs';
 import { actionFixture, unseal } from './action-fixture.mjs';
 
@@ -20,9 +20,9 @@ async function focused(tree, row) {
 // Owner 12-14: the Code tab said "No files yet / Generated files appear here" for an app that has files, while it was still reading them.
 test('The Code tab says it is loading, not "No files yet", while the source is still being read', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-code-loading-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -45,8 +45,8 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   await writeFile(join(data, id, 'files', longPath), 'export default function Workspace() { return null; }\n');
   for (let i = 0; i < 22; i++) await writeFile(join(dirname(target), `Row${i}.js`), 'export {};\n');
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  context = await newCase({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const held = Promise.withResolvers();
@@ -153,9 +153,9 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
 // The file list can refresh between two React steps of a key press. Focus must still reach the row the key moved to.
 test('An arrow key moves focus even while the file list is refreshing', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-tree-refresh-'));
-  let shell, browser;
+  let shell, context;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -174,8 +174,8 @@ test('An arrow key moves focus even while the file list is refreshing', { timeou
   await mkdir(join(data, id, 'files', 'src'), { recursive: true });
   await writeFile(join(data, id, 'files', 'src/App.jsx'), 'export default function App() { return <h1>Hello</h1>; }\n');
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  context = await newCase({ viewport: { width: 1440, height: 1024 } });
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const saved = Promise.withResolvers();

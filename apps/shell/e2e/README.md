@@ -1,5 +1,7 @@
 # Jenzi shell browser tests
 
+Run batches of 15–30 cases with one Chromium process per batch and a fresh context per case. In Node tests, `newCase()` from `browser.mjs` opens a fresh context. Close each context during case teardown. The fixture closes Chromium at the end of the test process.
+
 Playwright is the default. It launches isolated Chromium and does not use your Chrome profile. Existing Electron/CDP tests keep their own dedicated setup.
 
 Set an isolated `JENZI_PORT`, `JENZI_PORT_RANGE`, and `JENZI_TEST_SCRATCH_ROOT`, then run one named file with `pnpm -C apps/shell e2e e2e/trash.test.mjs`. For `linked-preview-browser.test.mjs`, include both the shell port and the next port in the range. The script enables Node module mocks, which Trash uses to substitute its Expo exporter and phone runner.

@@ -61,6 +61,7 @@ async function fixture(t) {
   });
   const start = () => startShell({ defaultDataDir: data, port });
   const launch = async () => {
+    // Reopen the same disk profile to verify storage survives a real browser restart.
     const browser = await chromium.launchPersistentContext(browserDir, { executablePath: process.env.JENZI_E2E_CHROMIUM });
     if (repoLocal) await browser.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
     await bindShellSession(browser, shell);
