@@ -241,6 +241,7 @@ export async function startDesktop({ speechPort } = {}) {
       fatal, directory: app.getPath('crashDumps'), start: () => {},
       onFailure: () => console.warn('[Jenzi] A saved desktop crash could not be imported.'),
     }),
+    crashDumps: app.getPath('crashDumps'),
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);

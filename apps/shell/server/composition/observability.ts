@@ -4,6 +4,8 @@ import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-s
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createObservabilityServer } from '@jini-ai/observability/server';
 import type { AppStartupStepSignal, FatalCrashReporter, ProcessCrashSignal } from '@jini-ai/core/contracts/observability-module';
+import { NON_CRITICAL_RETENTION_MAX_DAYS } from '@jini-ai/platform/retention';
+import { bindStorageRetention } from './retention.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -42,7 +44,7 @@ function incidentRow({ fields, ...line }: LogEntry & { fields?: Partial<Incident
 }
 
 /** One incident sink per private shell profile. Nothing is exported or captured from stdout. */
-export async function createObservability(dataDir: string, importSavedCrashes?: (fatal: FatalCrashReporter) => void) {
+export async function createObservability(dataDir: string, importSavedCrashes?: (fatal: FatalCrashReporter) => void, crashDumps?: string) {
   const filePath = join(dataDir, 'observability', 'incidents.jsonl');
   const redact = ({ text }: { text: string }) => redactSecretShapes({ text, policy: {} }).text;
   const buffer = createLogBuffer({ redact, maxMessageLength: 8_000 });
@@ -109,7 +111,8 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
         ? { observability: tagged.port, aiTraceSink: tagged.ai.sink, close: tagged.dispose }
         : (localTrace = openDefaultLocalTrace(required, { ...options,
           appVersion: versions.app, commit: buildCommit(), processRole: 'main', recordAiCost: true,
-          retention: { maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 250 * 1024 * 1024 },
+          // Age follows the owner's cleanup setting (retention below). An eval's own trace file keeps 60 days.
+          retention: { maxAgeMs: (override ? 60 : NON_CRITICAL_RETENTION_MAX_DAYS) * 86_400_000, maxBytes: 250 * 1024 * 1024 },
           onFailure: ({ error }) => onFailure(error),
         }));
       enabled = local !== undefined;
@@ -129,6 +132,10 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
     dispose: () => bound.close().finally(() => host.dispose({})),
   } : undefined;
   const coreReporter = createErrorReporter({ ...reporting, observability: outbound });
+  const retention = bindStorageRetention(dataDir, { crashDumps,
+    pruneTrace: async before => !override && localTrace ? (await localTrace.clear({ before })).removed : 0,
+    reportError: error => localReporter.record({ error, step: 'Clear expired local diagnostics', operation: 'storage.retention' }),
+  });
   function trace<T>(tracker: OperationTracker | undefined, work: () => T): T {
     let ids: TraceIds | undefined;
     try { ids = tracker?.traceIds?.(); } catch { /* A tracker cannot break reporting. */ }
@@ -212,8 +219,9 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, recordCrash, recordStartup, source, status, sqlite, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals: store && server.recorder,
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, recordCrash, recordStartup, source, status, sqlite, retention, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals: store && server.recorder,
     async close() {
+      await retention.runner.stop();
       try { await server.close(); }
       finally { await (sqlite?.dispose() ?? bound.close().finally(() => host.dispose({}))); }
     },

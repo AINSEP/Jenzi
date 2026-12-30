@@ -160,6 +160,7 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress, androidPhoneRun,
   storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory, importSavedCrashes,
+  crashDumps,
   toolCallJsonMaxBytes = jsonBodyMaxBytes }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
@@ -172,6 +173,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
   /** Only the in-process damaged-package fixture overrides the installed package resolver. */
   guideDirectory?: GuideDirectory;
+  crashDumps?: string;
   /** JSON wire bytes for direct and delegated tool calls, including base64 package fonts. */
   toolCallJsonMaxBytes?: number;
   importSavedCrashes?: Parameters<typeof createObservability>[1];
@@ -185,7 +187,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   });
   const chatEdits = await chatEditPolicy(dataDir);
   const speechPort = localSpeechPort(dataDir, suppliedSpeech);
-  const observability = await createObservability(dataDir, importSavedCrashes);
+  const observability = await createObservability(dataDir, importSavedCrashes, crashDumps);
   const { reporter, ingress } = observability;
   const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture, reporter);
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
@@ -1690,7 +1692,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     startMcpHttpToolServer, publishDoor, appId: 'jenzi', enabled: process.env.JINI_AGENT_DOOR === '1',
     dev: process.env.NODE_ENV !== 'production', env: process.env, approvals: [workspaceApprovals.approvals],
   });
-  return { handle, drainPreviewReplies, recordStartup: observability.recordStartup, recordDesktopCrash: observability.recordDesktopCrash, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
+  return { handle, drainPreviewReplies, recordStartup: observability.recordStartup, recordDesktopCrash: observability.recordDesktopCrash, startRetention: observability.retention.start, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, startHistoryCompaction: () => history.startCompaction(shutdown.signal), async close() {
     projects.design.previewShots.close();
     shutdown.abort();
     await agentDoor.close();
