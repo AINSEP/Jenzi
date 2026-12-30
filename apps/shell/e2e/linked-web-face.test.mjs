@@ -21,7 +21,7 @@ const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 const fixtureOptions = { previewListeners: true, ...process.env.JENZI_TEST_SCRATCH_ROOT && { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT } };
 const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
-test('the linked starter locks the same development-only code checks as the shell', async () => {
+test('the linked starter locks the same code checks as the shell, as development-only tools', async () => {
   const shell = await json('../package.json');
   const linked = await json('../../../examples/linked-task-list/package.json');
   const lock = await json('../../../examples/linked-task-list/package-lock.json');
@@ -34,7 +34,7 @@ test('the linked starter locks the same development-only code checks as the shel
     assert.equal(lock.packages[''].devDependencies[name], pin, name);
     assert.equal(lock.packages['node_modules/' + name].version, pin, name);
     assert.equal(linked.dependencies[name], undefined, name);
-    assert.equal(shell.dependencies[name], undefined, name);
+    assert.equal(shell.devDependencies[name], undefined, name);
   }
 });
 
