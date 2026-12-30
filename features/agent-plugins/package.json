@@ -21,5 +21,5 @@
     "yauzl": "3.4.0"
   },
   "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" },
-  "devDependencies": { "jszip": "3.10.2", "@types/yauzl": "3.4.0", "@types/node": "22.20.1", "@types/react": "19.2.2", "react": "19.3.0", "typescript": "5.9.3" }
+  "devDependencies": { "jszip": "3.10.2", "@types/yauzl": "3.4.0", "@types/node": "22.20.1", "@types/react": "19.2.2", "typescript": "5.9.3" }
 }
