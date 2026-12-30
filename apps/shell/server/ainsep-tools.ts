@@ -239,6 +239,9 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
   principalId: string): ToolRegistration[] {
   // Jini's rule for the AINSEP companion: only a step that deletes, spends, posts or sends gets the owner card.
   const cards = agentPermissionApprovals({ id: principalId }, scopeOf).personalToolApproval;
+  // Jini names a clicked ref from the replies it was shown on one connection. This is the owner's one browser, so a
+  // ref read in an earlier chat message is still named when a later one clicks it.
+  const connection = {};
   return [true, false].map<ToolRegistration>(readOnly => ({
     descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
@@ -278,15 +281,18 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
       const { ainsep } = scope, { id, arguments: args } = input;
       return whileToolRuns(scope.onToolActivity, async () => {
         // The companion's read-only annotation does not authorize a protected action.
+        const reported = { connection, serverName: 'ainsep', toolName: id.slice(browserNamespace.length) };
         if (browserObject(args)) {
           const answer = await approvalReport.run(options?.onApprovalStateChange, () => cards.approve({
-            callId: run.id, serverName: 'ainsep', toolName: id.slice(browserNamespace.length), input: args,
+            ...reported, callId: run.id, input: args,
             annotations: { readOnlyHint: readOnly },
           }, { conversationId: run.id, principalId, turnId: run.id, signal }));
           if (!answer.approved) throw new ToolInputError({ message: answer.reason });
           signal.throwIfAborted();
         }
-        return ainsep.call(id, args, readOnly, signal);
+        const result = await ainsep.call(id, args, readOnly, signal);
+        if (browserObject(args)) cards.observeResult?.({ ...reported, input: args }, result);
+        return result;
       });
     },
   }));
