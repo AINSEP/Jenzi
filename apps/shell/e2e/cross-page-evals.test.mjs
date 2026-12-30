@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+// Load the shared browser at file level: the fixture below is imported inside a test, and a teardown
+// registered from there would close Chromium before the later tests.
+import './browser.mjs';
 import { followAppLink } from './fixtures/app-link.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomBytes } from 'node:crypto';
