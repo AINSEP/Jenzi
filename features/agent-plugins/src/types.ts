@@ -1,4 +1,5 @@
 import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { InstalledAgentPlugin } from '@jini-ai/core/contracts/site/agent-plugins-lifecycle';
 import type { PluginPackageFile } from '@jini-ai/core/contracts/site/host-node';
 
 export type AgentPluginOrigin = 'bundled' | 'operator-installed';
@@ -27,10 +28,12 @@ export interface AgentPluginRow {
 }
 
 /** What the service needs from a store. Both the memory double and the Jini adapter pass one contract suite. */
+export type AgentPluginInstallReview = (plugin: Pick<InstalledAgentPlugin, 'pluginId' | 'version'>) => Promise<void>;
+
 export interface AgentPluginStore {
   list(): Promise<AgentPluginRow[]>;
-  installFolder(path: string): Promise<void>;
-  installZip(bytes: Uint8Array, validated?: ValidatedPluginArchive): Promise<void>;
+  installFolder(path: string, review?: AgentPluginInstallReview): Promise<void>;
+  installZip(bytes: Uint8Array, validated?: ValidatedPluginArchive, review?: AgentPluginInstallReview): Promise<void>;
   setEnabled(pluginId: string, enabled: boolean, actor: string): Promise<void>;
   remove(pluginId: string): Promise<void>;
   reconcileLinked?(pluginId: string, resolveEnabled: () => Promise<boolean>): Promise<boolean>;
@@ -46,8 +49,8 @@ export interface ProviderActivationPort {
 
 export interface AgentPluginsService {
   list(): Promise<AgentPluginRow[]>;
-  installFolder(path: string): Promise<void>;
-  installZip(bytes: Uint8Array): Promise<void>;
+  installFolder(path: string, review?: AgentPluginInstallReview): Promise<void>;
+  installZip(bytes: Uint8Array, review?: AgentPluginInstallReview): Promise<void>;
   setEnabled(pluginId: string, enabled: boolean): Promise<void>;
   uninstall(pluginId: string): Promise<void>;
   /** The port the future Plugins bridge calls: true when the id is the face of a regular plugin. */

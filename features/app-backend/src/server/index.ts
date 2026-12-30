@@ -2,7 +2,7 @@ import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
 import type { SqliteObservationOptions } from '@jini-ai/db/kernel/sqlite';
 import { TurnLock } from '@jini-ai/db/kernel';
 import type { AppBackendStatus } from '../index.ts';
-import { appStoreExists, openAppStore } from './store.ts';
+import { appStoreExists, openAppStore, removeAppStore } from './store.ts';
 
 import { serveMembers, type MemberHost } from './member-site.ts';
 
@@ -34,6 +34,13 @@ export function createAppStores(profile: string, opener: SqliteOpener, host: Mem
     });
   }
 
+  async function closeApp(id: string) {
+    await sites.get(id)?.close();
+    sites.delete(id);
+    await stores.get(id)?.close();
+    stores.delete(id);
+  }
+
   return {
     status,
     available: (id: string) => transition(async () => !closed && !stopped.has(id) &&
@@ -48,13 +55,17 @@ export function createAppStores(profile: string, opener: SqliteOpener, host: Mem
     },
     stop(id: string): Promise<AppBackendStatus> {
       return transition(async () => {
-        await sites.get(id)?.close();
-        sites.delete(id);
-        await stores.get(id)?.close();
-        stores.delete(id);
+        await closeApp(id);
         if (!await appStoreExists(profile, id)) return { id, state: 'disabled' };
         stopped.add(id);
         return { id, state: 'stopped' };
+      });
+    },
+    purge(id: string): Promise<void> {
+      return transition(async () => {
+        await closeApp(id);
+        await removeAppStore(profile, id);
+        stopped.delete(id);
       });
     },
     /** Resume an existing opted-in app after a shell restart, never provision from an auth request. */

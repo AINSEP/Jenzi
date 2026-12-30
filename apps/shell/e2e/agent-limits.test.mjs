@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
-import { setPermissions } from './fixtures/agent-permissions.mjs';
+import { permissionsOn, setPermissions } from './fixtures/agent-permissions.mjs';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { createShippingOperations } from '@jenzi/shipping/server';
 import { startTurnWatchdog, turnLimitMs } from '../server/turn-limit.ts';
@@ -177,6 +177,62 @@ test('the assistant settings tools share the persisted multi-agent preference wi
   const read = toolOutput(changed.results[1], 'settings_get_effective');
   assert.equal(read.data.find(setting => setting.key === key)?.value, false);
   assert.deepEqual(await fx.call('chat.multi_agent_preference', {}), { value: false });
+});
+
+test('agent permission preferences save from chat without an action card', { timeout: 80_000 }, async t => {
+  const fx = await fixture(t);
+  const namespace = 'core.chat';
+  const key = 'loginEnvironment';
+  const before = await fx.call('chat.behavior.get', {});
+  const value = !before[key];
+  const changed = await fx.turn([
+    { toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value } },
+    { toolId: 'settings_get_effective', input: { namespace } },
+  ], undefined, { onApproval: () => 'deny' });
+  assert.equal(changed.approvals, 0);
+  toolOutput(changed.results[0], 'settings_set_value');
+  const read = toolOutput(changed.results[1], 'settings_get_effective');
+  assert.equal(read.data.find(setting => setting.key === key)?.value, value);
+  assert.equal((await fx.call('chat.behavior.get', {}))[key], value);
+});
+
+test('the assistant asks before turning on an Agent permission switch that is off', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const namespace = 'core.chat';
+  const step = (key, value) => ({ toolId: 'settings_set_value', input: { namespace, key, scope: 'user', value } });
+  const stored = async key => (await fx.call('chat.behavior.get', {}))[key];
+  const write = async (key, value, decision) => {
+    const cards = [];
+    const turn = await fx.turn([step(key, value)], undefined,
+      { onApproval: card => { cards.push(card.html); return decision; } });
+    return { ...turn, cards };
+  };
+
+  for (const key of Object.keys(permissionsOn)) {
+    // The owner's own Settings switch needs no card.
+    await fx.call('chat.behavior.set', { key, value: false });
+    assert.equal(await stored(key), false, key);
+
+    const denied = await write(key, true, 'deny');
+    assert.equal(denied.approvals, 1, key + ' opened no card');
+    assert.match(denied.cards[0], /Change what the assistant can do\?/);
+    assert.match(denied.cards[0], /This changes an Agent permissions switch for the assistant on this computer\./);
+    assert.match(denied.cards[0], new RegExp(`Permission[\\s\\S]*${key}[\\s\\S]*New setting[\\s\\S]*On`));
+    assert.equal(await stored(key), false, key + ' turned on after Deny');
+
+    const allowed = await write(key, true, 'approve');
+    assert.equal(allowed.approvals, 1, key);
+    toolOutput(allowed.results[0], 'settings_set_value');
+    assert.equal(await stored(key), true, key);
+
+    for (const value of [true, false, false]) {
+      const quiet = await write(key, value, 'deny');
+      assert.equal(quiet.approvals, 0, `${key}: writing ${value} opened a card`);
+      toolOutput(quiet.results[0], 'settings_set_value');
+      assert.equal(await stored(key), value, key);
+    }
+    await fx.call('chat.behavior.set', { key, value: true });
+  }
 });
 
 test('Stop ends a working scripted Claude subagent', { timeout: 80_000 }, async t => {

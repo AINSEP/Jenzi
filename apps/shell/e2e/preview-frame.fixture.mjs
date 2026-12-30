@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // Open a loopback preview page in a sandboxed frame on the shell origin, as an outside page would show it.
 export async function openPreviewFrame(page, shellOrigin, url) {
   assert.ok(url, 'Expected a preview URL from the build');
-  const host = new URL('/preview-frame-test-host', shellOrigin).href;
+  const host = new URL('/index.html', shellOrigin).href;
   const entry = new URL('/src/app/main.tsx', shellOrigin).href;
   const skipShellMount = route => route.fulfill({ contentType: 'text/javascript', body: '' });
   // Use the real loopback document. A fulfilled navigation has no network

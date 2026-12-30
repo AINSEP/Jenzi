@@ -26,6 +26,8 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
     windowId?: string; effects: Effect[]; live?: Publish;
     link?: Extract<WindowEvent, { type: 'app-link' }>;
+    landing?: Extract<WindowEvent, { type: 'navigate' | 'history' }>;
+    superseded?: true;
     reviews: Map<string, WindowEvent>;
   }>();
 
@@ -36,6 +38,14 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     const live: NonNullable<ReturnType<typeof active.get>> = {
       stop, done: Promise.resolve(), changed: new Set(), windowId, effects: [], reviews: new Map(),
     };
+    if (windowId !== undefined) {
+      // A newer turn owns automatic navigation for this window, including if it ends first.
+      for (const older of active.values()) {
+        if (older.windowId !== windowId) continue;
+        older.superseded = true;
+        delete older.landing;
+      }
+    }
     const key = row.runId;
     active.set(key, live);
     function persist(kind: 'status' | 'agent' | 'end', data: unknown,
@@ -72,7 +82,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         if (event.kind === 'text' && event.text) sawText = true;
         publish(section.redactor.push(event.text));
       };
-      let landing: WindowEvent | undefined;
+      let landing: typeof live.landing | typeof live.link;
       try {
         signal.throwIfAborted();
         persist('status', { status: 'running' }, 'running');
@@ -106,7 +116,10 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') {
         if (landing.type === 'app-link') live.link = landing;
-        else effect('window', landing);
+        else if (!live.superseded) {
+          if (live.live) live.live('window', landing);
+          else if (live.windowId) live.landing = landing;
+        }
       }
       // A completed approval card is never delivered to a late follower.
       live.reviews.clear();
@@ -120,7 +133,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       release();
       for (const wake of live.changed) wake();
       // A fast run can finish before the original browser opens its first follower.
-      if (live.effects.length || live.link) setTimeout(() => active.delete(key), 15_000).unref();
+      if (live.effects.length || live.link || live.landing) setTimeout(() => active.delete(key), 15_000).unref();
       else active.delete(key);
     });
     return live.done;
@@ -133,6 +146,10 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     if (ownsEffects && live) {
       live.live = send;
       for (const frame of live.effects.splice(0)) send(frame.kind, frame.data);
+      if (live.landing) {
+        send('window', live.landing);
+        delete live.landing;
+      }
       for (const review of live.reviews.values()) send('window', review);
     }
     try {

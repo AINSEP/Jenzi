@@ -38,7 +38,7 @@ try {
     ? { name: 'lookup_fixture', query: 'lookup_fixture', input: { item: 'codex' }, result: 'fixture:codex' } : undefined;
   const script = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
   const steps = script && JSON.parse(Buffer.from(script[1], 'base64url').toString('utf8'));
-  record({ roster: await listMcpRoster(servers, undefined, external, steps) });
+  record({ roster: await listMcpRoster(servers, undefined, external, steps), launchArgs: args });
 } catch (error) { record({ rosterError: error.message }); }
 const scriptedReply = [...prompt.matchAll(/Fixture reply text ([A-Za-z0-9_-]+)( pause)?/g)].at(-1);
 const reply = scriptedReply ? Buffer.from(scriptedReply[1], 'base64url').toString('utf8') : 'Fixture engine replied.';

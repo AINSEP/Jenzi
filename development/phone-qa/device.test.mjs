@@ -122,3 +122,29 @@ test('Maestro is given four minutes to start its driver', t => {
   stage('open');
   assert.equal(readFileSync(seen, 'utf8'), '240000');
 });
+
+test('a failed probe dismissal stays fatal if a later readiness check and dismissal succeed', t => {
+  const { stage, stub } = fixture(t, 'probe');
+  stub('maestro', `case "$*" in
+    *.ready.yaml) if [ ! -f "$QA_WORK/ready-attempt" ]; then touch "$QA_WORK/ready-attempt"; exit 2; fi ;;
+    *dismiss.yaml) if [ ! -f "$QA_WORK/dismiss-attempt" ]; then touch "$QA_WORK/dismiss-attempt"; exit 2; fi ;;
+  esac`);
+  const result = stage('first-screen');
+  assert.match(result.stdout, /dismiss flow failed/);
+  assert.equal(result.status, 1, result.stderr);
+});
+
+for (const app of ['probe', 'probe-vanilla']) {
+  test(app + ' preparation fails when module generation fails', t => {
+    const { stage, stub } = fixture(t, app);
+    stub('npm', 'exit 0');
+    stub('node', `case "$1" in
+      */gen-modules.mts) echo 'fixture module generation failed'; exit 2 ;;
+      */serve.mts) exit 0 ;;
+    esac
+    exec "${process.execPath}" "$@"`);
+    const result = stage('prepare');
+    assert.match(result.stdout, /fixture module generation failed/);
+    assert.equal(result.status, 1, result.stderr);
+  });
+}

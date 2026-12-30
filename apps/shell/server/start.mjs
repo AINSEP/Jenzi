@@ -74,7 +74,7 @@ export async function startShell({
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
   validateEvalProfile(evalSession, apiOptions.scopedWorkspace, dataDir);
   const startedAt = Date.now();
-  const api = await startupPhase('api', () => createApi({ ...apiOptions, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
+  const api = await startupPhase('api', () => createApi({ ...apiOptions, evalSession, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
   api.recordStartup({ name: 'Jenzi API', startedAt, durationMs: Date.now() - startedAt, outcome: 'ready' });
   const listenerStartedAt = Date.now();
   const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture }).then(server => {

@@ -104,25 +104,24 @@ export function createAppDirectory(dataDir: string, { starters, invalid, slugify
     initialize?: ((id: string, root: string) => Promise<void>) | { starter: Starter }): Promise<AppSummary> {
     const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
     const directory = location(app.id);
-    if (initialize) {
-      // Only this exclusive reservation can be discarded. The directory stays invisible to list/find until app.json commits.
-      await mkdir(dataDir, { recursive: true });
-      await mkdir(directory);
-      try {
-        const root = join(directory, 'files');
+    // Only this exclusive reservation can be discarded. The directory stays invisible to list/find until app.json commits.
+    await mkdir(dataDir, { recursive: true });
+    await mkdir(directory);
+    const root = join(directory, 'files');
+    try {
+      if (initialize) {
         await mkdir(root);
         if (typeof initialize === 'function') await initialize(app.id, root);
         else await writeStarter(root, initialize.starter);
-        return await publishApp(directory, app);
-      } catch (error) {
-        await rm(directory, { recursive: true, force: true });
-        throw error;
+      } else {
+        const provisionStarter = starters[platform];
+        if (provisionStarter) await writeStarter(root, await provisionStarter());
       }
+      return await publishApp(directory, app);
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      throw error;
     }
-    await mkdir(directory, { recursive: true });
-    const provisionStarter = starters[platform];
-    if (provisionStarter) await writeStarter(join(directory, 'files'), await provisionStarter());
-    return publishApp(directory, app);
   }
 
   async function publishApp(directory: string, app: AppSummary) {

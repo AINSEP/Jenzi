@@ -450,7 +450,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   return function AssistantDock({ app, findingApp = false, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
     const thread = useScopedThread(app?.id, appChats, open);
     const chats = findingApp ? { ...thread, opening: 'Restoring chat…' } : thread;
-    const preferences = useDockPreferences(ports.invoke);
+    const preferences = useDockPreferences(ports.invoke, open);
     const behavior = useChatBehavior(ports.invoke);
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);

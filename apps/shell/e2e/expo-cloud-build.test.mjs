@@ -196,6 +196,30 @@ test('the Expo page and delegated build share approval counts and the fake runne
   proveTool(t, status.toolId, 'workspace');
 });
 
+test('a paid-build approval cannot launch Expo after the reviewed source changes', { timeout: 90_000 }, async t => {
+  const fake = createFakeEas();
+  const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner: fake.run } });
+  const { id } = await f.call('apps.create', { name: 'Stale Expo review', platform: 'linked' });
+  await prepareFakeEasApp({ profile: f.profile, id });
+  await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+  const path = 'mobile/app.json';
+  const step = { toolId: 'expo.dev_build', input: {} };
+  const before = await f.call('workspace.read_source', { id });
+  const config = JSON.parse(before.files[path]);
+  config.expo.name = 'Changed during Expo review';
+  const result = await f.turn([step], id, { onApproval: async ({ html }) => {
+    assert.match(html, /Start an Expo cloud build/);
+    assert.deepEqual(fake.calls, []);
+    await f.call('workspace.save_file', { id, path, revision: before.revision, content: JSON.stringify(config) });
+    return 'approve';
+  } });
+  assert.equal(result.approvals, 1);
+  assert.equal(result.results[0].isError, true);
+  assert.match(JSON.stringify(result.results[0]), /Source changed/);
+  assert.deepEqual(fake.calls, []);
+  assert.deepEqual(await f.call('expo.dev_build_status', { id }), { started: false });
+});
+
 test('a lost Expo receipt blocks delegated retries until the owner checks Expo and confirms a fresh launch', { timeout: 120_000 }, async t => {
   const fake = createFakeEas();
   let launches = 0;

@@ -10,7 +10,7 @@ export function withGuideApproval(registration: ToolRegistration, declaredEffect
   ownerId: string, ownerConfirmation: () => AgentToolScope['onConfirm']): ToolRegistration {
   const { descriptor, handler } = registration;
   const classification = descriptor.metadata?.approval?.class;
-  const needsCard = descriptor.requiresConfirmation || descriptor.sideEffects === 'deletes-durable-state'
+  const needsCard = descriptor.sideEffects === 'deletes-durable-state'
     || classification === 'publish' || classification === 'delete' || classification === 'trash'
     || (declaredEffects !== undefined && needsApproval(declaredEffects));
 

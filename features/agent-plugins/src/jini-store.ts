@@ -14,7 +14,7 @@ import { PLUGIN_PACKAGE_FILE_LIMITS, PluginPackagePathError, readPluginPackageFi
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
 import { readDisplayName, readProviderPlugin } from './manifest.ts';
-import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginInstallReview, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
 import { withValidatedZip, zipLimits } from './zip.ts';
 import { pluginArchiveNetwork } from './archive-network.ts';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
@@ -42,7 +42,7 @@ const detachedRoster: PluginMcpRoster = { async provision() {}, async refresh() 
 
 /** `step` names what was being done, for a failure whose own reason (a disk error, say) does not. */
 function mapError(error: unknown, step?: string): never {
-  if (error instanceof AgentPluginError) throw error;
+  if (error instanceof AgentPluginError || error instanceof ToolInputError) throw error;
   if (error instanceof AgentPluginNotInstalledError) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', error.message, { cause: error });
   const code = (error instanceof AgentPluginInstallError && installCodes[error.code]) || 'AGENT_PLUGIN_INSTALL_FAILED';
   const reason = error instanceof Error ? error.message : String(error);
@@ -103,8 +103,12 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
     await mcpRoster.provision(pluginId, plan.toUpsert);
   }
 
-  async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader']) {
-    return lifecycle.installAgentPlugin({ archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId }, { pruneSupersededRevisions: false });
+  async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader'],
+    review?: AgentPluginInstallReview) {
+    const input = { archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId };
+    // Stage the exact bytes for review without holding a lifecycle lock while the card is open.
+    if (review) await review(await lifecycle.installAgentPlugin(input, { previewOnly: true }));
+    return lifecycle.installAgentPlugin(input, { pruneSupersededRevisions: false });
   }
 
   for (const source of bundled) {
@@ -135,7 +139,10 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       return fallback;
     });
   }
-  const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
+  const readBundledDigests = () => lifecycle.readBundledAgentPluginDigests({ workspaceRoot });
+  async function listInstalled(pluginId?: string) {
+    return lifecycle.listInstalledPlugins({ workspaceRoot }, { pluginId, bundled: await readBundledDigests() });
+  }
   const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
   const setAgentPluginEnabled = createSetAgentPluginEnabled({
     createLifecycle: () => lifecycle,
@@ -176,7 +183,7 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       await mcpRoster.refresh();
     },
     async readSkill({ id, skill, file }) {
-      const candidates = (await listInstalled()).filter(plugin => plugin.pluginId === id);
+      const candidates = await listInstalled(id);
       for (const plugin of candidates) {
         const selected = skill === undefined
           ? plugin.skills.find(entry => entry.name === id) ?? plugin.skills[0]
@@ -190,8 +197,9 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
     },
     async readFile({ id, file, archiveDigest }) {
-      const plugin = (await listInstalled()).find(entry => entry.pluginId === id
-        && (archiveDigest === undefined || entry.archiveDigest === archiveDigest));
+      const candidates = archiveDigest === undefined ? await listInstalled(id)
+        : await lifecycle.listInstalledPlugins({ workspaceRoot }, { pluginId: id });
+      const plugin = candidates.find(entry => archiveDigest === undefined || entry.archiveDigest === archiveDigest);
       if (!plugin) throw new ToolInputError({ message: 'Choose a plugin from agent_plugins.list.' });
       // Jini walks the package without following links, so only a file inside it can match.
       const listing = await readPluginPackageFiles({ input: { rootDir: plugin.packageRoot, containerDir: dirname(plugin.packageRoot) } },
@@ -206,8 +214,8 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       return found;
     },
     async list() {
-      const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
-        lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
+      const [activations, digests] = await Promise.all([lifecycle.readAgentPluginActivations({ workspaceRoot }), readBundledDigests()]);
+      const plugins = await lifecycle.listInstalledPlugins({ workspaceRoot }, { bundled: digests });
       const rows: AgentPluginRow[] = [];
       for (const plugin of plugins) {
         const manifest = await tracked(plugin.pluginId, 'manifest', 'plugin.json', readManifest(plugin.packageRoot), {});
@@ -228,24 +236,24 @@ export async function createJiniAgentPluginStore({ root, workspaceId, productNam
       }
       return rows.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
     },
-    async installFolder(path) {
+    async installFolder(path, review) {
       let step = 'read the plugin folder';
       try {
         const packed = await lifecycle.packAgentPluginDirectory({ sourceDir: path }, { digestEncoding: 'canonical-files-v1',
           symlinkPolicy: 'reject', specialFilePolicy: 'reject', limits: installLimits });
         step = 'save the plugin files';
-        const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!);
+        const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!, review);
         step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
       } catch (error) { mapError(error, step); }
     },
-    async installZip(bytes, validated) {
+    async installZip(bytes, validated, review) {
       let step = 'read the plugin ZIP';
       async function install(source: ValidatedPluginArchive) {
         const { createHash } = await import('node:crypto');
         const { archive, archiveReader } = source.installSource();
         step = 'save the plugin files';
-        const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader);
+        const plugin = await publish(archive, createHash('sha256').update(archive).digest('hex'), archiveReader, review);
         step = 'turn on the installed plugin';
         await recordInstalled(plugin.pluginId);
       }

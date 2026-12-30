@@ -212,7 +212,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
             // Turning this on lets deletes run when no card can be shown, so it is delete consent.
             { namespace: chatBehaviorNamespace, key: 'allowDeleteWithoutApproval',
               reason: 'Changes whether the assistant can delete without asking.' },
-            // The assistant may ask to change its own access; the owner approves it on a card.
+            // Jenzi's confirmWrite shows a card only when one of these goes from off to on.
             ...Object.keys(permissions).map(key => ({ namespace: chatBehaviorNamespace, key,
               reason: 'Changes what the assistant can do on this computer.' }))],
           extraDeniedSettings: [...ledgerKeys, 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))

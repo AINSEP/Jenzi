@@ -4,7 +4,7 @@ import { isAgentPluginName } from '@jini-ai/agent-plugins/lifecycle';
 import { ToolInputError } from '@jini-ai/core';
 import { AgentPluginError } from './errors.ts';
 import { maxZipBytes, readLocalZip, zipSizeError } from './zip.ts';
-import type { AgentPluginFile, AgentPluginFileInput, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
+import type { AgentPluginFile, AgentPluginFileInput, AgentPluginInstallReview, AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginsService } from './types.ts';
 
 export type AgentPluginToolId = keyof typeof agentPluginCapabilities;
 type Effect = 'read' | 'write' | 'delete';
@@ -61,7 +61,7 @@ export const agentPluginCapabilities = {
       'Don\'t use when: installing a regular HTML/JS plugin — use plugins.install instead; downloading a standalone skill from GitHub — use skills_install_github instead.\n' +
       'Arguments: path (optional string, up to 4096 chars — preferred; path to a folder containing plugin.json or a .zip file); zipBase64 (optional string — base64-encoded .zip up to 32 MiB of raw bytes, used by the Add button).\n' +
       'Returns: Updated array of all installed AgentPluginToolRow entries (same shape as agent_plugins.list) with the new plugin enabled.\n' +
-      'Side effects: Validates plugin.json and archive entries, writes the plugin into the local Agent plugin store and reconciles linked provider faces without executing plugin code.\n' +
+      'Side effects: Validates plugin.json and archive entries, asks the owner in chat, then writes the plugin into the local Agent plugin store and reconciles linked provider faces without executing plugin code.\n' +
       'Fails when: path/zipBase64 is missing or not a folder/.zip or plugin.json is invalid (AGENT_PLUGIN_INVALID_MANIFEST), archive exceeds 32 MiB or entry limits (AGENT_PLUGIN_TOO_LARGE), archive contains unsafe paths (AGENT_PLUGIN_UNSAFE_ARCHIVE), ID conflicts (AGENT_PLUGIN_ID_CONFLICT), or store installation fails (AGENT_PLUGIN_INSTALL_FAILED).\n' +
       'Keywords: install agent plugin, import skill zip, add skill pack. Example requests: "Install the agent plugin from this zip file"; "Add the skill package in this folder".',
     risk: 'write', properties: { path: { type: 'string' }, zipBase64: { type: 'string', description: 'The .zip contents, base64. Used by the Add button; prefer path.' } },
@@ -153,7 +153,7 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
   }
 
   return {
-    async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>, pluginScope?: string) {
+    async dispatch(tool: AgentPluginToolId, input: Record<string, unknown>, pluginScope?: string, review?: AgentPluginInstallReview) {
       switch (tool) {
         case 'agent_plugins.list': return list(pluginScope);
         case 'agent_plugins.read_skill': {
@@ -174,12 +174,12 @@ export function createAgentPluginTools(service: AgentPluginsService, readSkill: 
         case 'agent_plugins.install': {
           if (typeof input.zipBase64 === 'string') {
             if (input.zipBase64.length > Math.ceil(maxZipBytes / 3) * 4) throw zipSizeError();
-            await service.installZip(Buffer.from(input.zipBase64, 'base64'));
+            await service.installZip(Buffer.from(input.zipBase64, 'base64'), review);
           }
           else {
             const path = resolve(text(input.path, 'path', 4096));
-            if ((await stat(path).catch(() => undefined))?.isDirectory()) await service.installFolder(path);
-            else if (/\.zip$/i.test(path)) await service.installZip(await readLocalZip(path));
+            if ((await stat(path).catch(() => undefined))?.isDirectory()) await service.installFolder(path, review);
+            else if (/\.zip$/i.test(path)) await service.installZip(await readLocalZip(path), review);
             else throw new AgentPluginError('AGENT_PLUGIN_INVALID_MANIFEST', 'Pass a plugin folder or a .zip file.');
           }
           return (await service.list()).map(agentPluginToolRow);

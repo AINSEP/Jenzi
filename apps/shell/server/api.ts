@@ -36,6 +36,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewO
 import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
+import { nativeLaunchOptions } from '../src/shared/engine-policy-display.ts';
 import { agentPermissions, bindChat, historyOmittedCode, engineUnsupportedReason, getAgentDef, isOpenCodeEvalProfile, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
@@ -159,7 +160,7 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress, androidPhoneRun,
-  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory, importSavedCrashes,
+  storeFixture, guideDirectory, easRunner, scopedWorkspace, evalSession, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory, importSavedCrashes,
   toolCallJsonMaxBytes = jsonBodyMaxBytes }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
@@ -169,7 +170,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch; providerFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
-  storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
+  storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; evalSession?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
   /** Only the in-process damaged-package fixture overrides the installed package resolver. */
   guideDirectory?: GuideDirectory;
   /** JSON wire bytes for direct and delegated tool calls, including base64 package fonts. */
@@ -772,8 +773,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry && !id) scope.retryReads = new Map();
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
-      scope.preferSubagents = !repair && await execution.multiAgentPreference();
-      scope.nativeCapabilities = agentPermissions(await execution.chatBehavior.get());
+      // The eval shell bounds the turn even before a harness writes any preferences.
+      const restrictedEval = evalSession && selection && !getAgentDef({ id: selection.agentId })?.fullCliAccessOnly;
+      scope.preferSubagents = !repair && !restrictedEval && await execution.multiAgentPreference();
+      scope.nativeCapabilities = restrictedEval ? nativeLaunchOptions.nativeCapabilities
+        : agentPermissions(await execution.chatBehavior.get());
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }

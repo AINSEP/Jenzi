@@ -580,7 +580,7 @@ async function renderWithFault(t, root = false) {
   page.on('pageerror', error => { if (errors.length < 4) errors.push(error.message); });
   const probe = root
     ? await crashComponent(page, origin, '/src/app/Shell.tsx', 'Shell', '__obsRootCrash')
-    : await crashComponent(page, origin, '/src/composition/slices/settings.tsx', 'SettingsPage', '__obsPageCrash');
+    : await crashComponent(page, origin, '/src/composition/slices/settings-page.tsx', 'SettingsPage', '__obsPageCrash');
   return { ...fixture, errors, async open() {
     await page.goto(origin + (root ? '/' : '/settings'), { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__obsCrashReached === true, undefined, { timeout: 45_000 })

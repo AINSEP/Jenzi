@@ -28,6 +28,7 @@ export async function bindPlugins(dataDir: string, handlers?: PluginSurfaceHandl
   return {
     service,
     installUpload: tools.installUpload,
+    installFolder: tools.installFolder,
     close: registry.close,
     surfaces: createPluginSurfaceHost({ service, mountPath: '/api/plugin-assets', handlers }),
     async dispatch(tool: PluginsToolId, input: Record<string, unknown>) {

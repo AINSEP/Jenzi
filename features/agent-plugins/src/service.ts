@@ -56,7 +56,7 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
   }
   const service: AgentPluginsService = {
     list: async () => onePerPlugin(await rows()),
-    async installFolder(path) {
+    async installFolder(path, review) {
       const { readFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
       const text = await (readFolderManifest ?? (folder => readFile(join(folder, 'plugin.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -64,13 +64,13 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
         return undefined;
       })))(path);
       assertManifest(text);
-      await store.installFolder(path);
+      await store.installFolder(path, review);
       await service.syncLinked();
     },
-    async installZip(bytes) {
+    async installZip(bytes, review) {
       await withValidatedZip(bytes, async archive => {
         assertManifest(await archive.readRootManifest());
-        await store.installZip(bytes, archive);
+        await store.installZip(bytes, archive, review);
       });
       await service.syncLinked();
     },

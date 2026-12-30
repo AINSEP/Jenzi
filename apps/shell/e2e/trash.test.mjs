@@ -57,6 +57,8 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   const tab = await page('/trash');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   await tab.getByRole('link', { name: 'Dashboard' }).waitFor();
+  // The page's code loads on demand, so the navigation is on screen before the page is.
+  await tab.getByRole('main').getByRole('heading', { level: 1 }).filter({ hasText: /^Trash/ }).waitFor();
   assert.equal(await tab.getByRole('main').getByRole('heading', { level: 1 }).filter({ hasText: /^Trash/ }).count(), 1, 'The Trash route does not render the Trash screen');
   const toolbar = tab.getByRole('button', { name: /^(Refresh|Refreshing…)$/ }).locator('..');
   assert.equal(await toolbar.evaluate(element => getComputedStyle(element).display), 'flex',

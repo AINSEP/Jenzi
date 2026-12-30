@@ -38,3 +38,33 @@ it('records a lasting unreadable skill file once, and again after it breaks anew
     await rm(scratch, { recursive: true, force: true });
   }
 });
+
+it('uses the current bundled digest after a same-version update', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'agent-plugins-digest-'));
+  const id = 'bundled-guide';
+  const skill = `skills/${id}/SKILL.md`;
+  const files = pluginFiles(id);
+  const updated = files[skill] + '\nUpdated guidance.\n';
+  const boot = (sourceDir: string) => createJiniAgentPluginStore({
+    root: join(scratch, 'data'), workspaceId: 'test-workspace', productName: 'Jenzi', bundled: [{ sourceDir }],
+  });
+  try {
+    const original = await writeFolder(join(scratch, 'original'), files);
+    const replacement = await writeFolder(join(scratch, 'replacement'), { ...files, [skill]: updated });
+    const before = await boot(original);
+    const [prior] = await before.list();
+    await before.setEnabled(id, false, 'owner');
+    const after = await boot(replacement);
+    const rows = await after.list();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ pluginId: id, version: prior.version, origin: 'bundled', enabled: false });
+    expect(rows[0].archiveDigest).not.toBe(prior.archiveDigest);
+    expect((await after.readSkill({ id })).guidance).toContain('Updated guidance.');
+    expect((await after.readFile({ id, file: skill })).content).toBe(updated);
+    expect((await after.readFile({ id, file: skill, archiveDigest: prior.archiveDigest })).content).toBe(files[skill]);
+  } finally {
+    // The lifecycle seals the installed snapshots, including their directories.
+    for (const path of await readdir(scratch, { recursive: true })) await chmod(join(scratch, path), 0o700);
+    await rm(scratch, { recursive: true, force: true });
+  }
+});

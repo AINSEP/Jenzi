@@ -57,6 +57,29 @@ test('workspace agent controls the selected app’s local store and opens its Ad
   for (const toolId of [status, enable, admin, stop]) proveTool(t, toolId, 'workspace');
 });
 
+test('permanent app deletion removes its private store after a shell restart', async t => {
+  const { call, profile, restartShell } = await fixture(t);
+  const id = await makeApp(call, 'Store to remove');
+  const sibling = await makeApp(call, 'Store to keep');
+  const store = id => join(profile, 'private', 'app-backend', id, 'app.sqlite');
+  for (const app of [id, sibling]) await call('workspace.backend_enable', { id: app });
+
+  await call('apps.delete', { id });
+  const { items: [first] } = await call('trash.list', {});
+  assert.equal(first.entityId, id);
+  assert.ok((await stat(store(id))).isFile(), 'Moving to Trash must preserve private storage');
+  assert.equal((await call('trash.restore', { items: [{ entityType: 'App', entityId: id }] })).restored, 1);
+  assert.ok((await stat(store(id))).isFile(), 'Restoring must preserve private storage');
+  await call('apps.delete', { id });
+  const { items: [second] } = await call('trash.list', {});
+  assert.equal(second.entityId, id);
+
+  await restartShell();
+  assert.equal((await call('trash.purge', { ids: [second.id] })).purged, 1);
+  await assert.rejects(stat(store(id)), { code: 'ENOENT' });
+  assert.ok((await stat(store(sibling))).isFile(), 'Purge must preserve the sibling store');
+});
+
 test('enable isolates two app stores', { timeout: 120_000 }, async t => {
   const { call, request, profile, page, restartShell } = await fixture(t);
   const [a, b, plain] = await Promise.all([makeApp(call, 'Store A'), makeApp(call, 'Store B'), makeApp(call, 'Plain React')]);
@@ -655,13 +678,11 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   assert.deepEqual((await response.json()).records, [{ title: 'Agent keyboard', quantity: 7 }]);
   const unpublish = 'collections_entry_unpublish', update = 'collections_entry_update';
   const published = toolOutput(approved, publish).entry;
-  const withdrawal = fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
-    'Unpublish the keyboard record.');
-  const allow = approvalOption(aAdmin, 'Allow once');
-  await Promise.race([allow.waitFor(), withdrawal.then(() => assert.fail('Unpublish finished without approval'))]);
   assert.deepEqual(await ownerRecords(aAdmin), [['published', 'Agent keyboard', 7]]);
-  await answerApproval(aAdmin, 'Allow once');
-  const withdrawn = toolOutput((await withdrawal).results[0], unpublish).entry;
+  const withdrawal = await fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
+    'Unpublish the keyboard record.');
+  assert.ok(!withdrawal.events.some(event => event.kind === 'window' && event.data.type === 'confirmation' && event.data.html));
+  const withdrawn = toolOutput(withdrawal.results[0], unpublish).entry;
   assert.equal(withdrawn.status, 'unpublished');
   assert.equal(withdrawn.id, entry.id);
   const hidden = await visitor.request.get(aRecords);

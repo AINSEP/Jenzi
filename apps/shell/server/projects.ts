@@ -343,6 +343,18 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return source;
   }
 
+  async function readDesignScreenAsset(id: string, relativePath: string, maxBytes: number, signal: AbortSignal) {
+    if (!isBinaryAssetPath(relativePath)) return;
+    return withProject(id, async project => {
+      const { revisionId } = await project.getRevision();
+      const saved = await project.readRevision({ revisionId });
+      const asset = saved.binaries.find(file => file.path === relativePath);
+      if (!asset || asset.size > maxBytes) return;
+      signal.throwIfAborted();
+      return project.readBytes({ revisionId, relativePath });
+    });
+  }
+
   const readOutputSource = (id: string, signal: AbortSignal) => readSavedSource(id, signal, true);
 
   // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
@@ -813,7 +825,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     }
   }
 
-  return { withAppRemoval, trackSourceWork, changeFace, initializeFeature, readWorkspace, readSource, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
+  return { withAppRemoval, trackSourceWork, changeFace, initializeFeature, readWorkspace, readSource, readDesignScreenAsset, readOutputSource, readShippingSource, readPreview: preview.readPreview, update, editPackages,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';

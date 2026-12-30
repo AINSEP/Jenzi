@@ -151,7 +151,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
     host => ({ ...bindWorkspacePreview(apps.location, expo, host), syncPhone: expo.phone.sync }), onChanged, observability.reporter);
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
-  const design: DesignTools = bindDesignTools(dataDir);
+  const design: DesignTools = bindDesignTools(dataDir, projects.readDesignScreenAsset);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list, observability.reporter);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
@@ -173,7 +173,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
       await managedServer.remove(target.id);
-      await appBackend.release(target.id);
+      if (target.permanent) await appBackend.purge(target.id);
+      else await appBackend.release(target.id);
       return move();
     }),
   });
@@ -616,6 +617,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ...(guidance ? { guidance } : {}), ...unpublished(id, output) };
   }
 
+  async function reviewPluginInstall(scope: AgentToolScope, signal: AbortSignal, kind: 'plugin' | 'Agent plugin',
+    id: string, version: string | undefined, name?: string) {
+    if (!scope.onConfirm) throw new ToolInputError({ message: 'Install the plugin from a Jenzi window to review it.' });
+    const decision = await scope.onConfirm({ title: `Install this ${kind}?`, toolSignal: signal,
+      description: 'This adds and enables the reviewed plugin in Jenzi.',
+      details: [...(name ? [{ label: 'Plugin', value: name }] : []), { label: 'ID', value: id },
+        ...(version ? [{ label: 'Version', value: version }] : [])] });
+    signal.throwIfAborted();
+    if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied the plugin install.' });
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -623,7 +635,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
+    if (tool === 'agent_plugins.install') return agentPlugins.dispatch(tool, input, scope.workspace?.id,
+      ({ pluginId, version }) => reviewPluginInstall(scope, signal, 'Agent plugin', pluginId, version));
     if (isAgentPluginTool(tool)) return dispatchAgentPlugin(tool, input, scope);
+    if (tool === 'plugins.install') {
+      const path = string(input.path, 1024);
+      if (!path) throw new BadRequest('Choose a plugin folder.');
+      return plugins.installFolder({ path }, ({ id, name, version }) => reviewPluginInstall(scope, signal, 'plugin', id, version, name));
+    }
     if (isPluginsTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'settings.local_access.get') return access.get();
     if (tool === 'settings.local_access.set') {
@@ -785,6 +804,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'design.preview.capture') return captureDesignPreview(workspace.id, input, signal, scope);
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
+    if (tool === 'design.undo_turn') return design.undoTurn(workspace.id, args, signal, scope.designTurn, async (board, screens) => {
+      if (!scope.onConfirm) throw new ToolInputError({ message: 'Open the app chat to review which screens will move to Trash.' });
+      const decision = await scope.onConfirm({ title: 'Move these Design screens to Trash?', toolSignal: signal,
+        description: 'Undo will move these screens to Trash. You can restore them from Trash.',
+        details: [{ label: 'Board', value: board }, ...screens.map(screen => ({ label: 'Screen', value: screen.title }))] });
+      signal.throwIfAborted();
+      if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied moving these screens to Trash.' });
+    });
     if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.check_code') {

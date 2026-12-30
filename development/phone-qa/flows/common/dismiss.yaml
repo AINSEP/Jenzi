@@ -28,6 +28,7 @@ appId: ${APP_ID}
       visible: "Toggle Dev Menu"
     commands:
       - tapOn: "Close"
+      - assertNotVisible: "Toggle Dev Menu"
 # Expo Go 58's menu is a sheet with no button by that name; Android's Back closes it.
 - runFlow:
     when:
@@ -35,3 +36,4 @@ appId: ${APP_ID}
       visible: "Toggle performance monitor"
     commands:
       - back
+      - assertNotVisible: "Toggle performance monitor"
