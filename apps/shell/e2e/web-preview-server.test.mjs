@@ -29,6 +29,7 @@ const entry = 'server/worker.ts';
 const handler = 'export default { fetch() { return Response.json({ greeting: "Room joined" }); } };';
 const toolId = 'workspace.local_server';
 const route = id => '/workspace?app=' + id + '&tab=preview';
+const secureFixture = 'https://preview-network.example.test/room';
 
 async function room(fx, platform) {
   const { id } = await fx.call('apps.create', { name: 'Room ' + platform, platform });
@@ -67,7 +68,7 @@ async function refresh(tab, id) {
 }
 
 for (const platform of ['react', 'linked']) {
-  test(platform + ' Preview allows only its active room server and revokes that origin on Stop', { timeout: 140_000 }, async t => {
+  test(platform + ' Preview allows secure network requests and revokes its active room on Stop', { timeout: 140_000 }, async t => {
     useFixturePorts(t, '5760-5769');
     const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true });
     let hits = 0;
@@ -103,5 +104,22 @@ for (const platform of ['react', 'linked']) {
     await refresh(tab, id);
     await probe(tab, opened.url, 'Blocked by CSP');
     assert.equal(hits, 0);
+    await tab.route(secureFixture, request => request.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' }, json: { greeting: 'Secure room joined' },
+    }));
+    await probe(tab, secureFixture, 'Secure room joined');
+
+    const frame = tab.locator('iframe[title="React app preview"],iframe[title="React web preview"]');
+    const app = frame.contentFrame();
+    const policy = platform === 'react'
+      ? await app.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+      : (await tab.request.get(await frame.getAttribute('src'))).headers()['content-security-policy'];
+    assert.match(policy, /(?:^|; )connect-src https: wss:(?: |;)/);
+    for (const directive of ['img', 'media', 'font', 'script', 'style', 'frame']) {
+      const sources = policy.split('; ').find(part => part.startsWith(directive + '-src ')).split(' ');
+      assert.ok(sources.includes('https:'), directive + '-src allows HTTPS');
+      assert.ok(!sources.includes('http:'), directive + '-src blocks unrestricted HTTP');
+    }
+    assert.equal(await app.locator('body').evaluate(() => window.origin), 'null');
   });
 }
