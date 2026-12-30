@@ -7,7 +7,7 @@ import { delimiter, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import * as filePorts from '@jini-ai/node-adapters/fs';
-import { chromium } from 'playwright';
+import { newCase } from './browser.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 test('an Antigravity turn is refused while a switch is off and runs Jenzi tools once every switch is on', { timeout: 120_000 }, async (t) => {
@@ -49,9 +49,9 @@ test('an Antigravity turn is refused while a switch is off and runs Jenzi tools 
   process.env.TMPDIR = scratch;
   process.env.JENZI_SHELL_DATA_DIR = profile;
   const workDir = join(homedir(), '.jenzi-agent-' + createHash('sha256').update(profile).digest('hex').slice(0, 24));
-  let browser, shell;
+  let context, shell;
   t.after(async () => {
-    try { await browser?.close(); }
+    try { await context?.close(); }
     finally {
       try { await shell?.close(); }
       finally {
@@ -81,8 +81,8 @@ test('an Antigravity turn is refused while a switch is off and runs Jenzi tools 
   const setShell = async value => assert.equal((await call('chat.behavior.set', { key: 'shell', value })).status, 200);
   await setShell(false);
 
-  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage();
+  context = await newCase();
+  const page = await context.newPage();
   await bindShellSession(page.context(), shell);
   if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   await page.addInitScript(() => localStorage.setItem('jenzi-engine-selection:lobby', JSON.stringify({ agentId: 'antigravity' })));

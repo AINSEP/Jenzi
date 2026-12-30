@@ -1,7 +1,58 @@
+// jini-first: glue — Jenzi's Node test lifecycle and Chromium executable override.
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { after } from 'node:test';
 import { bindShellSession } from '../server/browser-session.mjs';
-export async function launchChromium({ headless = true } = {}) {
+
+// Some cases replace TMPDIR and delete it during teardown. Keep Chromium's
+// process profile and artifacts in the batch's original environment.
+const browserEnv = { ...process.env };
+let browserPromise;
+
+async function openBrowser() {
   const { chromium } = await import('playwright');
-  return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const child = fork(new URL('./browser-process.mjs', import.meta.url), {
+    env: browserEnv, execArgv: [], stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  const exited = once(child, 'exit');
+  const endpoint = Promise.race([
+    once(child, 'message').then(([message]) => {
+      if (message.error) throw new Error(message.error);
+      return message.endpoint;
+    }),
+    exited.then(([code, signal]) => { throw new Error(`Chromium launcher exited before startup (${signal ?? code})`); }),
+  ]);
+  async function stop() {
+    if (child.connected) child.disconnect();
+    const [code, signal] = await exited;
+    if (code !== 0) throw new Error(`Chromium launcher failed to close (${signal ?? code})`);
+  }
+  try {
+    return { browser: await chromium.connect(await endpoint), stop };
+  } catch (error) {
+    await stop().catch(() => {});
+    throw error;
+  }
+}
+
+// Register before running cases so the browser closes at file or batch teardown.
+after(async () => {
+  const shared = await browserPromise?.catch(() => undefined);
+  await shared?.stop();
+});
+
+export async function newCase(options) {
+  browserPromise ??= openBrowser().catch(error => {
+    browserPromise = undefined;
+    throw error;
+  });
+  return (await browserPromise).browser.newContext(options);
+}
+
+export async function casePage(t, options) {
+  const context = await newCase(options);
+  t.after(() => context.close());
+  return context.newPage();
 }
 
 export function testBrowser() {
@@ -17,9 +68,7 @@ export function testBrowser() {
   return {
     kind,
     async open(t, url, shell) {
-      const browser = await launchChromium();
-      t.after(() => browser.close());
-      const page = await browser.newPage();
+      const page = await casePage(t);
       await bindShellSession(page.context(), shell);
       await page.goto(url);
       const control = (role, name) => page.getByRole(role, { name, exact: true });
@@ -30,16 +79,4 @@ export function testBrowser() {
       };
     },
   };
-}
-
-// A separately killable browser for long-running checks with a hard deadline.
-export async function launchBrowserServer({ headless }) {
-  const { chromium } = await import('playwright');
-  const server = await chromium.launchServer({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
-  try {
-    return { server, browser: await chromium.connect(server.wsEndpoint()) };
-  } catch (error) {
-    server.process().kill('SIGKILL');
-    throw error;
-  }
 }

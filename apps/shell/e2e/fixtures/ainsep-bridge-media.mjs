@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { launchChromium } from '../browser.mjs';
+import { launchChromium } from '../chromium.mjs';
 
 /** The private MCP companion can touch only this in-memory, network-disabled tab. */
 export async function mediaTab() {
+  // The isolated MCP companion owns this offline browser and closes it when its wire session ends.
   const browser = await launchChromium();
   const page = await browser.newPage({ viewport: { width: 320, height: 200 }, offline: true });
   await page.setContent('<title>Attachment lab</title><input type=file><h1>Before</h1>');

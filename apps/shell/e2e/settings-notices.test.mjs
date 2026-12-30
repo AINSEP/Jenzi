@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { launchChromium } from './browser.mjs';
+import { casePage } from './browser.mjs';
 
 const shellRoot = fileURLToPath(new URL('../', import.meta.url));
 const bundle = await build({
@@ -15,7 +15,7 @@ const bundle = await build({
       import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
       import { useChatEditSettings, useLocalAccessSettings } from './src/composition/slices/settings.hooks';
       import * as api from './src/shared/api';
-      import { useCloudflarePages, useShippingConnections } from '../../features/shipping/src/react/hooks';
+      import { useCloudflarePages, useShippingConnections, useSourceDownload } from '../../features/shipping/src/react/hooks';
       import { useLivePreview } from '../../features/preview/src/react/preview.hooks';
       function useToggledPreview(host) {
         const [visible, setVisible] = useState(true);
@@ -24,7 +24,7 @@ const bundle = await build({
       import { useApps } from '../../features/apps/src/react/hooks';
       window.IS_REACT_ACT_ENVIRONMENT = true;
       window.probe = { act, publishSettingsRefresh, invoke: api.invoke, mount(name, ...args) {
-        const useHook = { chat: useChatEditSettings, access: useLocalAccessSettings, pages: useCloudflarePages, preview: useToggledPreview, github: useShippingConnections, apps: useApps }[name];
+        const useHook = { chat: useChatEditSettings, access: useLocalAccessSettings, pages: useCloudflarePages, preview: useToggledPreview, github: useShippingConnections, download: useSourceDownload, apps: useApps }[name];
         const root = createRoot(document.body.appendChild(document.createElement('main')));
         function Probe() { window.probe.state = useHook(...args, api.toolActionNotice); return null; }
         return act(() => root.render(createElement(Probe)));
@@ -41,9 +41,7 @@ const bundle = await build({
 });
 
 async function probe(t, run, input) {
-  const browser = await launchChromium();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await casePage(t);
   await page.route('https://jenzi.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
   await page.goto('https://jenzi.test/');
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
@@ -156,6 +154,29 @@ for (const feature of ['chat', 'pages', 'github']) {
     assert.equal(actual[2].match(/ERR-1234-abcd-5678-ef90/g)?.length, 1);
   });
 }
+
+test('source download displays safe request notices', async t => {
+  const actual = await probe(t, async () => {
+    const { act, invoke, mount } = window.probe;
+    const incident = 'ERR-1234-abcd-5678-ef90';
+    let failure;
+    window.fetch = async () => {
+      if (failure === 'offline') throw new TypeError('transport detail');
+      return Response.json({ error: 'The ZIP could not be prepared. (error ' + incident + ')',
+        code: 'DOWNLOAD_CONFLICT', errorId: incident }, { status: 409 });
+    };
+    await mount('download', () => invoke('shipping.download', { id: 'fixture' }));
+    const notices = [];
+    for (failure of ['offline', 'coded']) {
+      await act(() => window.probe.state.start());
+      notices.push(window.probe.state.error);
+    }
+    return notices;
+  });
+  assert.equal(actual[0], 'Could not download the source ZIP. [NETWORK_ERROR]');
+  assert.match(actual[1], /DOWNLOAD_CONFLICT/);
+  assert.equal(actual[1].match(/ERR-1234-abcd-5678-ef90/g)?.length, 1);
+});
 
 for (const feature of ['apps', 'pages']) {
   test(`${feature} can be loaded again after a failed load`, async t => {

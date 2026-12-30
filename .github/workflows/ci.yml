@@ -111,6 +111,11 @@ jobs:
       - name: Build the unpacked Jenzi desktop package
         if: ${{ !cancelled() }}
         run: bash development/ci/package-desktop.sh
+      - name: Check that the package left out only what it does not need
+        if: ${{ !cancelled() }}
+        run: >-
+          node --experimental-import-meta-resolve development/ci/desktop-package.mjs check
+          "$RUNNER_TEMP/jenzi-linux/resources/app"
       - name: Launch the packaged owner window and verify stored web and Expo web captures
         if: ${{ !cancelled() }}
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs

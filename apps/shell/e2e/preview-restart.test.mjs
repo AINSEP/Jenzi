@@ -15,7 +15,7 @@ import * as vite from 'vite';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
-import { launchChromium } from './browser.mjs';
+import { newCase } from './browser.mjs';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
 import { pressWhenEnabled } from './fixtures/press-when-enabled.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
@@ -91,21 +91,22 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const builds = [];
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
-  let shell, browser;
+  let shell;
+  const contexts = [];
   const start = async () => { shell = await launch({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   // A page belongs to one launch. Its routes must never read the next shell's credentials.
   async function browserPage() {
-    browser ??= await launchChromium();
-    const page = await browser.newPage();
+    const context = await newCase();
+    contexts.push(context);
+    const page = await context.newPage();
     await bindShellSession(page.context(), shell);
     return page;
   }
   async function close() {
     try {
       // Native-only cases deliberately start shell shutdown in the same tick as window close.
-      if (browser) await browser.close();
+      await Promise.all(contexts.splice(0).map(context => context.close()));
     } finally {
-      browser = undefined;
       const current = shell;
       shell = undefined;
       await current?.close();
@@ -238,7 +239,7 @@ test('Two active linked apps regain the same preview pairs when the isolated she
   await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
   const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
   await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
-  await page.close();
+  await page.context().close();
   assert.equal(f.builds.length, before, 'Restore and reconnect must not build');
 });
 

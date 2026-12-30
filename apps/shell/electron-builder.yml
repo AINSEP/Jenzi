@@ -1,3 +1,5 @@
+# Nothing runs electron-builder yet. Before an installer uses this file, give it the package that
+# development/ci/package-desktop.sh builds: its own defaults would ship files the desktop app never loads.
 appId: app.jenzi.desktop
 productName: Jenzi
 mac:

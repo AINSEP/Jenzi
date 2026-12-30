@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
 import { listenTcp } from '../../../server/port-plan.ts';
-import { launchChromium } from '../../browser.mjs';
+import { newCase } from '../../browser.mjs';
 import { artifact, hash } from '../store-eas-worker.mjs';
 
 /** The page cannot authorize itself. Its POST needs a one-use header injected by the trusted tab companion. */
@@ -41,9 +41,8 @@ export async function fakeConsoles(t, portPlan) {
   });
   const origin = 'http://127.0.0.1:' + lease.port;
   t.after(lease.stop);
-  const browser = await launchChromium();
-  t.after(() => browser.close());
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await newCase({ serviceWorkers: 'block' });
+  t.after(() => context.close());
   await context.route('**/*', route => {
     if (new URL(route.request().url()).origin === origin) return route.continue();
     egress.push(new URL(route.request().url()).origin);
