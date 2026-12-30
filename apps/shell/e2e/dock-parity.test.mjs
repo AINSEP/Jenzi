@@ -760,6 +760,17 @@ test('the multi-agent preference persists and only enables Claude delegation', a
     'The toggle did not show the saved multi-agent preference');
   await checked(false);
   assert.equal(await readPreference(), false);
+  // The saved permission is a second, separate switch, under its own name on the permissions tab.
+  await page.getByRole('tab', { name: 'Agent permissions', exact: true }).click();
+  const permission = page.getByRole('switch', { name: 'Subagents', exact: true });
+  await visible(permission);
+  await permission.click();
+  await until(async () => (await (await call('chat.behavior.get', {})).json()).subagents, value => value === true,
+    'The permissions switch did not save the Subagents permission');
+  await permission.click();
+  await until(async () => (await (await call('chat.behavior.get', {})).json()).subagents, value => value === false,
+    'The permissions switch did not turn the Subagents permission off');
+  await page.getByRole('tab', { name: 'Agent behavior', exact: true }).click();
   await screenshot(page, '04-multi-agent-settings');
 
   const failSave = async route => {
