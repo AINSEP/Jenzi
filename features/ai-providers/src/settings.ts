@@ -211,7 +211,10 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
           confirmationSettings: [{ namespace: EXECUTION_NAMESPACE, reason: 'Changes the runtime or model used for the next Jenzi turn.' },
             // Turning this on lets deletes run when no card can be shown, so it is delete consent.
             { namespace: chatBehaviorNamespace, key: 'allowDeleteWithoutApproval',
-              reason: 'Changes whether the assistant can delete without asking.' }],
+              reason: 'Changes whether the assistant can delete without asking.' },
+            // Jenzi's confirmWrite shows a card only when one of these goes from off to on.
+            ...Object.keys(permissions).map(key => ({ namespace: chatBehaviorNamespace, key,
+              reason: 'Changes what the assistant can do on this computer.' }))],
           extraDeniedSettings: [...ledgerKeys, 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))
             .map(key => ({ namespace: EXECUTION_NAMESPACE, key, reason: 'Only the owner can change this in AI agent Settings.' })),
           confirmWrite,

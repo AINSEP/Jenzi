@@ -248,13 +248,22 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
       },
     }] : [];
     // AI agent settings change without a card (owner decision). The scope and value checks stay.
-    const settings = execution.toolRegistrations(async ({ ctx, namespace, key, scope: level, value }) => {
+    // Turning on an Agent permissions switch that is off, and the deletion approval setting, still ask.
+    const settings = execution.toolRegistrations(async ({ ctx, namespace, key, scope: level, value, previous }) => {
       const scope = scopeOf({ runId: ctx.run.id });
       if (!scope?.onConfirm) throw new ToolInputError({ message: 'AI agent settings can only be changed from an active chat.' });
       if (namespace === 'core.chat' && key === 'allowDeleteWithoutApproval') {
         return await scope.onConfirm({ title: 'Change deletion approval?', toolSignal: ctx.signal,
           description: 'This changes whether the assistant can delete files when the engine cannot show a card.',
           details: [{ label: 'Allow deleting without a card', value: value === false ? 'Off' : 'On' }],
+        }) === 'confirm';
+      }
+      if (namespace === 'core.chat') {
+        // Switches default to on, so only a saved false is off.
+        if (value !== true || previous !== false) return true;
+        return await scope.onConfirm({ title: 'Change what the assistant can do?', toolSignal: ctx.signal,
+          description: 'This changes an Agent permissions switch for the assistant on this computer.',
+          details: [{ label: 'Permission', value: key }, { label: 'New setting', value: 'On' }],
         }) === 'confirm';
       }
       const valid = key === 'byok.maxTokens' ? Number.isInteger(value) && Number(value) >= 0
@@ -270,7 +279,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
     }).map((registration): ToolRegistration => ({
       ...registration,
       descriptor: { ...registration.descriptor, description: registration.descriptor.description?.replace(
-        'Protected changes require human confirmation.', 'Only the deletion approval setting opens a card. Tell the owner what you changed.') },
+        'Protected changes require human confirmation.', 'Only turning on an Agent permissions switch that is off, or changing the deletion approval setting, opens a card. Tell the owner what you changed.') },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? registration.policy.authorize(input) : 'deny' },
       async handler(input, options) {
