@@ -3,6 +3,7 @@ import { watchBoundaryErrors } from './fixtures/boundary-errors.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { observeBrowserTool } from './browser-tab.mjs';
 import { newCase } from './browser.mjs';
@@ -53,7 +54,10 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   assert.ok((await desktop.waitForStart()).includes(debug));
   browser = await chromium.connectOverCDP(debug, { timeout: 10_000 });
   const [context] = browser.contexts();
-  const page = context.pages().find(tab => new URL(tab.url()).origin === origin || tab.url() === 'about:blank');
+  // Jenzi can print that it is running before the window commits its first load; until then its URL is empty.
+  const owner = () => context.pages().find(tab => URL.parse(tab.url())?.origin === origin || tab.url() === 'about:blank');
+  for (let i = 0; i < 100 && !owner(); i++) await sleep(100);
+  const page = owner();
   assert.ok(page, 'The launched desktop has no owner window');
   page.setDefaultTimeout(20_000);
   const errors = [];

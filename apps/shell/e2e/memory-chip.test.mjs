@@ -259,7 +259,10 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   for (let i = 0; i < 100 && !output.includes('Jenzi desktop is running at') && child.exitCode === null; i++) await sleep(200);
   assert.match(output, /Jenzi desktop is running at/, output);
   browser = await chromium.connectOverCDP('http://127.0.0.1:' + cdpPort, { timeout: 10_000 });
-  const page = browser.contexts()[0].pages().find(page => page.url().startsWith(url));
+  // Jenzi can print that it is running before the window commits its first load; until then its URL is empty.
+  const owner = () => browser.contexts()[0].pages().find(page => page.url().startsWith(url));
+  for (let i = 0; i < 100 && !owner(); i++) await sleep(100);
+  const page = owner();
   assert.ok(page, 'The isolated owner window did not open');
   page.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   await page.setViewportSize({ width: 1440, height: 900 });
