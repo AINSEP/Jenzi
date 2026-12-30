@@ -37,9 +37,11 @@ async function pickup(nav, name, red) {
   await row.focus();
   await row.press('Space');
   assert.equal(await nav.locator('[data-part="root"][data-dragging="item"]').count(), 1, red);
-  // dnd-kit can announce the starting slot in the same frame as pickup. Wait for its live
-  // region so the next keystroke comes after the sensor's document listener and measurement.
+  // The announcement shows that the rows are measured, but not that the sensor hears keys yet:
+  // dnd-kit adds its document listener in a zero-delay timer, which can run after this renders.
   await announcement(nav, new RegExp(`(?:Picked up ${name}\\.|${name} is over ${name}\\.)`));
+  // Timers with the same delay run in order, so one queued now runs after the sensor's.
+  await row.page().evaluate(() => new Promise(resolve => setTimeout(resolve)));
   return row;
 }
 
@@ -222,6 +224,22 @@ test('Sidebar keyboard pickup and drop reorders, Escape cancels, and Enter still
   assert.equal(await apps.evaluate(node => node === document.activeElement), true);
   await page.keyboard.press('Enter');
   await page.waitForURL(fixture.url + '/apps');
+});
+
+test('Keyboard pickup waits for the sensor to listen when zero-delay timers run late', { timeout }, async t => {
+  const fixture = await browserFixture(t);
+  const page = await fixture.page('/');
+  // A busy window renders the pickup announcement before dnd-kit's zero-delay timer adds its key
+  // listener. Hold those timers back, in their own order, so that gap is there on every run.
+  await page.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = (callback, delay, ...args) => later(callback, delay || 500, ...args);
+  });
+  await page.reload();
+  const nav = shellNav(page);
+  await waitForOrder(nav, ['Dashboard', 'Apps']);
+  await moveUp(nav, 'Apps', 'Dashboard');
+  await waitForOrder(nav, ['Apps', 'Dashboard']);
 });
 
 test('Same-profile tabs receive sidebar order and visibility before saving another change', { timeout }, async t => {
