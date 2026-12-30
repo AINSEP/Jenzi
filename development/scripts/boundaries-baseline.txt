@@ -28,8 +28,6 @@ apps/shell/server/chat-attachments.ts:10:28 → ./project-tools.ts → apps/shel
 apps/shell/server/chat-history.ts:9:30 → ../src/shared/contracts.ts → apps/shell/src/shared/contracts.ts [feature-to-app, import]
 apps/shell/server/chat-history.ts:10:44 → ./project-tools.ts → apps/shell/server/project-tools.ts [feature-to-app, import]
 apps/shell/server/composition/observability-routes.ts:16:42 → ../../../../features/observability/src/index.ts → features/observability/src/index.ts [feature-public-entry, import]
-apps/shell/server/composition/observability.ts:15:77 → ../../../../features/observability/src/server/log-buffer.ts → features/observability/src/server/log-buffer.ts [feature-public-entry, import]
-apps/shell/server/composition/observability.ts:16:60 → ../../../../features/observability/src/server/log-file.ts → features/observability/src/server/log-file.ts [feature-public-entry, import]
 apps/shell/server/composition/slices/app-backend.ts:12:41 → ../../../../../features/app-backend/src/server/tools.ts → features/app-backend/src/server/tools.ts [feature-public-entry, import, type-only]
 apps/shell/server/composition/slices/app-backend.ts:13:40 → ../../../../../features/app-backend/src/server/index.ts → features/app-backend/src/server/index.ts [feature-public-entry, import type query, type-only]
 apps/shell/server/composition/slices/app-backend.ts:47:43 → ../../../../../features/app-backend/src/server/index.ts → features/app-backend/src/server/index.ts [feature-public-entry, dynamic import]

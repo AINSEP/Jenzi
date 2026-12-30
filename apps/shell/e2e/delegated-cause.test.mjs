@@ -27,7 +27,11 @@ async function incidentLog(fx) {
     return '';
   });
   assertPrivate(fx, raw);
-  return raw.trim().split('\n').filter(Boolean).map(JSON.parse);
+  // Jini's writer saves the app facts under `fields`; put them back beside the rest.
+  return raw.trim().split('\n').filter(Boolean).map(line => {
+    const { fields, ...row } = JSON.parse(line);
+    return { ...row, ...fields };
+  });
 }
 
 test('owner Stop during a running delegated command is cancellation, not an incident', { timeout: 90_000 }, async t => {
