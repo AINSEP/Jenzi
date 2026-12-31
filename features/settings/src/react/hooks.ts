@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { prepareLocale } from './i18n';
 import { useI18n, type LocalePersistencePort } from '@jini-ai/ui';
 
 export const locales = [{ code: 'en', label: 'English' }, { code: 'es', label: 'Español' }];
@@ -17,7 +18,14 @@ export const localePersistence: LocalePersistencePort = {
 
 export function useLanguage() {
   const { locale, setLocale } = useI18n();
-  return { locale, select: (code: string) => { if (code === 'en' || code === 'es') setLocale(code); } };
+  const selection = useRef(0);
+  async function select(code: string) {
+    if (code !== 'en' && code !== 'es') return;
+    const request = ++selection.current;
+    const ready = await prepareLocale(code);
+    if (selection.current === request) setLocale(ready);
+  }
+  return { locale, select };
 }
 
 export function useInterfaceSettings() {

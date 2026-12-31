@@ -23,7 +23,7 @@ import '../styles/backdrop.css';
 import '../styles/select.css';
 import { Shell } from './Shell';
 import { JenziAdminKit } from '../composition/admin-kit';
-import { dictionaries, initialLocale, localePersistence } from '../composition/slices/settings';
+import { dictionaries, prepareLocale, initialLocale, localePersistence } from '../composition/slices/settings';
 import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../composition/slices/appearance';
 import { LivePreview } from '../composition/slices/preview';
@@ -65,13 +65,14 @@ function createShellRoot(container: Element, options?: RootOptions) {
     unmount: () => root.unmount() };
 }
 
+const locale = isPreview ? 'en' : await prepareLocale(initialLocale());
 mountRecoveringRenderer({
   document, createRoot: createShellRoot, reporter: rendererReporter,
   title: 'Jenzi could not open. Try again, or reload the window.',
   renderIncident: { step: 'Render Jenzi', operation: 'jenzi.ui.root' },
   bootIncident: { step: 'Open Jenzi', operation: 'jenzi.ui.boot' },
   app: <KitProvider kit={kit}><UiKitProvider kit={uiKit}><JenziAdminKit>
-    {isPreview ? <LivePreview id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
+    {isPreview ? <LivePreview id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={locale} fallbackLocale="en" persistence={localePersistence}>
       <Shell />
     </I18nProvider>}
     <PreviewShots />
