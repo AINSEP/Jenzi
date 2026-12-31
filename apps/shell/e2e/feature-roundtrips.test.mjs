@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openAppMedia } from '../server/app-media.ts';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { pageTool } from './shell-tools.mjs';
 
 test('Media returns a version that still works after reopening a file edited out of field order', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'media-details-'));
@@ -91,4 +92,32 @@ test('stale requests cannot rename or read an app moved to Trash', async t => {
     ['workspace.read_source', 400, 'App not found.'],
     ['workspace.save_file', 400, 'App not found.'],
   ]);
+});
+
+test('two tab exports keep the assistant’s unused source link downloadable', async t => {
+  const { call, turn, page, sibling, url, sessionHeaders } = await actionFixture(t, { sandbox: true });
+  const { id } = await call('apps.create', { name: 'Shared export', platform: 'react' });
+  const { revision } = await call('workspace.read_source', { id });
+  const saved = await call('workspace.write_files', { id, revision, files: {
+    'web/src/App.jsx': 'export default function App() { return <h1>Shared export</h1>; }',
+  } });
+  const toolId = 'shipping.download';
+  const { results } = await turn([{ toolId, input: {}, read: true }], id);
+  const offer = toolOutput(results[0], toolId);
+  const first = await page('/workspace?app=' + id, { waitUntil: 'commit' });
+  const second = await sibling(first, '/workspace?app=' + id, { waitUntil: 'commit' });
+  const tabs = await Promise.all([first, second].map(tab => pageTool(tab, toolId, { id })));
+  const download = link => first.request.get(new URL(link, url).href, {
+    headers: { ...sessionHeaders(), 'sec-fetch-site': 'same-origin' },
+  });
+  const plans = [offer, ...tabs];
+  assert.equal(new Set(plans.map(plan => plan.url)).size, 3);
+  const responses = await Promise.all(plans.map(plan => download(plan.url)));
+  assert.deepEqual(responses.map(response => response.status()), [200, 200, 200]);
+  for (const [index, response] of responses.entries()) {
+    assert.equal(plans[index].revision, saved.revision.revisionId);
+    assert.equal(response.headers()['content-type'], 'application/zip');
+    assert.equal((await response.body()).subarray(0, 2).toString(), 'PK');
+  }
+  assert.equal((await download(offer.url)).status(), 404);
 });
