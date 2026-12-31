@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { evalProfilePrefix } from '@jenzi/chat';
 import { startShell } from '../server/start.mjs';
 import { actionFixture } from './action-fixture.mjs';
 import { setPermissions } from './fixtures/agent-permissions.mjs';
-import { parseEvents } from './shell-tools.mjs';
 
 async function checkLaunch(fx, profile, appId) {
   const message = 'Inspect the workspace in the ' + profile + ' profile.';
@@ -55,37 +55,110 @@ test('Claude and Codex honor full CLI access for new, older, explicitly restrict
   assert.deepEqual(results, { new: [true, true], older: [true, true], restricted: [false, false], eval: [false, false] });
 });
 
-// What happens on Jini 0.7.68: OpenCode receives Jenzi's tools through OPENCODE_CONFIG_CONTENT, so its live session
-// cannot start, and Jini refuses a turn that could delete without asking. When Jenzi moves to Jini 0.7.69, change this
-// test to assert that the turn is accepted and runs with the delete approval card.
-test('an OpenCode chat with full CLI access is refused before the CLI starts', { timeout: 120_000 }, async t => {
-  const fx = await actionFixture(t, { sandbox: true });
-  const launches = join(fx.scratch, 'opencode.jsonl');
-  // Answers Jini's setup probes and records every invocation. No model is behind it.
-  await writeFile(join(fx.scratch, 'bin', 'opencode-cli'), `#!${process.execPath}
+// OpenCode cannot show a card of its own, so Jini loads a delete approval plugin into it. The scripted CLI speaks
+// OpenCode's live protocol and loads that plugin as OpenCode does, when its session starts, unless the test has
+// written the `skipPlugins` file. No model is behind it.
+const scriptedOpenCode = (receipt, skipPlugins) => `#!${process.execPath}
+const fs = process.getBuiltinModule('node:fs');
 const args = process.argv.slice(2);
-process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(launches)}, JSON.stringify(args) + '\\n');
+const record = row => fs.appendFileSync(${JSON.stringify(receipt)}, JSON.stringify(row) + '\\n');
+const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
+
+async function loadPlugins() {
+  const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
+  const hooks = [];
+  for (const url of config.plugin ?? []) hooks.push(await (await import(url)).default({ directory: process.cwd() }));
+  for (const hook of hooks) await hook.config?.(config);
+  return hooks;
+}
+
+async function remove(hooks, file) {
+  fs.writeFileSync(file, 'keep until the owner answers');
+  let refused = false;
+  try {
+    for (const hook of hooks) {
+      await hook['tool.execute.before']({ tool: 'bash', callID: file, sessionID: 'ses_fixture' }, { args: { command: 'rm ' + file } });
+    }
+    fs.unlinkSync(file);
+  } catch { refused = true; }
+  record({ file, refused, exists: fs.existsSync(file) });
+}
+
+let hooks = [];
+async function answer({ id, method }) {
+  if (method === 'session/new' && !fs.existsSync(${JSON.stringify(skipPlugins)})) hooks = await loadPlugins();
+  if (method !== 'session/prompt') {
+    return send({ id, result: method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'ses_fixture' } });
+  }
+  if (hooks.length) {
+    await remove(hooks, 'denied.txt');
+    await remove(hooks, 'approved.txt');
+  }
+  send({ method: 'session/update', params: { sessionId: 'ses_fixture',
+    update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Fixture OpenCode replied.' } } } });
+  send({ id, result: { stopReason: 'end_turn' } });
+}
+
+record({ args });
 if (args.includes('--version')) console.log('1.18.31');
 else if (args.includes('--help')) console.log('--format --auto');
 else if (args[0] === 'models') console.log('anthropic/claude-sonnet-5');
-`, { mode: 0o700 });
+else if (args[0] === 'acp') {
+  process.getBuiltinModule('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const message = JSON.parse(line);
+    if (message.method && message.id !== undefined) void answer(message);
+  });
+}
+`;
+
+test('an OpenCode chat with full CLI access runs, and its deletes still ask for approval', { timeout: 120_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  const receipt = join(fx.scratch, 'opencode.jsonl');
+  const skipPlugins = join(fx.scratch, 'opencode-skip-plugins');
+  await writeFile(join(fx.scratch, 'bin', 'opencode-cli'), scriptedOpenCode(receipt, skipPlugins), { mode: 0o700 });
   await setPermissions(fx.call, true);
   const { id } = await fx.call('apps.create', { name: 'OpenCode fixture', platform: 'react' });
-  const { id: threadId } = await fx.call('chat.create', { appId: id });
-  const replyId = randomUUID();
-  const message = 'Inspect this app.';
-  const started = await fx.request('agent.reply.start', { id, threadId, replyId, prompt: message, message,
-    selection: { agentId: 'opencode', model: 'anthropic/claude-sonnet-5' } });
-  assert.equal(started.status, 202);
-  const { runId } = await started.json();
-  const reply = await fx.request('agent.reply.follow', { id, threadId, replyId, runId }, 'text/event-stream');
-  const events = parseEvents(await reply.text());
 
-  const end = events.find(({ kind }) => kind === 'end')?.data;
-  assert.equal(end?.status, 'failed', JSON.stringify(events));
-  assert.match(end.error, /live session could not start.*\(DELETE_APPROVAL_UNAVAILABLE\)/s);
-  const calls = (await readFile(launches, 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.ok(calls.some(args => args[0] === 'models'), 'Jenzi did not find the scripted OpenCode');
-  assert.deepEqual(calls.filter(args => args[0] === 'acp' || args[0] === 'run' && !args.includes('--help')), [],
-    'OpenCode was started');
+  async function turn(message, decisions = []) {
+    const { id: threadId } = await fx.call('chat.create', { appId: id });
+    const windowId = randomUUID();
+    const replyId = randomUUID();
+    const started = await fx.request('agent.reply.start', { id, threadId, replyId, prompt: message, message,
+      selection: { agentId: 'opencode', model: 'anthropic/claude-sonnet-5' }, windowId, windowEvents: true });
+    assert.equal(started.status, 202);
+    const { runId } = await started.json();
+    const response = await fx.request('agent.reply.follow', { id, threadId, replyId, runId, after: 0, live: true, windowId },
+      'text/event-stream', AbortSignal.timeout(45_000));
+    const events = [];
+    const cards = [];
+    for await (const frame of decodeSseStream({ source: response.body })) {
+      const data = JSON.parse(frame.data);
+      events.push({ kind: frame.event, data });
+      if (frame.event !== 'window' || data.type !== 'confirmation' || !data.html) continue;
+      const decision = decisions[cards.push(data.html) - 1];
+      assert.ok(decision, 'Unexpected owner approval card');
+      await fx.call('workspace.confirmation_answer', { token: data.token, windowId, decision });
+    }
+    return { cards, events, end: events.find(({ kind }) => kind === 'end')?.data, seen: JSON.stringify(events) };
+  }
+  const receipts = async () => (await readFile(receipt, 'utf8')).trim().split('\n').map(JSON.parse);
+
+  const guarded = await turn('Tidy this app.', ['deny', 'approve']);
+  assert.equal(guarded.end?.status, 'succeeded', guarded.seen);
+  assert.equal(guarded.cards.length, 2, guarded.seen);
+  assert.match(guarded.cards[0], /denied\.txt/);
+  assert.match(guarded.cards[1], /approved\.txt/);
+  assert.match(guarded.seen, /Fixture OpenCode replied\./);
+  assert.deepEqual((await receipts()).filter(row => row.file), [
+    { file: 'denied.txt', refused: true, exists: true },
+    { file: 'approved.txt', refused: false, exists: false },
+  ]);
+
+  // A run whose hook never loads fails, and the CLI is never given the prompt.
+  await writeFile(skipPlugins, '');
+  const unguarded = await turn('Inspect this app again.');
+  assert.equal(unguarded.end?.status, 'failed', unguarded.seen);
+  assert.match(unguarded.end.error, /could not load its native delete approval hook/);
+  assert.doesNotMatch(unguarded.seen, /Fixture OpenCode replied\./);
+  assert.equal(unguarded.cards.length, 0);
 });
