@@ -53,6 +53,22 @@ it('selects one credential set per scope and never combines fields or reveals va
   expect(evidence).not.toMatch(/wide-key|wide-region|app-key|app-extra|new-key/);
 });
 
+it('removes a saved field on replacement and stops resolving a deleted key after reopening', async () => {
+  const { bind } = await fixture();
+  const scope = { name: 'SERVICE', appId: first };
+  const extra = { ...scope, field: 'region' };
+  const saved = await bind().save({ ...scope, value: 'initial', fields: [{ name: 'region', value: 'west' }] }, signal);
+  expect(await bind().openForTool(extra)).toBe('west');
+
+  const replaced = await bind().save({ id: saved.id, value: 'updated', fields: [] }, signal);
+  expect(await bind().openForTool(extra)).toBeUndefined();
+  expect(await bind().openForTool(scope)).toBe('updated');
+
+  await bind().remove(replaced.id, signal);
+  expect(await bind().openForTool(scope)).toBeUndefined();
+  expect(await bind().openForTool(extra)).toBeUndefined();
+});
+
 it('reseals v1 app, global, store, source and Pages secrets without merging apps or overwriting a collision', async () => {
   const { bind, file, old, ids } = await fixture();
   const git = { providerId: 'github', repository: 'octo/source', account: 'octo', savedAt: 'then' };
