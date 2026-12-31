@@ -93,6 +93,8 @@ export function createWorkspaceApprovals(ownerId: string): WorkspaceApprovals {
       const viewer = memberships.get(ticket.windowId);
       const reconnecting = !viewer || viewer.signal.aborted;
       const current = await bind(ticket.windowId, ticket.appId, reconnecting && ticket.appId !== undefined);
+      // A connected window on no app would drop the card, so it moves to the card's app too.
+      if (current.appId === undefined && ticket.appId !== undefined) await bind(ticket.windowId, ticket.appId, true);
       ticket.signal.throwIfAborted();
       const pending = { ...ticket, auditId: randomUUID(), withdraw: () => {} };
       answers.set(token, pending);
