@@ -968,7 +968,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (tool === 'agent.reply.start') return startDurableReply(context);
     const run = lookupDurableReply({ tool, input });
     if (!run) return json(response, 404, { error: 'Reply not found.' });
-    if (tool === 'agent.reply.status') return json(response, 200, runReceipt(run));
+    if (tool === 'agent.reply.status') return json(response, 200, chatRuns.status(run));
     if (tool === 'agent.reply.stop') {
       const settled = await chatRuns.stop(run);
       if (!response.destroyed) json(response, settled ? 200 : 503, settled ?? { error: 'Stop was not confirmed.' });

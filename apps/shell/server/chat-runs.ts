@@ -22,6 +22,23 @@ class OwnerStop extends DOMException {}
 export const isOwnerStop = (signal: AbortSignal) => signal.aborted && signal.reason instanceof OwnerStop;
 
 export function createChatRuns(store: Store, shutdown: AbortSignal, report: (error: unknown) => void) {
+  const unconfirmed = new Set<string>();
+  function reconcile(row: Row) {
+    if (!unconfirmed.has(row.runId)) return;
+    try {
+      const current = store.byId(row.owner, row.runId, row.scope, row.thread);
+      if (current && !terminal(current.status)) {
+        store.checkpoint(row.runId, 'end', { status: 'failed', error: 'The reply could not be saved.' }, 'failed');
+      }
+      unconfirmed.delete(row.runId);
+    } catch (error) { report(error); }
+  }
+  function status(row: Row) {
+    if (!unconfirmed.has(row.runId)) return runReceipt(row);
+    reconcile(row);
+    return { ...runReceipt(store.byId(row.owner, row.runId, row.scope, row.thread) ?? row),
+      unconfirmed: unconfirmed.has(row.runId) };
+  }
   const active = new Map<string, {
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
     windowId?: string; effects: Effect[]; live?: Publish;
@@ -106,7 +123,15 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A commit that fails after the engine returned must still reach a terminal receipt.
       const failed = (cause: unknown) => {
         report(cause);
-        persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed');
+        try { persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed'); }
+        catch (error) {
+          unconfirmed.add(key);
+          // A detached browser may never reconnect. Retry a bounded number of times without relaunching.
+          for (const delay of [1000, 5000, 15000]) {
+            setTimeout(() => { if (!shutdown.aborted) reconcile(row); }, delay).unref();
+          }
+          report(error);
+        }
       };
       try {
         if (!sawText && result.text) agent({ kind: 'text', text: result.text });
@@ -162,6 +187,11 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       if (live) attachWindow(live, ownsEffects, reviewWindowId, send);
       let replay = true;
       while (!signal.aborted) {
+        reconcile(row);
+        if (unconfirmed.has(runId)) {
+          send('unconfirmed', { runId });
+          return;
+        }
         for (const frame of store.frames(runId, after)) {
           // A fast reply can finish before the caller follows. Deliver the link
           // after its transcript and only to that window, never as saved history.
@@ -185,7 +215,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
           signal.addEventListener('abort', wake, { once: true });
           if (signal.aborted) wake();
         });
-        if (!active.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
+        if (!active.has(runId) && !unconfirmed.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
       }
     } finally {
       if (live?.live === send) live.live = undefined;
@@ -197,6 +227,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     const run = active.get(row.runId);
     if (!terminal(row.status)) run?.stop.abort(new OwnerStop('The owner stopped this reply.', 'AbortError'));
     await run?.done;
+    reconcile(row);
     const receipt = store.byId(row.owner, row.runId, row.scope, row.thread);
     if (!receipt || !terminal(receipt.status)) return;
     const end = store.frames(row.runId, Math.max(0, receipt.seq - 1))[0]?.data as { error?: string } | undefined;
@@ -209,5 +240,5 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     await Promise.all(runs.map(run => run.done));
   }
 
-  return { launch, follow, stop, stopAll };
+  return { launch, follow, stop, stopAll, status };
 }

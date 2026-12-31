@@ -835,10 +835,15 @@ async function followReply(input: FollowReply, { signal, windowId, reviewWindowI
     else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
     else if (frame.event === 'app' || frame.event === 'workspace') onResult?.(frame.event, frame.data);
   }
+  let unconfirmed = 0;
   async function attach() {
     const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, reviewWindowId, live: !!windowId } }, { signal })).body;
     if (!body) throw new Error('The agent response was empty.');
     for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
+      if (frame.event === 'unconfirmed') {
+        unconfirmed++;
+        return;
+      }
       receiveFrame(frame);
       if (terminal) break;
     }
@@ -848,6 +853,7 @@ async function followReply(input: FollowReply, { signal, windowId, reviewWindowI
     while (!signal?.aborted && !terminal) {
       await attach().catch(error => { if (error instanceof ReplyHttpError && error.status < 500) throw error; });
       if (terminal || signal?.aborted) break;
+      if (unconfirmed >= 3) throw new Error('The reply finished but its save could not be confirmed. Reopen the chat to check it.');
       if (!attempts) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
       await pauseReply(attempts++, waiting);
     }
