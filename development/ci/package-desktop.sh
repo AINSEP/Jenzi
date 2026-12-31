@@ -17,6 +17,7 @@ git archive HEAD | tar -x -C "$app"
   --store-dir "$store")
 # The linked starter is its own npm project; its phone preview is compiled from these libraries.
 cp -a examples/linked-task-list/node_modules "$app/examples/linked-task-list/"
+node apps/shell/build-screens.mjs "$app/apps/shell/dist"
 node development/ci/desktop-package.mjs prune "$app"
 
 # Electron starts this unpacked package through its manifest without a source argv.
