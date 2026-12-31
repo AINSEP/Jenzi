@@ -21,8 +21,8 @@ function inspectorSocket(url: string, origin: string) {
 
 /** RN InspectorProxy derives the debugger URL from the request and a remote device's page id.
  * Rebuild the path on our own loopback listener. Never follow a supplied host or arbitrary URL. */
-export async function phoneTargets(origin: string, signal: AbortSignal) {
-  const reply = await fetch(origin + '/json/list', { signal, redirect: 'error' });
+export async function phoneTargets(origin: string, signal: AbortSignal, metroFetch = fetch) {
+  const reply = await metroFetch(origin + '/json/list', { signal, redirect: 'error' });
   if (!reply.ok) {
     await reply.body?.cancel();
     throw new Error('Metro inspector unavailable.');

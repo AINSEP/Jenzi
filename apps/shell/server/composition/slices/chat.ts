@@ -168,7 +168,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
       await (await transport())(incoming, out);
     },
   };
-  const history = await createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
+  const history = await createChatHistory(dataDir, projects.readApp, { observability: outbound, isAppId: value => appIdPattern.test(value), invalidInput, object, string,
     workspace: { root: projects.root, readSource: projects.readSource }, cleanReply: withoutReplySecrets,
     onDeleted: runtime.forgetConversation });
   return { agents: runtime, attachments, history: { ...history, ...bindHistoryCompaction(history, chatBehavior, reporter, observability.traceSignals), async dispatch(tool, input) {

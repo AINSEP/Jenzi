@@ -94,7 +94,7 @@ export function phoneRefreshQueue(signal: AbortSignal, refresh: () => Promise<vo
 }
 
 /** Metro batches changes before invalidating its graph. Probe the original listener after the batch. */
-export async function recheckPhone(metroOrigin: string, signal: AbortSignal) {
+export async function recheckPhone(metroOrigin: string, signal: AbortSignal, metroFetch?: typeof fetch) {
   await sleep(150, undefined, { signal });
-  await checkPhoneBundles({ metroOrigin, recheck: true, signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]) });
+  await checkPhoneBundles({ metroFetch, metroOrigin, recheck: true, signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]) });
 }
