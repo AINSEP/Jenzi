@@ -40,7 +40,7 @@ export class Boundary extends Component<{ children: ReactNode }, { error?: strin
   static getDerivedStateFromError(error: unknown) { return { error: message(error) }; }
   render() {
     if (this.state.error) {
-      return <View testID="probe-error" style={[styles.status, styles.failed]}><Text accessibilityLabel={ok ? undefined : result.accessibilityLabel} style={styles.statusText}>FAILED: {this.state.error}</Text></View>;
+      return <View testID="probe-error" style={[styles.status, styles.failed]}><Text style={styles.statusText}>FAILED: {this.state.error}</Text></View>;
     }
     return this.props.children;
   }
