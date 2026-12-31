@@ -8,6 +8,7 @@ import { assistantTestConnectionRoute } from '@jini-ai/cms/admin-http/routes/ass
 import { resolveProbeCredential, type ResolveProbeCredentialInput } from '@jini-ai/cms/admin-http/routes/assistant/stored-credential-probe';
 import type { Principal } from '@jini-ai/core';
 import { err, hostedJsonRoute, validationError, type JsonRouteSpec } from '@jini-ai/core/contracts/server';
+import { formatIncidentCopy, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { rejectRoute } from '@jini-ai/core/errors/route-refusal';
 import { ExecutionCredentialValidation, workspaceId, type ExecutionCredentials } from './credentials.ts';
 import { endpoint, presets } from './vendor.ts';
@@ -31,8 +32,9 @@ const googleCatalogFetch = (send: typeof fetch): typeof fetch => (input, init) =
   return send(url, { ...init, headers, redirect: 'error' });
 };
 
-export function providerRoutes({ credentials, operator, host, providerFetch, catalogFetch = fetch }: {
+export function providerRoutes({ credentials, operator, host, reporter, providerFetch, catalogFetch = fetch }: {
   credentials: ExecutionCredentials;
+  reporter: ErrorReporter;
   operator: Principal;
   host: Parameters<typeof hostedJsonRoute>[0]['host'];
   /** Fixtures only. Unset, Jini connects to the address it checked instead of using global fetch. */
@@ -87,6 +89,14 @@ export function providerRoutes({ credentials, operator, host, providerFetch, cat
       },
     });
   }
+  // The probe routes return a verdict even for an outage. Only the status belongs in the incident.
+  function verdict<T extends { kind: string; status?: number }>(result: T, step: string) {
+    if (result.kind !== 'upstream_unavailable') return result;
+    const reason = result.status ? 'Provider returned HTTP ' + result.status : 'Provider unavailable';
+    const { errorId } = reporter.record({ step: step + ' (' + reason + ')', operation: 'jenzi.providers', error: new Error(reason) });
+    return { ...result, detail: formatIncidentCopy({ message: 'The provider is unavailable. Try again later.', reference: errorId }) };
+  }
+
   const placeholder: ProbeCredentialResolver = input => resolve(input, '');
   return [
     mount('credential', assistantGetExecutionCredentialRoute, { workspaceId, readExecutionCredential: credentials.status }),
@@ -96,11 +106,12 @@ export function providerRoutes({ credentials, operator, host, providerFetch, cat
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
       listModels: (request, options) => listProviderModels(request, { ...options, signal,
-        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }),
+        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }).then(result => verdict(result, 'List provider models')),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,
-      testConnection: (request, options) => testProviderConnection(request, { ...options, signal, fetchFn: providerFetch }),
+      testConnection: (request, options) => testProviderConnection(request, { ...options, signal, fetchFn: providerFetch })
+        .then(result => verdict(result, 'Test provider connection')),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, testConnection: testProviderConnection }),
   ];
 }

@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import { request as http } from 'playwright';
 import assert from 'node:assert/strict';
 import { unsealDirs } from './sealed-guidance.mjs';
@@ -15,7 +16,7 @@ import { expoDependencies } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { shellTools } from './shell-tools.mjs';
 
-async function fixture(t) {
+async function fixture(t, providerFetch) {
   const dataDir = await mkdtemp(join(tmpdir(), 'fault-recovery-'));
   const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
   const port = Number(process.env.JENZI_PORT ?? 5480);
@@ -24,7 +25,7 @@ async function fixture(t) {
   const override = process.env.JENZI_TRACE_SQLITE;
   delete process.env.JENZI_TRACE_SQLITE;
   t.after(() => { if (override !== undefined) process.env.JENZI_TRACE_SQLITE = override; });
-  const api = await createApi({ dataDir, repoRoot, origin, portPlan, agyConfigHome: dataDir });
+  const api = await createApi({ providerFetch, dataDir, repoRoot, origin, portPlan, agyConfigHome: dataDir });
   const server = createServer((req, res) => api.handle(req, res, () => res.writeHead(404).end()));
   t.after(async () => {
     server.closeAllConnections();
@@ -52,9 +53,10 @@ async function checkIncident(dataDir, response, cause) {
   assert.doesNotMatch(text + JSON.stringify(body), /private-fixture|fault-recovery-/);
   assert.equal(rows.length, 1, JSON.stringify(body));
   const [row] = rows;
-  assert.equal(row.errorId, body.errorId);
+  if (body.ok === false) assert.ok(body.message.includes(row.errorId));
+  else assert.equal(row.errorId, body.errorId);
   assert.match(row.message, cause);
-  assert.match(body.error, /try|check|free|again/i);
+  assert.match(body.error ?? body.message, /try|check|free|again/i);
   assert.match(row.traceId ?? '', /^[a-f0-9]{32}$/);
   const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
   try {
@@ -149,6 +151,24 @@ test('locked execution settings save can be retried', async t => {
   assert.equal((await (await client.get('settings')).json()).byok.model, 'fixture-model');
   assert.equal(failed.status(), 500);
   await checkIncident(dataDir, failed, /busy|locked/i);
+});
+
+for (const endpoint of ['models', 'test-connection']) test(endpoint + ' recovers after a provider outage', async t => {
+  const lookup = dns.lookup.bind(dns);
+  t.mock.method(dns, 'lookup', (host, options) => host === new URL(preset.baseUrl).hostname
+    ? Promise.resolve([{ address: '93.184.216.34', family: 4 }]) : lookup(host, options));
+  let available = false;
+  const { client, dataDir } = await fixture(t, async () => available
+    ? Response.json({ data: [{ id: 'fixture-model' }], choices: [{ message: { content: 'OK' } }] }) : new Response('private-fixture', { status: 503 }));
+  const saved = await client.put('credential', { data: { ...preset, apiKey: 'private-fixture' } });
+  assert.equal(saved.status(), 200, await saved.text());
+  const data = { ...preset, model: 'fixture-model', useAdminStoredCredential: true };
+  const discover = () => client.post(endpoint, { data });
+  const failed = await discover();
+  available = true;
+  const retry = await discover();
+  assert.equal((await retry.json()).ok, true);
+  await checkIncident(dataDir, failed, /503|unavailable/i);
 });
 
 test('personal settings stay unchanged on write denial and save on retry', async t => {
