@@ -61,6 +61,14 @@ describe('the Both web build', () => {
     }
   });
 
+  it('checks nested CSS functions, skips comments and refuses incomplete files', () => {
+    const scan = (css: string) => linkedCssEscape({ 'web/src/main.css': css });
+    expect(scan('/* @import "./unused.css"; */')).toBeUndefined();
+    expect(scan('@import/**/"./missing.css";')).toBe('./missing.css');
+    expect(scan('a { background: image-set(url("./missing.png") 1x) }')).toBe('./missing.png');
+    expect(scan('a { color: red')).toBe('web/src/main.css');
+  });
+
   const savedPictures = { 'web/assets/café logo.svg': '', 'web/assets/photo.jpg': '' };
   it.each(['../assets/caf%C3%A9%20logo.svg', '/web/assets/photo.jpg?v=2', '/web/assets/caf%C3%A9%20logo.svg#logo'])(
     'accepts the saved asset %s', target => {

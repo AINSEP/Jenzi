@@ -1,5 +1,5 @@
-import { isIPv4 } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import { privateAddress } from './composition/slices/preview.ts';
+export { lanAddress as localServerLanAddress } from './composition/slices/preview.ts';
 import { ToolInputError } from '@jini-ai/core';
 import { build } from 'esbuild';
 import { isProjectModule, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -20,15 +20,6 @@ export const localServerCapability = {
     access: { type: 'string', enum: ['loopback', 'lan'] }, sessionId: { type: 'string' },
   }, required: ['action'], inputExample: { action: 'start', entry: 'server/worker.ts' },
 } as const;
-
-function privateAddress(host?: string): host is string {
-  return !!host && isIPv4(host) && /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host);
-}
-
-export function localServerLanAddress() {
-  return Object.entries(networkInterfaces()).filter(([name]) => !/^(?:utun|tun|tap|awdl|llw|docker|veth|vmnet)/.test(name))
-    .flatMap(([, rows]) => rows ?? []).find(row => !row.internal && privateAddress(row.address))?.address;
-}
 
 // Compile the exact saved string in memory. Never resolve an import against
 // the machine, run project scripts or interpolate user code into a document.
