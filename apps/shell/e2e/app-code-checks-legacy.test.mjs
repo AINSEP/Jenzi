@@ -109,7 +109,7 @@ test('chat gets advice for a named phone destination but not the same web source
   t.after(() => { interrupted = undefined; });
   const stdout = 'Local type check · no dependency types\nCode checks passed · 2 source files.';
   interrupted = { ok: true, code: undefined, stdout, stderr: '', error: null };
-  for (const [platform, root] of [['expo', 'src'], ['linked', 'apps/mobile/src'], ['react', 'src']]) {
+  for (const [platform, root] of [['expo', 'src'], ['linked', 'apps/mobile/src'], ['react', 'src'], ['react', 'mobile/src']]) {
     const files = {
       [entry]: current,
       [root + '/App.tsx']: 'export default () => <Button onPress={() => navigation.navigate("Details")} />',
