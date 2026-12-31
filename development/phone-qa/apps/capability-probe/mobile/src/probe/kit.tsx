@@ -20,12 +20,13 @@ export function useCheck(run: () => Promise<string> | string, deps: unknown[] = 
   return result;
 }
 
-export function Status({ result }: { result: Result }) {
+export function Status({ result, failures }: { result: Result; failures?: string[] }) {
   if (result.state === 'running') return <Text style={styles.running}>Checking...</Text>;
+  const label = result.state === 'failed' ? result.accessibilityLabel : undefined;
   const ok = result.state === 'ok';
   return (
     <View testID={ok ? 'probe-ok' : 'probe-error'} style={[styles.status, ok ? styles.ok : styles.failed]}>
-      <Text accessibilityLabel={ok ? undefined : result.accessibilityLabel} style={styles.statusText}>{ok ? 'OK: ' : 'FAILED: '}{result.detail}</Text>
+      <Text accessibilityLabel={label && failures?.length ? label + '. ' + failures.join(' | ') : label} style={styles.statusText}>{ok ? 'OK: ' : 'FAILED: '}{result.detail}</Text>
     </View>
   );
 }

@@ -20,7 +20,7 @@ export default function AllModules() {
   } finally { ErrorUtils.setGlobalHandler(handler); }
   return (
     <ScrollView>
-      <Status result={moduleResult(modules.length, failed)} />
+      <Status failures={failed} result={moduleResult(modules.length, failed)} />
       {failed.map((line) => <Text key={line} style={{ paddingHorizontal: 16, paddingVertical: 4, fontSize: 12 }}>{line}</Text>)}
     </ScrollView>
   );
