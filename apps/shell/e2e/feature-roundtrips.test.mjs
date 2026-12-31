@@ -69,3 +69,26 @@ test('missing plugins give the same explanation in the assistant and on the Plug
   const { results } = await turn(tools.map(toolId => ({ toolId, input })));
   assert.deepEqual(results.map(result => result.content[0].text), expected);
 });
+
+test('stale requests cannot rename or read an app moved to Trash', async t => {
+  const { call, request } = await actionFixture(t, { sandbox: true });
+  const app = await call('apps.create', { name: 'Weekend notes', platform: 'vue' });
+  const { id } = app;
+  const { revision, files } = await call('workspace.read_source', { id });
+  const path = 'src/main.js';
+  assert.ok(files[path]);
+  await call('apps.delete', { id });
+  const errors = await Promise.all(['apps.rename', 'workspace.read', 'workspace.read_source', 'workspace.save_file'].map(async tool => {
+    const response = await request(tool, { id, name: 'Sunday', path, content: files[path] + '\n', revision });
+    return [tool, response.status, (await response.json()).error];
+  }));
+  await call('trash.restore', { items: [{ entityType: 'App', entityId: id }] });
+  const restored = (await call('apps.list', {})).find(row => row.id === id);
+  assert.equal(restored?.name, app.name);
+  assert.deepEqual(errors, [
+    ['apps.rename', 400, 'App not found.'],
+    ['workspace.read', 400, 'App not found.'],
+    ['workspace.read_source', 400, 'App not found.'],
+    ['workspace.save_file', 400, 'App not found.'],
+  ]);
+});
