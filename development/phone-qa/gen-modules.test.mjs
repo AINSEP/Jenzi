@@ -50,9 +50,11 @@ test('Expo Go module probe does not require modules that need a development buil
     const out = join(dir, 'modules.generated.ts');
     writeFileSync(manifest, JSON.stringify({ dependencies: { expo: '*', 'expo-app-metrics': '*', 'expo-observe': '*' } }));
     for (const platform of ['android', 'ios']) {
-      execFileSync(process.execPath, [
+      const log = execFileSync(process.execPath, [
         fileURLToPath(new URL('./gen-modules.mts', import.meta.url)), '--platform', platform, '--package', manifest, '--out', out,
       ]);
+      assert.match(log.toString(), /expo-app-metrics.*ExpoAppMetrics/);
+      assert.match(log.toString(), /expo-observe.*ExpoObserve/);
       const generated = readFileSync(out, 'utf8');
       assert.match(generated, /require\("expo"\)/);
       assert.doesNotMatch(generated, /expo-app-metrics|expo-observe/);

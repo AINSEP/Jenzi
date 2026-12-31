@@ -100,3 +100,16 @@ test('the published module verdict includes even the last loader message', t => 
   assert.equal(run.status, 0, run.stderr.toString());
   assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes(summary));
 });
+
+test('the report distinguishes unavailable native modules from unrun probes', t => {
+  const root = mkdtempSync(join(tmpdir(), 'phone-qa-limits-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'android', 'probe');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'pruned.txt'), '[phone-qa] Expo Go unavailable: expo-widgets (ExpoWidgets)\n');
+  const run = spawnSync(process.execPath, [join(script, '..', 'report.mjs'), '--root', root]);
+  assert.equal(run.status, 0, run.stderr.toString());
+  const report = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(report.includes('expo-widgets (ExpoWidgets)'));
+  assert.ok(report.includes('ExpoMeshGradient'));
+});

@@ -83,6 +83,14 @@ for (const screen of screens) {
   out(`| ${screen.title} | \`${screen.pkg}\` | ${blocks} | ${cell('ios', 'probe')} | ${cell('ios', 'probe-vanilla')} | ${cell('android', 'probe')} | ${cell('android', 'probe-vanilla')} | ${shots} |`);
 }
 out();
+for (const key of Object.keys(probes)) {
+  const file = join(root, key, 'pruned.txt');
+  if (!existsSync(file)) continue;
+  const limits = readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('[phone-qa] Expo Go unavailable: '));
+  if (key.startsWith('android/')) limits.push('Expo Go lacks the ExpoMeshGradient native view for the mesh-gradient screen.');
+  for (const line of limits) out(`- ${key} — ${line.replace('[phone-qa] ', '')}`);
+}
+out();
 const refused = gate.rows.filter((row) => row.refused);
 if (refused.length) {
   out(`Jenzi's exclude list refuses ${refused.length} of the ${gate.rows.length} imports checked (Expo SDK ${gate.sdkExpo ?? '?'}, ${gate.staged ?? '?'} packages staged):`);
