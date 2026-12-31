@@ -139,13 +139,15 @@ function runtimeReport(data: MessageEvent['data'], host: PreviewHost): PreviewRu
 async function deliverPreviewReport(host: PreviewHost, input: Parameters<PreviewHost['report']>[0],
   stillShown: () => boolean, onReport?: () => void) {
   try {
+    let leaseVersion = input.leaseVersion;
     let reply = await host.report(input);
-    if (reply.status === 'retry') {
+    while (reply.status === 'retry') {
       if (!stillShown()) return;
       // Only retry an explicit lease refusal. An interrupted response could have already stored the report.
-      reply = await host.report({ ...input, leaseVersion: reply.leaseVersion });
+      if (reply.leaseVersion <= leaseVersion) return host.reportFailure();
+      leaseVersion = reply.leaseVersion;
+      reply = await host.report({ ...input, leaseVersion });
     }
-    if (reply.status === 'retry' && stillShown()) host.reportFailure();
     if (reply.status === 'accepted' && isWebFault(input.report.kind) && stillShown()) onReport?.();
   } catch {
     host.reportFailure();
