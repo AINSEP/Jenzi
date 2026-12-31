@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'vitest';
+import { createStorePublishing } from '../server/index.ts';
+import { storeState } from '../server/state.ts';
 import { prepare, type Plan } from '../server/approval.ts';
 import { nextStep, observed, type Receipt } from '../server/status.ts';
 import { dispatch } from '../server/dispatch.ts';
@@ -78,4 +83,48 @@ test('a lost EAS response blocks retry until matching worker and console readbac
   assert.equal(verified.evidence?.outcome, 'draft');
   assert.equal(nextStep(verified, plan.build), null);
   assert.equal(nextStep(verified, { ...plan.build, buildNumber: 3, buildHash: 'a'.repeat(64) }), 'draft');
+});
+
+test('two reviews of the same upload send the build to the worker once', async t => {
+  const location = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'store-upload-'));
+  t.onTestFinished(() => rm(location, { force: true, recursive: true }));
+  const { state, ownerId, windowId, build, tab } = fixture();
+  const store = 'apple-app-store-publishing';
+  const accountRef = 'fixture-apple';
+  const id = state.appId;
+  const scope = { store, appId: id } as const;
+  const persisted = storeState(location, scope);
+  await persisted.locked((current, save) => save({
+    ...current, plugin: state.plugin, credential: { ...state.credential, accountRef },
+  }));
+  const sent: Receipt[] = [];
+  const run = createStorePublishing({
+    ownerId, resolve: async () => location,
+    vault: {
+      revision: async () => state.credential.revision,
+      replace: async () => assert.fail('Unexpected credential change'),
+      open: async () => 'fixture',
+    },
+    host: {
+      load: async () => ({ ...state.plugin!, guidance: 'Fixture' }),
+      build: async () => ({ ...build, format: 'ipa' }),
+      inspect: async () => ({ ...tab, accountRef, pending: ['upload'] }),
+      browser: async () => assert.fail('Unexpected browser submission'),
+      submit: async receipt => { sent.push(receipt); },
+      read: async () => ({ worker: sent[0]!, console: { ...sent[0]!, outcome: 'processing' } }),
+    },
+  });
+  const signal = new AbortController().signal;
+  const input = { id, store, windowId };
+  const { challenge } = await run({ ...input, action: 'status' }, signal, async () => assert.fail());
+  const review = { ...input, action: 'review', challenge };
+  // Finish the second review while the first is still awaiting its answer.
+  await assert.rejects(run(review, signal, async () => {
+    const accepted = await run(review, signal, async () => 'confirm');
+    assert.equal(accepted.status, 'processing');
+    return 'confirm';
+  }), /Store action changed/);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.buildHash, build.buildHash);
+  assert.equal((await persisted.read()).evidence?.requestId, sent[0]!.requestId);
 });
