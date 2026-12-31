@@ -70,3 +70,13 @@ test('a screen whose markers are missing never passes, even if Maestro exited 0'
   assert.deepEqual(batchVerdicts('', ['camera', 'blur'], { maestro: 1 }), []);
   assert.equal(batchVerdicts('', ['camera'], { maestro: 1 })[0].text, 'Maestro saved no readable commands.json');
 });
+
+test('the module verdict names every failure without copying error details', async () => {
+  const { moduleResult } = await import('./apps/capability-probe/mobile/src/probe/module-result.ts');
+  const result = moduleResult(3, ['first: detail', '@group/second: detail']);
+  const report = row(commandsJson('VERDICT ' + result.accessibilityLabel));
+  assert.equal(describeProbe(report), 'FAILED: 2 of 3 modules threw on load (first, @group/second)');
+  assert.equal(probePassed(report), false);
+  assert.equal(result.detail, '2 of 3 modules threw on load');
+  assert.equal(moduleResult(3, []).detail, 'all 3 modules loaded');
+});
