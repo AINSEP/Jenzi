@@ -9,6 +9,7 @@ import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-pi
 import { livePreviewRoute } from '../src/shared/paths.ts';
 import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
 import { createApi } from './api.ts';
+import { screenPackages } from './screen-packages.mjs';
 import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
 import { createPortPlan, portInUse } from './port-plan.ts';
@@ -20,9 +21,6 @@ const shellPages = new Set([
   livePreviewRoute, ...Object.values(pagePaths),
   '/board', '/admin/addons/plugins', ...Object.keys(addonsPaths).map(panel => '/' + panel),
 ]);
-
-const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
-  .filter(name => name.startsWith('@jini-ai/'));
 
 const startup = channel('jenzi.startup');
 
@@ -121,7 +119,7 @@ const sketchFonts = () => join(dirname(createRequire(import.meta.url).resolve('@
 /** Jini's drawing canvas asks for its fonts under /excalidraw/fonts. Point Vite at the installed ones; nothing is copied.
  * @type {import('vite').Connect.NextHandleFunction} */
 function serveSketchFonts(request, _response, next) {
-  request.url = request.url?.replace(/^\/excalidraw\/fonts\//, `/@fs${sketchFonts()}/`);
+  request.url = request.url?.replace(/^\/excalidraw\/fonts\//, () => `/@fs${sketchFonts()}/`);
   next();
 }
 
@@ -164,7 +162,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     // One browser copy of React and of each Jini package. pnpm installs a second copy of a package
     // when two workspace packages resolve its peers differently, and then the provider from one copy
     // is invisible to the hook in the other (the assistant pane crashed with "need ChatSurfacesProvider").
-    resolve: { dedupe: ['react', 'react-dom', ...jiniPackages] },
+    resolve: { dedupe: screenPackages },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
