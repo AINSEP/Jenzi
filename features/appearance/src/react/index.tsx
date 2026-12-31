@@ -1,3 +1,4 @@
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, Notice, TextArea, TextField } from '@jini-ai/ui-kit/react';
@@ -94,6 +95,7 @@ function UiTab({ look, change, changeAccent }: Pick<Model, 'look' | 'change' | '
         <div className="appearance-segments" role="radiogroup" aria-labelledby="appearance-mode-title">
           {modes.map(mode => <label key={mode} className="appearance-segment">
             <input type="radio" name="appearance-mode" value={mode} aria-label={modeLabels[mode]}
+              {...agentHandle({ handle: 'appearance-mode-' + mode }, { role: 'field', label: modeLabels[mode] })}
               checked={look.mode === mode} onChange={() => change({ mode })} />
             <RemixIcon name={modeIcons[mode]} size={16} /><span>{t(modeLabels[mode])}</span>
           </label>)}
@@ -122,6 +124,7 @@ function UiTab({ look, change, changeAccent }: Pick<Model, 'look' | 'change' | '
       <div className="appearance-fonts" role="radiogroup" aria-labelledby="appearance-font-title">
         {fonts.map(font => <label key={font.id} className="appearance-option appearance-font">
           <input type="radio" name="appearance-font" value={font.id} aria-label={font.label}
+            {...agentHandle({ handle: 'appearance-font-' + font.id }, { role: 'field', label: font.label })}
             checked={look.font === font.id} onChange={() => change({ font: font.id })} />
           <span className="appearance-specimen" aria-hidden="true"
             style={font.family ? { fontFamily: `'${font.family}', system-ui, sans-serif` } : undefined}>Ag</span>
@@ -149,6 +152,7 @@ function ThemesTab({ look, busy, change, importer, packages, onGuide }:
         {cards.map(card => <div className="appearance-theme" key={card.id}>
           <label className="appearance-option">
             <input type="radio" name="appearance-theme" value={card.id} aria-label={card.name}
+              {...agentHandle({ handle: 'appearance-theme-' + agentHandleSegment({ value: card.id }) }, { role: 'field', label: 'Select theme' })}
               checked={look.theme === card.id} onChange={() => change({ theme: card.id })} />
             <Preview colours={card.preview} />
             <span className="appearance-option-copy">

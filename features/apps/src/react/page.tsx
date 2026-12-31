@@ -1,3 +1,4 @@
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
@@ -33,6 +34,7 @@ function PlatformPicker({ value, onChange, disabled }: {
             <small id={`${optionId}-description`}>{description}</small>
           </span>
           <input type="radio" name={id} value={platform} checked={value === platform}
+            {...agentHandle({ handle: 'app-platform-' + platform }, { role: 'field', label })}
             aria-labelledby={optionId} aria-describedby={`${optionId}-description`}
             onChange={() => onChange(platform)} />
         </label>;
@@ -106,7 +108,8 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
               </div>
             </form>
           </li> : <li key={app.id}>
-            <a className="app-card-link" href={appHref(app)} aria-label={model.displayName(app)}>
+            <a className="app-card-link" href={appHref(app)} aria-label={model.displayName(app)}
+              {...agentHandle({ handle: 'apps-open-' + agentHandleSegment({ value: app.id }) }, { role: 'link', label: 'Open app' })}>
               <AppCard app={app} name={model.displayName(app)} />
             </a>
             <div className="jini-site-card__actions" data-rename={app.id}>

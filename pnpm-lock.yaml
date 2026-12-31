@@ -506,6 +506,9 @@ importers:
 
   features/apps:
     dependencies:
+      '@jini-ai/core':
+        specifier: 0.7.69
+        version: 0.7.69
       '@jini-ai/platform':
         specifier: 0.7.69
         version: 0.7.69(kysely@0.29.9)
