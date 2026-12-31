@@ -23,7 +23,8 @@ export type WorkspaceAction = ComponentProps<typeof Menu>['items'][number];
 export type WorkspacePublicationSlot = { actions: readonly WorkspaceAction[]; status?: ReactNode; downloads?: ReactNode };
 
 const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-merge-line', Preview: 'window-line' };
-const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
+const workbenchTabs = tabs.map((tab) => ({ id: tab, handle: 'workbench-tab-' + tab.toLowerCase(), label: tab,
+  icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
 
 const treeHooks = { useFileTree };
 

@@ -248,7 +248,7 @@ export function Appearance({ Header, port, tab, onTabChange }: {
     <Header title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
     {model.error && <ErrorNotice>{model.error}</ErrorNotice>}
     <TabBar ariaLabel={t('Appearance sections')} activeId={tabs.tab} onChange={tabs.selectTab}
-      tabs={appearanceTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))}
+      tabs={appearanceTabs.map(({ id, label, icon }) => ({ id, handle: 'appearance-tab-' + id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))}
       renderPanel={id => <div className="appearance-tab">{panels[id]}</div>} />
     <PackageGuide open={guide.guideOpen} onClose={guide.closeGuide} onTemplate={() => void model.packages.downloadTemplate()} />
   </section>;

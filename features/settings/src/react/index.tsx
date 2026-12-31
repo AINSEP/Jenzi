@@ -52,7 +52,7 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
     <Header kicker={t('Settings')} title={t('Jenzi settings')}
       description={t('Language, interface and the local AI agent for Jenzi on this computer.')} />
     <TabBar ariaLabel={t('Settings sections')} activeId={activeTab} onChange={onSelectTab}
-      tabs={tabs.map(item => ({ id: item.id, label: t(item.label), icon: <RemixIcon name={item.icon} size={16} /> }))} />
+      tabs={tabs.map(item => ({ id: item.id, handle: 'settings-tab-' + item.id, label: t(item.label), icon: <RemixIcon name={item.icon} size={16} /> }))} />
     <div className="jenzi-settings-body" role="tabpanel" tabIndex={0} aria-label={t(active.label)}>{bodies[activeTab]}</div>
   </section>;
 }
