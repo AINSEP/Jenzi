@@ -4,15 +4,12 @@ import { useJenziMic, voiceCopy } from './voice-input.hooks.ts';
 import '@jini-ai/voice/react/styles.css';
 
 export { useComposerVoiceInput };
-// The published 0.7.8 capture/session already cancel and dispose late permission grants.
-// Keep the published pointer lifecycle, but never register its optional Space gesture.
-const disableSpaceHold = () => {};
-
+// Jini's button also records while Space is held in this composer. A quick tap still types a space.
 function ActiveMicButton({ onTranscript }: { onTranscript: (text: string) => void }) {
   const { source, controller, failure, dismiss } = useJenziMic(onTranscript);
   return createElement(Fragment, null,
     createElement(PushToTalkMicButton, {
-      source, onTranscript, ...voiceCopy, usePushToTalkHook: () => controller, useSpaceHoldToTalkHook: disableSpaceHold,
+      source, onTranscript, ...voiceCopy, usePushToTalkHook: () => controller,
     }),
     failure ? createElement('span', { className: 'voice-failure', role: 'alert' }, failure,
       createElement('button', { type: 'button', onClick: (event: MouseEvent<HTMLButtonElement>) => {

@@ -33,7 +33,7 @@ const copy: ConnectorsCopy = {
   loadingState: 'Loading…', errorState: 'Could not load connectors.', invalidUrl: 'Enter an HTTPS address.',
 };
 const kit = { Dialog, Switch };
-const marketplace = { fetchEndpoint: globalThis.fetch.bind(globalThis) };
+const marketplace = { fetchEndpoint: globalThis.fetch };
 const { listings: curated, problems } = readCuratedConfig(directory);
 
 function asInstalled(server: Server & { url: string }): InstalledConnector {

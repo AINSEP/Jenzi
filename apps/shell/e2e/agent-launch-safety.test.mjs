@@ -181,6 +181,26 @@ test('the in-app check remains required when a personal Claude rule prohibits lo
   assertBounded(launch, true);
 });
 
+// Jini refuses a full-access run it has no delete card for. Jenzi's agents run with full access by design, so
+// a normal chat turn must be accepted, with the card in force, with and without the owner's own MCP servers.
+test('a full-access chat turn is accepted with its delete approval card in force', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id: appId } = await fx.call('apps.create', { name: 'Full access', platform: 'react' });
+  for (const userMcp of [true, false]) {
+    await fx.call('chat.behavior.set', { key: 'userMcp', value: userMcp });
+    const saved = await fx.call('chat.behavior.get', {});
+    assert.deepEqual([saved.shell, saved.fileWrite, saved.userMcp], [true, true, userMcp]);
+    const { id: threadId } = await fx.call('chat.create', { appId });
+    const { events } = await fx.turn([], appId, { threadId, replyId: randomUUID(), message: 'Reply to this turn.' });
+    const seen = JSON.stringify(events);
+    assert.ok(!events.some(event => event.kind === 'error'), seen);
+    assert.ok(events.some(({ kind, data }) => kind === 'agent' && data.kind === 'text' && data.text === 'Fixture engine replied.'), seen);
+    assert.ok(!seen.includes('native_delete_approval_unsupported'), seen);
+  }
+  const launches = (await fx.log()).filter(row => row.args?.includes('bypassPermissions'));
+  assert.ok(launches.length >= 1, 'No full-access CLI launch');
+});
+
 test('creation, app and resumed turns keep shipping and screenshot requests inside the run-scoped bridge',
   timeout, async t => {
     const { fx, github } = await fixture(t);

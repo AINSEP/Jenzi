@@ -977,6 +977,7 @@ function bindLegacyTransport({ config, replyInput, decodeWindow }: {
   const { appId, onResult, onSettled } = config;
   return createFetchSseTransport({
     endpoint: '/api/tools/call', agentId: 'jenzi',
+    // Looked up at each send, not bound here: the repair fixture swaps window.fetch to read the reply stream.
     fetch: (url, request) => fetch(url, request), ids: () => legacyRunPrefix + crypto.randomUUID(),
     decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
     maxHistoryMessages: 0, maxHistoryMessageChars: 0,

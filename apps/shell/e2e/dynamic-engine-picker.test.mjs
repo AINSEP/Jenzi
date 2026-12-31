@@ -103,6 +103,8 @@ test('a saved but unsupported CLI cannot silently switch a turn to another provi
   assert.deepEqual(changes, ['codex']);
   await picker.and(page.getByTitle(/Studio Codex · Studio Default$/)).waitFor();
   assert.deepEqual(launches, []);
+  // A settings read may still be in the handler above; closing the page under it fails the whole file.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('the BYOK trigger renders Jini’s preset initial when there is no provider artwork', { timeout: 60_000 }, async t => {
@@ -117,5 +119,18 @@ test('the BYOK trigger renders Jini’s preset initial when there is no provider
   await open();
   await picker.and(page.getByTitle(title + ' · ' + byok.model)).waitFor();
   assert.equal(await picker.locator('.agent-icon-fallback').innerText(), id[0].toUpperCase());
+  assert.deepEqual(launches, []);
+});
+
+test('the menu’s Set up row for an API key opens Jenzi’s AI agent settings', { timeout: 60_000 }, async t => {
+  const { page, picker, menu, open, launches } = await dockFixture(t, agents);
+  await open();
+  await picker.click();
+  // The row's name also carries its "Set up" note.
+  const row = menu.getByRole('button', { name: /^Use API · BYOK/ });
+  await row.filter({ hasText: 'Set up' }).click();
+  await page.waitForURL(url => url.pathname !== '/agent-chat');
+  const { pathname, search } = new URL(page.url());
+  assert.equal(pathname + search, '/settings?tab=agents');
   assert.deepEqual(launches, []);
 });

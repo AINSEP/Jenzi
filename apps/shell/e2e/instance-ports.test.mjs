@@ -82,7 +82,10 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
 
   browser = await chromium.connectOverCDP('http://127.0.0.1:' + lastPort);
   const [context] = browser.contexts();
-  const page = context.pages().find(tab => tab.url().startsWith(origin)) ?? await context.waitForEvent('page');
+  // The window can exist before it has loaded Jenzi, and then no further page event arrives.
+  const ownerTab = () => context.pages().find(tab => tab.url().startsWith(origin));
+  await eventually(ownerTab, () => 'No window loaded Jenzi: ' + context.pages().map(tab => tab.url()).join(', '));
+  const page = ownerTab();
   const call = (tool, input) => pageTool(page, tool, input);
   const { id } = await call('apps.create', { name: 'Scratch Fieldnotes', platform: 'linked' });
   const { artifact, error } = await call('workspace.preview', { id });

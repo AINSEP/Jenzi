@@ -233,7 +233,9 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <ToolRetrySlot.Provider value={toolRetry.sender}><LargeInsertSlot.Provider value={paneAnchor}>
+      {/* Jini's "Set up" row opens its own /admin settings page; Jenzi's key form is on its AI agent tab. */}
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
+        onConfigureApi={ports.openApiKeySettings}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
@@ -279,12 +281,9 @@ export function bindChatDock(ports: ChatDockPorts) {
     return uploadToDaemon(files, options);
   };
 
-  // Jini's dialog turns a row keyed `subagents` into its own "Use multiple agents" switch and drops the host's.
-  // Jenzi has both, a permission and a preference, so the permission goes to the dialog under another key.
-  const subagentsRow = 'nativeSubagents';
   const permissionRows = (granted: NativeCapabilities) => Object.entries(granted).map(([key, enabled]) => {
     const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
-    return { key: key === 'subagents' ? subagentsRow : key, enabled, label, description };
+    return { key, enabled, label, description };
   });
 
   // Jini supplies the dock, state lifecycle and pane. Jenzi binds local CLI and workspace effects.
@@ -311,9 +310,7 @@ export function bindChatDock(ports: ChatDockPorts) {
             return { enabled: false, canEdit: false, onChange: noop, nativeToolPolicy: undefined, capabilities: [],
               unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', onMoreSettings: openSettings };
           }
-          const { value, busy, error, onChange: save } = behavior.permissions;
-          const onChange: typeof save = change => save({ ...change,
-            ...(change.key === subagentsRow && { key: 'subagents' }) });
+          const { value, busy, error, onChange } = behavior.permissions;
           const granted = value ?? nativeLaunchOptions.nativeCapabilities;
           return { enabled: Object.values(granted).every(Boolean), canEdit: true, busy, error, onChange,
             nativeToolPolicy: launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected, granted),
@@ -397,7 +394,9 @@ export function bindChatDock(ports: ChatDockPorts) {
           const { behavior, preferences } = useDockHost();
           // `permissions` already reaches the dialog through the dock's port; the saved switches must not replace it.
           const { permissions: _saved, ...switches } = behavior;
-          return <ChatSettingsDialog {...props} {...switches}
+          // Jenzi has both a `subagents` permission and a multiple-agents preference. Without this, Jini's dialog
+          // turns the permission row into its own switch whenever the preference is not passed.
+          return <ChatSettingsDialog {...props} {...switches} keepSubagentsRow
             multipleAgents={hasNativeSubagents ? preferences.multipleAgents : undefined} />;
         },
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {

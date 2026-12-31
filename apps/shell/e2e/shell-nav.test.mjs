@@ -51,8 +51,10 @@ test('keyboard skip-to-content marks the page heading without framing the page c
   if (scratchRoot && stage) await tab.screenshot({ path: join(scratchRoot, stage + '-page-outline.png') });
   assert.deepEqual(focused, { outline: '0px', keyboard: true, focused: true },
     'Keyboard Skip to content must move focus without a rust outline around the entire page column');
-  assert.equal((await heading.evaluate(read)).outline, '2px',
-    'Keyboard users still need a visible cue at the heading');
+  // The page can swap its heading while it loads, and a removed element reports empty styles. Read again only then.
+  let cue = (await heading.evaluate(read)).outline;
+  for (let tries = 0; cue === '' && tries < 20; tries++) cue = (await heading.evaluate(read)).outline;
+  assert.equal(cue, '2px', 'Keyboard users still need a visible cue at the heading');
   await tab.keyboard.press('Tab');
   await main.click({ position: { x: 4, y: 4 } });
   assert.equal((await main.evaluate(read)).outline, '0px');
