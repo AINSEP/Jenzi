@@ -1,5 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { valid } from 'semver';
+import validateName from 'validate-npm-package-name';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
 import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
@@ -12,14 +14,17 @@ import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
 // npm permits mixed-case names for existing registry packages.
-const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i;
-const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-const validName = (name: unknown): name is string => typeof name === 'string' && name.length <= 214
-  && name.trim() === name && registryName.test(name);
+const validName = (name: unknown): name is string => {
+  if (typeof name !== 'string' || name.length > 214 || /[^\w.@/-]|[@/][._-]/.test(name)) return false;
+  // These two npm publishing exclusions have always been valid registry lookups here.
+  return validateName(name).validForOldPackages || /^(node_modules|favicon\.ico)$/i.test(name);
+};
+
 const validVersion = (version: unknown): version is string => {
-  if (typeof version !== 'string' || version.length > 128 || version.trim() !== version) return false;
-  const match = exactVersion.exec(version);
-  return Boolean(match && !match[1]?.split('.').some(part => /^0\d+$/.test(part)));
+  if (typeof version !== 'string' || version.length > 128 || version.trim() !== version || version.startsWith('v')) return false;
+  // Pins check syntax only. Keep leading zeros for validation, but avoid semver's safe-integer
+  // ceiling for large components. The original pin is always passed through unchanged.
+  return valid(version.replace(/[1-9]\d{15,}/g, '1')) !== null;
 };
 
 // What npm resolves from the registry: an exact version, a range (^1.2.0, >=2 <3, 1.x) or a dist-tag (latest).
