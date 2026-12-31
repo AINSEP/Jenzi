@@ -10,6 +10,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import { isEditableSourcePath, type Files, type WorkspaceSource } from '../src/shared/contracts.ts';
 import shell from '../package.json' with { type: 'json' };
 import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
+import { phoneScreenWarnings } from './phone-screen-check.ts';
 
 export const checkEntry = 'jenzi-check.mjs';
 const script = 'node ' + checkEntry;
@@ -77,7 +78,7 @@ function timedOut({ error, code }: BufferedCommandResult) {
 const childExit = ({ code, error }: BufferedCommandResult) =>
   describeChildExit({ exitCode: typeof code === 'number' ? code : undefined, signal: error?.signal });
 
-export function checkResult(result: BufferedCommandResult, revision: string) {
+export function checkResult(result: BufferedCommandResult, revision: string, warnings: string[] = []) {
   const { stdout } = result;
   const local = /^Local type check · no dependency types$/m.test(stdout);
   const passed = /\nCode checks passed · [1-9]\d* source files\.$/.test(stdout);
@@ -88,6 +89,7 @@ export function checkResult(result: BufferedCommandResult, revision: string) {
   else if (!ok && !incomplete && !stdout.includes(' error ')) {
     detail = 'Code checks could not finish. The checker ' + childExit(result) + '. Check the Jenzi tool installation and try again.\n' + stdout;
   }
+  detail = [...warnings, detail].join('\n');
   const shown = detail.length > 8000 ? detail.slice(0, 8000) + '\n[Cut here. The rest is not shown.]' : detail;
   const output = redactSecretShapes({ text: shown, policy: {} }).text;
   return { ok, revision, output };
@@ -119,5 +121,5 @@ export async function checkAppCode({ id, source, read, signal }: {
   if (latest.revision.generation !== source.revision.generation || latest.revision.revisionId !== revision) {
     throw new ToolInputError({ message: 'Source changed during code checks. Run them again on the current revision.' });
   }
-  return checkResult(result, revision);
+  return checkResult(result, revision, phoneScreenWarnings(files, source.platform === 'expo'));
 }
