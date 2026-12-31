@@ -21,7 +21,13 @@ test('chat.recent lists chats from the Dashboard and every app, with the app eac
     const dash = await chats.dispatch('chat.create', {});
     const first = await chats.dispatch('chat.create', { appId: 'app-one' });
     const second = await chats.dispatch('chat.create', { appId: 'app-two' });
+    for (let i = 0; i < 6; i++) {
+      await chats.dispatch('chat.save', { appId: 'app-one', id: first.id,
+        message: { id: 'message-' + i, role: i % 2 ? 'assistant' : 'user', content: 'Message ' + i, createdAt: i + 1 } });
+    }
     const recent = await chats.dispatch('chat.recent', {});
+    assert.equal(recent.find(chat => chat.id === first.id).messageCount, 6);
+    assert.equal(recent.find(chat => chat.id === second.id).messageCount, 0);
     assert.equal(recent.length, 3);
     const byId = new Map(recent.map(chat => [chat.id, chat.appId]));
     assert.equal(byId.get(dash.id), null);
