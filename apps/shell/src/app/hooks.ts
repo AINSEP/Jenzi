@@ -5,6 +5,7 @@ import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
 import { appByRoute, type AgentReply, type AppSummary } from '../shared/contracts';
+import { shellCommitted } from './browser-telemetry';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
@@ -136,6 +137,7 @@ export function useDocumentTitle(title: string) {
 
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
+  useEffect(() => shellCommitted(route), [route]);
   const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';
   const apps = useApps({ openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;

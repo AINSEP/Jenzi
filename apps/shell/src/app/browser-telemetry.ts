@@ -3,7 +3,7 @@ import { UNAVAILABLE_ERROR_ID, type ActionFailureReporter } from '@jini-ai/core/
 import { createRendererFaultRelay, type IngressReceipt } from '@jini-ai/diagnostics/observability';
 import { livePreviewRoute, rendererFaultPath } from '../shared/paths';
 import { pagePaths } from '../shared/shell-pages';
-import { createPagePaintRecorder, createPageTimings } from '@jini-ai/observability/browser';
+import { createPagePaintRecorder, createPageTimings, type PageView } from '@jini-ai/observability/browser';
 import { browserObservability } from '../shared/api';
 import { navigation } from './history.hooks';
 
@@ -60,6 +60,15 @@ export function installRendererTelemetry() {
   return installBrowserErrorListeners({ target: window, telemetry: { reportError } });
 }
 
+let pendingView: PageView | undefined;
+
+/** Finish when React commits the current shell route. Lazy content may load later. */
+export function shellCommitted(route: string) {
+  if (!pendingView || navigation.readRoute({ base: '' }) !== route) return;
+  pendingView.ready();
+  pendingView = undefined;
+}
+
 /** Only fixed page templates are sent. Workspace IDs are used locally to see when the app changes. */
 export function installPageMeasurements() {
   const readView = () => {
@@ -74,8 +83,16 @@ export function installPageMeasurements() {
     const next = readView();
     // Settings tabs and other query-only changes do not open another page.
     if (next.page === view.page && next.app === view.app) return;
+    pendingView?.abandon();
+    pendingView = timings.startView({ name: next.page });
     view = next;
     paints.moved({ page: view.page });
   } });
-  return () => { unsubscribe(); timings.dispose(); paints.dispose(); };
+  return () => {
+    unsubscribe();
+    pendingView?.abandon();
+    pendingView = undefined;
+    timings.dispose();
+    paints.dispose();
+  };
 }
