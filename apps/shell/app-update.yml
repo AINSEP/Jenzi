@@ -1,0 +1,4 @@
+provider: github
+owner: AINSEP
+repo: Jenzi
+updaterCacheDirName: jenzi-updater
