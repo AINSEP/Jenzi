@@ -444,6 +444,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const marked = visible ? artifact : view.shown?.visible ? view.shown.artifact : undefined;
       const next = { version, visible, phone, order, artifact };
       const commit = () => {
+        if ((visible || phone) && !view.shown?.visible && !view.shown?.phone) observability.recordUsage('preview_opened');
         view.shown = next;
         for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
         projects.design.previewShots.updateViewers();
@@ -773,6 +774,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (retry && !id) scope.retryReads = new Map();
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
+      if (!repair && !retry) observability.recordUsage('chat_message_sent');
       // The eval shell bounds the turn even before a harness writes any preferences.
       const restrictedEval = evalSession && selection && !getAgentDef({ id: selection.agentId })?.fullCliAccessOnly;
       scope.preferSubagents = !repair && !restrictedEval && await execution.multiAgentPreference();
@@ -973,6 +975,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const stream = openToolStream(response, signal);
     try {
       const onConfirm = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
+      if (tool === 'shipping.publish') observability.recordUsage('publish_started');
       const result = await projects.shipping.dispatch(tool, input, signal, { windowId, onConfirm });
       stream.send('result', result);
     } catch (error) {
@@ -1615,12 +1618,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           } finally { await stream.close(); }
           return;
         }
+        if (browserAction && tool === 'shipping.download') observability.recordUsage('export_started');
         const result = tool === 'agent.inventory' ? await scanClis(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
           : typeof tool === 'string' && tool.startsWith('chat.') ? await dispatchChatTool(tool, input)
           : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)
           : tool === 'workspace.preview_errors' || tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
+        if (browserAction && tool === 'apps.create') observability.recordUsage('app_created');
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
         if (response.destroyed || controller.signal.aborted) return;

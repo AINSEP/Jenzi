@@ -8,6 +8,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { OperationTracker, TraceIds } from '@jini-ai/core/contracts/observability';
+import { settleTracker } from '@jini-ai/core/errors/idioms';
+import { pagePaths } from '../../src/shared/shell-pages.ts';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
 import { createErrorReporter, isIncidentId, type ErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -30,6 +32,9 @@ export const versions = {
   app: manifest.version,
   jini: (createRequire(import.meta.url)('@jini-ai/core/package.json') as { version: string }).version,
 };
+
+type UsageEvent = 'app_started' | 'screen_opened' | 'app_opened' | 'app_created'
+  | 'chat_message_sent' | 'preview_opened' | 'publish_started' | 'export_started';
 
 type AppIncidentScope = { appId: string; revision?: string };
 // jini-first: glue — Jini's log writer keeps only its own record keys, so Jenzi's incident facts are saved under `fields`.
@@ -122,6 +127,19 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   const server = createObservabilityServer({ appName: 'jenzi', dataDir,
     openStore: () => store && { ...store, close: async () => {} },
   }, { warnings: false, store: { onFailure: ({ error }) => onFailure(error) } });
+  function recordUsage(name: UsageEvent) {
+    settleTracker({ end: () => server.recorder.productAnalytics?.capture({ name, userId: 'anonymous' }) });
+  }
+  recordUsage('app_started');
+  const traceSignals = store && {
+    ...server.recorder,
+    record(signal: Parameters<typeof server.recorder.record>[0]) {
+      server.recorder.record(signal);
+      if (signal.kind !== 'page_paint') return;
+      recordUsage('screen_opened');
+      if (signal.page === pagePaths.workspace) recordUsage('app_opened');
+    },
+  };
   const outbound = bound.observability;
   const sqlite = enabled ? {
     ai: { sink: bound.aiTraceSink, onFailure, exactSecrets: tagged?.ai.exactSecrets ?? Object.entries(process.env).flatMap(([key, value]) =>
@@ -212,7 +230,7 @@ correlationId: ${errorId}`,
   }
   const status = () => ({ enabled, serviceName: enabled ? 'jenzi' : null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, recordCrash, recordStartup, source, status, sqlite, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals: store && server.recorder,
+  return { reporter, outbound, ingress, withTraceparent, recordRendererFault, recordDesktopCrash, recordCrash, recordStartup, source, status, sqlite, traceReader: localTrace?.timings, clearTrace: localTrace?.clear, traceSignals, recordUsage,
     async close() {
       try { await server.close(); }
       finally { await (sqlite?.dispose() ?? bound.close().finally(() => host.dispose({}))); }
