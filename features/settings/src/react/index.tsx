@@ -20,7 +20,8 @@ function About({ version, t }: { version: string; t: (key: string) => string }) 
   const clipboard = useWiredCopyToClipboard();
   return <section className="jini-settings-section"><div className="jini-settings-section-card">
     <span className="jini-field-label">{t('Version')}</span><strong>{version}</strong>
-    <button type="button" className="jini-btn jini-btn-secondary" onClick={() => void clipboard.copy(version)}>{t('Copy version')}</button>
+    <button type="button" className="jini-btn jini-btn-secondary" onClick={() => void clipboard.copy(version)}
+      {...agentHandle({ handle: 'settings-copy-version' }, { role: 'button', label: 'Copy version' })}>{t('Copy version')}</button>
     {clipboard.copied && <span role="status">{t('Version copied')}</span>}
   </div></section>;
 }
@@ -38,7 +39,8 @@ export function Settings({ interfaceSettings, activeTab, onSelectTab, version, t
       <div className="jini-settings-section-card">
         <span className="jini-field-label">{t('Theme')}</span>
         <p>{t('Themes, color mode, font and accent color live on the Appearance page.')}</p>
-        <a className="text-link" href="/appearance">{t('Open Appearance')} <RemixIcon name="arrow-right-line" size={16} /></a>
+        <a className="text-link" href="/appearance"
+          {...agentHandle({ handle: 'settings-appearance' }, { role: 'link', label: 'Open Appearance' })}>{t('Open Appearance')} <RemixIcon name="arrow-right-line" size={16} /></a>
       </div>
       <UserInterfaceSettingsPanel slice={interfaceSettings} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />
     </section>,

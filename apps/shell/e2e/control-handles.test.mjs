@@ -51,3 +51,44 @@ test('published handles select platform and appearance choices and open the inte
   await chooseEach(main, missing);
   assert.deepEqual(missing, []);
 });
+
+test('the agent can address dashboard, history, empty project and settings actions', { timeout: 180_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  const page = await fx.page('/');
+  const main = page.getByRole('main');
+  const missing = [];
+  async function activate(control) {
+    const target = await byHandle(control, missing);
+    await (target ?? control).click();
+  }
+  const apps = () => main.getByRole('button', { name: 'New app', exact: true }).waitFor();
+  const dashboard = main.getByRole('heading', { name: 'Dashboard', exact: true });
+  await activate(main.getByRole('link', { name: /^Vibe coding/ }));
+  await apps();
+  await activate(page.getByRole('button', { name: 'Go back' }));
+  await dashboard.waitFor();
+  await activate(page.getByRole('button', { name: 'Go forward' }));
+  await apps();
+  await page.keyboard.press('Control+[');
+  await dashboard.waitFor();
+  await activate(main.getByRole('link', { name: 'View all apps' }));
+  await apps();
+  await page.keyboard.press('Control+[');
+  await dashboard.waitFor();
+  await activate(main.getByRole('button', { name: /^Agent chat/ }));
+  await page.getByRole('complementary', { name: 'Assistant' }).waitFor();
+
+  for (const route of ['/workspace', '/expo']) {
+    await page.goto(fx.url + route);
+    await activate(main.getByRole('link', { name: 'Go to Apps' }));
+    await apps();
+  }
+  await page.goto(fx.url + '/settings?tab=about');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await activate(main.getByRole('button', { name: 'Copy version' }));
+  await main.getByText('Version copied', { exact: true }).waitFor();
+  await main.getByRole('tab', { name: 'User interface' }).click();
+  await activate(main.getByRole('link', { name: 'Open Appearance' }));
+  await main.getByRole('tab', { name: 'Themes', exact: true }).waitFor();
+  assert.deepEqual(missing, []);
+});
