@@ -3,7 +3,7 @@ import type { StoreView } from '../index.ts';
 
 export function useStore(request: (input: Record<string, string>) => Promise<StoreView>) {
   const [view, setView] = useState<StoreView>();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   const sequence = useRef(0);
   async function send(action: string, fields: Record<string, string> = {}) {
