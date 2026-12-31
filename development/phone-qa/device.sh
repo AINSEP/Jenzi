@@ -423,6 +423,16 @@ run_app_flow() {
   return "$code"
 }
 
+check_foreground() {
+  if [ "$platform" = android ] && ! adb -s "$DEVICE" shell dumpsys activity activities | grep -E 'ResumedActivity' | grep -q "$app_id"; then
+    log "Expo Go is not on screen $1 the crawl; crash and kill lines follow"
+    adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
+      | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
+    adb -s "$DEVICE" shell dumpsys activity exit-info "$app_id" | head -40
+    return 1
+  fi
+}
+
 stage_flows() { # the other apps: their own flows, then the generic crawler; runs them all, then fails if any failed
   local failed=0 ran=0
   local flow
@@ -440,6 +450,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     dismiss || return 1
     sleep 20
   fi
+  check_foreground before || return 1
   local controls=()
   case "$app" in
     starter) controls=(--control "Quiet mode" --switch "Quiet mode") ;;
@@ -447,12 +458,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
-  if [ "$platform" = android ] && ! adb -s "$DEVICE" shell dumpsys activity activities | grep -E 'ResumedActivity' | grep -q "$app_id"; then
-    log "Expo Go is not on screen after the crawl; crash and kill lines follow"
-    adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
-      | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
-    failed=1
-  fi
+  check_foreground after || failed=1
   return $failed
 }
 
