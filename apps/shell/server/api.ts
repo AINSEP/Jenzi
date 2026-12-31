@@ -927,7 +927,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const stream = openToolStream(response, signal);
     try {
       await chatRuns.follow(run, after, input.live === true ? string(input.windowId, 36) : undefined, signal,
-        (kind, data, seq, backlog) => stream.send(kind, data, seq ?? 0, backlog));
+        (kind, data, seq, backlog) => stream.send(kind, data, seq ?? 0, backlog),
+        input.reviewWindowId === undefined ? undefined : string(input.reviewWindowId, 36));
     } finally { await stream.close(); }
   }
 

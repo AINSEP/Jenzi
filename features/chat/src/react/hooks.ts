@@ -799,11 +799,12 @@ type FollowReply = {
   decodeWindow: <Frame extends { event: string | null; data: string }>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
 };
 type FollowOptions = {
+  reviewWindowId?: string;
   signal?: AbortSignal; windowId?: string;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
 };
 
-async function followReply(input: FollowReply, { signal, windowId, onResult, onSettled }: FollowOptions = {}) {
+async function followReply(input: FollowReply, { signal, windowId, reviewWindowId, onResult, onSettled }: FollowOptions = {}) {
   const { appId, runId, threadId, handlers, terminals, decodeWindow } = input;
   let { after } = input;
   let terminal = false;
@@ -831,7 +832,7 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
     else if (frame.event === 'app' || frame.event === 'workspace') onResult?.(frame.event, frame.data);
   }
   async function attach() {
-    const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, live: !!windowId } }, { signal })).body;
+    const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, reviewWindowId, live: !!windowId } }, { signal })).body;
     if (!body) throw new Error('The agent response was empty.');
     for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
       receiveFrame(frame);
@@ -1092,7 +1093,11 @@ function bindScopedTransport({ ports, config, activeThread }: {
     return activeThread.current;
   }
   const follow: ScopedTransport['follow'] = (input, options = {}) =>
-    followReply({ ...input, appId, terminals, decodeWindow }, { ...options, onResult, onSettled });
+    followReply({ ...input, appId, terminals, decodeWindow }, {
+      ...options, onResult, onSettled,
+      // App chats have an approval subscription. Dashboard reviews live only on the initiating stream.
+      reviewWindowId: appId || options.windowId ? undefined : ports.shellWindowId(),
+    });
   return { ...transport, follow,
     async reattachRun(runId, handlers, options) {
       if (runId.startsWith(legacyRunPrefix)) return transport.reattachRun(runId, handlers, options);
