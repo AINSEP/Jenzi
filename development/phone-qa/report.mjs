@@ -62,7 +62,7 @@ const screens = [...`${screenFile('./apps/capability-probe-vanilla/blocked/scree
   .matchAll(/id: '([^']+)', title: '([^']+)', pkg: '([^']+)'/g)].map(([, id, title, pkg]) => ({ id, title, pkg }));
 const verdict = (row) => {
   if (!row) return 'not run';
-  const text = row.summary.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, 200);
+  const text = row.summary.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, row.id === 'all-modules' ? undefined : 200);
   return row.passed || row.accepted ? text : `**${text}**`;
 };
 out('## Capabilities: does Jenzi block it, and does it work in Expo Go?');

@@ -29,6 +29,10 @@ for (const [, label] of flow.matchAll(/label: "((?:VERDICT|DONE) [^"]*)"/g)) {
   steps.push({ metadata: { status: 'COMPLETED', timestamp: steps.length * 1000, evaluatedCommand: { assertConditionCommand: { label: filled } } } });
 }
 const debug = args[args.indexOf('--debug-output') + 1];
+if (code) {
+  fs.mkdirSync(path.join(debug, 'screen-hierarchy'));
+  fs.writeFileSync(path.join(debug, 'screen-hierarchy', 'step-003-scrollUntilVisible-open-blur.json'), '{"text":"at timeout"}');
+}
 fs.writeFileSync(path.join(debug, 'commands.json'), JSON.stringify(steps));
 process.exit(code);
 `;
@@ -51,7 +55,7 @@ function probe(t, env = {}) {
   const calls = existsSync(join(root, 'calls')) ? readFileSync(join(root, 'calls'), 'utf8').trim().split('\n') : [];
   const rows = readFileSync(join(dir, 'probe.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   const flows = readdirSync(root).filter((name) => name.startsWith('flow-')).sort().map((name) => readFileSync(join(root, name), 'utf8'));
-  return { run, rows, flows, batches: calls.filter((name) => name === '.probe-batch.yaml').length, calls };
+  return { dir, run, rows, flows, batches: calls.filter((name) => name === '.probe-batch.yaml').length, calls };
 }
 
 test('eight screens run in two Maestro processes, Back presses included', (t) => {
@@ -76,4 +80,23 @@ test('a flow that leaves no record is run again one screen at a time', (t) => {
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(rows.length, screens.length);
   assert.equal(batches, 1 + screens.length);
+});
+
+test('a later batch cannot erase the hierarchy from the failed scroll', t => {
+  const { dir, run } = probe(t, { QA_CRASH: 'blur' });
+  const file = 'step-003-scrollUntilVisible-open-blur.json';
+  assert.match(run.stdout, /step-003-scrollUntilVisible-open-blur.json/);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'commands', 'camera', file))).text, 'at timeout');
+});
+
+test('the published module verdict includes even the last loader message', t => {
+  const root = mkdtempSync(join(tmpdir(), 'phone-qa-report-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'ios', 'probe');
+  mkdirSync(dir, { recursive: true });
+  const summary = "FAILED: 2 of 114 modules threw on load. " + 'details '.repeat(22) + "expo-widgets: Cannot find native module 'ExpoWidgets'";
+  writeFileSync(join(dir, 'result.json'), JSON.stringify({ probe: [{ id: 'all-modules', summary }], flows: [] }));
+  const run = spawnSync(process.execPath, [join(script, '..', 'report.mjs'), '--root', root]);
+  assert.equal(run.status, 0, run.stderr.toString());
+  assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes(summary));
 });
