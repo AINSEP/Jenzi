@@ -32,5 +32,5 @@ test.each(['success', 'error'])('an old initial %s cannot replace a new launch',
     await setImmediate();
     expect(state.error).toBe('');
     expect(state.build).toEqual(latest);
-  } finally { root.unmount(); vi.unstubAllGlobals(); }
+  } finally { root.unmount(); await setImmediate(); await setImmediate(); vi.unstubAllGlobals(); }
 });
