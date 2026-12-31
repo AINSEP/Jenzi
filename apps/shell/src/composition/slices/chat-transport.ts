@@ -31,4 +31,4 @@ export function createChatTransport(browser: Pick<Window, 'fetch'>): ChatDockPor
 }
 
 // Looked up at each send, not bound here: the repair fixture swaps window.fetch to read the reply stream.
-export const chatTransport = createChatTransport(globalThis);
+export const chatTransport: ChatDockPorts['reply'] = createChatTransport(globalThis);

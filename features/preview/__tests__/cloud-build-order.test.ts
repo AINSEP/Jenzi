@@ -1,7 +1,5 @@
-import { createElement } from 'react';
-import { flushSync } from 'react-dom';
+import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { setImmediate } from 'node:timers/promises';
 import { expect, test, vi } from 'vitest';
 import { useCloudBuild } from '../src/react/hooks';
 import type { PreviewHost } from '../src/react/host';
@@ -16,21 +14,23 @@ test.each(['success', 'error'])('an old initial %s cannot replace a new launch',
     state = useCloudBuild({ host, app: { id: 'app', name: 'App', platform: 'expo' } });
     return null;
   }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('window', { HTMLIFrameElement: class {} });
   const root = createRoot({ nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml',
     ownerDocument: { nodeType: 9, addEventListener() {} }, addEventListener() {} } as never);
   try {
-    flushSync(() => root.render(createElement(Probe)));
-    await state.ask();
-    await setImmediate();
-    await state.start();
-    await setImmediate();
+    await act(async () => root.render(createElement(Probe)));
+    await act(() => state.ask());
+    await act(() => state.start());
     expect(state.build).toEqual(latest);
-    if (outcome === 'error') initial.reject(new Error('old'));
-    else initial.resolve({ ...latest, started: true, buildId: 'old' });
-    await setImmediate();
-    await setImmediate();
+    await act(async () => {
+      if (outcome === 'error') initial.reject(new Error('old'));
+      else initial.resolve({ ...latest, started: true, buildId: 'old' });
+    });
     expect(state.error).toBe('');
     expect(state.build).toEqual(latest);
-  } finally { root.unmount(); await setImmediate(); await setImmediate(); vi.unstubAllGlobals(); }
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });
