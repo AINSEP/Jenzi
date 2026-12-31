@@ -55,3 +55,17 @@ test('Ship distinguishes a missing app from one with an unsupported platform', a
   }));
   assert.deepEqual(errors, operations.map(() => [400, 'App not found.']));
 });
+
+test('missing plugins give the same explanation in the assistant and on the Plugins pages', async t => {
+  const { request, turn } = await actionFixture(t, { sandbox: true });
+  const input = { id: 'missing-example' };
+  const tools = ['agent_plugins.disable', 'agent_plugins.enable', 'plugins.disable', 'plugins.enable'];
+  const expected = await Promise.all(tools.map(async tool => {
+    const response = await request(tool, input);
+    const { error } = await response.json();
+    assert.match(error, /missing-example/);
+    return error;
+  }));
+  const { results } = await turn(tools.map(toolId => ({ toolId, input })));
+  assert.deepEqual(results.map(result => result.content[0].text), expected);
+});
