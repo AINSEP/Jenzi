@@ -1,0 +1,56 @@
+name: Desktop installer
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: installer-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  installer:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04]
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
+      JENZI_CI_PLAYWRIGHT_DEPS: '1'
+      JENZI_DESKTOP_SHOTS: ${{ github.workspace }}/.ci/installer
+      NODE_OPTIONS: --max-old-space-size=6144
+    defaults:
+      run:
+        shell: bash
+        working-directory: Jenzi
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: Jenzi, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - name: Install workspace dependencies
+        if: ${{ !cancelled() }}
+        run: bash development/ci/setup.sh
+      - name: Fetch the locked Electron distribution
+        if: ${{ !cancelled() }}
+        run: node apps/shell/node_modules/electron/install.js
+      - name: Build unsigned installer
+        if: ${{ !cancelled() }}
+        run: pnpm run package:desktop
+      - name: Extract the installer payload
+        if: ${{ !cancelled() }}
+        run: dpkg-deb -x dist/jenzi.deb "$RUNNER_TEMP/installed"
+      - name: Audit runtime imports and exercise generated app checks
+        if: ${{ !cancelled() }}
+        run: >-
+          node --experimental-import-meta-resolve development/ci/desktop-package.mjs check
+          "$RUNNER_TEMP/installed/opt/jenzi/resources/app"
+      - name: Start the installed desktop and check web and phone previews
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs
+        env:
+          JENZI_PACKAGED_EXECUTABLE: ${{ runner.temp }}/installed/usr/bin/jenzi
