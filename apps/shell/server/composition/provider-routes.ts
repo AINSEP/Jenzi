@@ -58,14 +58,20 @@ export function providerRoutes({ credentials, operator, host, reporter, provider
       },
     });
   }
+  const listStep = 'List provider models';
   // The probe routes return a verdict even for an outage. Only the status belongs in the incident.
-  function verdict<T extends { kind: string; status?: number }>(result: T, step: string) {
+  // An unclassified reply still says why (Jini has redacted the key), so the person keeps that text.
+  // With no reply, or a model list that did not parse, the text is a raw exception: show plain copy.
+  function verdict<T extends { kind: string; status?: number; detail?: string }>(result: T, step: string) {
     if (result.kind !== 'upstream_unavailable' && result.kind !== 'unknown') return result;
     const reason = result.status ? 'Provider returned HTTP ' + result.status : 'Provider unavailable';
     const cause = { kind: result.kind, status: result.status };
     const { errorId } = reporter.record({ step: step + ' (' + reason + ')', operation: 'jenzi.providers',
       error: new Error(reason, { cause }) });
-    return { ...result, detail: formatIncidentCopy({ message: 'The provider is unavailable. Try again later.', reference: errorId }) };
+    const unreadableList = step === listStep && result.status !== undefined && result.status < 300;
+    const replied = result.kind === 'unknown' && result.status !== undefined && !unreadableList;
+    const message = (replied && result.detail) || 'The provider is unavailable. Try again later.';
+    return { ...result, detail: formatIncidentCopy({ message, reference: errorId }) };
   }
 
   const placeholder: ProbeCredentialResolver = input => resolve(input, '');
@@ -77,7 +83,7 @@ export function providerRoutes({ credentials, operator, host, reporter, provider
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
       listModels: (request, options) => listProviderModels(request, { ...options, signal,
-        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }).then(result => verdict(savedKeyResult(result), 'List provider models')),
+        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }).then(result => verdict(savedKeyResult(result), listStep)),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,

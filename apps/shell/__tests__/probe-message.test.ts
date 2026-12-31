@@ -30,7 +30,7 @@ it.each(['models', 'test-connection'])('explains refused keys on %s and preserve
   expect(await answer(path)).toMatchObject({ ok: false, message: 'The provider rejected the saved key. Check the key and save it again.' });
 });
 
-it.each(['upstream_unavailable', 'unknown'])('keeps the original %s category for diagnostics without copying provider detail', async kind => {
+it.each(['upstream_unavailable', 'unknown'])('keeps the original %s category for diagnostics without recording provider detail', async kind => {
   const record = vi.fn(() => ({ errorId: 'incident' }));
   probe.mockResolvedValueOnce({ ok: false, kind, status: 502, detail: 'private fixture text' });
   const response = await answer('models', record);
@@ -38,5 +38,25 @@ it.each(['upstream_unavailable', 'unknown'])('keeps the original %s category for
     error: expect.objectContaining({ cause: { kind, status: 502 } }),
   }));
   expect(JSON.stringify(record.mock.calls)).not.toContain('private fixture text');
-  expect(JSON.stringify(response)).not.toContain('private fixture text');
+  if (kind === 'upstream_unavailable') expect(JSON.stringify(response)).not.toContain('private fixture text');
+});
+
+it.each([
+  ['test-connection', 402, 'Insufficient credits'],
+  ['test-connection', 200, 'Expected smoke test reply "ok"; got "no"'],
+  ['models', 400, 'Workspace is disabled'],
+])('shows the reply of an unclassified %s answer with HTTP %i', async (path, status, detail) => {
+  probe.mockResolvedValueOnce({ ok: false, kind: 'unknown', status, detail });
+  const response = await answer(path, vi.fn(() => ({ errorId: 'incident' })));
+  expect(response.message).toContain(detail.split('"')[0]);
+});
+
+it.each([
+  ['test-connection', undefined, 'fetch failed'],
+  ['models', 200, 'Unexpected token < in JSON at position 0'],
+])('replaces a raw exception from %s with plain copy', async (path, status, detail) => {
+  probe.mockResolvedValueOnce({ ok: false, kind: 'unknown', status, detail });
+  const response = await answer(path, vi.fn(() => ({ errorId: 'incident' })));
+  expect(response.message).toContain('The provider is unavailable.');
+  expect(response.message).not.toContain(detail);
 });
