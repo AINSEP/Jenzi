@@ -87,6 +87,7 @@ test('Preview message redactors compare masking on the same inputs', async t => 
     ['Cookie', 'cookie=fixture-cookie', 'cookie=[redacted]', '[REDACTED]'],
     ['Session', 'session=fixture-value', 'session=[redacted]', 'session=[REDACTED]'],
     ['Quoted session label', '"user_session": "fixture value"', '"user_session": [redacted]', '"user_session": [REDACTED]'],
+    ['Backtick session label', 'desk-1 `session`=`fixture value`', 'desk-1 `session`=[redacted]', 'desk-1 `session`=[REDACTED]'],
     ['Authorization header', 'Authorization: Bearer fixture-authorization', 'Authorization: [redacted]', '[REDACTED]'],
     ['Bearer', 'Bearer fixture-bearer', '[redacted]', '[REDACTED]'],
     ['GitHub and API key formats', 'ghp_fixturekey1234567890 github_pat_fixturekey1234567890 sk-fixturekey1234567890',
@@ -117,6 +118,8 @@ test('Preview script redacts before posting across the frame boundary', () => {
   for (const [message, expected] of [
     ['session=fixture-value', 'session=[redacted]'],
     ['"user_session": "fixture value"', '"user_session": [redacted]'],
+    ['desk-1 `session`: "fixture value"', 'desk-1 `session`: [redacted]'],
+    ['`user_session`=`fixture value` desk-1', '`user_session`=[redacted] desk-1'],
   ]) {
     console.warn(message);
     assert.equal(posted.at(-1).message, expected);

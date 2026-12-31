@@ -12,6 +12,7 @@ platform=$1; shift
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 qa=$repo/development/phone-qa
 . "$qa/probe-screens.sh"
+. "$qa/probe-flow.sh"
 out_root=${QA_OUT:-$repo/.phone-qa/out}
 data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
@@ -29,8 +30,17 @@ flow_limit=300; [ "$platform" = ios ] && flow_limit=600
 log() { echo "[phone-qa $(date +%H:%M:%S)] $*"; }
 
 # ---- Device helpers -------------------------------------------------------------------------------------------------
+# Keep adb diagnostics out of screenshot bytes, pipelines and captured device logs.
+exec 3>&1
+adb() {
+  log "adb $*" >&3
+  command adb "$@"; local code=$?
+  if [ "$code" != 0 ]; then log "adb $* exit $code" >&3; fi
+  return "$code"
+}
 android_wait() { # the emulator can drop off adb ("device offline") for a moment; wait up to a minute for it
-  perl -e 'alarm shift; exec @ARGV' 60 adb -s "$DEVICE" wait-for-device
+  log "adb -s $DEVICE wait-for-device"
+  perl -e 'alarm shift; exec @ARGV' 60 adb -s "$DEVICE" wait-for-device || { log "adb wait exit $?"; return 1; }
 }
 shot() { # shot <file.png> ; fails only when three tries in a row got no picture
   if [ "$platform" = ios ]; then xcrun simctl io "$DEVICE" screenshot "$1" >/dev/null 2>&1; return; fi
@@ -47,7 +57,10 @@ open_url() {
   # iOS first asks "Open in Expo Go?" and simctl openurl waits for the answer (it timed out after 90s in CI),
   # so it runs in the background while the dismiss flow taps Open.
   if [ "$platform" = ios ]; then (perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl openurl "$DEVICE" "$1" >/dev/null 2>&1 &)
-  else android_wait; adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id" >/dev/null; fi
+  else
+    android_wait
+    adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id"
+  fi
 }
 stop_go() {
   if [ "$platform" = ios ]; then xcrun simctl terminate "$DEVICE" "$app_id" >/dev/null 2>&1 || true
@@ -90,7 +103,7 @@ install_expo_go() {
     url=${url:-https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk}
     file=$cache/$(basename "$url")
     [ -s "$file" ] || curl -fsSL "$url" -o "$file" || { log "could not download $url"; return 1; }
-    adb -s "$DEVICE" install -r -g "$file" >/dev/null || { log "could not install Expo Go"; return 1; }
+    adb -s "$DEVICE" install -r -g "$file" || { log "could not install Expo Go"; return 1; }
   fi
   log "Expo Go installed from $url"
   echo "$url" > "$out_root/expo-go.txt"
@@ -102,7 +115,8 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  notice notice "${flow##*/}" "starting"
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" 2>&1 | tee "$dir/.last.log")
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   # Flows mark a tap that did nothing and was pressed again. Say so: a passing run must not hide it.
@@ -157,7 +171,7 @@ stage_vanilla() { # stage_vanilla <out dir> : the plain Expo control app with it
   cp -R "$qa/apps/capability-probe/mobile/src/probe" "$app/probe"
   if [ -d "$cache/vanilla-node_modules" ]; then mv "$cache/vanilla-node_modules" "$app/node_modules"; fi
   (cd "$app" && npm install --no-audit --no-fund --ignore-scripts --registry https://registry.npmjs.org/ > "$dir/npm-install.log" 2>&1) || { log "vanilla npm install failed"; tail -20 "$dir/npm-install.log"; return 1; }
-  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
+  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts" | tee "$dir/pruned.txt"
 }
 
 start_vanilla() { # start_vanilla <out dir> ; sets url
@@ -324,13 +338,26 @@ run_app_flow() {
 }
 
 check_foreground() {
-  if [ "$platform" = android ] && ! adb -s "$DEVICE" shell dumpsys activity activities | grep -E 'ResumedActivity' | grep -q "$app_id"; then
+  if [ "$platform" = android ] && ! expo_resumed "$1-crawl"; then
     log "Expo Go is not on screen $1 the crawl; crash and kill lines follow"
     adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
       | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
     adb -s "$DEVICE" shell dumpsys activity exit-info "$app_id" | head -40
     return 1
   fi
+}
+
+expo_resumed() {
+  local dump=$dir/$1-activities.txt code
+  log "checking foreground activity ($1)"
+  adb -s "$DEVICE" shell dumpsys activity activities > "$dump" 2>&1; code=$?
+  if [ "$code" != 0 ]; then
+    log "adb dumpsys exit $code"
+    tail -20 "$dump"
+    return 1
+  fi
+  grep ResumedActivity "$dump" | tee "$dir/$1-resumed.txt"
+  grep -Fq "$app_id" "$dir/$1-resumed.txt"
 }
 
 stage_flows() { # the other apps: their own flows, then the generic crawler; runs them all, then fails if any failed
@@ -357,6 +384,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
+  notice notice crawl starting
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
   check_foreground after || failed=1
   return $failed
@@ -383,6 +411,7 @@ stage_finish() { # device log, stop the server, gather screenshots, write result
 stage() { # stage <name> <app> [args] : run one stage, then annotate it with its time and outcome
   local stg=$1 t0; t0=$(date +%s); shift
   app_vars "$1"; shift
+  notice notice "$stg" "starting $*"
   [ "$stg" = prepare ] && log "=== $platform $app"
   "stage_${stg//-/_}" "$@"; local code=$?
   local kind=notice; [ $code = 0 ] || kind=error
@@ -450,6 +479,7 @@ if [ "${1:-}" = --stage ]; then
   [ -f "$work/device-$platform.env" ] && . "$work/device-$platform.env"
   export DEVICE
   t0=$(date +%s); app=device
+  case "$stg" in boot|install-go|device-logs) notice notice "$stg" starting ;; esac
   case "$stg" in
     boot) setup_device ;;
     install-go) install_expo_go ;;
@@ -461,8 +491,11 @@ if [ "${1:-}" = --stage ]; then
   notice $kind "$stg" "$([ $code = 0 ] && echo done || echo "failed (exit $code)") in $(( $(date +%s) - t0 ))s"
   exit $code
 fi
+app=device
+notice notice boot starting
 setup_device || exit 1
 export DEVICE
+notice notice install-go starting
 install_expo_go || exit 1
 failed_apps=''
 for a in "$@"; do run_app "$a" || failed_apps="$failed_apps $a"; done

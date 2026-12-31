@@ -29,6 +29,10 @@ for (const [, label] of flow.matchAll(/label: "((?:VERDICT|DONE) [^"]*)"/g)) {
   steps.push({ metadata: { status: 'COMPLETED', timestamp: steps.length * 1000, evaluatedCommand: { assertConditionCommand: { label: filled } } } });
 }
 const debug = args[args.indexOf('--debug-output') + 1];
+if (code) {
+  fs.mkdirSync(path.join(debug, 'screen-hierarchy'));
+  fs.writeFileSync(path.join(debug, 'screen-hierarchy', 'step-003-scrollUntilVisible-open-blur.json'), '{"text":"at timeout"}');
+}
 fs.writeFileSync(path.join(debug, 'commands.json'), JSON.stringify(steps));
 process.exit(code);
 `;
@@ -81,7 +85,51 @@ test('a flow that leaves no record is run again one screen at a time', (t) => {
 test('separate probe stages retain the failed commands as well as later successes', t => {
   const { runs, dir } = probe(t, { QA_CRASH: 'glass' }, [['glass'], ['swiftui-glass'], ['camera']]);
   assert.deepEqual(runs.map(run => run.status), [1, 0, 0]);
-  const files = readdirSync(join(dir, 'commands'));
+  const entries = readdirSync(join(dir, 'commands'));
+  assert.deepEqual(entries.sort(), ['flow-1.json', 'flow-2.json', 'flow-3.json', 'glass']);
+  const files = entries.filter(name => name.endsWith('.json'));
   assert.equal(files.length, 3);
   assert.ok(files.some(file => readFileSync(join(dir, 'commands', file), 'utf8') === '[]'));
+});
+
+test('a later batch cannot erase the hierarchy from the failed scroll', t => {
+  const { dir, run } = probe(t, { QA_CRASH: 'blur' });
+  const file = 'step-003-scrollUntilVisible-open-blur.json';
+  assert.match(run.stdout, /step-003-scrollUntilVisible-open-blur.json/);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'commands', 'camera', file))).text, 'at timeout');
+});
+
+test('the published module verdict includes even the last loader message', t => {
+  const root = mkdtempSync(join(tmpdir(), 'phone-qa-report-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'ios', 'probe');
+  mkdirSync(dir, { recursive: true });
+  const summary = "FAILED: 2 of 114 modules threw on load. " + 'details '.repeat(22) + "expo-widgets: Cannot find native module 'ExpoWidgets'";
+  writeFileSync(join(dir, 'result.json'), JSON.stringify({ probe: [{ id: 'all-modules', summary }], flows: [] }));
+  const run = spawnSync(process.execPath, [join(script, '..', 'report.mjs'), '--root', root]);
+  assert.equal(run.status, 0, run.stderr.toString());
+  assert.ok(readFileSync(join(root, 'README.md'), 'utf8').includes(summary));
+});
+
+test('the report distinguishes unavailable native modules from unrun probes', t => {
+  const root = mkdtempSync(join(tmpdir(), 'phone-qa-limits-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'android', 'probe');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'pruned.txt'), '[phone-qa] Expo Go unavailable: expo-widgets (ExpoWidgets)\n');
+  const run = spawnSync(process.execPath, [join(script, '..', 'report.mjs'), '--root', root]);
+  assert.equal(run.status, 0, run.stderr.toString());
+  const report = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(report.includes('expo-widgets (ExpoWidgets)'));
+  assert.ok(report.includes('ExpoMeshGradient'));
+});
+
+test('repeated failed stages retain both command records and both scroll hierarchies', t => {
+  const { runs, dir } = probe(t, { QA_CRASH: 'blur' }, [['blur'], ['blur']]);
+  assert.deepEqual(runs.map(run => run.status), [1, 1]);
+  for (const [index, folder] of ['blur', 'blur-2'].entries()) {
+    assert.equal(readFileSync(join(dir, 'commands', 'flow-' + (index + 1) + '.json'), 'utf8'), '[]');
+    const file = join(dir, 'commands', folder, 'step-003-scrollUntilVisible-open-blur.json');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).text, 'at timeout');
+  }
 });

@@ -22,9 +22,13 @@ if (args.sdk) {
 const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'expo-mcp', 'react-native-bootsplash', '@react-native-community/viewpager']);
 // Expo Go has no ExpoAppMetrics or ExpoObserve native module (they need a development build), and expo-observe imports
 // expo-app-metrics. This only shortens the probe's own list: the app's packages and the SDK cache keep both.
-skip.add('expo-app-metrics').add('expo-observe');
+const unavailable = new Map([['expo-app-metrics', 'ExpoAppMetrics'], ['expo-observe', 'ExpoObserve']]);
 // Android Expo Go does not provide ExpoBrownfieldModule or ExpoWidgets (both need a development build).
-if (args.platform === 'android') skip.add('expo-brownfield').add('expo-widgets');
+if (args.platform === 'android') unavailable.set('expo-brownfield', 'ExpoBrownfieldModule').set('expo-widgets', 'ExpoWidgets');
+for (const [pkg, native] of unavailable) {
+  if (names.includes(pkg)) console.log(`[phone-qa] Expo Go unavailable: ${pkg} (${native})`);
+  skip.add(pkg);
+}
 // react-server-dom-webpack's root entry throws on every client by design ("Use react-server-dom-webpack/client"), and
 // its client entry needs a bundler runtime. It is a build dependency of expo-router, not a phone capability.
 skip.add('react-server-dom-webpack');

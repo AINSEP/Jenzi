@@ -62,7 +62,7 @@ const screens = [...`${screenFile('./apps/capability-probe-vanilla/blocked/scree
   .matchAll(/id: '([^']+)', title: '([^']+)', pkg: '([^']+)'/g)].map(([, id, title, pkg]) => ({ id, title, pkg }));
 const verdict = (row) => {
   if (!row) return 'not run';
-  const text = row.summary.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, 200);
+  const text = row.summary.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, row.id === 'all-modules' ? undefined : 200);
   return row.passed || row.accepted ? text : `**${text}**`;
 };
 out('## Capabilities: does Jenzi block it, and does it work in Expo Go?');
@@ -81,6 +81,14 @@ for (const screen of screens) {
   const cell = (platform, app) => verdict(probes[`${platform}/${app}`]?.[screen.id]);
   const shots = platforms.map((platform) => img(shotNamed(platform, 'probe', `probe-${screen.id}`) ?? shotNamed(platform, 'probe-vanilla', `probe-${screen.id}`), 120)).join(' ');
   out(`| ${screen.title} | \`${screen.pkg}\` | ${blocks} | ${cell('ios', 'probe')} | ${cell('ios', 'probe-vanilla')} | ${cell('android', 'probe')} | ${cell('android', 'probe-vanilla')} | ${shots} |`);
+}
+out();
+for (const key of Object.keys(probes)) {
+  const file = join(root, key, 'pruned.txt');
+  if (!existsSync(file)) continue;
+  const limits = readFileSync(file, 'utf8').split('\n').filter(line => line.startsWith('[phone-qa] Expo Go unavailable: '));
+  if (key.startsWith('android/')) limits.push('Expo Go lacks the ExpoMeshGradient native view for the mesh-gradient screen.');
+  for (const line of limits) out(`- ${key} — ${line.replace('[phone-qa] ', '')}`);
 }
 out();
 const refused = gate.rows.filter((row) => row.refused);

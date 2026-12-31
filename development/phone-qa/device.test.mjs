@@ -156,5 +156,26 @@ test('a restart on the launcher fails before the crawler starts', t => {
   const result = stage('flows');
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /Expo Go is not on screen before the crawl/);
+  assert.match(readFileSync(join(dir, 'before-crawl-resumed.txt'), 'utf8'), /Launcher/);
+  assert.match(result.stdout, /dumpsys activity exit-info/);
   assert.throws(() => readFileSync(join(dir, 'crawl.json')), { code: 'ENOENT' });
+});
+
+test('a failed Expo launch records adb arguments, both streams and exit status', t => {
+  const { stage, stub } = fixture(t);
+  stub('adb', 'case "$*" in *"am start"*) echo "intent refused"; echo "offline" >&2; exit 7 ;; esac');
+  const result = stage('open');
+  assert.equal(result.status, 1);
+  const log = result.stdout + result.stderr;
+  assert.match(log, /adb -s fixture shell am start .*exp:..localhost.*exit 7/s);
+  assert.match(log, /intent refused/);
+  assert.match(log, /offline/);
+});
+
+test('a terminated opening flow has already announced the active app and step', t => {
+  const { stage, stub } = fixture(t);
+  stub('maestro', 'kill -TERM "$PPID"');
+  const result = stage('open');
+  assert.match(result.stdout, /android sample .*open.*starting/);
+  assert.match(result.stdout, /android sample .*dismiss.yaml.*starting/);
 });

@@ -79,3 +79,48 @@ test('Legacy src uses its own platform and partial checker output cannot hide a 
     await assert.rejects(access(stage.cwd), { code: 'ENOENT' });
   }
 });
+
+test('chat gets advice only for reachable phone screens without navigation', async t => {
+  t.after(() => { interrupted = undefined; });
+  const stdout = 'Local type check · no dependency types\nCode checks passed · 5 source files.';
+  interrupted = { ok: true, code: undefined, stdout, stderr: '', error: null };
+  for (const [platform, root] of [['expo', ''], ['linked', 'mobile/']]) {
+    const files = {
+      [entry]: current,
+      [root + 'app/index.tsx']: 'export default () => <Link href="/list">List</Link>',
+      [root + 'app/list.tsx']: 'export default () => <Button onPress={() => router.push("/detail")} />',
+      [root + 'app/detail.tsx']: 'export default () => <Button onPress={save} title="Save" />',
+      [root + 'app/unused.tsx']: 'export default () => <Text>Unused</Text>',
+      'web/src/App.tsx': 'export default () => <Text>Web</Text>',
+    };
+    const source = { platform, files, revision: { generation: 1, revisionId: 'fixture' } };
+    const check = () => checkAppCode({ id: 'fixture', source, read: async () => source, signal: new AbortController().signal });
+    const result = await check();
+    assert.equal(result.ok, true);
+    assert.ok(result.output.endsWith('\n' + stdout));
+    assert.deepEqual(result.output.split('\n').filter(line => line.includes('warning')).map(line => line.split(' ').slice(0, 3)),
+      [[root + 'app/detail.tsx:1', 'warning', 'screen-navigation']]);
+    files[root + 'app/detail.tsx'] = 'export default () => <Button onPress={() => router.back()} title="Back" />';
+    assert.equal((await check()).output, stdout);
+  }
+});
+
+test('chat gets advice for a named phone destination but not the same web source', async t => {
+  t.after(() => { interrupted = undefined; });
+  const stdout = 'Local type check · no dependency types\nCode checks passed · 2 source files.';
+  interrupted = { ok: true, code: undefined, stdout, stderr: '', error: null };
+  for (const [platform, root] of [['expo', 'src'], ['linked', 'apps/mobile/src'], ['react', 'src'], ['react', 'mobile/src'], ['vue', 'mobile/src']]) {
+    const files = {
+      [entry]: current,
+      [root + '/App.tsx']: 'export default () => <Button onPress={() => navigation.navigate("Details")} />',
+      [root + '/screens/DetailsScreen.tsx']: 'export default () => <Text>Details</Text>',
+    };
+    const source = { platform, files, revision: { generation: 1, revisionId: 'fixture' } };
+    const check = () => checkAppCode({ id: 'fixture', source, read: async () => source, signal: new AbortController().signal });
+    const result = await check();
+    assert.equal(result.ok, true);
+    assert.equal(result.output.includes('DetailsScreen.tsx:1 warning screen-navigation'), platform === 'expo' || platform === 'linked');
+    files[root + '/screens/DetailsScreen.tsx'] = 'export default () => <Pressable onPress={navigation.goBack} />';
+    assert.equal((await check()).output, stdout);
+  }
+});
