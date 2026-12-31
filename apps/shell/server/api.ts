@@ -8,7 +8,7 @@ import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfa
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { trackFetch } from '@jini-ai/observability';
-import { timedClients, dispatchTiming, shellRoute } from './composition/call-timings.ts';
+import { timedClients, timedFetch, dispatchTiming, shellRoute } from './composition/call-timings.ts';
 import { bindSkills } from './composition/slices/skills.ts';
 import { ExpoSetupRequired, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
@@ -314,7 +314,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   }
   const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter,
     providerFetch: providerFetch && trackFetch({ fetch: providerFetch, observability: observability.outbound }),
-    catalogFetch: trackFetch({ fetch, observability: observability.outbound }) });
+    catalogFetch: timedFetch(observability.outbound) });
   const activeRuns = new Map<string, string | undefined>();
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
     reporter.record({ error, step: 'Checkpoint chat reply', operation: 'jenzi.chat' }));
