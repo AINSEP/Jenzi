@@ -8,6 +8,7 @@ import { applyDockIcon } from '@jini-ai/desktop-host/electron/windows';
 export const desktopName = 'Jenzi';
 export const desktopIconPath = fileURLToPath(new URL('./brand/jenzi-macos-black-1024.png', import.meta.url));
 const bundleIcon = fileURLToPath(new URL('./brand/Jenzi-black.icns', import.meta.url));
+const speechUsage = 'Jenzi uses speech recognition to turn your voice into text.';
 const bundleName = desktopName + '.app';
 const bundleCache = fileURLToPath(new URL('../../.jenzi-desktop-data/electron/', import.meta.url));
 
@@ -30,8 +31,8 @@ export function applyDesktopDockIcon({ dock }) {
 export function prepareDesktopBundle({ executable, version, cache = bundleCache }) {
   const source = join(dirname(executable), '../..');
   if (basename(source) === bundleName) return executable;
-  const iconHash = createHash('sha256').update(readFileSync(bundleIcon)).digest('hex').slice(0, 16);
-  const directory = join(cache, `${version}-${process.arch}-${iconHash}`);
+  const bundleHash = createHash('sha256').update(readFileSync(bundleIcon)).update(speechUsage).digest('hex').slice(0, 16);
+  const directory = join(cache, `${version}-${process.arch}-${bundleHash}`);
   const bundle = join(directory, bundleName);
   const executablePath = join('Contents/MacOS', basename(executable));
   const brandedExecutable = join(bundle, executablePath);
@@ -52,6 +53,9 @@ export function prepareDesktopBundle({ executable, version, cache = bundleCache 
     })) {
       execFileSync('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
     }
+    const key = 'NSSpeechRecognitionUsageDescription';
+    const exists = spawnSync('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', plist], { stdio: 'ignore' });
+    execFileSync('/usr/bin/plutil', [exists.status === 0 ? '-replace' : '-insert', key, '-string', speechUsage, plist]);
     // Editing the plist invalidates an existing signature. Only the outer bundle changed.
     if (spawnSync('/usr/bin/codesign', ['--display', source], { stdio: 'ignore' }).status === 0) {
       execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags,runtime', copy]);
