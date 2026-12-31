@@ -32,4 +32,4 @@ Depends: libgtk-3-0, libnss3, libasound2, libgbm1, libxss1, libxtst6, libx11-xcb
 Description: Jenzi desktop app builder
 CONTROL
 bash development/ci/installed-size.sh "$root"
-dpkg-deb --root-owner-group -Zxz -z9 --threads-max=2 --build "$root" "$output"
+dpkg-deb --root-owner-group -Zxz -z9 --build "$root" "$output"
