@@ -80,3 +80,11 @@ test('the module verdict names every failure without copying error details', asy
   assert.equal(result.detail, '2 of 3 modules threw on load');
   assert.equal(moduleResult(3, []).detail, 'all 3 modules loaded');
 });
+
+test('a failed list scroll names the row that stopped the flow', () => {
+  const scroll = { scrollUntilVisible: { selector: { idRegex: 'open-webview' }, timeout: 20000 } };
+  const json = JSON.stringify([step(scroll, scroll, 1, 'FAILED')]);
+  const [result] = batchVerdicts(json, ['webview'], { platform: 'ios', maestro: 1 });
+  assert.equal(describeProbe(result), 'no verdict read: scrolling to open-webview failed (maestro exit 1)');
+  assert.equal(probeAccepted(result), false);
+});
