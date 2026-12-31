@@ -14,7 +14,7 @@ export function redactPreviewMessage(text, limit) {
     .replace(/(^|[\s(])(?:[a-z]:[\\/]|\/)[^\s"'<>]+/gi, '$1[path]')
     .replace(/\b(authorization\s*:\s*)(?:bearer\s+)?[^\s,;]+/gi, '$1[redacted]')
     .replace(/\b(?:bearer\s+\S+|gh[pousr]_\w+|github_pat_\w+|sk-[a-z0-9_-]{10,})/gi, '[redacted]')
-    .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password|cookie|session)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
+    .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password|cookie|session)["'\x60]?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\x60[^\x60]*\x60|[^\s,;]+)/gi, '$1[redacted]')
     // This function is serialized into the preview. Keep the ASCII-only check self-contained.
     .replace(/\p{Cc}/gu, char => char.charCodeAt(0) <= 0x7f ? ' ' : char)
     .trim().slice(0, limit)
