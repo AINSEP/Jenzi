@@ -168,11 +168,13 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
   const [error, setError] = useState('');
   const failure = (reason: unknown) => reason instanceof DOMException && reason.name === 'AbortError'
     ? '' : reason instanceof Error ? reason.message : 'The build did not start.';
+  const initial = useRef<AbortController | null>(null);
   useEffect(() => {
     const abort = new AbortController();
+    initial.current = abort;
     host.cloudBuildStatus(app.id, abort.signal)
-      .then(reply => setBuild(reply.started ? reply : undefined))
-      .catch(reason => setError(failure(reason)));
+      .then(reply => { if (!abort.signal.aborted) setBuild(reply.started ? reply : undefined); })
+      .catch(reason => { if (!abort.signal.aborted) setError(failure(reason)); });
     return () => abort.abort();
   }, [app.id, host]);
   async function ask() {
@@ -190,6 +192,7 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
   }
   async function start() {
     if (usage === undefined || busy || (usage.pending && !checked)) return;
+    initial.current?.abort();
     setUsage(undefined);
     setBusy(true);
     setError('');
@@ -202,6 +205,7 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
     }
   }
   async function refresh() {
+    initial.current?.abort();
     setBusy(true);
     setError('');
     try {
