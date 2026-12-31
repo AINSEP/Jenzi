@@ -323,10 +323,12 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
   /** Newest chats across the Dashboard and every app, running ones first so they never drop off the limit. */
   function recentChats(limit: number) {
     const rows = database().prepare(`SELECT c.id, c.scope_id, c.title, c.updated_at,
+        (SELECT COUNT(*) FROM ai_chat_messages m WHERE m.conversation_id = c.id) AS message_count,
         EXISTS (SELECT 1 FROM jenzi_chat_runs r WHERE r.thread = c.id AND r.status IN ('queued', 'running')) AS running
       FROM ai_chats c WHERE c.owner_kind = 'user' AND c.owner_id = 'jenzi-operator'
       ORDER BY running DESC, c.updated_at DESC LIMIT ?`).all(limit);
     return rows.map(row => ({ id: String(row.id), appId: row.scope_id === 'agent' ? null : String(row.scope_id),
+      messageCount: Number(row.message_count),
       title: typeof row.title === 'string' ? row.title : null, updatedAt: Number(row.updated_at), running: Number(row.running) === 1 }));
   }
   async function dispatch(tool: string, input: Record<string, unknown>) {
