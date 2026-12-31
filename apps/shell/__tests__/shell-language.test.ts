@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { dictionaries, prepareLocale, translateShell } from '../../../features/settings/src/react/i18n';
+import { dictionaries, prepareLocale, translateShell } from '@jenzi/settings/react/model';
 
 it('starts in English without Spanish and prepares both translation paths before switching', async () => {
   expect(dictionaries.es).toBeUndefined();
