@@ -31,6 +31,13 @@ const googleCatalogFetch = (send: typeof fetch): typeof fetch => (input, init) =
   return send(url, { ...init, headers, redirect: 'error' });
 };
 
+// Both Jenzi probes use the saved key. Keep the provider's header names out of the form.
+function savedKeyResult<T extends { kind: string }>(result: T) {
+  return result.kind === 'auth_failed'
+    ? { ...result, detail: 'The provider rejected the saved key. Check the key and save it again.' }
+    : result;
+}
+
 export function providerRoutes({ credentials, operator, host, providerFetch, catalogFetch = fetch }: {
   credentials: ExecutionCredentials;
   operator: Principal;
@@ -96,11 +103,11 @@ export function providerRoutes({ credentials, operator, host, providerFetch, cat
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
       listModels: (request, options) => listProviderModels(request, { ...options, signal,
-        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }),
+        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }).then(savedKeyResult),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,
-      testConnection: (request, options) => testProviderConnection(request, { ...options, signal, fetchFn: providerFetch }),
+      testConnection: (request, options) => testProviderConnection(request, { ...options, signal, fetchFn: providerFetch }).then(savedKeyResult),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, testConnection: testProviderConnection }),
   ];
 }
