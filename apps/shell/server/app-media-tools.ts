@@ -10,7 +10,7 @@ export type AppMediaTool = 'app_media.list' | 'app_media.upload' | 'app_media.re
 const appId = { type: 'string', description: 'App ID from apps.list. Required in main chat. An app chat defaults to its own app.' };
 const id = { type: 'string', description: 'The file name, as app_media.list returns it in id.' };
 const source = { type: 'object',
-  description: 'The file bytes as one of {"attachment": "name"} for a file attached to this turn, {"url": "https://..."} or {"base64": "..."}.' };
+  description: 'The file bytes as one of {"attachment": "name"} for a file attached to this turn, {"url": "https://..."} or {"base64": "..."}. For generated media, use {"generated": "ref"} only if the generator returned a Media reference for this app and run. A filename is not a reference.' };
 const metadata = { type: 'object',
   description: 'Any of title, alt, caption, credit, description, cssClass, htmlAttributes and slug (text), and width and height (positive integers or null).' };
 
@@ -35,7 +35,7 @@ export const appMediaCapabilities: Record<AppMediaTool, { description: string; r
       'Returns: the new file’s details.\n' +
       'Side effects: Writes one file in the app’s Media folder.\n' +
       'Fails when: the name is taken or not portable, the file is empty or over 48 MiB, or the source cannot be read.\n' +
-      'Keywords: upload media, add image, save attachment. Example requests: "Add the attached logo to Media."',
+      'Keywords: upload media, save generated audio, add image, save attachment. Example requests: "Add the attached logo to Media."',
     risk: 'write', properties: { appId, filename: { type: 'string', description: 'The name to save the file under, with its extension.' }, source, metadata },
     required: ['filename', 'source'], inputExample: { filename: 'logo.png', source: { attachment: 'logo.png' } },
   },
@@ -85,13 +85,15 @@ export const isAppMediaTool = (tool: string): tool is AppMediaTool => Object.has
 
 type Ports = {
   profile: string;
+  // Only the generator can attest which outputs belong to a run. Never resolve a tool-supplied filename.
+  readGeneratedMedia?: (request: { appId: string; runId: string; ref: string; signal: AbortSignal }) => Promise<Uint8Array | undefined>;
   trackSourceWork: <T>(id: string, run: () => Promise<T>) => Promise<T>;
   readApp: (id: string) => Promise<{ id: string; name: string; facesError?: unknown }>;
 };
-type Context = { appId: string | undefined; files: ChatFile[] | undefined; signal: AbortSignal };
+type Context = { runId: string; appId: string | undefined; files: ChatFile[] | undefined; signal: AbortSignal };
 
 /** The Media screen's own library and checks, so both act on the same files. */
-export function bindAppMediaTools({ profile, trackSourceWork, readApp }: Ports) {
+export function bindAppMediaTools({ profile, trackSourceWork, readApp, readGeneratedMedia }: Ports) {
   function chosen(args: Record<string, unknown>, current: string | undefined) {
     const chosenId = args.appId ?? current;
     if (typeof chosenId !== 'string') throw new BadRequest('Choose an app. Pass appId from apps.list.');
@@ -108,10 +110,19 @@ export function bindAppMediaTools({ profile, trackSourceWork, readApp }: Ports) 
     }
   }
 
-  async function upload(name: string, value: unknown, context: Context) {
+  async function generated(target: string, ref: unknown, { appId, runId, signal }: Context) {
+    if (!appId || appId !== target) throw new BadRequest('Save generated files only in the selected app.');
+    const bytes = typeof ref === 'string' && ref && await readGeneratedMedia?.({ appId, runId, ref, signal });
+    if (!bytes) throw new BadRequest('No matching generated file is available for this run. Tell the owner it was not saved and suggest uploading it in Media.');
+    return bytes;
+  }
+
+  async function upload(target: string, name: string, value: unknown, context: Context) {
     // Base64 is the one form the shared asset reader takes as bare text.
-    const given = value as { base64?: unknown };
-    const bytes = await assetSource(name, typeof given.base64 === 'string' ? given.base64 : value, context);
+    const given = value as { base64?: unknown; generated?: unknown };
+    const bytes = given?.generated !== undefined && Object.keys(given).length === 1
+      ? await generated(target, given.generated, context)
+      : await assetSource(name, typeof given.base64 === 'string' ? given.base64 : value, context);
     return { filename: name, dataBase64: Buffer.from(bytes).toString('base64') };
   }
 
@@ -121,7 +132,7 @@ export function bindAppMediaTools({ profile, trackSourceWork, readApp }: Ports) 
     const name = String(tool === 'app_media.upload' ? args.filename : args.id);
     if (tool === 'app_media.upload' || tool === 'app_media.replace') {
       // Read the source before taking the library, so a slow download does not hold up removing the app.
-      const file = await upload(name, args.source, context);
+      const file = await upload(target, name, args.source, context);
       context.signal.throwIfAborted();
       return inLibrary(target, library => library.write(tool === 'app_media.upload'
         ? { operation: 'upload', upload: file, patch: args.metadata }
