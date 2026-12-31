@@ -8,6 +8,7 @@ export type Frame = keyof typeof frames;
 export type Screen = {
   id: string; title: string; frame: Frame; x: number; y: number; html: string;
   revision: number; contentHeight: number;
+  resources?: Record<string, { mime: 'image/svg+xml' | 'font/woff2' | 'font/woff' | 'font/ttf' | 'font/otf'; data: string }>;
   /** On-board size from resizing the card; 1 when absent. Captures and Build in app ignore it. */
   scale?: number;
 };

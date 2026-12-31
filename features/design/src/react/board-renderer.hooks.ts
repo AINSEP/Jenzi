@@ -54,7 +54,7 @@ export function useBoardRenderer(id: string | undefined, boardId: string | undef
       for (const screen of screens) {
         if (signal.aborted) return;
         const previous = measured.current.get(screen.id);
-        if (previous?.revision === screen.revision || previous?.html === screen.html && previous.frame === screen.frame) continue;
+        if (previous?.revision === screen.revision || !screen.resources && previous?.html === screen.html && previous.frame === screen.frame) continue;
         const contentHeight = await measureScreen(screen, signal);
         if (screen.contentHeight !== contentHeight) {
           await invoke('design.screen.measure', { id, boardId, screenId: screen.id, revision: screen.revision, contentHeight }, signal);

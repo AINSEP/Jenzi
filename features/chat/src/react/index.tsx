@@ -18,11 +18,12 @@ import { interpolate } from '@jini-ai/core/text';
 import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
 import { citationLabel } from '../workspace-citations.ts';
+import { useSavedFiles, type SavedFileActions } from './run-files';
 import { useCitationChips } from './citation-hooks';
 import { useSwitchOff } from './switched-on-hooks';
 import { switchedOn, type SwitchedOn } from '../switched-on.ts';
 import {
-  ApprovalCard, ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
+  RunFileActionsContext, ApprovalCard, ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
 } from '@jini-ai/chat/react';
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
@@ -33,7 +34,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, usePermissionAwareRuntimeAccess, ToolRetrySlot, useToolRetryControl, useToolRetrySender, type SendPreviewRepair } from './hooks';
+import { useSavedFileActions, QueueRecoverySlot, useDockQueueRecovery, bindScopedThread, type AppChatLinks, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, usePermissionAwareRuntimeAccess, ToolRetrySlot, useToolRetryControl, useToolRetrySender, type SendPreviewRepair } from './hooks';
 import { useChatBehavior, useStopChatOnExit } from './behavior/hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
@@ -121,8 +122,9 @@ function AppResultLink({ message }: { message: ChatMessage }) {
   }}>Open {link.label}</a>;
 }
 
-function CitationChips({ message }: { message: ChatMessage }) {
-  const { appId, ports } = useDockHost();
+function CitationChips({ message, files }: { message: ChatMessage; files: SavedFileActions }) {
+  const { appId, ports, chats } = useDockHost();
+  useSavedFiles(files, message, appId, chats.activeId, ports);
   const links = useCitationChips(message, appId, ports.invoke);
   if (!appId || !links.length) return null;
   return <div className="jenzi-code-chips">{links.map((link, index) =>
@@ -217,11 +219,12 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
       {guides && <TurnGuides guides={guides} />}
     </div>}
   </>;
+  const files = useSavedFileActions(appId, chats.activeId);
   const actions = useCallback((message: ChatMessage) => <>
-    {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
+    {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} files={files} />
     <SwitchedOnNotices message={message} />
     <ReplyLimitNotice message={message} code={historyOmittedCode} /><ReplyLimitNotice message={message} code={replyCutCode} />
-  </>, [props.renderMessageActions]);
+  </>, [props.renderMessageActions, files]);
   const header = <>{props.header}
     {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
       transport={ports} onClose={() => approvals.close(offer.token)} />)}
@@ -234,12 +237,14 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <ToolRetrySlot.Provider value={toolRetry.sender}><LargeInsertSlot.Provider value={paneAnchor}>
       {/* Jini's "Set up" row opens its own /admin settings page; Jenzi's key form is on its AI agent tab. */}
+      <RunFileActionsContext.Provider value={files}>
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
         onConfigureApi={ports.openApiKeySettings}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
         placeholders={disabled ? undefined : appId ? appExamples : lobbyExamples} />
+      </RunFileActionsContext.Provider>
     </LargeInsertSlot.Provider></ToolRetrySlot.Provider>
   </RetryTurnSlot.Provider></QueueRecoverySlot.Provider>;
 }

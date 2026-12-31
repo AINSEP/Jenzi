@@ -1,3 +1,4 @@
+import { savedFileLinks } from './saved-file-links.ts';
 import { join } from 'node:path';
 import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -55,7 +56,7 @@ type ExpoKind = 'expo' | 'linked';
 /** Leaves most of the phone_qr time limit for Metro and both bundle checks. */
 const expoWaitMs = 150_000;
 
-export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
+export type WorkspaceScope = { id: string; savedFiles?: Map<string, string>; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 export type AgentToolScope = { chatFiles?: ChatFile[]; retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; onAppsPurged?: (appIds: readonly string[]) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; nativeCapabilities?: NativeCapabilities; folders?: string[]; appEntries?: boolean };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
@@ -928,13 +929,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length || input.assets !== undefined) workspace.updated = output;
+      const changed = [...new Set([...output.changes.map(({ path }) => path),
+        ...Object.entries(output.assets ?? {}).filter(([path, asset]) => previousAssets?.[path]?.sha256 !== asset.sha256)
+          .map(([path]) => path)])];
       return { platform: output.platform, files: Object.keys(output.files),
         ...(output.skipped && { skipped: output.skipped }),
         ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),
-        changed: [...new Set([...output.changes.map(({ path }) => path),
-          ...Object.entries(output.assets ?? {}).filter(([path, asset]) => previousAssets?.[path]?.sha256 !== asset.sha256)
-            .map(([path]) => path)])] };
+        changed, fileLinks: savedFileLinks(workspace, changed) };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       const view = await projects.readPreview(workspace.id, { force: true, signal });

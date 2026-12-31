@@ -110,7 +110,7 @@ export type WorkspaceSnapshot = WorkspaceSource & {
 };
 export const phonePreviewOperation = 'workspace.phone_preview';
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
-export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
+export type AgentReply = { text: string; savedFiles?: { fileId: string; path: string }[]; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
 export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
 export type MemoryStop = { id: string; token: string };
 type ExpoBuildStarted = { buildId: string; url: string; startedAt: string;

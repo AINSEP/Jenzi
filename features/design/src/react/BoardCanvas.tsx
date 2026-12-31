@@ -17,7 +17,7 @@ export function BoardCanvas({ board, canvas, referenceImageUrl }: {
 }) {
   const view = useBoardCanvas(board, canvas);
   const documents: BoardDocumentPort = {
-    resolveDocument: ({ screen }) => screenDocument(screen.html),
+    resolveDocument: ({ screen }) => screenDocument(screen.html, board.screens.find(row => row.id === screen.id)?.resources),
     renderScreen: ({ screen, element }) => {
       const row = board.screens.find(item => item.id === screen.id);
       return row ? <Card element={element} width={frames[row.frame].width}><ScreenFrame screen={row} /></Card> : null;

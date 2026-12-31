@@ -34,7 +34,7 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
 };
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
-export type CodeCitation = { path: string; start?: number; end?: number };
+export type CodeCitation = { path: string; fileId?: string; start?: number; end?: number };
 /** The switches under Chat settings, plus the Agent permissions switches. */
 export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean;
   allowDeleteWithoutApproval: boolean } & NativeCapabilities;
@@ -51,7 +51,7 @@ export type ChatOperations = {
   // Read through isStillOn. `unknown` leaves the app's fuller row types intact where the contracts are combined.
   'plugins.list': { input: Record<string, never>; output: unknown };
   'agent_plugins.list': { input: { appId?: string }; output: unknown };
-  'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
+  'chat.file_links': { input: { appId: string; targets: string[] } | { appId: string; thread: string; runId: string }; output: CodeCitation[] };
   'chat.multi_agent_preference': { input: { value?: boolean; migrate?: true }; output: { value: boolean } };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
   'chat.creation': { input: { appId: string }; output: { threadId: string } | null };

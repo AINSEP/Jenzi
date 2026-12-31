@@ -42,3 +42,46 @@ export async function embedAppScreenPictures(html: string, appId: string, signal
   }
   return parts.join('') + html.slice(offset);
 }
+
+const screenTypes = {
+  svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+} as const;
+
+function screenReferences(html: string) {
+  const references = new Set<string>();
+  const css = (value: string) => {
+    for (const match of value.matchAll(/\b(?:url|local)\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\)/gi)) {
+      references.add(match[1] ?? match[2] ?? match[3].trim());
+    }
+  };
+  const nodes = [...parse(html).childNodes];
+  for (const node of nodes) {
+    if (!('tagName' in node)) continue;
+    for (const child of node.childNodes) nodes.push(child);
+    const source = node.tagName === 'img' ? 'src' : node.tagName === 'image' ? 'href' : undefined;
+    for (const attr of node.attrs) {
+      if (attr.name === 'style') css(attr.value);
+      if (attr.name === source) references.add(attr.value);
+    }
+    if (node.tagName === 'style') css(node.childNodes.map(child => 'value' in child ? child.value : '').join(''));
+  }
+  return references;
+}
+
+export async function screenResources(html: string, appId: string, signal: AbortSignal, read: ReadScreenAsset) {
+  if (!/\.(?:svg|woff2?|ttf|otf)/i.test(html)) return;
+  const resources: NonNullable<import('../contract.ts').Screen['resources']> = {};
+  let length = html.length;
+  for (const key of screenReferences(html)) {
+    const path = key.replace(/^\.\//, '');
+    const extension = /^(?:(?:apps\/)?(?:web|mobile)\/)?assets\/.+\.(svg|woff2?|ttf|otf)$/i.exec(path)?.[1].toLowerCase();
+    if (!extension) continue;
+    const bytes = await read(appId, path, Math.floor(maxScreenHtml * 3 / 4), signal);
+    if (!bytes) continue;
+    const data = Buffer.from(bytes).toString('base64');
+    length += data.length;
+    if (length > maxScreenHtml) invalid('The screen and its embedded pictures exceed the screen HTML limit.');
+    resources[key] = { mime: screenTypes[extension as keyof typeof screenTypes], data };
+  }
+  return Object.keys(resources).length ? resources : undefined;
+}

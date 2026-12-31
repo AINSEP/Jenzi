@@ -120,7 +120,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A failed clean-up must still end the run. Report a fixed message: parse errors can quote reply text.
       try { store.rewrite(key, withoutReplySecrets); }
       catch (error) { report(new Error('Jenzi could not clean keys from a saved reply.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } })); }
-      try { persist('end', { status, error }, status); }
+      try { persist('end', { status, error, ...(result.savedFiles && { savedFiles: result.savedFiles }) }, status); }
       catch (cause) { return failed(cause); }
       if (landing && status === 'succeeded') {
         if (landing.type === 'app-link') live.link = landing;

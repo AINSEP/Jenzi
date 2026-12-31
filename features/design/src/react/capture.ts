@@ -11,7 +11,7 @@ async function withScreen<T>(screen: Screen, signal: AbortSignal, run: (doc: Doc
   iframe.setAttribute('aria-hidden', 'true');
   Object.assign(iframe.style, { position: 'fixed', left: '-20000px', top: '0', width: width + 'px',
     height: height + 'px', border: '0', pointerEvents: 'none' });
-  iframe.srcdoc = screenDocument(screen.html);
+  iframe.srcdoc = screenDocument(screen.html, screen.resources);
   try {
     await new Promise<void>((resolve, reject) => {
       const abort = () => reject(signal.reason);
@@ -25,6 +25,10 @@ async function withScreen<T>(screen: Screen, signal: AbortSignal, run: (doc: Doc
     signal.throwIfAborted();
     const doc = iframe.contentDocument;
     if (!doc?.body) throw new Error('Could not open the screen document.');
+    if (screen.resources) {
+      await doc.fonts.ready;
+      signal.throwIfAborted();
+    }
     const contentHeight = Math.min(maxHeight, Math.max(height, doc.body.scrollHeight, doc.documentElement.scrollHeight));
     return await run(doc, contentHeight);
   } finally { iframe.remove(); }

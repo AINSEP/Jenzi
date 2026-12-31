@@ -1159,3 +1159,7 @@ export function useRuntimeMenu() {
   }, []);
   return { anchor, target };
 }
+
+export function useSavedFileActions(appId: string | undefined, thread: string | null | undefined) {
+  return useMemo(() => new Map<string, Map<string, () => void>>(), [appId, thread]);
+}
