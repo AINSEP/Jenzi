@@ -224,5 +224,9 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
   assert.ok(code === 0 || code === 128 + 15, `Unexpected quit exit code: ${code}`);
   await waitUntil(() => ![port, debugPort, second.port, metroPort, boardPort].some(listenerPid) && !quitting.some(existsPid),
     'Quitting Jenzi must remove its listeners and process tree');
-  assert.deepEqual(await readdir(join(data, 'expo/phone')), []);
+  // A session left behind says which failed: an intact folder was never removed, a part-empty one failed part way.
+  const phone = join(data, 'expo/phone');
+  const left = await readdir(phone);
+  const contents = await Promise.all(left.map(async (name) => name + ': ' + (await readdir(join(phone, name))).join(', ')));
+  assert.deepEqual(left, [], 'Quitting left a phone session.\n' + contents.join('\n') + '\n' + log.join('').slice(-4000));
 });
