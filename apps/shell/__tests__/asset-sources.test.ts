@@ -1,7 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { timedClients } from '../server/composition/call-timings.ts';
 import { assetFiles } from '../server/asset-sources.ts';
 
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x80, 0xfe, 0xff, 0xd9]);
@@ -25,8 +27,12 @@ function ports(routes: Record<string, { status?: number; headers?: Record<string
 test('a URL saves the exact bytes, following a redirect', async () => {
   const net = ports({ 'https://images.example/photo': { status: 302, headers: { location: 'https://cdn.example/photo.jpg' } },
     'https://cdn.example/photo.jpg': { headers: { 'content-type': 'image/jpeg' }, body: jpeg } });
-  const files = await assetFiles({ 'assets/photo.jpg': { url: 'https://images.example/photo' } }, { signal, ports: net.value });
+  const port = createNoopObservabilityPort({});
+  const trackOutboundCall = vi.fn(port.trackOutboundCall);
+  const trackClient = timedClients({ ...port, trackOutboundCall });
+  const files = await assetFiles({ 'assets/photo.jpg': { url: 'https://images.example/photo' } }, { signal, ports: net.value, trackClient });
   expect(Buffer.from(files['assets/photo.jpg']!)).toEqual(jpeg);
+  expect(trackOutboundCall).toHaveBeenCalledWith({ method: 'GET', url: 'https://images.example/photo' });
 });
 
 test('a private address is refused, first or after a redirect', async () => {
