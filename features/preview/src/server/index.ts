@@ -1,3 +1,4 @@
+export { lanAddress, privateAddress } from './lan-address.ts';
 export { createPreviewBuildCache } from './build-cache.ts';
 export { expoWebCapture } from './expo-web-capture.ts';
 export { buildCheck } from '../build-check.ts';

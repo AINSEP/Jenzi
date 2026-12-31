@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { lanAddress } from './lan-address.ts';
 import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
 // jini-first: glue — Jenzi's Expo startup stages are safe to attach to local incidents.
@@ -100,17 +101,6 @@ export function expoWhoami({ cli, home, cwd, signal, reporter }: { cli: string; 
       resolve(expired ? 'expired' : 'signed-in');
     });
   });
-}
-
-/** The computer's private Wi-Fi or Ethernet address, which the phone on the same network can reach. */
-function lanAddress() {
-  const entries = Object.entries(networkInterfaces()).filter(([name]) => !/^(?:utun|tun|tap|awdl|llw|docker|veth|vmnet)/.test(name))
-    .flatMap(([, values]) => values ?? []);
-  const address = entries.find((entry) => !entry.internal && entry.family === 'IPv4' &&
-    /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(entry.address));
-  if (!address) throw new PhoneStartupError('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.',
-    'No private IPv4 address was found on an eligible network interface.');
-  return address.address;
 }
 
 function close(server: Server) {
@@ -271,6 +261,8 @@ export async function runPhonePreview({ metroFetch = fetch, signal, portPlan, li
   let step: keyof typeof phoneStartSteps = 'network';
   try {
     const lan = lanAddress();
+    if (!lan) throw new PhoneStartupError('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.',
+      'No private IPv4 address was found on an eligible network interface.');
     step = 'port';
     // Hold Metro's port until Expo CLI takes it, so another Jenzi service cannot claim it meanwhile.
     const metroLease = await portPlan.bind('Metro', {

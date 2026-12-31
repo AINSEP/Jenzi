@@ -40,6 +40,17 @@ it('previews the entry web/index.html names and resolves a bare import in Vite o
   expect(html).not.toContain('stale-entry');
 });
 
+it('reads module attributes from HTML and refuses an incomplete tag before entry fallback', async () => {
+  const host = { root: process.cwd(), resolveRuntime: (name: string) => name, errorScript: '', storageScript: '',
+    dependencyNames: async () => new Set<string>(), packageNameForImport: () => undefined };
+  const preview = (html: string) => renderReactPreview(host, {
+    'web/index.html': html, 'web/src/main.jsx': 'document.title = "fallback";',
+    'web/src/start.ts': 'document.title = "selected";',
+  }, undefined, 'faces');
+  expect(await preview('<script data-label="a > b" type=module src="/src/start.ts"></script>')).toContain('selected');
+  await expect(preview('<script type=module src="')).rejects.toThrow('Could not parse index.html');
+});
+
 it('the web ZIP still prunes the unused starter hooks of an app saved with flat core/hooks.ts', () => {
   const hooks = offlineTodoFiles()['core/tasks/hooks.ts']!;
   for (const used of [false, true]) {
