@@ -33,3 +33,30 @@ for (const [commit, frame] of [['the running status', 'status'], ['the reply tex
     assert.deepEqual(history.runs.frames(row.runId, 0).at(-1).data, { status: 'failed', error: 'Jenzi could not finish this reply.' });
   });
 }
+
+for (const type of ['navigate', 'app-link']) {
+  test('a failed final checkpoint does not hand off a success-only ' + type, async () => {
+    const frames = [];
+    const row = { runId: 'run', status: 'queued' };
+    const signal = new AbortController().signal;
+    const runs = createChatRuns({
+      byId: () => row,
+      frames: (_, after) => frames.slice(after),
+      rewrite() {},
+      checkpoint(_, kind, data, status) {
+        if (status === 'succeeded') throw new Error('checkpoint refused');
+        if (status) row.status = status;
+        frames.push({ seq: frames.length + 1, kind, data });
+      },
+    }, signal, error => assert.equal(error.message, 'checkpoint refused'));
+    await runs.launch(row, 'owner', async (_, _agent, emit) => {
+      emit({ type, route: '/apps', actor: 'agent' });
+      return { text: 'Done.' };
+    }, () => {});
+    const received = [];
+    await runs.follow(row, 0, 'owner', signal, kind => received.push(kind));
+    assert.equal(row.status, 'failed');
+    assert.equal(received.at(-1), 'end');
+    assert.ok(!received.includes('window'));
+  });
+}

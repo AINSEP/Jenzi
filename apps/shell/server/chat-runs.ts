@@ -114,13 +114,6 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       } catch (cause) { return failed(cause); }
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
-      if (landing && status === 'succeeded') {
-        if (landing.type === 'app-link') live.link = landing;
-        else if (!live.superseded) {
-          if (live.live) live.live('window', landing);
-          else if (live.windowId) live.landing = landing;
-        }
-      }
       // A completed approval card is never delivered to a late follower.
       live.reviews.clear();
       // Before 'end', which builds the saved message from these events; covers failed and stopped replies.
@@ -128,7 +121,14 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       try { store.rewrite(key, withoutReplySecrets); }
       catch (error) { report(new Error('Jenzi could not clean keys from a saved reply.', { cause: { name: (error as Error).name, code: (error as NodeJS.ErrnoException).code } })); }
       try { persist('end', { status, error }, status); }
-      catch (cause) { failed(cause); }
+      catch (cause) { return failed(cause); }
+      if (landing && status === 'succeeded') {
+        if (landing.type === 'app-link') live.link = landing;
+        else if (!live.superseded) {
+          if (live.live) live.live('window', landing);
+          else if (live.windowId) live.landing = landing;
+        }
+      }
     }).catch(report).finally(() => {
       release();
       for (const wake of live.changed) wake();
