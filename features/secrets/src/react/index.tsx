@@ -25,9 +25,7 @@ function Vault() {
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
       <p>{t(token.lead)}</p>
-      <p role="status">{!s.read ? t(s.readError ? 'Could not check whether it is saved.' : 'Loading…')
-        : !s.scope ? token.saved ? t('Saved') : t('Not saved yet')
-        : token.own ? t('Saved for this app') : token.wide ? t('Saved for all apps') : t('Not saved yet')}</p>
+      <TokenStatus s={s} token={token} />
       <details><summary>{t('How to get it')}</summary>
         <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
         <p><a className="text-link" href={token.link.href} target="_blank" rel="noopener noreferrer">{t(token.link.label)}</a></p>
@@ -49,13 +47,7 @@ function Vault() {
             <option value="app">{t('This app only')}</option>
           </select>
         </label>}
-        <div className="jini-toolbar"><Button type="submit" variant={s.typed[token.key] ? 'primary' : 'secondary'} disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button>
-          {s.scope && s.available && <span>{token.target === 'app' ? t('Will be saved for this app only.')
-            : token.wide ? token.own ? t('Will replace the token other apps use. This app keeps its own.')
-              : t('Will replace the token every app without its own uses.')
-              : token.own ? t('Will be saved for all apps. This app keeps using its own token.') : t('Will be saved for all apps.')}</span>}
-          {token.reconnect && <span>{t(reconnectNote)}</span>}
-        </div>
+        <TokenActions s={s} token={token} />
       </form>
     </section>)}</div>
     {/* Keep the unfinished values in their own mounted inputs, outside the replacement submission. */}
@@ -83,6 +75,38 @@ function Vault() {
         </tr>)}</tbody>
       </table>
     </div>}
+    <SecretDialogs s={s} scopeName={scopeName} />
+  </>;
+}
+
+type TokenProps = { s: SecretFields['s']; token: SecretFields['s']['tokens'][number] };
+
+function TokenStatus({ s, token }: TokenProps) {
+  const t = useT();
+  return <p role="status">{!s.read ? t(s.readError ? 'Could not check whether it is saved.' : 'Loading…')
+    : !s.scope ? token.saved ? t('Saved') : t('Not saved yet')
+    : token.own ? t('Saved for this app') : token.wide ? t('Saved for all apps') : t('Not saved yet')}</p>;
+}
+
+function TokenScopeNotice({ token }: Pick<TokenProps, 'token'>) {
+  const t = useT();
+  return <span>{token.target === 'app' ? t('Will be saved for this app only.')
+    : token.wide ? token.own ? t('Will replace the token other apps use. This app keeps its own.')
+      : t('Will replace the token every app without its own uses.')
+      : token.own ? t('Will be saved for all apps. This app keeps using its own token.') : t('Will be saved for all apps.')}</span>;
+}
+
+function TokenActions({ s, token }: TokenProps) {
+  const t = useT();
+  return <div className="jini-toolbar"><Button type="submit" variant={s.typed[token.key] ? 'primary' : 'secondary'} disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button>
+    {s.scope && s.available && <TokenScopeNotice token={token} />}
+    {token.reconnect && <span>{t(reconnectNote)}</span>}
+  </div>;
+}
+
+function SecretDialogs({ s, scopeName }: SecretFields) {
+  const t = useT();
+  return <>
     <ConfirmDialog open={!!s.removal} title={`${t('Delete')} ${s.removal?.name ?? ''} · ${scopeName(s.removal?.appId)}?`}
       agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Cancel'), confirm: t('Delete') }}
       consequence={(s.removal && !s.removal.appId ? t('This removes it for every app.') + ' ' : '')
