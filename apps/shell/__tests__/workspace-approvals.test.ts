@@ -92,3 +92,16 @@ test.each(['approve', 'deny'])('a new app review survives a gap between subscrip
     approvals.delete('card');
   }
 });
+
+test('a connected window on no app still gets an app review', async () => {
+  const approvals = createWorkspaceApprovals('owner');
+  const send = vi.fn();
+  const disconnect = await approvals.watch({ windowId: 'viewer', signal, send });
+  try {
+    await approvals.set('card', { appId: 'new', windowId: 'viewer', signal, render, card, answer: vi.fn() });
+    expect(send).toHaveBeenLastCalledWith([render('viewer')]);
+  } finally {
+    disconnect();
+    approvals.delete('card');
+  }
+});
