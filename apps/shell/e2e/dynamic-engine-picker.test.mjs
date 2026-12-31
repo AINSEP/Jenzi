@@ -126,7 +126,8 @@ test('the menu’s Set up row for an API key opens Jenzi’s AI agent settings',
   const { page, picker, menu, open, launches } = await dockFixture(t, agents);
   await open();
   await picker.click();
-  const row = menu.getByRole('button', { name: 'Use API · BYOK', exact: true });
+  // The row's name also carries its "Set up" note.
+  const row = menu.getByRole('button', { name: /^Use API · BYOK/ });
   await row.filter({ hasText: 'Set up' }).click();
   await page.waitForURL(url => url.pathname !== '/agent-chat');
   const { pathname, search } = new URL(page.url());
