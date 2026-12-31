@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { auditStagedClosure, createNodePackagingFilesystem, createNodeRuntimeResolver } from '@jini-ai/devops/packaging/electron';
+import { auditStagedClosure, strippableReason, createNodePackagingFilesystem, createNodeRuntimeResolver } from '@jini-ai/devops/packaging/electron';
 import { createTypeScriptImportReader } from '@jini-ai/devops/packaging/electron/typescript';
 import ts from 'typescript';
 
@@ -15,26 +15,30 @@ import ts from 'typescript';
 const checkout = fileURLToPath(new URL('../../', import.meta.url));
 const excludedPaths = [
   // Repository-only folders. Nothing reads them at run time.
-  '.github', 'ADS-memory', 'development', 'docs', 'evals',
+  'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github', 'ADS-memory', 'development', 'docs', 'evals',
   // Tests and their helpers. The helpers import devDependencies, which the package does not install.
   'apps/shell/__tests__', 'apps/shell/e2e', 'apps/shell/server/__tests__',
   ...readdirSync(join(checkout, 'features')).flatMap(name =>
-    ['__tests__', 'src/__tests__', 'src/testing'].map(folder => 'features/' + name + '/' + folder)),
+    ['__tests__', 'src/__tests__', 'src/testing', 'src/react'].map(folder => 'features/' + name + '/' + folder)),
   // The `pnpm browser` developer server. It alone imports Playwright.
   'apps/shell/server/browser.mjs',
+  'features/appearance/src/themes/fonts.ts', 'features/appearance/src/themes/index.ts',
 ];
 // Optional peers of Jini packages that a production install still adds, and the desktop app never loads.
 // The executable supplies `electron` itself. Never skip every optional package: esbuild, Rollup, Oxlint and the
 // canvas editor arrive that way and are needed.
-const excludedPackages = ['electron', '@electron/get', '@electron-internal/extract-zip', 'playwright', 'playwright-core'];
+const excludedPackages = ['electron', '@electron/get', '@electron-internal/extract-zip', 'playwright', 'playwright-core',
+  '@excalidraw/excalidraw', 'html2canvas-pro'];
 
 const storeEntries = (app, name) => readdirSync(join(app, 'node_modules/.pnpm'))
   .filter(entry => entry.startsWith(name.replace('/', '+') + '@'));
 
+const keepScopes = new Set();
 function removeDanglingLinks(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) removeDanglingLinks(path);
+    else if (entry.isFile() && strippableReason({ relPath: path, keepScopes }) === 'sourceMap') unlinkSync(path);
     else if (entry.isSymbolicLink() && !existsSync(path)) unlinkSync(path);
   }
 }
@@ -75,7 +79,7 @@ const droppedPeer = (line, { optIn }) => optIn
   && excludedPackages.some(name => line.includes(' -> ' + name + ' (') || line.includes(' -> ' + name + '/'));
 
 async function checkCodeChecks(app) {
-  const { checkAppCode, checkEntry } = await import(pathToFileURL(join(app, 'apps/shell/server/app-code-checks.ts')));
+  const { checkAppCode, checkEntry } = await import(pathToFileURL(join(app, 'apps/shell/server/app-code-checks.mjs')));
   const source = {
     platform: 'react', revision: { revisionId: 'desktop-package', generation: 1 },
     files: {

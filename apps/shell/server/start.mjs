@@ -4,11 +4,12 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer, preview } from 'vite';
 import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { livePreviewRoute } from '../src/shared/paths.ts';
 import { addonsPaths, pagePaths } from '../src/shared/shell-pages.ts';
 import { createApi } from './api.ts';
+import { screenPackages } from './screen-packages.mjs';
 import { closeVite } from './close-vite.mjs';
 import { startEmbeddedVite } from './embedded-vite.ts';
 import { createPortPlan, portInUse } from './port-plan.ts';
@@ -20,9 +21,6 @@ const shellPages = new Set([
   livePreviewRoute, ...Object.values(pagePaths),
   '/board', '/admin/addons/plugins', ...Object.keys(addonsPaths).map(panel => '/' + panel),
 ]);
-
-const jiniPackages = Object.keys(createRequire(import.meta.url)('../package.json').dependencies)
-  .filter(name => name.startsWith('@jini-ai/'));
 
 const startup = channel('jenzi.startup');
 
@@ -47,7 +45,7 @@ export async function startupPhase(phase, work) {
   }
 }
 
-/** @param {{ scopedWorkspace?: boolean, defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
+/** @param {{ packaged?: boolean, scopedWorkspace?: boolean, defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, providerFetch?: typeof fetch, externalMcpTestOrigin?: string,
@@ -67,7 +65,7 @@ export async function startShell({
   host = '127.0.0.1', port, portPlan = createPortPlan(port),
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'), repoRoot = checkoutRoot,
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  evalSession = false, ...apiOptions
+  packaged = false, evalSession = false, ...apiOptions
 } = {}) {
   const shellPort = portPlan.shellPort;
   const url = shellOrigin(host, shellPort);
@@ -77,7 +75,8 @@ export async function startShell({
   const api = await startupPhase('api', () => createApi({ ...apiOptions, evalSession, dataDir, repoRoot, origin: url, folderPicker, portPlan }));
   api.recordStartup({ name: 'Jenzi API', startedAt, durationMs: Date.now() - startedAt, outcome: 'ready' });
   const listenerStartedAt = Date.now();
-  const server = await startShellVite({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture }).then(server => {
+  const listen = packaged ? startScreens : startShellVite;
+  const server = await listen({ api, host, shellPort, dataDir, storeFixture: apiOptions.storeFixture }).then(server => {
     api.recordStartup({ name: 'Jenzi listener', startedAt: listenerStartedAt,
       durationMs: Date.now() - listenerStartedAt, outcome: 'ready' });
     return server;
@@ -94,7 +93,7 @@ export async function startShell({
     ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
     async close() {
       const closing = api.close();
-      await Promise.all([closing, api.drainPreviewReplies().then(() => closeVite(server))]);
+      await Promise.all([closing, api.drainPreviewReplies().then(() => server.close())]);
     } };
 }
 
@@ -115,16 +114,36 @@ function validateEvalProfile(evalSession, scopedWorkspace, dataDir) {
   }
 }
 
-const sketchFonts = join(dirname(createRequire(import.meta.url).resolve('@excalidraw/excalidraw')), 'fonts');
+const sketchFonts = () => join(dirname(createRequire(import.meta.url).resolve('@excalidraw/excalidraw')), 'fonts');
 
 /** Jini's drawing canvas asks for its fonts under /excalidraw/fonts. Point Vite at the installed ones; nothing is copied.
  * @type {import('vite').Connect.NextHandleFunction} */
 function serveSketchFonts(request, _response, next) {
-  request.url = request.url?.replace(/^\/excalidraw\/fonts\//, `/@fs${sketchFonts}/`);
+  request.url = request.url?.replace(/^\/excalidraw\/fonts\//, () => `/@fs${sketchFonts()}/`);
   next();
 }
 
 /** @typedef {Awaited<ReturnType<typeof createApi>>} ShellApi */
+
+/** @type {import('vite').Connect.NextHandleFunction} */
+function shellDocument(request, _response, next) {
+  const path = request.url?.split('?', 1)[0]?.replace(/\/+$/, '') || '/';
+  if (shellPages.has(path)) request.url = '/index.html';
+  next();
+}
+
+/** @param {{ api: ShellApi, host: string, shellPort: number }} options */
+async function startScreens({ api, host, shellPort }) {
+  return startEmbeddedVite(() => preview({
+    root, configFile: false, envFile: false, appType: 'mpa',
+    preview: { host, port: shellPort, strictPort: true, cors: false },
+    plugins: [{ name: 'jenzi-screens', configurePreviewServer(server) {
+      server.middlewares.use(api.handle);
+      server.middlewares.use(shellDocument);
+      bindShellUpgrades(server.httpServer, api.admitUpgrade);
+    } }],
+  })).catch(error => { throw shellError(error, shellPort); });
+}
 
 /** @param {{ api: ShellApi, host: string, shellPort: number, dataDir: string,
  * storeFixture: Parameters<typeof createApi>[0]['storeFixture'] }} options */
@@ -143,7 +162,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     // One browser copy of React and of each Jini package. pnpm installs a second copy of a package
     // when two workspace packages resolve its peers differently, and then the provider from one copy
     // is invisible to the hook in the other (the assistant pane crashed with "need ChatSurfacesProvider").
-    resolve: { dedupe: ['react', 'react-dom', ...jiniPackages] },
+    resolve: { dedupe: screenPackages },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
@@ -232,11 +251,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/traces/*.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); vite.middlewares.use(serveSketchFonts);
-      vite.middlewares.use((request, _response, next) => {
-        const path = request.url?.split('?', 1)[0]?.replace(/\/+$/, '') || '/';
-        if (shellPages.has(path)) request.url = '/index.html';
-        next();
-      }); } }],
+      vite.middlewares.use(shellDocument); } }],
   })).catch(error => {
     markStartup('vite', 'error');
     throw error;
@@ -247,14 +262,17 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
   } catch (error) {
     markStartup('vite', 'error');
     await closeVite(server).catch(() => {});
-    if (portInUse(error)) {
-      throw Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
-        { code: 'JENZI_SHELL_PORT_IN_USE' });
-    }
-    throw error;
+    throw shellError(error, shellPort);
   }
   markStartup('vite', 'end');
-  return server;
+  return { close: () => closeVite(server) };
+}
+
+/** @param {unknown} error @param {number} shellPort */
+function shellError(error, shellPort) {
+  if (!portInUse(error)) return error;
+  return Object.assign(new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`),
+    { code: 'JENZI_SHELL_PORT_IN_USE' });
 }
 
 /** @param {import('vite').ViteDevServer['httpServer']} http @param {ShellApi['admitUpgrade']} admitUpgrade */

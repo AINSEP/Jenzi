@@ -235,6 +235,7 @@ export async function startDesktop({ speechPort } = {}) {
   let readPreviews = () => ({ sharedAppIds: [], owned: [] });
   const readMemorySnapshot = bindDesktopMemory(() => readPreviews());
   const shell = await startShell({
+    packaged: app.isPackaged,
     renderBrowserPreview, speechPort,
     portPlan, readMemorySnapshot, warmCliInventory: true,
     importSavedCrashes: fatal => startElectronLocalCrashCapture({

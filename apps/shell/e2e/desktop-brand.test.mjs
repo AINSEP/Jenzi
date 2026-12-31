@@ -45,6 +45,7 @@ test('Jenzi dev bundle names the macOS Dock item and uses the black ICNS', { ski
   const field = (file, name) => execFileSync('/usr/bin/plutil', ['-extract', name, 'raw', '-o', '-', file], { encoding: 'utf8' }).trim();
   assert.equal(field(plist, 'CFBundleName'), 'Jenzi', 'The running dev bundle still advertises Electron to the Dock');
   assert.equal(field(plist, 'CFBundleDisplayName'), 'Jenzi');
+  assert.ok(field(plist, 'NSSpeechRecognitionUsageDescription'), 'The dev bundle needs a speech permission reason');
   assert.equal(basename(bundle), 'Jenzi.app');
   assert.equal(field(plist, 'CFBundleIconFile'), 'Jenzi-black.icns');
   assert.deepEqual(await readFile(join(bundle, 'Contents/Resources/Jenzi-black.icns')), await readFile(blackIcns));

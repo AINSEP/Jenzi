@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@9.0.0",
   "scripts": {
+    "package:desktop": "bash development/ci/installer.sh",
     "desktop": "pnpm --filter @jenzi/shell desktop",
     "dev": "pnpm desktop",
     "test": "vitest run --passWithNoTests",
