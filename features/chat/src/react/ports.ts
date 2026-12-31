@@ -18,6 +18,8 @@ export interface ChatDockPorts extends ConfirmationTransport {
   openCode: (appId: string, citation: CodeCitation) => void;
   openAppLink: (route: string) => void;
   openMainChat: () => void;
+  /** Opens the settings page where the API key is added. */
+  openApiKeySettings: () => void;
   statusOf: (error: unknown) => number | undefined;
   isAppId: (id: string) => boolean;
   readPageContext: () => unknown;
