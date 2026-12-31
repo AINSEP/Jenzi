@@ -626,13 +626,17 @@ function useNewestAppChat({ scope, wanted, port, chats }: {
   // Once any chat is open the lookup is over, so deleting the last chat cannot restart it.
   useLayoutEffect(() => { if (chats.activeId !== null) setChecked(scope); }, [chats.activeId, scope]);
   const [asked, setAsked] = useState<string>();
-  useEffect(() => { if (wanted) setAsked(scope); }, [scope, wanted]);
+  const completed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (wanted && completed.current !== scope) setAsked(scope);
+  }, [scope, wanted]);
   useEffect(() => {
     if (asked !== scope) return;
     let alive = true;
     const settle = () => { setAsked(undefined); setChecked(scope); };
     newestIdleChat(port).then(id => {
       if (!alive) return;
+      completed.current = scope;
       // Stay in the opening state until the chosen transcript is the open one.
       if (id && current.current.activeId === null) current.current.select({ id });
       else settle();
