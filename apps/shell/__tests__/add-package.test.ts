@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { packageRequest, packageRefusal } from '../server/dependencies.ts';
+import { packageRequest, packageRefusal, packagePin } from '../server/dependencies.ts';
 
 // Owner 2026-12-16: npm and Expo decide versions. The AI may ask for a range, a tag or no version at all; npm resolves
 // it and Jenzi saves the exact version npm installed. Only registry names are accepted: no URLs, git or paths.
@@ -37,5 +37,23 @@ describe('which apps can add a package', () => {
     for (const name of ['react', 'react-native', 'expo']) {
       expect(packageRefusal(name, { platform: 'mobile', faces: mobile }), name).toMatch(/comes with the Expo SDK/);
     }
+  });
+});
+
+describe('registry compatibility', () => {
+  it.each(['@Group/Legacy_Name', 'node_modules', 'Favicon.ico', 'fs', 'x'.repeat(214)])('retains %s', name => {
+    expect(packageRequest({ name }).name).toBe(name);
+  });
+
+  it.each(['@.group/name', '@group/-name', '@group/_name', 'x!', 'x~', 'x'.repeat(215), '\ud800'])('rejects %s', name => {
+    expect(() => packageRequest({ name })).toThrow(/registry package name/);
+  });
+
+  it.each(['1.2.3-rc.0+001', '1.0.0-00a', '999999999999999999.0.1', '1.2.3+' + 'a'.repeat(122)])('retains pin %s', version => {
+    expect(packagePin({ name: 'example', version }).version).toBe(version);
+  });
+
+  it.each(['v1.2.3', '01.2.3', '1.2.3-01', '1.2.3 ', '1.2.3+' + 'a'.repeat(123)])('rejects pin %s', version => {
+    expect(() => packagePin({ name: 'example', version })).toThrow(/exact semver/);
   });
 });

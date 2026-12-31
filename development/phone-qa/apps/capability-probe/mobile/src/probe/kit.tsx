@@ -2,7 +2,7 @@ import { Component, useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 export type ProbeScreen = { id: string; title: string; pkg: string; load: () => { default: () => ReactNode } };
-type Result = { state: 'running' } | { state: 'ok'; detail: string } | { state: 'failed'; detail: string };
+type Result = { state: 'running' } | { state: 'ok'; detail: string } | { state: 'failed'; detail: string; accessibilityLabel?: string };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
@@ -25,7 +25,7 @@ export function Status({ result }: { result: Result }) {
   const ok = result.state === 'ok';
   return (
     <View testID={ok ? 'probe-ok' : 'probe-error'} style={[styles.status, ok ? styles.ok : styles.failed]}>
-      <Text style={styles.statusText}>{ok ? 'OK: ' : 'FAILED: '}{result.detail}</Text>
+      <Text accessibilityLabel={ok ? undefined : result.accessibilityLabel} style={styles.statusText}>{ok ? 'OK: ' : 'FAILED: '}{result.detail}</Text>
     </View>
   );
 }

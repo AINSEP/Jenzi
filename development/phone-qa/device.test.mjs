@@ -148,3 +148,13 @@ for (const app of ['probe', 'probe-vanilla']) {
     assert.equal(result.status, 1, result.stderr);
   });
 }
+
+test('a restart on the launcher fails before the crawler starts', t => {
+  const { stage, stub, dir } = fixture(t, 'fieldnotes');
+  stub('adb', 'case "$*" in *activities*) echo "mResumedActivity: Launcher" ;; esac');
+  stub('maestro', 'case "$*" in *hierarchy*) echo "unexpected hierarchy" >> "$QA_WORK/calls"; echo "{}" ;; esac');
+  const result = stage('flows');
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /Expo Go is not on screen before the crawl/);
+  assert.throws(() => readFileSync(join(dir, 'crawl.json')), { code: 'ENOENT' });
+});
