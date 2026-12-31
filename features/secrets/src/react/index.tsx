@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { Security } from '@jini-ai/admin/security/react/live/Security';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
@@ -57,53 +58,12 @@ function Vault() {
         </div>
       </form>
     </section>)}</div>
-    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save} onKeyDown={s.escapeReplace}
-      onInput={event => s.noteTyped('custom', event.currentTarget)}>
-      {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong> · {scopeName(s.editing.appId)}</p> : <>
-        <div className="jini-field">
-          <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
-          <select id="jenzi-secret-scope" name="appId" value={s.resolvingScope ? '' : s.selection} className="jini-input" disabled={s.busy || s.resolvingScope}
-            aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
-            <option value="" disabled>{s.resolvingScope ? t(s.readError ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
-            {!s.resolvingScope && s.selection && s.selection !== globalScope && !s.selected &&
-              <option value={s.selection} disabled>{t('Unavailable app')}</option>}
-            <option value={globalScope}>{scopeName()}</option>
-            {s.apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
-          </select>
-        </div>
-        <label className="jini-field"><span className="jini-field-label">{t('Secret name')}</span>
-          <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} aria-invalid={s.invalid === 'name'}
-            onChange={event => s.setNewName(event.currentTarget.value)} />
-        </label>
-      </>}
-      <div className="jini-field" data-agent-ignore="">
-        <label className="jini-field-label" htmlFor="jenzi-secret-value">{t('Secret value')}</label>
-        <SecretInput className="jini-input" id="jenzi-secret-value" ref={s.editing ? s.focusValue : undefined} label={t('Secret value')} name="value" required
-          autoComplete="new-password" maxLength={16_384} disabled={s.busy} aria-invalid={s.invalid === 'value'} />
-      </div>
-      {s.editing && <p>{t('Changing only the main value keeps additional fields. Adding fields replaces the full set of additional fields.')}</p>}
-      {Array.from({ length: s.fieldCount }, (_, index) => <div key={index} className="jini-field-block" data-agent-ignore="">
-        <label className="jini-field">
-          <span className="jini-field-label">{t('Field name')} {index + 1}</span>
-          <input name={'field-name-' + index} className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} />
-        </label>
-        <div className="jini-field">
-          <label className="jini-field-label" htmlFor={'jenzi-secret-extra-' + index}>{t('Field value')} {index + 1}</label>
-          <SecretInput className="jini-input" id={'jenzi-secret-extra-' + index} label={t('Field value') + ' ' + (index + 1)}
-            name={'field-value-' + index} required autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
-        </div>
-      </div>)}
-      <div className="jini-toolbar">
-        <Button variant="secondary" disabled={s.busy || s.fieldCount >= 32} onPress={() => s.setFieldCount(s.fieldCount + 1)}>{t('Add value')}</Button>
-        {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
-          onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
-        <Button type="submit" variant={s.typed.custom ? 'primary' : 'secondary'} disabled={s.busy}>{t('Save secret')}</Button>
-        {!s.editing && s.hasScope && <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>}
-        {s.editing && <Button variant="secondary" onPress={s.cancelReplace}>{t('Cancel')}</Button>}
-        {(s.editing ? s.editing.cloudflare : s.newReconnects) && <span>{t(reconnectNote)}</span>}
-      </div>
-      {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
-    </form>
+    {/* Keep the unfinished values in their own mounted inputs, outside the replacement submission. */}
+    <Activity mode={s.editing ? 'hidden' : 'visible'}>
+      <CustomForm s={s} scopeName={scopeName} draft="custom" fieldCount={s.addCount} setFieldCount={s.setAddCount} />
+    </Activity>
+    {s.editing && <CustomForm key={s.editing.id} s={s} scopeName={scopeName}
+      draft="replace" fieldCount={s.replaceCount} setFieldCount={s.setReplaceCount} />}
     {s.shareError && <p className="page-error" role="alert">{t(s.shareError)}</p>}
     {s.rows.length > 0 && <div className="table-scroll">
       <table className="list-table">
@@ -135,6 +95,83 @@ function Vault() {
       confirmLabel={t('Replace the all-apps one')} cancelLabel={t('Keep both')} tone="danger"
       onConfirm={() => { if (s.replacing) void s.share(s.replacing.row, s.replacing.replaceId); }} onCancel={() => s.setReplacing(undefined)} />
   </>;
+}
+
+type SecretFields = { s: ReturnType<typeof useSecrets>; scopeName: (id?: string) => string };
+type SecretActions = {
+  s: SecretFields['s']; draft: 'custom' | 'replace'; fieldCount: number; setFieldCount: (count: number) => void;
+};
+
+function NewSecretFields({ s, scopeName }: SecretFields) {
+  const t = useT();
+  return <>
+    <div className="jini-field">
+      <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
+      <select id="jenzi-secret-scope" name="appId" value={s.resolvingScope ? '' : s.selection} className="jini-input" disabled={s.busy || s.resolvingScope}
+        aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
+        <option value="" disabled>{s.resolvingScope ? t(s.readError ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
+        {!s.resolvingScope && s.selection && s.selection !== globalScope && !s.selected &&
+          <option value={s.selection} disabled>{t('Unavailable app')}</option>}
+        <option value={globalScope}>{scopeName()}</option>
+        {s.apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
+      </select>
+    </div>
+    <label className="jini-field"><span className="jini-field-label">{t('Secret name')}</span>
+      <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} aria-invalid={s.invalid === 'name'}
+        onChange={event => s.setNewName(event.currentTarget.value)} />
+    </label>
+  </>;
+}
+
+function SelectedScope({ s }: Pick<SecretFields, 's'>) {
+  const t = useT();
+  if (!s.hasScope) return null;
+  return <span>{s.selected ? <>{t('Will be saved for this app only:')} {s.selected.name}</> : t('Will be saved for all apps.')}</span>;
+}
+
+function CustomActions({ s, draft, fieldCount, setFieldCount }: SecretActions) {
+  const t = useT();
+  const editing = draft === 'replace' ? s.editing : undefined;
+  return <div className="jini-toolbar">
+    <Button variant="secondary" disabled={s.busy || fieldCount >= 32} onPress={() => setFieldCount(fieldCount + 1)}>{t('Add value')}</Button>
+    {fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
+      onPress={() => setFieldCount(fieldCount - 1)}>{t('Remove last value')}</Button>}
+    <Button type="submit" variant={s.typed[draft] ? 'primary' : 'secondary'} disabled={s.busy}>{t('Save secret')}</Button>
+    {editing ? <Button variant="secondary" onPress={s.cancelReplace}>{t('Cancel')}</Button> : <SelectedScope s={s} />}
+    {(editing ? editing.cloudflare : s.newReconnects) && <span>{t(reconnectNote)}</span>}
+  </div>;
+}
+
+function CustomForm({ s, scopeName, draft, fieldCount, setFieldCount }: SecretFields & SecretActions) {
+  const t = useT();
+  const editing = draft === 'replace' ? s.editing : undefined;
+  const valueId = editing ? 'jenzi-replace-value' : 'jenzi-secret-value';
+  const valueLabel = !editing && s.editing ? t('Custom secret') : t('Secret value');
+  return (
+    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" onSubmit={s.save} onKeyDown={s.escapeReplace}
+      onInput={event => s.noteTyped(draft, event.currentTarget)}>
+      {editing ? <p>{t('Replace')} <strong>{editing.name}</strong> · {scopeName(editing.appId)}</p> : <NewSecretFields s={s} scopeName={scopeName} />}
+      <div className="jini-field" data-agent-ignore="">
+        <label className="jini-field-label" htmlFor={valueId}>{valueLabel}</label>
+        <SecretInput className="jini-input" id={valueId} ref={editing ? s.focusValue : undefined} label={valueLabel} name="value" required
+          autoComplete="new-password" maxLength={16_384} disabled={s.busy} aria-invalid={s.invalid === 'value'} />
+      </div>
+      {editing && <p>{t('Changing only the main value keeps additional fields. Adding fields replaces the full set of additional fields.')}</p>}
+      {Array.from({ length: fieldCount }, (_, index) => <div key={index} className="jini-field-block" data-agent-ignore="">
+        <label className="jini-field">
+          <span className="jini-field-label">{t('Field name')} {index + 1}</span>
+          <input name={'field-name-' + index} className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} />
+        </label>
+        <div className="jini-field">
+          <label className="jini-field-label" htmlFor={valueId + '-extra-' + index}>{t('Field value')} {index + 1}</label>
+          <SecretInput className="jini-input" id={valueId + '-extra-' + index} label={t('Field value') + ' ' + (index + 1)}
+            name={'field-value-' + index} required autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
+        </div>
+      </div>)}
+      <CustomActions s={s} draft={draft} fieldCount={fieldCount} setFieldCount={setFieldCount} />
+      {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
+    </form>
+  );
 }
 
 const keyIcon = ({ size }: { size: number }) => <RemixIcon name="key-2-line" size={size} />;
