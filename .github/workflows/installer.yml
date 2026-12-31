@@ -44,6 +44,17 @@ jobs:
       - name: Extract the installer payload
         if: ${{ !cancelled() }}
         run: dpkg-deb -x dist/jenzi.deb "$RUNNER_TEMP/installed"
+      - name: Check the release feed and installed updater configuration
+        if: ${{ always() }}
+        run: |
+          resources="$RUNNER_TEMP/installed/opt/jenzi/resources"
+          test -s "$resources/app-update.yml"
+          cmp apps/shell/app-update.yml "$resources/app-update.yml"
+          grep -qx deb "$resources/package-type"
+          test -s dist/latest-linux.yml
+          grep -Fx '  - url: jenzi.deb' dist/latest-linux.yml
+          checksum=$(openssl dgst -sha512 -binary dist/jenzi.deb | base64 -w0)
+          grep -Fx "    sha512: $checksum" dist/latest-linux.yml
       - name: Measure installed size and the ten largest files
         if: ${{ !cancelled() }}
         run: |

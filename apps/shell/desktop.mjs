@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, session, shell as systemShell } fr
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { bindUpdateHost, desktopUpdates } from './composition/desktop/updates.ts';
 import { bindMemoryHost } from './composition/desktop/memory-host.ts';
 import { bindDesktopCrashes } from './composition/desktop/crashes.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
@@ -214,8 +215,8 @@ function bindPreviewWindows(shell, { ownerPreload, isQuitting, shutdown }) {
   return { open, closeSpeech, ownerContents };
 }
 
-/** @param {{speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} [options] */
-export async function startDesktop({ speechPort } = {}) {
+/** @param {{speechPort?: Parameters<typeof bindSpeechHost>[0]['port'], signedRelease?: Parameters<typeof desktopUpdates>[0]['signedRelease']}} [options] */
+export async function startDesktop({ speechPort, signedRelease } = {}) {
   app.setName(desktopName);
   if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
   const initialPortPlan = createPortPlan();
@@ -279,14 +280,21 @@ export async function startDesktop({ speechPort } = {}) {
     const closeSidebar = bindSidebarPreferencesHost({ ipcMain, origin: shell.url, paths: ownerPaths,
       ownerContents, userData: app.getPath('userData') });
     closeBindings = () => { closeSidebar(); closeMemory(); closeSpeech(); };
+    const updates = desktopUpdates({ app, signedRelease, quitIdle: () => quitPhase === 'idle' });
+    const closeUpdates = bindUpdateHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents, updates });
+    closeBindings = () => { closeUpdates(); closeSidebar(); closeMemory(); closeSpeech(); };
     const window = openShellWindow();
     if (cdpURL) await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
     // Hidden capture windows also count as windows, so ask for the owner's window itself.
     app.on('activate', () => { if (quitPhase === 'idle' && !ownerContents()) openShellWindow(); });
     app.on('window-all-closed', () => app.quit());
+    app.on('will-quit', updates.willQuit);
     app.on('before-quit', (event) => {
       const action = decideBeforeQuit({ phase: quitPhase, nothingToDrain: false });
-      if (action === 'proceed') return;
+      if (action === 'proceed') {
+        if (updates.finalQuitHeldForUpdate()) event.preventDefault();
+        return;
+      }
       event.preventDefault();
       if (action === 'hold') return;
       quitPhase = 'draining';
@@ -303,6 +311,7 @@ export async function startDesktop({ speechPort } = {}) {
       forceExit: () => app.exit(1),
       deadlineMs: 15_000,
     });
+    updates.start();
     // Printed last: whoever reads it may stop Jenzi at once, so the quit handlers must be in place.
     console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
   } catch (error) {
