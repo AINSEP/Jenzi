@@ -1,16 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
+import { linkedAssetRoot, linkedCssEscape } from './linked-css.ts';
 import { parseAst } from 'vite';
 import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
 import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+export { linkedCssEscape };
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -79,44 +81,6 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
   }
   const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map(walk))).flat();
   return Object.fromEntries(await Promise.all([...faces.pinned, 'jenzi.json', ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
-}
-
-const linkedAssetRoot = /^(?:(?:apps\/)?(?:web|mobile)\/)?assets(?=\/)/;
-
-function linkedPackageStylesheet(kind: string, path: string) {
-  // Bare package imports resolve through node_modules. Parent segments are local paths.
-  return kind.startsWith('@') && !/url\(/i.test(kind) && !path.startsWith('.') && !path.split('/').includes('..');
-}
-
-function linkedCssTarget(files: Readonly<Record<string, string>>, source: string, kind: string, target: string) {
-  let path: string;
-  try { path = decodeURIComponent(target.split(/[?#]/)[0]!); }
-  catch { return false; }
-  if (/[\\\u0000]/.test(path) || /^[a-z][\w+.-]*:/i.test(path)) return false;
-  if (path.startsWith('/')) {
-    // Vite stages saved assets under the export's public root.
-    const asset = path.slice(1);
-    return linkedAssetRoot.test(asset) && posix.normalize(asset) === asset && Object.hasOwn(files, asset);
-  }
-  const local = posix.normalize(posix.join(posix.dirname(source), path));
-  if (/^\.\.(?:\/|$)/.test(local)) return false;
-  return Object.hasOwn(files, local) || linkedPackageStylesheet(kind, path);
-}
-
-/** The first local stylesheet reference that cannot be resolved inside the app. */
-export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
-  const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
-  for (const [path, source] of Object.entries(files)) {
-    if (!path.endsWith('.css')) continue;
-    // Keep quoted URL contents intact while skipping disabled stylesheet rules.
-    const css = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g,
-      part => part.startsWith('/*') ? ' ' : part);
-    for (const [, kind, double, single, bare] of css.matchAll(reference)) {
-      const target = (double ?? single ?? bare ?? '').trim();
-      if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
-      if (!linkedCssTarget(files, path, kind!, target)) return target;
-    }
-  }
 }
 
 /**

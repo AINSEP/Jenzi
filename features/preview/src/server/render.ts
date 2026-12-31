@@ -1,3 +1,4 @@
+import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { build, type BuildFailure, type BuildOptions } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
@@ -56,13 +57,29 @@ export function renderVuePreview(host: WebRenderHost, files: Record<string, stri
   return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps }, assetBytes);
 }
 
+function modulePath(node: DefaultTreeAdapterTypes.Element) {
+  const type = node.attrs.find(attr => attr.name === 'type');
+  if (type?.value.toLowerCase() !== 'module') return;
+  const source = node.attrs.find(attr => attr.name === 'src');
+  const path = source?.value.replace(/^\.?\//, '').split(/[?#]/)[0];
+  if (path?.startsWith('src/') && path === posix.normalize(path)) return path;
+}
+
 // Select the project's module entry while keeping all reads inside its virtual source tree.
 function htmlEntry(html = '') {
-  for (const [tag] of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<script\b[^>]*>/gi)) {
-    if (!/\stype\s*=\s*(["'])?module\1(?=\s|>)/i.test(tag)) continue;
-    const source = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag);
-    const path = (source?.[1] ?? source?.[2] ?? source?.[3])?.replace(/^\.?\//, '').split(/[?#]/)[0];
-    if (path?.startsWith('src/') && path === posix.normalize(path)) return path;
+  const document = parse(html, { onParseError(error) {
+    // Starter fragments can consist solely of a module script.
+    if (error.code !== 'missing-doctype') throw new ToolInputError({ message: 'Could not parse index.html.' });
+  } });
+  const pending: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes].reverse();
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (!('tagName' in node)) continue;
+    if (node.tagName === 'script') {
+      const path = modulePath(node);
+      if (path) return path;
+    }
+    pending.push(...[...node.childNodes].reverse());
   }
 }
 
