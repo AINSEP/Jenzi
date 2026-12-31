@@ -9,16 +9,23 @@ import { navigation } from './history.hooks';
 
 // jini-first: glue — Bind the relay to the local Jenzi shell's route and templates.
 const shellPaths = new Set<string>([...Object.values(pagePaths), livePreviewRoute]);
-const relay = createRendererFaultRelay({
+const faultRelay = (source?: 'observability-request') => createRendererFaultRelay({
   async send(fault, { traceparent, signal }) {
     const response = await fetch(rendererFaultPath, {
       method: 'POST', keepalive: true, signal,
-      headers: { 'Content-Type': 'application/json', ...(traceparent && { traceparent }) },
+      headers: { 'Content-Type': 'application/json', ...(traceparent && { traceparent }),
+        ...(source && { 'x-jenzi-fault': source }) },
       body: JSON.stringify(fault),
     });
     if (response.status === 202) return response.json() as Promise<IngressReceipt>;
   },
 });
+const relay = faultRelay();
+const failedRead = faultRelay('observability-request');
+export function reportObservabilityRequest() {
+  return failedRead.report({ type: 'error', route: '/admin' + pagePaths.observability },
+    AbortSignal.timeout(2000)).catch(() => undefined);
+}
 const collector = createBrowserTelemetry({
   async send(payload) {
     if (payload.type === 'error') await relay.report({ type: payload.type, route: payload.route });

@@ -150,7 +150,7 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   const coreReporter = createErrorReporter({ ...reporting, observability: outbound });
   function trace<T>(tracker: OperationTracker | undefined, work: () => T): T {
     let ids: TraceIds | undefined;
-    try { ids = tracker?.traceIds?.(); } catch { /* A tracker cannot break reporting. */ }
+    try { ids = tracker?.traceIds?.() ?? activeTrace.getStore() ?? outbound.activeTraceIds?.(); } catch { /* A tracker cannot break reporting. */ }
     return ids && /^[0-9a-f]{32}$/i.test(ids.traceId) && /^[0-9a-f]{16}$/i.test(ids.spanId)
       ? activeTrace.run({ traceId: ids.traceId, spanId: ids.spanId }, work) : work();
   }

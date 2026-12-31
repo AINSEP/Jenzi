@@ -10,6 +10,7 @@ async function answer(path: string) {
   const routes = providerRoutes({
     credentials: { status: vi.fn(), save: vi.fn(), disconnect: vi.fn(), open: async () => ({ apiKey: 'fixture', baseUrl }) },
     operator: { id: 'fixture', roles: ['owner'] },
+    reporter: { record: vi.fn() } as never,
     host: { jsonBodyMaxBytes: 4096, reportInternalError: vi.fn(), context: { originPolicy: { isSameOrigin: () => true } } },
   });
   const route = routes.find(row => row.path === providerRoutesPrefix + path)!;

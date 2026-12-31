@@ -15,6 +15,6 @@ export function mountProviderRoutes({ execution, operator, host, reporter, provi
   execution: ExecutionSettings; operator: Principal; host: DaemonRouteHost; reporter: ErrorReporter; providerFetch?: typeof fetch; catalogFetch?: typeof fetch;
 }) {
   const dispatcher = createNodeDispatcher({}, { reporter });
-  for (const route of providerRoutes({ credentials: execution.credentials, operator, host, providerFetch, catalogFetch })) dispatcher.server.route(route);
+  for (const route of providerRoutes({ credentials: execution.credentials, operator, host, reporter, providerFetch, catalogFetch })) dispatcher.server.route(route);
   return dispatcher;
 }

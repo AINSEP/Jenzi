@@ -5,6 +5,25 @@ import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type { BuildTarget } from '../expo-readiness.ts';
 
 export class EasBuildInputError extends Error {}
+
+const faults = {
+  permission: ['Permission denied reading Expo build history.', 'Restore read access and check expo.dev before starting another build.'],
+  damaged: ['Expo build history is damaged.', 'Restore the saved history and check expo.dev before starting another build.'],
+  read: ['Jenzi could not read Expo build history.', 'Check storage and expo.dev before starting another build.'],
+  missing: ['The Expo build tool (eas) is not installed.', 'Install it and try again.'],
+} as const;
+
+// Keep vendor output and file contents out of operational incidents.
+export class EasBuildFault extends EasBuildInputError {
+  readonly detail: string;
+  readonly action: string;
+  constructor(reason: keyof typeof faults) {
+    const [detail, action] = faults[reason];
+    super(detail + ' ' + action);
+    this.detail = detail;
+    this.action = action;
+  }
+}
 export type EasBuildStarted = { buildId: string; url: string; startedAt: string } & BuildTarget;
 type Saved = { projectId?: string; last?: EasBuildStarted; confirmedStarts?: number; pending?: string };
 
@@ -18,7 +37,11 @@ export function easHistory(dataDir: string) {
   const file = join(dataDir, 'expo', 'eas-builds.json');
   async function read(): Promise<Record<string, Saved>> {
     try {
-      const rows = JSON.parse(await readFile(file, 'utf8'));
+      const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return '{}';
+        throw new EasBuildFault(error.code === 'EACCES' || error.code === 'EPERM' ? 'permission' : 'read');
+      });
+      const rows = JSON.parse(raw);
       if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw new Error();
       for (const row of Object.values(rows) as Saved[]) {
         if (!row || typeof row !== 'object' || Array.isArray(row) ||
@@ -29,8 +52,8 @@ export function easHistory(dataDir: string) {
       }
       return rows;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw new EasBuildInputError('Jenzi could not read Expo build history. Check expo.dev before starting another build.');
+      if (error instanceof EasBuildFault) throw error;
+      throw new EasBuildFault('damaged');
     }
   }
 

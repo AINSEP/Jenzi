@@ -8,6 +8,8 @@ type Role = 'member site' | 'linked web' | 'Board API' | 'phone board' | 'Metro'
 const ownerPorts: Partial<Record<Role, number>> = { 'linked web': 5412, 'Board API': 5414, Metro: 5418 };
 const ownerReserved = new Set(Object.values(ownerPorts));
 
+export class NoFreePort extends Error {}
+
 export function portInUse(error: unknown) {
   // Vite turns EADDRINUSE into a plain Error when strictPort is enabled.
   return error instanceof Error && ((error as NodeJS.ErrnoException).code === 'EADDRINUSE' || /^Port \d+ is already in use/.test(error.message));
@@ -46,7 +48,7 @@ export function createPortPlan(shellPort = Number(process.env.JENZI_PORT ?? defa
   }
 
   function exhausted(role: Role) {
-    return new Error(`No free port for ${role} in Jenzi range ${first}-${last}. Free a port or widen JENZI_PORT_RANGE.`);
+    return new NoFreePort(`No free port for ${role} in Jenzi range ${first}-${last}. Free a port or widen JENZI_PORT_RANGE.`);
   }
 
   async function bind<T>(role: Role, starter: { start: (port: number) => T | Promise<T>; stop: (value: T) => void | Promise<void> }, exactPort?: number) {
