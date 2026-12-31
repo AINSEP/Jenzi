@@ -5,14 +5,14 @@ import {
 } from '@jini-ai/desktop-host/electron/updates';
 import type { App, IpcMain } from 'electron';
 import { createOwnerFrameGuard } from './owner-frame.ts';
-import { updateCheckChannel } from './update-channels.ts';
+import { updateCheckChannel, updateStateChannel } from './update-channels.ts';
 
 type DesktopApp = Pick<App, 'isPackaged' | 'getVersion' | 'getPath' | 'quit'>;
 type UpdateHost = {
   app: DesktopApp;
   quitIdle: () => boolean;
   // Only a signed distribution can supply its native updater singleton.
-  signedRelease?: { loadNativeUpdater: () => Promise<ElectronUpdater & CheckableUpdater> };
+  signedRelease?: { signed: boolean; loadNativeUpdater: () => Promise<ElectronUpdater & CheckableUpdater> };
 };
 
 const unsupported = 'not supported in this build';
@@ -26,7 +26,7 @@ export function desktopUpdates({ app, quitIdle, signedRelease }: UpdateHost) {
       isPackaged: app.isPackaged, platform: process.platform, windowsStore: !!process.windowsStore,
       disabledByEnv: false, selftest: false,
     },
-    supportedPlatforms: signedRelease ? ['linux', 'darwin', 'win32'] : [],
+    supportedPlatforms: signedRelease?.signed ? ['linux', 'darwin', 'win32'] : [],
     reasons: {
       notPackaged: unsupported, windowsStore: unsupported, unsupportedPlatform: () => unsupported,
       disabled: unsupported, selftest: unsupported,
@@ -36,7 +36,7 @@ export function desktopUpdates({ app, quitIdle, signedRelease }: UpdateHost) {
     skipReason, automaticUpdates, quitIdle,
     saveAutomaticUpdates: () => {},
     loadNativeUpdater: async () => {
-      if (!signedRelease) throw new Error(unsupported);
+      if (!signedRelease || skipReason() !== null) throw new Error(unsupported);
       return signedRelease.loadNativeUpdater();
     },
     createController: ({ updater, promptUpdateReady }) => createAutoUpdateController({
@@ -64,6 +64,7 @@ export function desktopUpdates({ app, quitIdle, signedRelease }: UpdateHost) {
     notify: log,
   });
   return {
+    getState: () => ({ reason: skipReason(), readyVersion: lifecycle.readyVersion() }),
     checkNow, start: lifecycle.startInBackground,
     finalQuitHeldForUpdate: lifecycle.finalQuitHeldForUpdate, willQuit: lifecycle.willQuit,
   };
@@ -78,5 +79,17 @@ export function bindUpdateHost({ ipcMain, updates, ...owner }: Parameters<typeof
     if (!fromOwner(event)) throw new Error('Invalid update request.');
     return updates.checkNow();
   });
-  return () => ipcMain.removeHandler(updateCheckChannel);
+  try {
+    ipcMain.handle(updateStateChannel, event => {
+      if (!fromOwner(event)) throw new Error('Invalid update request.');
+      return updates.getState();
+    });
+  } catch (error) {
+    ipcMain.removeHandler(updateCheckChannel);
+    throw error;
+  }
+  return () => {
+    ipcMain.removeHandler(updateStateChannel);
+    ipcMain.removeHandler(updateCheckChannel);
+  };
 }
