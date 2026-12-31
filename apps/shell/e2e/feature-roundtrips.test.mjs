@@ -42,3 +42,16 @@ test('invalid app IDs give actionable errors when opening, renaming or rebuildin
   }));
   assert.deepEqual(cases, cases.map(() => tools.map(tool => [tool, 400, 'Invalid app ID.'])));
 });
+
+test('Ship distinguishes a missing app from one with an unsupported platform', async t => {
+  const { call, request } = await actionFixture(t, { sandbox: true });
+  const { id } = await call('apps.create', { name: 'Archived source', platform: 'react' });
+  await call('apps.delete', { id });
+  const operations = ['shipping.download', 'shipping.connections', 'shipping.publish_status'];
+  const errors = await Promise.all(operations.map(async tool => {
+    const response = await request(tool, { id });
+    const { error } = await response.json();
+    return [response.status, error];
+  }));
+  assert.deepEqual(errors, operations.map(() => [400, 'App not found.']));
+});
