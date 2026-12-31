@@ -21,7 +21,7 @@ git archive HEAD LICENSE NOTICE package.json pnpm-lock.yaml pnpm-workspace.yaml 
 (cd "$app" && ELECTRON_SKIP_BINARY_DOWNLOAD=1 corepack pnpm install --prod --frozen-lockfile --prefer-offline \
   --store-dir "$store")
 # The linked starter is its own npm project; its phone preview is compiled from these libraries.
-cp -a examples/linked-task-list/node_modules "$app/examples/linked-task-list/"
+npm ci --prefix "$app/examples/linked-task-list" --omit=dev --ignore-scripts --no-audit --no-fund
 node apps/shell/build-screens.mjs "$app/apps/shell/dist"
 
 # Electron starts this unpacked package through its manifest without a source argv.
@@ -42,7 +42,7 @@ node apps/shell/build-server.mjs "$app"
 node development/ci/desktop-package.mjs prune "$app"
 
 echo 'Installed libraries in the checkout, which the package used to copy whole:'
-du -sch node_modules apps/*/node_modules features/*/node_modules examples/linked-task-list/node_modules | tail -n 1
+du -sch node_modules apps/*/node_modules features/*/node_modules | tail -n 1
 echo 'Installed libraries in the package:'
 du -sch "$app"/node_modules "$app"/apps/*/node_modules "$app"/features/*/node_modules \
   "$app"/examples/linked-task-list/node_modules | tail -n 1
