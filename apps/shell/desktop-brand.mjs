@@ -8,7 +8,6 @@ import { applyDockIcon } from '@jini-ai/desktop-host/electron/windows';
 export const desktopName = 'Jenzi';
 export const desktopIconPath = fileURLToPath(new URL('./brand/jenzi-macos-black-1024.png', import.meta.url));
 const bundleIcon = fileURLToPath(new URL('./brand/Jenzi-black.icns', import.meta.url));
-const speechPurpose = 'Jenzi uses speech recognition to turn your voice into chat text on this Mac.';
 const bundleName = desktopName + '.app';
 const bundleCache = fileURLToPath(new URL('../../.jenzi-desktop-data/electron/', import.meta.url));
 
@@ -31,8 +30,8 @@ export function applyDesktopDockIcon({ dock }) {
 export function prepareDesktopBundle({ executable, version, cache = bundleCache }) {
   const source = join(dirname(executable), '../..');
   if (basename(source) === bundleName) return executable;
-  const bundleHash = createHash('sha256').update(readFileSync(bundleIcon)).update(speechPurpose).digest('hex').slice(0, 16);
-  const directory = join(cache, `${version}-${process.arch}-${bundleHash}`);
+  const iconHash = createHash('sha256').update(readFileSync(bundleIcon)).digest('hex').slice(0, 16);
+  const directory = join(cache, `${version}-${process.arch}-${iconHash}`);
   const bundle = join(directory, bundleName);
   const executablePath = join('Contents/MacOS', basename(executable));
   const brandedExecutable = join(bundle, executablePath);
@@ -46,7 +45,6 @@ export function prepareDesktopBundle({ executable, version, cache = bundleCache 
     const plist = join(copy, 'Contents/Info.plist');
     copyFileSync(bundleIcon, join(copy, 'Contents/Resources', basename(bundleIcon)));
     for (const [key, value] of Object.entries({
-      NSSpeechRecognitionUsageDescription: speechPurpose,
       CFBundleName: desktopName,
       CFBundleDisplayName: desktopName,
       CFBundleIconFile: basename(bundleIcon),
