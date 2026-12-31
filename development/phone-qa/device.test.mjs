@@ -156,6 +156,8 @@ test('a restart on the launcher fails before the crawler starts', t => {
   const result = stage('flows');
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /Expo Go is not on screen before the crawl/);
+  assert.match(readFileSync(join(dir, 'before-crawl-resumed.txt'), 'utf8'), /Launcher/);
+  assert.match(result.stdout, /dumpsys activity exit-info/);
   assert.throws(() => readFileSync(join(dir, 'crawl.json')), { code: 'ENOENT' });
 });
 

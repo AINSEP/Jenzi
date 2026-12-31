@@ -123,3 +123,13 @@ test('the report distinguishes unavailable native modules from unrun probes', t 
   assert.ok(report.includes('expo-widgets (ExpoWidgets)'));
   assert.ok(report.includes('ExpoMeshGradient'));
 });
+
+test('repeated failed stages retain both command records and both scroll hierarchies', t => {
+  const { runs, dir } = probe(t, { QA_CRASH: 'blur' }, [['blur'], ['blur']]);
+  assert.deepEqual(runs.map(run => run.status), [1, 1]);
+  for (const [index, folder] of ['blur', 'blur-2'].entries()) {
+    assert.equal(readFileSync(join(dir, 'commands', 'flow-' + (index + 1) + '.json'), 'utf8'), '[]');
+    const file = join(dir, 'commands', folder, 'step-003-scrollUntilVisible-open-blur.json');
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).text, 'at timeout');
+  }
+});

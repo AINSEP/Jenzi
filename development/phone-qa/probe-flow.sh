@@ -107,7 +107,11 @@ stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, th
     find "$debug_dir" -name '*.png' -exec mv {} "$shots/" \; || failed=1
     if [ $code != 0 ]; then
       local record=$dir/commands/${chunk[0]}
-      if [ -e "$record" ]; then record=$record-$run; fi
+      local attempt=1
+      while [ -e "$record" ]; do
+        attempt=$((attempt + 1))
+        record=$dir/commands/${chunk[0]}-$attempt
+      done
       keep_scroll_evidence "$debug_dir" "$record" || failed=1
       explain "$shots"
       probe_relaunch || failed=1
