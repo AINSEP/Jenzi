@@ -24,10 +24,12 @@ cat > "$root/DEBIAN/control" <<CONTROL
 Package: jenzi
 Version: $version
 Architecture: $arch
+Installed-Size: $(du -sk --apparent-size "$root/opt" "$root/usr" | awk '{size += $1} END {print size}')
 Maintainer: Jenzi
 Section: devel
 Priority: optional
 Depends: libgtk-3-0, libnss3, libasound2, libgbm1, libxss1, libxtst6, libx11-xcb1, libnotify4, xdg-utils, nodejs, npm
 Description: Jenzi desktop app builder
 CONTROL
+bash development/ci/installed-size.sh "$root"
 dpkg-deb --root-owner-group -Zxz -z9 --threads-max=2 --build "$root" "$output"

@@ -44,6 +44,12 @@ jobs:
       - name: Extract the installer payload
         if: ${{ !cancelled() }}
         run: dpkg-deb -x dist/jenzi.deb "$RUNNER_TEMP/installed"
+      - name: Measure installed size and the ten largest files
+        if: ${{ !cancelled() }}
+        run: |
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          bash development/ci/installed-size.sh "$RUNNER_TEMP/installed" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Audit runtime imports and exercise generated app checks
         if: ${{ !cancelled() }}
         run: >-
