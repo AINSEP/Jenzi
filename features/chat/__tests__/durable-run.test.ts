@@ -1,0 +1,45 @@
+import { expect, test, vi } from 'vitest';
+import { bindScopedTransport, type ReplyIO } from '../src/client/durable-run';
+
+function client(request: ReplyIO['request']) {
+  const reply = { request, pause: async () => {}, repair: { endpoint: '/fixture', fetch: vi.fn() }, newId: () => 'local', repairRequest: () => ({}) };
+  return bindScopedTransport({
+    ports: { reply, shellWindowId: () => 'window', readPageContext: () => null, completeWindowTurn() {} } as never,
+    config: { chats: { persistUserTurn: async () => {} }, configLoaded: true, executionMode: 'byok' } as never,
+    activeThread: { current: 'thread' }, clearAppChatQueue() {}, recordPendingSave() {},
+  });
+}
+
+test('lost start receipt recovers by reply ID and reconnects after the last unique frame', async () => {
+  const calls: string[] = [];
+  const frame = 'id: 1\nevent: agent\ndata: {"kind":"text","text":"one"}\n\n';
+  const transport = client(async (action, input) => {
+    calls.push(action);
+    if (action === 'start') throw new Error('offline');
+    if (action === 'status') {
+      expect(input).toMatchObject({ replyId: 'reply', threadId: 'thread' });
+      return Response.json({ runId: 'run', status: 'running' });
+    }
+    if (calls.length === 3) return new Response(frame);
+    expect(input).toMatchObject({ after: 1 });
+    return new Response(frame + 'id: 2\nevent: end\ndata: {"status":"succeeded"}\n\n');
+  });
+  const done = Promise.withResolvers<void>();
+  const onEvent = vi.fn();
+  const receipt = await transport.startRun({ conversationId: 'thread', assistantMessageId: 'reply', signal: new AbortController().signal,
+    history: [{ role: 'user', content: 'hello' }] } as never,
+  { onEvent, onTerminal: () => done.resolve(), onError: done.reject } as never);
+  await done.promise;
+  expect(receipt).toEqual({ runId: 'run' });
+  expect(calls).toEqual(['start', 'status', 'follow', 'follow']);
+  expect(onEvent.mock.calls.filter(([event]) => event.kind === 'text')).toHaveLength(1);
+});
+
+test('unconfirmed completion stops reconnecting without claiming a saved terminal', async () => {
+  const request = vi.fn(async () => new Response('event: unconfirmed\ndata: {}\n\n'));
+  const onTerminal = vi.fn();
+  await expect(client(request).follow({ runId: 'run', threadId: 'thread', after: 0,
+    handlers: { onEvent: vi.fn(), onTerminal } as never })).rejects.toThrow('could not be confirmed');
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(onTerminal).not.toHaveBeenCalled();
+});
