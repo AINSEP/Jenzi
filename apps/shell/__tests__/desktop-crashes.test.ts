@@ -57,6 +57,8 @@ test('reads incidents saved before and after the move to Jini’s log writer, wi
     expect(observability.source('new-app').read().entries).toHaveLength(1);
     expect(observability.source('nested-app').read().entries).toHaveLength(1);
     const saved = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    // The previous writer's behavior is represented by the nested fixture.
+    // The new lines were read from disk, where Jini nests the app facts.
     expect(saved[1]).toMatchObject({ fields: { appVersion: '0.0.2', appId: 'nested-app', exitCode: 4 } });
     expect(saved.at(-2)).toMatchObject({ ...app, appId: 'new-app', revision: 'revision-1' });
     expect(saved.at(-1)).toMatchObject({ ...app, exitCode: 12 });

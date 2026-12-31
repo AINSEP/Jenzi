@@ -10,6 +10,8 @@ test('Product usage reads local counts without storing page or app content', asy
   const shell = await createObservability(dir);
   try {
     shell.withApp({ appId: 'private-app' }, () => {
+      shell.reporter.record({ error: new Error('Fixture incident'), operation: 'jenzi.test', step: 'Open an app' },
+        { tracker: 'skip' });
       shell.recordUsage('app_created');
       shell.recordUsage('chat_message_sent');
       shell.recordUsage('preview_opened');
@@ -20,6 +22,7 @@ test('Product usage reads local counts without storing page or app content', asy
           firstContentMs: 10, largestContentMs: null });
       }
     });
+    expect(shell.source('private-app').read().entries).toHaveLength(1);
     await expect.poll(async () => {
       const usage = await shell.traceReader?.readProductUsage?.({ since: 0 });
       return { recording: usage?.recording, counts: usage?.rows.map(({ name, count }) => [name, count]) };
