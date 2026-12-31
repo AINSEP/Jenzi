@@ -103,6 +103,8 @@ test('a saved but unsupported CLI cannot silently switch a turn to another provi
   assert.deepEqual(changes, ['codex']);
   await picker.and(page.getByTitle(/Studio Codex · Studio Default$/)).waitFor();
   assert.deepEqual(launches, []);
+  // A settings read may still be in the handler above; closing the page under it fails the whole file.
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('the BYOK trigger renders Jini’s preset initial when there is no provider artwork', { timeout: 60_000 }, async t => {
