@@ -90,8 +90,9 @@ export function createWorkspaceApprovals(ownerId: string): WorkspaceApprovals {
       }
     },
     async set(token: string, ticket: Pending) {
-      const current = await bind(ticket.windowId, ticket.appId);
-      if (current.appId === undefined && ticket.appId !== undefined) await bind(ticket.windowId, ticket.appId, true);
+      const viewer = memberships.get(ticket.windowId);
+      const reconnecting = !viewer || viewer.signal.aborted;
+      const current = await bind(ticket.windowId, ticket.appId, reconnecting && ticket.appId !== undefined);
       ticket.signal.throwIfAborted();
       const pending = { ...ticket, auditId: randomUUID(), withdraw: () => {} };
       answers.set(token, pending);
