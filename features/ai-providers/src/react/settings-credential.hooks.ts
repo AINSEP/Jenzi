@@ -1,40 +1,12 @@
 import { useMemo, useState } from 'react';
-import type { ByokConfig, ExecutionConfig, ExecutionPort } from '@jini-ai/core/contracts/execution';
+import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { EXECUTION_NAMESPACE, hasTypedAdminKey } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { hasUsableKey, storedKeyBlocksProbe, storedKeyIsForOtherEndpoint } from '@jini-ai/admin/shell/lib/stored-credential-endpoint';
 import { useExecutionCredential, type ExecutionCredentialEffects } from '@jini-ai/ui';
 import { endpoint } from '../vendor.ts';
 
-type Stored = { isSet: boolean; masked: string | null; baseUrl: string | null; protocol: string | null; providerId: string | null };
-const url = '/api/ai-providers/';
-
-async function json<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  const response = await fetch(url + path, { method, cache: 'no-store',
-    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  const result = await response.json();
-  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : result.error?.message ?? 'Provider request failed.');
-  return result;
-}
-
-export async function loadStoredCredential() {
-  return (await json<{ data: Stored }>('credential')).data;
-}
-
-function probe<T>(path: string, config: ByokConfig): Promise<T> {
-  const { protocol, providerId, baseUrl, model } = config;
-  // Deliberately omit the draft value even for explicit Test connection.
-  return json(path, 'POST', { protocol, providerId, baseUrl, model, useAdminStoredCredential: true });
-}
-
-export const providerProbes: Pick<ExecutionPort, 'listModels' | 'testConnection'> = {
-  async listModels(config) {
-    const response = await probe<{ ok: boolean; models: string[]; message?: string }>('models', config);
-    if (!response.ok) throw new Error(response.message ?? 'Could not discover models for this provider.');
-    return response.models;
-  },
-  testConnection: config => probe('test-connection', config),
-};
+import type { Stored, ExecutionClient } from '../execution-client.ts';
 
 const effects: ExecutionCredentialEffects<Stored> = {
   namespace: EXECUTION_NAMESPACE,
@@ -50,7 +22,7 @@ const effects: ExecutionCredentialEffects<Stored> = {
   credentialHint: ({ stored, storedKeyIsForOtherEndpoint }) => !storedKeyIsForOtherEndpoint && stored?.isSet ? stored.masked ?? undefined : undefined,
 };
 
-export function useSettingsCredential(config: ExecutionConfig, onChange: (next: ExecutionConfig) => void) {
+export function useSettingsCredential(config: ExecutionConfig, onChange: (next: ExecutionConfig) => void, client: ExecutionClient) {
   const [draft, setDraft] = useState<{ providerId: string | null; key: string }>();
   const [disconnect, setDisconnect] = useState({ busy: false, error: '' });
   const { protocol, providerId, baseUrl } = config.byok;
@@ -68,11 +40,11 @@ export function useSettingsCredential(config: ExecutionConfig, onChange: (next: 
     }
   }
   const port = useMemo(() => ({
-    loadAdminExecutionCredential: loadStoredCredential,
+    loadAdminExecutionCredential: client.loadStoredCredential,
     async saveAdminExecutionCredential({ patch }: { patch: { apiKey?: string } }) {
-      return (await json<{ data: Stored }>('credential', 'PUT', { apiKey: patch.apiKey, protocol, providerId, baseUrl })).data;
+      return client.saveCredential({ apiKey: patch.apiKey, protocol, providerId, baseUrl });
     },
-  }), [protocol, providerId, baseUrl]);
+  }), [client, protocol, providerId, baseUrl]);
   const credential = useExecutionCredential({
     byok: current.byok, onByokChange: byok => change({ ...config, byok }), port, effects,
   });
@@ -81,7 +53,7 @@ export function useSettingsCredential(config: ExecutionConfig, onChange: (next: 
   async function remove() {
     setDisconnect({ busy: true, error: '' });
     try {
-      await json('credential', 'DELETE');
+      await client.disconnect();
       publishSettingsRefresh([EXECUTION_NAMESPACE]);
       setDisconnect({ busy: false, error: '' });
     } catch (error) {

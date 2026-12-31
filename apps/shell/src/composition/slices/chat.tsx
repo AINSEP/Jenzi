@@ -1,3 +1,4 @@
+import { executionClient } from './execution-client';
 import { chatTransport } from './chat-transport';
 import type { ComponentProps, ComponentType } from 'react';
 import { createPortal } from 'react-dom';
@@ -49,8 +50,8 @@ const ports: ChatDockPorts = {
   },
   execution: {
     defaultConfig: defaultExecution,
-    useSettings: useExecutionSettings,
-    useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
+    useSettings: () => useExecutionSettings(executionClient),
+    useCredentialConnected: (config, change) => useSettingsCredential(config, change, executionClient).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
     providerIconId,
     launchOptions: displayedLaunchOptions, nativeLaunchOptions, hasNativeSubagents: enginesWithNativeSubagents.size > 0,

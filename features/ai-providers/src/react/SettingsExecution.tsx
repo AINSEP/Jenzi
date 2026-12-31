@@ -1,3 +1,4 @@
+import type { ExecutionClient } from '../execution-client.ts';
 import { AgentIcon, ExecutionTab, useT } from '@jini-ai/ui';
 import { Button, Notice } from '@jini-ai/ui-kit/react';
 import { resolveByokFooterStatusLine } from '@jini-ai/integrations/react/admin-credentials/byok-footer-status';
@@ -7,14 +8,15 @@ import { useSettingsCredential } from './settings-credential.hooks.ts';
 import { presets } from '../vendor.ts';
 import './settings-footer.css';
 
-export function SettingsExecution({ value, onChange }: {
+export function SettingsExecution({ value, onChange, client }: {
+  client: ExecutionClient;
   value: ExecutionConfig; onChange: (next: ExecutionConfig) => void;
 }) {
   const t = useT();
-  const { config, change, credential, connected, disconnect, remove } = useSettingsCredential(value, onChange);
+  const { config, change, credential, connected, disconnect, remove } = useSettingsCredential(value, onChange, client);
   const canDiscover = connected && !config.byok.apiKey.trim() && !disconnect.busy;
-  const listModels = useByokModelDiscovery(config, change, canDiscover);
-  const { inventory, pending, unavailable, unsupported, firstAvailable } = useLocalAgentInventory(config.mode === 'local-cli');
+  const listModels = useByokModelDiscovery(config, change, canDiscover, client);
+  const { inventory, pending, unavailable, unsupported, firstAvailable } = useLocalAgentInventory(config.mode === 'local-cli', client);
   // Discovery is a display default. Only a deliberate CLI or model change should pin it.
   const displayed = !config.localCli.agentId && firstAvailable
     ? { ...config, localCli: { ...config.localCli, agentId: firstAvailable } } : config;
@@ -23,7 +25,7 @@ export function SettingsExecution({ value, onChange }: {
   const scope = pending ? t('Still scanning for local CLIs…')
     : unavailable.length ? t('Unavailable on this machine') + ' · ' + unavailable.join(', ') : undefined;
   // A keyless mount still uses the provider's normal local CLI controls.
-  const port = useExecutionPort(inventory, listModels);
+  const port = useExecutionPort(inventory, listModels, client);
   const { saveState, canSaveKey, stored, storedKeyIsForOtherEndpoint, saveKey } = credential;
   const saving = saveState.status === 'saving';
   const statusLine = resolveByokFooterStatusLine({ status: saveState.status, isStored: stored?.isSet ?? false, copy: {

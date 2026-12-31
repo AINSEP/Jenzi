@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { providerRoutes, providerRoutesPrefix } from '../src/routes.ts';
-import { presets } from '../src/vendor.ts';
+import { providerRoutes, providerRoutesPrefix } from '../server/composition/provider-routes.ts';
+import { presets } from '@jenzi/ai-providers';
 
 const probe = vi.hoisted(() => vi.fn());
 vi.mock('@jini-ai/agent-runtime', () => ({ listProviderModels: probe, testProviderConnection: probe }));

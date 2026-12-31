@@ -2,7 +2,8 @@ import type { Principal } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { providerRoutes, providerRoutesPrefix, settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
+import { providerRoutes, providerRoutesPrefix } from '../provider-routes.ts';
+import { settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
 
 export { executionToolCatalog, openExecutionSettings, resolveTurnCredential, type ExecutionSettings } from '@jenzi/ai-providers/server';
 export { fixedProviderPreset } from '@jenzi/ai-providers';
