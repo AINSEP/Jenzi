@@ -12,7 +12,8 @@ import { ensureChatExecutionPickSettings } from '@jini-ai/cms/settings/site/chat
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
-import { buildSettingsRegistrations, ensureSettingDefinitions, getEffective, getSettingsAgentToolCatalog, retypeDefinition, SCOPE_BIT, set,
+import { AGENT_BEHAVIOR_NAMESPACE, AGENT_BEHAVIOR_SWITCHES, readAgentBehaviorSettings,
+  buildSettingsRegistrations, ensureSettingDefinitions, getEffective, getSettingsAgentToolCatalog, retypeDefinition, SCOPE_BIT, set,
   type SettingDefinitionSpec, type SettingsToolDeps, type SettingsWriteServiceDeps } from '@jini-ai/core/settings';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { SqlSettingsRepo } from '@jini-ai/db/settings';
@@ -28,6 +29,11 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
   .map(tool => tool.name === 'settings_set_value' ? { ...tool,
     inputExample: { namespace: EXECUTION_NAMESPACE, key: 'mode', scope: 'workspace', value: 'local-cli' },
   } : tool);
+const agentBehaviorDefinitions = AGENT_BEHAVIOR_SWITCHES
+  .filter(({ key }) => ['askBeforeBrowserPosting', 'allowBuiltInTools', 'allowDesktopControl', 'reuseExistingItem'].includes(key))
+  .map(({ key }): SettingDefinitionSpec => ({
+    key, schema: { type: 'boolean' }, defaultValue: true, scopes: SCOPE_BIT.user,
+  }));
 const chatBehaviorNamespace = 'core.chat';
 // Agent permissions start on: the assistant has the same access as the owner's own CLI.
 const permissions = LOCAL_HOST_DEFAULT_PERMISSIONS.capabilities;
@@ -153,7 +159,17 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
       namespace: chatBehaviorNamespace, definitions: chatBehaviorDefinitions, systemPrincipalId: operator.id,
     });
+    await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
+      namespace: AGENT_BEHAVIOR_NAMESPACE, definitions: agentBehaviorDefinitions, systemPrincipalId: operator.id,
+    });
     const chatBehavior = {
+      async readAgentBehavior() {
+        // Jini's defaults for the switches Jenzi does not offer.
+        const behavior = await readAgentBehaviorSettings({ repo, scopeContext: owner });
+        const deletion = await getEffective({ deps, namespace: chatBehaviorNamespace,
+          key: 'allowDeleteWithoutApproval', scopeContext: owner });
+        return { ...behavior, allowDeleteWithoutApproval: deletion?.value === true };
+      },
       isKey: (key: unknown): key is ChatBehaviorKey => chatBehaviorKeys.some(known => known === key),
       async get() {
         const values = await Promise.all(chatBehaviorKeys.map(async key => {

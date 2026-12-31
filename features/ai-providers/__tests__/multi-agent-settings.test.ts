@@ -4,7 +4,61 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, vi } from 'vitest';
 import type { Principal } from '@jini-ai/core';
+import { AGENT_BEHAVIOR_NAMESPACE } from '@jini-ai/core/settings';
 import { openExecutionSettings } from '../src/settings.ts';
+
+function settingsCaller(settings: Awaited<ReturnType<typeof openExecutionSettings>>, principal: Principal,
+  confirm: () => Promise<boolean>) {
+  const registrations = settings.toolRegistrations(confirm);
+  return (id: string, input: object) => {
+    const registration = registrations.find(entry => entry.descriptor.id === id)!;
+    return registration.handler({ principal, input, run: { id: 'test' }, signal: new AbortController().signal } as
+      Parameters<typeof registration.handler>[0], {});
+  };
+}
+
+test('old chat settings survive and assistant choices reach the next launch after reopening', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agent-behavior-'));
+  const principal = { id: 'owner' } as Principal;
+  const namespace = AGENT_BEHAVIOR_NAMESPACE;
+  const keys = ['askBeforeBrowserPosting', 'allowBuiltInTools', 'allowDesktopControl', 'reuseExistingItem'] as const;
+  let settings = await openExecutionSettings(dir, principal);
+  try {
+    await settings.chatBehavior.set('allowDeleteWithoutApproval', true);
+    settings.close();
+    // Earlier profiles had no shared behavior definitions.
+    const db = new DatabaseSync(join(dir, 'execution-settings.sqlite'));
+    db.prepare('DELETE FROM setting_definitions WHERE namespace = ?').run(namespace);
+    db.close();
+    settings = await openExecutionSettings(dir, principal);
+    const confirm = vi.fn(async () => false);
+    const call = settingsCaller(settings, principal, confirm);
+    expect(await call('settings_list_definitions', { namespace })).toMatchObject({
+      data: expect.arrayContaining(keys.map(key => expect.objectContaining({ key, agentWritable: true }))),
+    });
+    const defaults = await settings.chatBehavior.readAgentBehavior();
+    expect(defaults).toMatchObject({ allowDeleteWithoutApproval: true, allowTerminalTool: false });
+    const expected = { ...defaults };
+    for (const key of keys) {
+      expect(defaults[key]).toBe(true);
+      await call('settings_set_value', { namespace, key, scope: 'user', value: false });
+      expected[key] = false;
+      expect(await settings.chatBehavior.readAgentBehavior()).toEqual(expected);
+    }
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await call('settings_get_effective', { namespace })).toMatchObject({
+      data: expect.arrayContaining(keys.map(key => expect.objectContaining({ key, value: false }))),
+    });
+    settings.close();
+    settings = await openExecutionSettings(dir, principal);
+    const saved = await settings.chatBehavior.readAgentBehavior();
+    for (const key of keys) expect(saved[key]).toBe(false);
+    expect(saved.allowDeleteWithoutApproval).toBe(true);
+  } finally {
+    settings.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('the owner can discover, change and read the multi-agent preference without confirmation', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'multi-agent-settings-'));
@@ -12,14 +66,9 @@ test('the owner can discover, change and read the multi-agent preference without
   const settings = await openExecutionSettings(dir, principal);
   try {
     const confirm = vi.fn(async () => false);
-    const registrations = settings.toolRegistrations(confirm);
+    const call = settingsCaller(settings, principal, confirm);
     const namespace = 'core.interface';
     const key = 'preferSubagents';
-    const call = (id: string, input: object) => {
-      const registration = registrations.find(entry => entry.descriptor.id === id)!;
-      return registration.handler({ principal, input, run: { id: 'test' }, signal: new AbortController().signal } as
-        Parameters<typeof registration.handler>[0], {});
-    };
     expect(await call('settings_list_definitions', { namespace })).toMatchObject({
       data: expect.arrayContaining([expect.objectContaining({ key, agentWritable: true })]),
     });
