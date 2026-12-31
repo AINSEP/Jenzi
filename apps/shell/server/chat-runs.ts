@@ -28,7 +28,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     link?: Extract<WindowEvent, { type: 'app-link' }>;
     landing?: Extract<WindowEvent, { type: 'navigate' | 'history' }>;
     superseded?: true;
-    reviews: Map<string, WindowEvent>;
+    reviews: Map<string, WindowEvent>; reviewFollower?: Publish;
   }>();
 
   function launch(row: Row, windowId: string | undefined, run: (signal: AbortSignal, event: (ev: AgentEvent) => void,
@@ -92,7 +92,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
             // Only outstanding reviews survive a broken follower. No tokens in the durable transcript.
             if (event.html) live.reviews.set(event.token, event);
             else live.reviews.delete(event.token);
-            live.live?.('window', event);
+            live.reviewFollower?.('window', event);
           }
           else effect('window', event);
         });
@@ -139,20 +139,27 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     return live.done;
   }
 
-  async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish) {
-    const { owner, runId, scope, thread } = row;
-    const live = active.get(runId);
-    const ownsEffects = windowId !== undefined && live?.windowId === windowId;
-    if (ownsEffects && live) {
+  function attachWindow(live: NonNullable<ReturnType<typeof active.get>>, ownsEffects: boolean,
+    reviewWindowId: string | undefined, send: Publish) {
+    // Reopening a transcript must not replay navigation, app links or other window effects.
+    if (ownsEffects) {
       live.live = send;
       for (const frame of live.effects.splice(0)) send(frame.kind, frame.data);
       if (live.landing) {
         send('window', live.landing);
         delete live.landing;
       }
-      for (const review of live.reviews.values()) send('window', review);
-    }
+    } else if (!reviewWindowId || reviewWindowId !== live.windowId) return;
+    live.reviewFollower = send;
+    for (const review of live.reviews.values()) send('window', review);
+  }
+
+  async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish, reviewWindowId?: string) {
+    const { owner, runId, scope, thread } = row;
+    const live = active.get(runId);
+    const ownsEffects = windowId !== undefined && live?.windowId === windowId;
     try {
+      if (live) attachWindow(live, ownsEffects, reviewWindowId, send);
       let replay = true;
       while (!signal.aborted) {
         for (const frame of store.frames(runId, after)) {
@@ -182,6 +189,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       }
     } finally {
       if (live?.live === send) live.live = undefined;
+      if (live?.reviewFollower === send) live.reviewFollower = undefined;
     }
   }
 

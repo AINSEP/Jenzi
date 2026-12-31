@@ -4,14 +4,27 @@ import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter'
 import { createHttpTransport } from '@jini-ai/admin/core';
 import { isNonArrayRecord } from '@jini-ai/core/records';
 import { createTracedFetch } from '@jini-ai/ui/browser';
-import type { Invoke } from './contracts';
+import { orFallbackSync } from '@jini-ai/core/errors/idioms';
+import { appIdPattern, type Invoke } from './contracts';
 
 export const browserObservability = createBrowserObservabilityPort({ path: browserObservabilityPath });
 // Adds a trace header to every request, so use it only for paths on Jenzi's own server.
 const tracedFetch = createTracedFetch({ observability: browserObservability });
 
 let windowId: string | undefined;
-export const shellWindowId = () => (windowId ??= crypto.randomUUID());
+function identifyWindow() {
+  const fresh = crypto.randomUUID();
+  return orFallbackSync<string>({ step: 'Restore the shell window on reload', fallback: fresh, work() {
+    // A new tab can inherit a copy of session storage from its opener.
+    const key = 'jenzi:window';
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    const saved = navigation?.type === 'reload' && sessionStorage.getItem(key);
+    if (saved && appIdPattern.test(saved)) return saved;
+    sessionStorage.setItem(key, fresh);
+    return fresh;
+  } });
+}
+export const shellWindowId = () => (windowId ??= identifyWindow());
 
 const toolFailureFallback = 'The action failed.';
 
