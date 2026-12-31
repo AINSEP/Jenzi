@@ -109,7 +109,7 @@ test('chat gets advice for a named phone destination but not the same web source
   t.after(() => { interrupted = undefined; });
   const stdout = 'Local type check · no dependency types\nCode checks passed · 2 source files.';
   interrupted = { ok: true, code: undefined, stdout, stderr: '', error: null };
-  for (const [platform, root] of [['expo', 'src'], ['linked', 'apps/mobile/src'], ['react', 'src'], ['react', 'mobile/src']]) {
+  for (const [platform, root] of [['expo', 'src'], ['linked', 'apps/mobile/src'], ['react', 'src'], ['react', 'mobile/src'], ['vue', 'mobile/src']]) {
     const files = {
       [entry]: current,
       [root + '/App.tsx']: 'export default () => <Button onPress={() => navigation.navigate("Details")} />',
@@ -119,7 +119,7 @@ test('chat gets advice for a named phone destination but not the same web source
     const check = () => checkAppCode({ id: 'fixture', source, read: async () => source, signal: new AbortController().signal });
     const result = await check();
     assert.equal(result.ok, true);
-    assert.equal(result.output.includes('DetailsScreen.tsx:1 warning screen-navigation'), platform !== 'react');
+    assert.equal(result.output.includes('DetailsScreen.tsx:1 warning screen-navigation'), platform === 'expo' || platform === 'linked');
     files[root + '/screens/DetailsScreen.tsx'] = 'export default () => <Pressable onPress={navigation.goBack} />';
     assert.equal((await check()).output, stdout);
   }

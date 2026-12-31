@@ -121,5 +121,7 @@ export async function checkAppCode({ id, source, read, signal }: {
   if (latest.revision.generation !== source.revision.generation || latest.revision.revisionId !== revision) {
     throw new ToolInputError({ message: 'Source changed during code checks. Run them again on the current revision.' });
   }
-  return checkResult(result, revision, source.platform === 'react' ? [] : phoneScreenWarnings(files, source.platform === 'expo'));
+  const warnings = source.platform === 'expo' || source.platform === 'linked'
+    ? phoneScreenWarnings(files, source.platform === 'expo') : [];
+  return checkResult(result, revision, warnings);
 }
