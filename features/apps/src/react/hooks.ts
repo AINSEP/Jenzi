@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { appDisplayName, type AppPlatform, type AppSummary } from '../contract';
 
 export interface AppsPort {
@@ -9,7 +9,7 @@ export interface AppsPort {
 }
 
 /** The New app button returns focus after Cancel, and the name field opens ready to type. */
-export function useAppsPageControls() {
+export function useAppsPageControls(renamingId?: string) {
   const createButton = useRef<HTMLButtonElement>(null);
   const prepareNameField = useCallback((input: HTMLInputElement | null) => {
     if (!input) return;
@@ -17,19 +17,21 @@ export function useAppsPageControls() {
     input.focus();
   }, []);
   // Escape and Cancel close the editor and put focus back on the control that opened it.
-  const cancelRename = useCallback((id: string, close: () => void) => {
-    close();
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) document.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"] button`)?.focus();
-    });
-  }, []);
+  const previousRename = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = previousRename.current;
+    previousRename.current = renamingId;
+    if (id && !renamingId && document.activeElement === document.body) {
+      document.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"] button`)?.focus();
+    }
+  }, [renamingId]);
   const closeForm = useCallback((close: () => void) => {
     close();
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) createButton.current?.focus();
     });
   }, []);
-  return { createButton, prepareNameField, closeForm, cancelRename };
+  return { createButton, prepareNameField, closeForm };
 }
 
 export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (app: AppSummary) => void; route: string }) {

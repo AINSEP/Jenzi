@@ -78,7 +78,7 @@ function Vault() {
       </>}
       <div className="jini-field" data-agent-ignore="">
         <label className="jini-field-label" htmlFor="jenzi-secret-value">{t('Secret value')}</label>
-        <SecretInput className="jini-input" id="jenzi-secret-value" label={t('Secret value')} name="value" required
+        <SecretInput className="jini-input" id="jenzi-secret-value" ref={s.editing ? s.focusValue : undefined} label={t('Secret value')} name="value" required
           autoComplete="new-password" maxLength={16_384} disabled={s.busy} aria-invalid={s.invalid === 'value'} />
       </div>
       {s.editing && <p>{t('Changing only the main value keeps additional fields. Adding fields replaces the full set of additional fields.')}</p>}
@@ -108,7 +108,8 @@ function Vault() {
     {s.rows.length > 0 && <div className="table-scroll">
       <table className="list-table">
         <thead><tr><th>{t('Secret name')}</th><th>{t('Scope')}</th><th>{t('Value')}</th><th>{t('Actions')}</th></tr></thead>
-        <tbody>{s.rows.map(row => <tr key={row.id}>
+        {/* Replacing the value rotates its id. Keep the same button for the unique scope and name. */}
+        <tbody>{s.rows.map(row => <tr key={JSON.stringify([row.appId, row.name])}>
           <th scope="row">{row.name}</th>
           <td>{scopeName(row.appId)}</td>
           <td aria-label={t('Saved value hidden')}>••••••••</td>

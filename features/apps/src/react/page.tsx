@@ -55,7 +55,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
   Header: ComponentType<{ title: string; description?: string; actions?: ReactNode }>;
 }) {
   const model = useAppsHook();
-  const { createButton, prepareNameField, closeForm, cancelRename } = useAppsPageControls();
+  const { createButton, prepareNameField, closeForm } = useAppsPageControls(model.renaming?.id);
   return (
     <section className="jini-page overview-page apps-page">
       <Header title="Apps" description="Open a project or start a new React, Vue, or Expo app."
@@ -96,13 +96,13 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
               onKeyDown={event => {
                 if (event.key !== 'Escape' || model.savingName) return;
                 event.preventDefault();
-                cancelRename(app.id, model.editName);
+                model.editName();
               }}>
               <TextField label="Rename app" ref={prepareNameField} disabled={model.savingName} value={model.renaming.name}
                 onValueChange={({ value }) => model.changeName(value)} />
               <div className="jini-toolbar">
                 <Button type="submit" variant="primary" disabled={model.savingName}>Save</Button>
-                <Button variant="secondary" disabled={model.savingName} onPress={() => cancelRename(app.id, model.editName)}>Cancel</Button>
+                <Button variant="secondary" disabled={model.savingName} onPress={() => model.editName()}>Cancel</Button>
               </div>
             </form>
           </li> : <li key={app.id}>

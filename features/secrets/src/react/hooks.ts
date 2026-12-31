@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { reconnectsOnSave } from './reconnect';
@@ -71,8 +71,6 @@ export function useSecrets() {
   }
   function cancelReplace() {
     edit();
-    const back = opener.current;
-    requestAnimationFrame(() => back?.focus());
   }
   function escapeReplace(event: KeyboardEvent) {
     if (event.key !== 'Escape' || !editing || busy) return;
@@ -82,6 +80,13 @@ export function useSecrets() {
   const [readError, setReadError] = useState('');
   const reading = useRef<AbortController | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const focusValue = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  useLayoutEffect(() => {
+    // Saving disables the row until the refreshed list arrives.
+    if (editing || busy) return;
+    if (document.activeElement === document.body) opener.current?.focus();
+    opener.current = null;
+  }, [editing, busy]);
   const refresh = useCallback(async () => {
     reading.current?.abort();
     const { signal } = reading.current = new AbortController();
@@ -217,7 +222,7 @@ export function useSecrets() {
   }
   const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
-  return { rows: shown, read: roster !== undefined, tokens, apps, scope, busy, error, readError, refresh, editing, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
+  return { rows: shown, read: roster !== undefined, tokens, apps, scope, busy, error, readError, refresh, editing, focusValue, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove, typed, noteTyped, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }
