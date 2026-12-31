@@ -33,7 +33,7 @@ export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 
   unsupportedReason?: string;
 };
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
-export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
+export type RecentChat = { id: string; appId: string | null; title: string | null; messageCount: number; updatedAt: number; running: boolean };
 export type CodeCitation = { path: string; start?: number; end?: number };
 /** The switches under Chat settings, plus the Agent permissions switches. */
 export type ChatBehavior = { alwaysOn: boolean; historyCompaction: boolean; stopOnExit: boolean;

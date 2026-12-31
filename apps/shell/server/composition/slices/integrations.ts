@@ -1,3 +1,4 @@
+import { dispatchTiming } from '../call-timings.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   integrationsClock, integrationsWorkspaceId, McpEndpointUnavailable, mcpSignInErrorClasses, mcpSignInMessage, newMcpSignInBinding,
@@ -171,7 +172,7 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
           body: { error: 'Integrations requires the local Jenzi shell.' } }) });
       }
       out.setHeader('Cache-Control', 'no-store');
-      return dispatcher.handle({ incoming, out }, { origin });
+      return dispatcher.handle({ incoming, out }, dispatchTiming(out, origin));
     },
   };
 }

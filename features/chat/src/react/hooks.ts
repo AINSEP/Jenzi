@@ -662,7 +662,7 @@ export function mergeAppChats({ own, recent, names }: {
     if (chat.appId === null || !names.has(chat.appId) || own.some(({ id }) => id === chat.id)) continue;
     foreign.set(chat.id, chat.appId);
     shown.push({ id: chat.id, title: `${names.get(chat.appId)} · ${chat.title ?? 'New chat'}${chat.running ? ' (running)' : ''}`,
-      titleSource: 'fallback', messageCount: 1, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
+      titleSource: 'fallback', messageCount: chat.messageCount, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
   }
   return { conversations: [...own, ...shown].sort((a, b) => b.updatedAt - a.updatedAt), foreign };
 }

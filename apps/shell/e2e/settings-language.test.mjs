@@ -8,6 +8,11 @@ test('Settings switches the language and theme, persists them and shows agent in
   const { page, restartShell } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
   const tab = await page('/settings');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
+  const spanishRequests = [];
+  tab.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/spanish.ts')) spanishRequests.push(request);
+  });
+  await tab.reload();
   const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
   await nav.getByRole('link', { name: 'Dashboard' }).waitFor();
   // Tovu's layout: a SETTINGS kicker over the title, then one row of tabs, Language open first.
@@ -25,12 +30,24 @@ test('Settings switches the language and theme, persists them and shows agent in
   await chosen.waitFor();
   const accent = await nav.locator('.cms-item.active').first().evaluate(item => getComputedStyle(item).backgroundColor);
   assert.equal(await chosen.evaluate(tile => getComputedStyle(tile).backgroundColor), accent, 'The chosen language is not the accent colour');
+  assert.equal(spanishRequests.length, 0);
   await tab.getByRole('radio', { name: /^Español/ }).click();
   await tab.getByText('Administración', { exact: true }).first().waitFor();
   await tab.waitForLoadState('networkidle');
+  assert.equal(spanishRequests.length, 1);
   await restartShell();
+  await tab.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const link = document.querySelector('a[href="/settings"]');
+      if (!link?.textContent) return;
+      window.firstSettingsLabel = link.textContent.trim();
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   await tab.reload();
   await tab.getByRole('link', { name: 'Ajustes', exact: true }).waitFor();
+  assert.equal(await tab.evaluate(() => window.firstSettingsLabel), 'Ajustes');
   await tab.getByRole('tab', { name: 'Idioma', exact: true }).click();
   await tab.getByRole('radio', { name: /^English/ }).click();
   // The color mode moved to Administration > Appearance; it must still survive a reload.

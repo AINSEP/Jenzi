@@ -19,7 +19,7 @@ const manageAssistantPermission = 'assistant.manage';
 
 // Jini 0.7.20 puts the Google catalog key in the query. Keep it out of request URLs,
 // using the same header as Jini's connection test and turn adapter.
-const googleCatalogFetch: typeof fetch = (input, init) => {
+const googleCatalogFetch = (send: typeof fetch): typeof fetch => (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   const key = url.searchParams.get('key');
   if (!key || url.origin !== VENDOR_API_BASE_URLS.google || url.pathname !== '/v1beta/models') {
@@ -28,15 +28,16 @@ const googleCatalogFetch: typeof fetch = (input, init) => {
   url.searchParams.delete('key');
   const headers = new Headers(init?.headers);
   headers.set('x-goog-api-key', key);
-  return fetch(url, { ...init, headers, redirect: 'error' });
+  return send(url, { ...init, headers, redirect: 'error' });
 };
 
-export function providerRoutes({ credentials, operator, host, providerFetch }: {
+export function providerRoutes({ credentials, operator, host, providerFetch, catalogFetch = fetch }: {
   credentials: ExecutionCredentials;
   operator: Principal;
   host: Parameters<typeof hostedJsonRoute>[0]['host'];
   /** Fixtures only. Unset, Jini connects to the address it checked instead of using global fetch. */
   providerFetch?: typeof fetch;
+  catalogFetch?: typeof fetch;
 }) {
   function mount<I, O, D, C extends { id: string }>(path: string, spec: JsonRouteSpec<I, O, D, C>, deps: NoInfer<D>) {
     return hostedJsonRoute({ host, deps, spec: { ...spec, path: providerRoutesPrefix + path, requireSameOrigin: true,
@@ -95,7 +96,7 @@ export function providerRoutes({ credentials, operator, host, providerFetch }: {
     mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
     mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
       listModels: (request, options) => listProviderModels(request, { ...options, signal,
-        fetchFn: request.protocol === 'google' ? googleCatalogFetch : providerFetch }),
+        fetchFn: request.protocol === 'google' ? googleCatalogFetch(catalogFetch) : providerFetch }),
     })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
       noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
     mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,

@@ -1,11 +1,11 @@
-import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { openNodeSqlite } from '@jini-ai/db/sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import { McpAuthFailedError } from '@jini-ai/mcp/federation';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 import type { ExternalMcpServerRepoPort, SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
-import type { SqliteClient } from '@jini-ai/core/contracts/storage';
+import { observeNativeSqlite, type NativeSqliteObservability } from '@jini-ai/core/contracts/storage';
 import { VaultError, type VaultMeta } from '@jini-ai/core/contracts/vault';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { SqlSecretsVaultRepo, type SecretsVaultDatabase } from '@jini-ai/db/secrets-vault';
@@ -52,7 +52,7 @@ export class McpEndpointUnavailable extends ToolInputError {
 class McpSignInRequired extends Error {}
 
 function openRepository(dataDir: string, testOrigin: string | undefined,
-  trackClient: (client: HttpClientPort) => HttpClientPort) {
+  trackClient: (client: HttpClientPort) => HttpClientPort, observability?: NativeSqliteObservability) {
   const connect = mcpHttpSession(testOrigin, { trackClient });
   const pluginConnect = mcpHttpSession(undefined, { plugin: true, trackClient });
   async function verify(url: string | null, pluginId?: string | null) {
@@ -90,7 +90,8 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
   }
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const name = join(dataDir, 'integrations.sqlite');
-  const db = new DatabaseSync(name);
+  const tables = ['external_mcp_servers', 'secrets_vault', 'plugin_mcp_dismissals'];
+  const db = observeNativeSqlite({ db: openNodeSqlite(name), tables }, { observability });
   try {
     chmodSync(name, 0o600);
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
@@ -102,21 +103,7 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
     throw error;
   }
   // Same Node SQLite driver projection as shell/server/chat-history.ts.
-  const client: SqliteClient = {
-    name, memory: false,
-    get inTransaction() { return db.isTransaction; },
-    exec: sql => db.exec(sql),
-    pragma: sql => db.exec('PRAGMA ' + sql),
-    close: () => db.close(),
-    backup: file => backup(db, file),
-    prepare(sql) {
-      const stmt = db.prepare(sql);
-      const bind = (params: unknown[]) => (Array.isArray(params[0]) ? params[0] : params) as SQLInputValue[];
-      return { reader: stmt.columns().length > 0, all: (...args) => stmt.all(...bind(args)),
-        run: (...args) => stmt.run(...bind(args)), iterate: (...args) => stmt.iterate(...bind(args)) };
-    },
-  };
-  const kernel = sqliteKernel<unknown>({ source: client });
+  const kernel = sqliteKernel<unknown>({ source: db }, { observability, tables });
   const vaultRepo = new SqlSecretsVaultRepo({
     kernel: kernel as unknown as ReturnType<typeof sqliteKernel<SecretsVaultDatabase>>,
   });
@@ -128,8 +115,8 @@ function openRepository(dataDir: string, testOrigin: string | undefined,
 export function openIntegrationsStore(dataDir: string, testOrigin?: string,
   trackClient: (client: HttpClientPort) => HttpClientPort = client => client,
   { signInLink = ({ callbackUrl, workspaceId, serverId }) => new URL(mcpSignInPath({ workspaceId, serverId }), callbackUrl).href,
-    onConnected = () => {} }: { signInLink?: McpSignInLink; onConnected?: () => void | Promise<void> } = {}) {
-  const { repo, wasPluginMcpDismissed, close } = openRepository(dataDir, testOrigin, trackClient);
+    onConnected = () => {}, observability }: { observability?: NativeSqliteObservability; signInLink?: McpSignInLink; onConnected?: () => void | Promise<void> } = {}) {
+  const { repo, wasPluginMcpDismissed, close } = openRepository(dataDir, testOrigin, trackClient, observability);
   const keyring = new EnvOrFileKeyring({ env: { read: ({ name }) => process.env[name] }, envVarName: 'JENZI_INTEGRATIONS_KEY',
     keyFilePath: join(dataDir, '.jenzi-integrations-key'), hkdfSalt: 'jenzi-integrations-v1',
     allowFileFallback: true, allowFileAutoGenerate: true });

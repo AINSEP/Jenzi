@@ -12,6 +12,7 @@ platform=$1; shift
 repo=$(cd "$(dirname "$0")/../.." && pwd -P)
 qa=$repo/development/phone-qa
 . "$qa/probe-screens.sh"
+. "$qa/probe-flow.sh"
 out_root=${QA_OUT:-$repo/.phone-qa/out}
 data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
@@ -29,8 +30,17 @@ flow_limit=300; [ "$platform" = ios ] && flow_limit=600
 log() { echo "[phone-qa $(date +%H:%M:%S)] $*"; }
 
 # ---- Device helpers -------------------------------------------------------------------------------------------------
+# Keep adb diagnostics out of screenshot bytes, pipelines and captured device logs.
+exec 3>&1
+adb() {
+  log "adb $*" >&3
+  command adb "$@"; local code=$?
+  if [ "$code" != 0 ]; then log "adb $* exit $code" >&3; fi
+  return "$code"
+}
 android_wait() { # the emulator can drop off adb ("device offline") for a moment; wait up to a minute for it
-  perl -e 'alarm shift; exec @ARGV' 60 adb -s "$DEVICE" wait-for-device
+  log "adb -s $DEVICE wait-for-device"
+  perl -e 'alarm shift; exec @ARGV' 60 adb -s "$DEVICE" wait-for-device || { log "adb wait exit $?"; return 1; }
 }
 shot() { # shot <file.png> ; fails only when three tries in a row got no picture
   if [ "$platform" = ios ]; then xcrun simctl io "$DEVICE" screenshot "$1" >/dev/null 2>&1; return; fi
@@ -47,7 +57,10 @@ open_url() {
   # iOS first asks "Open in Expo Go?" and simctl openurl waits for the answer (it timed out after 90s in CI),
   # so it runs in the background while the dismiss flow taps Open.
   if [ "$platform" = ios ]; then (perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl openurl "$DEVICE" "$1" >/dev/null 2>&1 &)
-  else android_wait; adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id" >/dev/null; fi
+  else
+    android_wait
+    adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id"
+  fi
 }
 stop_go() {
   if [ "$platform" = ios ]; then xcrun simctl terminate "$DEVICE" "$app_id" >/dev/null 2>&1 || true
@@ -90,7 +103,7 @@ install_expo_go() {
     url=${url:-https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk}
     file=$cache/$(basename "$url")
     [ -s "$file" ] || curl -fsSL "$url" -o "$file" || { log "could not download $url"; return 1; }
-    adb -s "$DEVICE" install -r -g "$file" >/dev/null || { log "could not install Expo Go"; return 1; }
+    adb -s "$DEVICE" install -r -g "$file" || { log "could not install Expo Go"; return 1; }
   fi
   log "Expo Go installed from $url"
   echo "$url" > "$out_root/expo-go.txt"
@@ -102,7 +115,8 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  notice notice "${flow##*/}" "starting"
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" 2>&1 | tee "$dir/.last.log")
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   # Flows mark a tap that did nothing and was pressed again. Say so: a passing run must not hide it.
@@ -157,7 +171,7 @@ stage_vanilla() { # stage_vanilla <out dir> : the plain Expo control app with it
   cp -R "$qa/apps/capability-probe/mobile/src/probe" "$app/probe"
   if [ -d "$cache/vanilla-node_modules" ]; then mv "$cache/vanilla-node_modules" "$app/node_modules"; fi
   (cd "$app" && npm install --no-audit --no-fund --ignore-scripts --registry https://registry.npmjs.org/ > "$dir/npm-install.log" 2>&1) || { log "vanilla npm install failed"; tail -20 "$dir/npm-install.log"; return 1; }
-  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts"
+  node "$qa/gen-modules.mts" --platform "$platform" --package "$app/package.json" --out "$app/probe/screens/modules.generated.ts" | tee "$dir/pruned.txt"
 }
 
 start_vanilla() { # start_vanilla <out dir> ; sets url
@@ -305,106 +319,6 @@ stage_first_screen() { # check app-specific opening flow, or inspect the first v
   return $code
 }
 
-probe_steps() { # probe_steps <id> : the steps that open one probe screen, read its status line, screenshot it and go back
-  # Every probe screen ends on one line, "OK: ..." or "FAILED: ...". copyTextFrom reads it, and a no-op assert carries
-  # it in its label. Maestro prints that label unfilled; probe-verdict.mjs reads the filled one from commands.json.
-  # The clipboard is cleared first, so a screen without a status line cannot pass on text copied earlier.
-  # The row is centered: at the bottom edge a floating tab bar covers it, and the tap lands on the bar.
-  local id=$1
-  echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'; echo '    centerElement: true'
-  echo "- tapOn: { id: \"open-$id\" }"
-  press_again "$id-open" "visible: { id: \"probe-list\" }" "{ id: \"open-$id\", optional: true }"
-  echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED): .*"'; echo '    timeout: 15000'; echo '    optional: true'
-  echo '- setClipboard: "none"'
-  echo '- copyTextFrom: { text: "(OK|FAILED): .*", optional: true }'
-  echo "- assertTrue: { condition: \"\${true}\", label: \"VERDICT $id \${maestro.copiedText}\" }"
-  echo '- waitForAnimationToEnd: { timeout: 4000 }'
-  echo "- takeScreenshot: probe-$id"
-  if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
-    echo '- tapOn: { text: "Show glass sheet", optional: true }'
-    echo '- waitForAnimationToEnd: { timeout: 3000 }'
-    press_again "$id-sheet" 'visible: "Show glass sheet", notVisible: "Close sheet"' '{ text: "Show glass sheet", optional: true }'
-    echo "- takeScreenshot: probe-$id-sheet"
-    echo '- tapOn: { text: "Close sheet", optional: true }'
-    press_again "$id-close" 'visible: "Close sheet"' '{ text: "Close sheet", optional: true }'
-  fi
-  if [ "$id" = glass ] || [ "$id" = flash-list ]; then
-    echo '- scroll'; echo '- waitForAnimationToEnd: { timeout: 3000 }'; echo "- takeScreenshot: probe-$id-scrolled"
-  fi
-  echo "- assertTrue: { condition: \"\${true}\", label: \"DONE $id\" }"
-  # Back to the list. A screen that did not open has no Back button; one that cannot return stops the flow here.
-  echo '- runFlow:'; echo '    when: { visible: { id: "probe-back" } }'; echo "    file: \"$qa/flows/common/back.yaml\""
-  echo '- assertVisible: { id: "probe-list" }'
-}
-press_again() { # press_again <mark> <when: the tap did nothing> <selector> : a held press for a lost tap, marked in the log
-  echo '- runFlow:'; echo "    when: { $2 }"; echo '    commands:'
-  echo "      - assertTrue: { condition: \"\${true}\", label: \"RETAP $1\" }"
-  echo "      - longPressOn: $3"
-}
-probe_flow() { # probe_flow <id>... : one Maestro flow for all the screens, so they share one Maestro process
-  echo "appId: $app_id"; echo '---'
-  local id
-  for id in "$@"; do probe_steps "$id"; done
-}
-probe_relaunch() { # reopen the app after a flow stopped (a crash, or a screen it could not leave) and wait for the list
-  stop_go
-  open_url "$url" || return 1
-  sleep 6
-  dismiss || return 1
-  probe_ready
-}
-
-stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, the named ones or all but the named ones.
-  # Runs every screen, then fails unless every one said OK. No screens at all is a failure too.
-  # Each Maestro process restarts its on-device runner, which takes minutes on a CI iPhone, so up to QA_BATCH screens
-  # share one flow. A screen that stops the flow gets its row, and the screens after it run in the next flow.
-  local ids failed=0
-  if [ "${1:-}" = --rest ]; then shift; ids=$(probe_ids | grep -vxF -f <(printf '%s\n' "$@" '__none__'))
-  elif [ $# -gt 0 ]; then ids=$*
-  else ids=$(probe_ids); fi
-  [ -n "$ids" ] || { log "$app has no probe screens to run"; return 1; }
-  local queue=($ids) size=${QA_BATCH:-6} run=0
-  while [ ${#queue[@]} -gt 0 ]; do
-    local chunk=("${queue[@]:0:$size}")
-    run=$((run + 1))
-    # The flow lives in the shots folder, so its screenshots land there whether Maestro resolves them from the flow or
-    # from the working directory. The debug folder is emptied first: an old commands.json must not answer for this run.
-    local flow=$shots/.probe-batch.yaml debug_dir=$work/maestro-batch
-    rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
-    probe_flow "${chunk[@]}" > "$flow"
-    local limit=$((flow_limit + 120 * (${#chunk[@]} - 1))) code=0
-    flow_limit=$limit maestro_test "$flow" "$shots" || code=$?
-    local rows done_count=0 row
-    rows=$(node "$qa/probe-verdict.mjs" --screens "${chunk[*]}" --platform "$platform" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/flow-$run.json")
-    while IFS= read -r row; do
-      [ -n "$row" ] || continue
-      done_count=$((done_count + 1))
-      local id summary seconds passed=1
-      id=$(node -p 'JSON.parse(process.argv[1]).id' "$row")
-      summary=$(node -p 'JSON.parse(process.argv[1]).summary' "$row")
-      seconds=$(node -p 'const s = JSON.parse(process.argv[1]).seconds; s === undefined ? "" : ` (${s}s)`' "$row")
-      [ "$(node -p 'JSON.parse(process.argv[1]).accepted' "$row")" = true ] && passed=0
-      echo "$row" >> "$dir/probe.jsonl" || passed=1
-      log "probe $id: $summary"
-      local kind=notice; [ $passed = 0 ] || { kind=error; failed=1; }
-      notice $kind "screen $id" "$(echo "$summary" | tr '\n' ' ' | cut -c1-200)$seconds"
-    done <<< "$rows"
-    if [ $done_count = 0 ]; then
-      if [ ${#chunk[@]} -gt 1 ]; then size=1; log "Maestro saved no record of this flow: running the screens one at a time"
-      else log "probe ${chunk[0]}: probe-verdict.mjs failed"; failed=1; done_count=1; fi
-    fi
-    queue=("${queue[@]:$done_count}")
-    write_result partial || failed=1
-    # Maestro may keep a flow's screenshots in its debug folder, which the next batch empties.
-    find "$debug_dir" -name '*.png' -exec mv {} "$shots/" \; || failed=1
-    if [ $code != 0 ]; then
-      explain "$shots"
-      probe_relaunch || failed=1
-    fi
-  done
-  return $failed
-}
-
 stage_tabs() { # probe-vanilla: expo-router native tabs; open the Glass tab, which shows the tab bar over the glass screen
   local tabs=$shots/.tabs.yaml
   printf 'appId: %s\n---\n- tapOn: { text: "Glass" }\n- waitForAnimationToEnd: { timeout: 4000 }\n- takeScreenshot: vanilla-native-tabs-glass\n- tapOn: { text: "Probe" }\n' "$app_id" > "$tabs"
@@ -421,6 +335,29 @@ run_app_flow() {
   log "flow $name: exit $code"
   [ "$code" = 0 ] || explain "$shots"
   return "$code"
+}
+
+check_foreground() {
+  if [ "$platform" = android ] && ! expo_resumed "$1-crawl"; then
+    log "Expo Go is not on screen $1 the crawl; crash and kill lines follow"
+    adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
+      | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
+    adb -s "$DEVICE" shell dumpsys activity exit-info "$app_id" | head -40
+    return 1
+  fi
+}
+
+expo_resumed() {
+  local dump=$dir/$1-activities.txt code
+  log "checking foreground activity ($1)"
+  adb -s "$DEVICE" shell dumpsys activity activities > "$dump" 2>&1; code=$?
+  if [ "$code" != 0 ]; then
+    log "adb dumpsys exit $code"
+    tail -20 "$dump"
+    return 1
+  fi
+  grep ResumedActivity "$dump" | tee "$dir/$1-resumed.txt"
+  grep -Fq "$app_id" "$dir/$1-resumed.txt"
 }
 
 stage_flows() { # the other apps: their own flows, then the generic crawler; runs them all, then fails if any failed
@@ -440,19 +377,16 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     dismiss || return 1
     sleep 20
   fi
+  check_foreground before || return 1
   local controls=()
   case "$app" in
     starter) controls=(--control "Quiet mode" --switch "Quiet mode") ;;
     fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
+  notice notice crawl starting
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
-  if [ "$platform" = android ] && ! adb -s "$DEVICE" shell dumpsys activity activities | grep -E 'ResumedActivity' | grep -q "$app_id"; then
-    log "Expo Go is not on screen after the crawl; crash and kill lines follow"
-    adb -s "$DEVICE" logcat -d -v brief AndroidRuntime:E DEBUG:F libc:F ActivityManager:I lowmemorykiller:I '*:S' 2>&1 \
-      | grep -iE "$app_id|fatal|lowmemory|signal [0-9]" | tail -30 | cut -c1-400 | sed 's/^/    | /'
-    failed=1
-  fi
+  check_foreground after || failed=1
   return $failed
 }
 
@@ -477,6 +411,7 @@ stage_finish() { # device log, stop the server, gather screenshots, write result
 stage() { # stage <name> <app> [args] : run one stage, then annotate it with its time and outcome
   local stg=$1 t0; t0=$(date +%s); shift
   app_vars "$1"; shift
+  notice notice "$stg" "starting $*"
   [ "$stg" = prepare ] && log "=== $platform $app"
   "stage_${stg//-/_}" "$@"; local code=$?
   local kind=notice; [ $code = 0 ] || kind=error
@@ -544,6 +479,7 @@ if [ "${1:-}" = --stage ]; then
   [ -f "$work/device-$platform.env" ] && . "$work/device-$platform.env"
   export DEVICE
   t0=$(date +%s); app=device
+  case "$stg" in boot|install-go|device-logs) notice notice "$stg" starting ;; esac
   case "$stg" in
     boot) setup_device ;;
     install-go) install_expo_go ;;
@@ -555,8 +491,11 @@ if [ "${1:-}" = --stage ]; then
   notice $kind "$stg" "$([ $code = 0 ] && echo done || echo "failed (exit $code)") in $(( $(date +%s) - t0 ))s"
   exit $code
 fi
+app=device
+notice notice boot starting
 setup_device || exit 1
 export DEVICE
+notice notice install-go starting
 install_expo_go || exit 1
 failed_apps=''
 for a in "$@"; do run_app "$a" || failed_apps="$failed_apps $a"; done

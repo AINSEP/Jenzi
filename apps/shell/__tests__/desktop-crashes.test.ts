@@ -37,7 +37,9 @@ test('reads incidents saved before and after the move to Jini’s log writer, wi
   const file = join(dataDir, 'observability', 'incidents.jsonl');
   await mkdir(join(dataDir, 'observability'));
   await writeFile(file, JSON.stringify({ seq: 1, at: new Date().toISOString(), level: 'error', source: 'server',
-    message: 'saved earlier', errorId: 'ERR-AAAA-AAAA-AAAA-AAAA', appVersion: '0.0.1', appId: 'old-app', exitCode: 3 }) + '\n');
+    message: 'saved earlier', errorId: 'ERR-AAAA-AAAA-AAAA-AAAA', appVersion: '0.0.1', appId: 'old-app', exitCode: 3 }) + '\n' +
+    JSON.stringify({ seq: 2, at: new Date().toISOString(), level: 'error', source: 'server', message: 'nested',
+      fields: { appVersion: '0.0.2', appId: 'nested-app', exitCode: 4 } }) + '\n');
   const observability = await createObservability(dataDir);
   try {
     observability.withApp({ appId: 'new-app', revision: 'revision-1' }, () => observability.reporter.record(
@@ -47,14 +49,20 @@ test('reads incidents saved before and after the move to Jini’s log writer, wi
     const app = { appVersion: versions.app, jiniVersion: versions.jini };
     expect(observability.source().read().entries).toMatchObject([
       { message: 'saved earlier', appVersion: '0.0.1', appId: 'old-app', exitCode: 3 },
+      { message: 'nested', appVersion: '0.0.2', appId: 'nested-app', exitCode: 4 },
       { ...app, appId: 'new-app', revision: 'revision-1' },
       { ...app, exitCode: 12 },
     ]);
     expect(observability.source('old-app').read().entries).toHaveLength(1);
     expect(observability.source('new-app').read().entries).toHaveLength(1);
-    // The new lines were read from disk, where Jini nests the app facts.
+    expect(observability.source('nested-app').read().entries).toHaveLength(1);
     const saved = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-    expect(saved.at(-1)).toMatchObject({ fields: { ...app, exitCode: 12 } });
+    // The previous writer's behavior is represented by the nested fixture.
+    // The new lines were read from disk, where Jini nests the app facts.
+    expect(saved[1]).toMatchObject({ fields: { appVersion: '0.0.2', appId: 'nested-app', exitCode: 4 } });
+    expect(saved.at(-2)).toMatchObject({ ...app, appId: 'new-app', revision: 'revision-1' });
+    expect(saved.at(-1)).toMatchObject({ ...app, exitCode: 12 });
+    for (const row of saved.slice(-2)) expect(row).not.toHaveProperty('fields');
   } finally {
     await observability.close();
     await rm(dataDir, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { admitWorkspaceAssets } from './workspace-asset-paths.ts';
+import { admitWorkspaceAssets, readSourceParts } from './workspace-asset-paths.ts';
 import { sourceChecksum } from '@jini-ai/db/migrate';
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
@@ -198,7 +198,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return task;
   }
 
-  function withProject<T>(id: string, use: (project: FileTreeProject, skipped: Map<string, SkippedFile>) => Promise<T>, stagingRoot?: string): Promise<T> {
+  function withProject<T>(id: string, use: (project: FileTreeProject, skipped: Map<string, SkippedFile>) => Promise<T>,
+    { stagingRoot, metadataOnly = false }: { stagingRoot?: string; metadataOnly?: boolean } = {}): Promise<T> {
     return trackSourceWork(id, async () => {
       // An extracted app has no public metadata until its first React revision has built and committed.
       const platform = stagingRoot ? 'react' : (await summary(id)).platform;
@@ -219,7 +220,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         policy: { allows: ({ relativePath }) => isAssetLocation(relativePath)
           ? !skipped.has(relativePath)
           : sourcePolicy({ relativePath, platform }) },
-      }, { limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
+      }, { metadataOnly, limits: { maxFileBytes: Number.MAX_SAFE_INTEGER, maxBinaryBytes: Number.MAX_SAFE_INTEGER,
         maxTreeBytes: Number.MAX_SAFE_INTEGER, maxChanges: Number.MAX_SAFE_INTEGER, maxFiles: anyCount,
         maxDepth }, historyLimit: 10 });
       try { return await use(project, skipped); } finally { await project.close(); }
@@ -248,7 +249,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       for (const [path, bytes] of Object.entries(assets)) changes.push({ kind: 'create', path, bytes });
       const result = await project.applyTurn({ expectedRevision, changes }, { signal });
       if (result.status === 'rejected') throw new ToolInputError({ message: result.diagnostics.map(item => item.message).join('\n') });
-    }, stagingRoot);
+    }, { stagingRoot });
   }
 
   async function scanSource(id: string, signal: AbortSignal) {
@@ -317,15 +318,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       try {
         const snapshot = await withProject(id, async (project, skipped) => {
           const revision = await project.getRevision();
-          const saved = await project.readRevision({ revisionId: revision.revisionId });
-          const { parts } = saved;
           const { platform } = await summary(id);
+          const saved = await readSourceParts(project, revision.revisionId, path =>
+            isAssetLocation(path) && !sourcePolicy({ relativePath: path, platform }));
+          const { parts } = saved;
           const files = Object.fromEntries(Object.entries(parts).filter(([path]) => sourcePolicy({ relativePath: path, platform })));
           const assets = savedAssets(saved);
           appFaces(platform, files);
           const assetBytes = (typeof includeBytes === 'function' ? includeBytes(revision.revisionId) : includeBytes) ? await readAssetBytes(project, revision.revisionId, Object.keys(assets), signal) : {};
           return { files, assets, assetBytes, platform, revision, changes: [], ...await skippedFiles(project, skipped), ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
-        });
+        }, { metadataOnly: includeBytes === false });
         if (snapshot) return snapshot;
       } catch (error) {
         if (error instanceof ProjectError && error.code === 'INVALID_PATH') throw new ToolInputError({ message: error.message });
@@ -475,7 +477,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           dirty = false;
           capturing = true;
           // Opening the Jini project captures external source changes without rewriting them.
-          void withProject(id, (project) => project.getRevision()).then((next) => {
+          void withProject(id, (project) => project.getRevision(), { metadataOnly: true }).then((next) => {
             const changed = next.generation !== generation || captureFailed;
             if (changed && !signal.aborted) preview.syncPhone?.(id);
             if (!signal.aborted && generation !== undefined && next.generation !== generation) preview.sourceChanged(id);

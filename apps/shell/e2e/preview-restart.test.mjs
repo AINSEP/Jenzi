@@ -757,6 +757,30 @@ test('a retired lease cannot send an error from a different build of the same re
   assert.deepEqual(await f.call('workspace.preview_errors', { ...current, leaseVersion: renewal.leaseVersion }), { status: 'accepted' });
 });
 
+test('the same startup error can cross two retired leases before the frame is shown', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
+  const { id } = await f.call('apps.create', { name: 'Startup report', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': 'throw new Error("Startup failed");' } });
+  const windowId = randomUUID();
+  const view = await f.open(id, windowId, 'react');
+  t.after(() => view.disconnect().catch(() => {}));
+  const scope = { id, viewId: view.viewId };
+  const input = { ...scope, revision: view.artifact.revision, artifactKey: view.artifact.key,
+    report: { kind: 'error', message: 'Startup failed' } };
+  let leaseVersion = view.leaseVersion;
+  for (let renewal = 0; renewal < 2; renewal++) {
+    const next = await view.offer();
+    assert.equal(next.artifact.key, input.artifactKey);
+    const reply = await f.call('workspace.preview_errors', { ...input, leaseVersion });
+    assert.deepEqual(reply, { status: 'retry', leaseVersion: next.leaseVersion });
+    leaseVersion = reply.leaseVersion;
+  }
+  assert.deepEqual(await f.call('workspace.preview_errors', { ...input, leaseVersion }), { status: 'accepted' });
+  await view.shown(true, leaseVersion);
+  assert.ok((await f.call('workspace.preview_repair_state', { ...scope, windowId, leaseVersion })).offer);
+});
+
 test('runtime reports are dropped after the preview event stream disconnects', { timeout: 45_000 }, async t => {
   const f = await fixture(t, { portRange: '5650-5659', profileParent: tmpdir(), launch: startScreenshotApi });
   const { id } = await f.call('apps.create', { name: 'Disconnected report', platform: 'react' });

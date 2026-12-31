@@ -1,3 +1,4 @@
+import { dispatchTiming } from './call-timings.ts';
 import { mountObservabilityRoutes } from '@jini-ai/observability/routes';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { browserTelemetryRoute, MAX_TELEMETRY_BODY_BYTES } from '@jini-ai/cms/admin-http/routes/system/browser-telemetry';
@@ -157,7 +158,7 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
         return sendWebResponse({ res: out, response: jsonResponse({ status: 403,
           body: { error: 'Observability requires the local Jenzi shell.' } }) });
       }
-      return dispatcher.handle({ incoming, out }, { origin });
+      return dispatcher.handle({ incoming, out }, dispatchTiming(out, origin));
     },
   };
 }

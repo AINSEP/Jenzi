@@ -21,6 +21,7 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
 }) {
   // HTTP, UI and delegated tool admission all use the same live store and federation.
   const store = openIntegrationsStore(dataDir, testOrigin, timedClients(observability.outbound), {
+    observability: observability.outbound,
     signInLink: ({ callbackUrl, workspaceId, serverId }) => signInLink(new URL(mcpSignInPath({ workspaceId, serverId }), callbackUrl).href),
     onConnected: () => installedSkills.federation.notify({}),
   });

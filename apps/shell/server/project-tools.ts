@@ -16,7 +16,7 @@ import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts
 import { isAgentPluginTool, type AgentPluginToolId, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, buildTarget, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
-import { timedClients } from './composition/call-timings.ts';
+import { timedClients, timedFetch } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
 import type { LocalAccessPolicy } from './local-access.ts';
@@ -145,7 +145,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
   managedServer.onOriginChange(onChanged);
-  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter,
+    timedFetch(observability.outbound));
   const androidPhone = createAndroidPhone(expo.phone.androidShare, androidPhoneRun);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
@@ -154,8 +155,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir, projects.readDesignScreenAsset);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list, observability.reporter);
+  const trackClient = timedClients(observability.outbound);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport, reporter: observability.reporter,
-    trackClient: timedClients(observability.outbound) });
+    trackClient });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   // A cloud build installs from package.json alone: the app's own pins, plus the shared SDK packages it uses.
   const cloudPackages = async (id: string, source: { platform: string; files: Record<string, string> },
@@ -202,7 +204,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     finally { timer.abort(); }
   }
   const registry = process.env.JENZI_NPM_REGISTRY;
-  const appMedia = bindAppMediaTools({ profile: dataDir, trackSourceWork: projects.trackSourceWork, readApp: apps.summary });
+  const appMedia = bindAppMediaTools({ profile: dataDir, trackClient, trackSourceWork: projects.trackSourceWork, readApp: apps.summary });
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
     design, appMedia,
     apps, appBackend, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
@@ -304,7 +306,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }])
       : input.files === undefined ? {} : sourceFiles(fileEntries(input.files));
-    const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal });
+    const assetPatch = editorSave ? {} : await assetFiles(input.assets, { files: chatFiles, signal, trackClient });
     if (!Object.keys(patch).length && !Object.keys(assetPatch).length) throw new BadRequest('Provide project files or assets.');
     // A new phone screen takes the starter's now unused sample hook with it, in the same revision.
     const deletePaths = !editorSave && Object.hasOwn(patch, 'mobile/src/App.tsx')

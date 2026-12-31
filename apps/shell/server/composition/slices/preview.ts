@@ -1,4 +1,4 @@
-export { phoneStartStep } from '@jenzi/preview/server';
+export { lanAddress, phoneStartStep, privateAddress } from '@jenzi/preview/server';
 import { channel } from 'node:diagnostics_channel';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,9 +38,9 @@ export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners,
   serverOrigin?: (id: string) => string | undefined,
-  reporter?: Pick<ErrorReporter, 'record'>): ExpoPreviewRuntime<Board> {
+  reporter?: Pick<ErrorReporter, 'record'>, metroFetch?: typeof fetch): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {
-    linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan, reporter), reporter, enableStaticPreviewStorage, previewErrorScript,
+    linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, metroFetch, runPhone: bindExpoPhoneRuntime(portPlan, reporter), reporter, enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
     ...(serverOrigin && { serverOrigin }),
     isAppId: id => appIdPattern.test(id),

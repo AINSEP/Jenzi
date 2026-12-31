@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { lanAddress } from './lan-address.ts';
 import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
 // jini-first: glue — Jenzi's Expo startup stages are safe to attach to local incidents.
@@ -102,17 +103,6 @@ export function expoWhoami({ cli, home, cwd, signal, reporter }: { cli: string; 
   });
 }
 
-/** The computer's private Wi-Fi or Ethernet address, which the phone on the same network can reach. */
-function lanAddress() {
-  const entries = Object.entries(networkInterfaces()).filter(([name]) => !/^(?:utun|tun|tap|awdl|llw|docker|veth|vmnet)/.test(name))
-    .flatMap(([, values]) => values ?? []);
-  const address = entries.find((entry) => !entry.internal && entry.family === 'IPv4' &&
-    /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(entry.address));
-  if (!address) throw new PhoneStartupError('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.',
-    'No private IPv4 address was found on an eligible network interface.');
-  return address.address;
-}
-
 function close(server: Server) {
   return new Promise<void>((resolve) => {
     if (!server.listening) { resolve(); return; }
@@ -156,10 +146,10 @@ export function missingCoreHint(line: string) {
  * the bundle it names. Both must compile. This proves the code bundles, not that it runs on a device.
  * @complexity Two manifest and two bundle requests, run one OS after the other so Metro shares its transform cache.
  */
-export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metroOrigin: string; signal: AbortSignal; recheck?: boolean }) {
+export async function checkPhoneBundles({ metroOrigin, signal, recheck, metroFetch = fetch }: { metroFetch?: typeof fetch; metroOrigin: string; signal: AbortSignal; recheck?: boolean }) {
   for (const { platform, label } of bundlePlatforms) {
     const headers = { 'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json' };
-    const manifest = await fetch(metroOrigin + '/', { headers, signal });
+    const manifest = await metroFetch(metroOrigin + '/', { headers, signal });
     const body = await manifest.text();
     if (!manifest.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(body)}`,
       `Metro returned HTTP ${manifest.status} for the ${label} manifest.`);
@@ -174,7 +164,7 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
     // A bundle request can consume a pending HMR delta. Metro keys graphs by resolver options,
     // so use a separate graph on recheck without changing the entry, exports or transform options.
     if (recheck) url.searchParams.set('resolver.jenziCheck', '1');
-    const bundle = await fetch(metroOrigin + url.pathname + url.search, { headers, signal });
+    const bundle = await metroFetch(metroOrigin + url.pathname + url.search, { headers, signal });
     const source = await bundle.text();
     if (!bundle.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(source)}`,
       `Metro returned HTTP ${bundle.status} while compiling the ${label} bundle.`);
@@ -187,7 +177,8 @@ export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metr
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, clearCache, reporter, hostLogin = () => hostExpoLogin(undefined, reporter), verifyLogin = expoWhoami }: {
+export async function runPhonePreview({ metroFetch = fetch, signal, portPlan, listenTcp, send, stage, onMetro, onLog, clearCache, reporter, hostLogin = () => hostExpoLogin(undefined, reporter), verifyLogin = expoWhoami }: {
+  metroFetch?: typeof fetch;
   clearCache?: boolean;
   reporter?: Pick<ErrorReporter, 'record'>;
   hostLogin?: () => { home: string } | undefined;
@@ -252,7 +243,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       while (true) {
         starting.throwIfAborted();
         // CLI banners vary by Expo version. Metro's status response and both bundles establish readiness.
-        const probe = await fetch(`http://${loopback}:${metroPort}/status`, { signal: starting, redirect: 'error' }).catch(() => undefined);
+        const probe = await metroFetch(`http://${loopback}:${metroPort}/status`, { signal: starting, redirect: 'error' }).catch(() => undefined);
         if (probe?.ok) {
           if (await probe.text().catch(() => '') === 'packager-status:running') break;
         } else await probe?.body?.cancel().catch(() => {});
@@ -270,6 +261,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   let step: keyof typeof phoneStartSteps = 'network';
   try {
     const lan = lanAddress();
+    if (!lan) throw new PhoneStartupError('No local Wi-Fi address found. Connect this computer and your phone to the same Wi-Fi, then retry.',
+      'No private IPv4 address was found on an eligible network interface.');
     step = 'port';
     // Hold Metro's port until Expo CLI takes it, so another Jenzi service cannot claim it meanwhile.
     const metroLease = await portPlan.bind('Metro', {
@@ -322,7 +315,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     await waitForMetro(metroPort, cwd, status);
     step = 'bundle';
     // A first native bundle can take a minute or more on a cold Metro cache.
-    await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
+    await checkPhoneBundles({ metroFetch, metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
       .catch((error: unknown) => {
         signal.throwIfAborted();
         if (lifetime.aborted) throw new PhoneStartupError('Expo stopped while Jenzi was checking the phone bundle.' + status.exit,

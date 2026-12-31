@@ -7,7 +7,9 @@ import { phoneStartCause, phoneStartStep, runPhonePreview } from '../src/server/
 
 // The QR needs a private address; the bundle checks themselves run over loopback.
 vi.mock('node:os', async original => ({ ...await original<typeof import('node:os')>(),
-  networkInterfaces: () => ({ en0: [{ address: '10.0.0.2', family: 'IPv4', internal: false }] }) }));
+  networkInterfaces: () => ({
+    utun0: [{ address: '10.0.0.1', family: 'IPv4', internal: false }],
+    en0: [{ address: '10.0.0.2', family: 'IPv4', internal: false }] }) }));
 
 const fakeExpoCli = String.raw`
 import { createServer } from 'node:http';

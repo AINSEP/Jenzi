@@ -46,6 +46,33 @@ test('retries a refused report once on the replacement lease and refreshes repai
   view.unmount();
 });
 
+test('keeps a startup fault when the replacement lease is itself retired before delivery', async () => {
+  const send = vi.fn<PreviewHost['report']>()
+    .mockResolvedValueOnce({ status: 'retry', leaseVersion: 2 })
+    .mockResolvedValueOnce({ status: 'retry', leaseVersion: 3 })
+    .mockResolvedValueOnce({ status: 'accepted' });
+  const view = mount(send);
+  try {
+    view.emit();
+    await vi.waitFor(() => expect(view.onReport).toHaveBeenCalledOnce());
+    expect(send.mock.calls.map(([input]) => input)).toEqual([1, 2, 3].map(leaseVersion => ({
+      id: scope.id, viewId: scope.viewId, revision: scope.revision, artifactKey: scope.artifactKey, leaseVersion, report,
+    })));
+    expect(view.reportFailure).not.toHaveBeenCalled();
+  } finally { view.unmount(); }
+});
+
+test('stops when a lease refusal no longer advances the visible frame', async () => {
+  const send = vi.fn<PreviewHost['report']>().mockResolvedValue({ status: 'retry', leaseVersion: 2 });
+  const view = mount(send);
+  try {
+    view.emit();
+    await vi.waitFor(() => expect(view.reportFailure).toHaveBeenCalledOnce());
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(view.onReport).not.toHaveBeenCalled();
+  } finally { view.unmount(); }
+});
+
 test('discards reports from a removed frame and logs the final failure of a live report', async () => {
   const replacement = { status: 'retry', leaseVersion: 2 } as const;
   const send = vi.fn<PreviewHost['report']>().mockResolvedValueOnce(replacement);

@@ -40,6 +40,13 @@ export function probeVerdict(commandsJson, options) {
   return classify(labels.at(-1).slice('VERDICT '.length).trim(), options);
 }
 
+function stoppedAt(steps, id) {
+  const target = 'open-' + id;
+  const failed = steps.some(step => step?.metadata?.status === 'FAILED'
+    && step.metadata.evaluatedCommand?.scrollUntilVisible?.selector?.idRegex === target);
+  return { outcome: 'none', text: failed ? `scrolling to ${target} failed` : STOPPED };
+}
+
 /**
  * The rows of one flow that visited `ids` in order. It ends at the screen that stopped the flow; the screens after it
  * have no row, so the caller runs them again. A saved-nothing run of several screens names none of them.
@@ -54,7 +61,7 @@ export function batchVerdicts(commandsJson, ids, { platform, maestro }) {
     const verdict = ran.map(labelOf).findLast((label) => label === `VERDICT ${id}` || label.startsWith(`VERDICT ${id} `));
     const done = ran.find((step) => labelOf(step) === `DONE ${id}`);
     const row = { id, maestro: done ? 0 : maestro || 1,
-      ...(verdict ? classify(verdict.slice(`VERDICT ${id}`.length).trim(), { id, platform }) : { outcome: 'none', text: STOPPED }) };
+      ...(verdict ? classify(verdict.slice(`VERDICT ${id}`.length).trim(), { id, platform }) : stoppedAt(steps, id)) };
     const retaps = ran.map(labelOf).filter((label) => label.startsWith(`RETAP ${id}-`)).map((label) => label.slice(`RETAP ${id}-`.length));
     if (retaps.length) row.retaps = retaps;
     if (done) {

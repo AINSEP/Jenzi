@@ -71,7 +71,7 @@ function recordPreviewRequests() {
   const fetch = window.fetch.bind(window);
 
   function reportFrom(input, body) {
-    if (input !== '/api/tools/call' || typeof body !== 'string') return;
+    if (new URL(input?.url ?? input, location.href).pathname !== '/api/tools/call' || typeof body !== 'string') return;
     try {
       const request = JSON.parse(body);
       if (request.tool === 'workspace.preview_errors') return request.input.report;

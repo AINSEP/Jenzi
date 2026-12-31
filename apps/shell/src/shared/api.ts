@@ -53,7 +53,8 @@ export const invoke: Invoke = async (tool, input, signal) => {
   const tracker = browserObservability.trackRequest({ method: 'POST', path });
   let statusCode = 0;
   try {
-    const response = await tracedFetch(path, {
+    const url = globalThis.location ? new URL(path, globalThis.location.origin).href : path;
+    const response = await tracedFetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
     });
     statusCode = response.status;
