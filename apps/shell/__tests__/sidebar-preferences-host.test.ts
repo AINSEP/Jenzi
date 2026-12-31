@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -36,4 +36,13 @@ it('refuses a save made from an older revision and keeps the newer one', async (
 
   await expect(host.save(1, ['apps'])).rejects.toThrow('Could not save sidebar preferences.');
   expect(await host.read()).toMatchObject({ revision: 2, prefs: { hiddenItemIds: ['trash'] } });
+});
+
+it('preserves a damaged profile for recovery instead of saving defaults over it', async () => {
+  const file = join(userData, 'sidebar-preferences.json');
+  await writeFile(file, '{"version":1,');
+  const host = ownerWindow();
+  await expect(host.read()).rejects.toThrow('Could not load sidebar preferences.');
+  await expect(host.save(0, [])).rejects.toThrow('Could not save sidebar preferences.');
+  expect(await readFile(file, 'utf8')).toBe('{"version":1,');
 });
