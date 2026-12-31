@@ -1,3 +1,4 @@
+import { bindSavedFiles } from '../src/react/run-files.ts';
 import { expect, test } from 'vitest';
 import { citationLabel, citationTargets, displayCitations, resolveCitation } from '../src/workspace-citations.ts';
 
@@ -36,4 +37,20 @@ test('a display projection hides the raw file URL without rewriting receipts, co
   expect(split.events).toEqual(visible.events);
   expect(reply.content).toContain(url);
   expect(displayCitations({ ...reply, role: 'user' }).content).toContain(url);
+});
+
+test('a saved file stays a Markdown link and opens only through the action for its run', () => {
+  const content = '[Source](#run-file/source)';
+  const reply = { role: 'assistant' as const, content, id: 'reply', runId: 'run' };
+  expect(displayCitations(reply).content).toBe(content);
+  const actions = new Map<string, Map<string, () => void>>();
+  const opened: string[] = [];
+  const release = bindSavedFiles(actions, 'run', [{ fileId: 'source', path }], link => opened.push(link.path));
+  expect(actions.get('other')).toBeUndefined();
+  expect(actions.get('run')?.get('other')).toBeUndefined();
+  expect(opened).toEqual([]);
+  actions.get('run')?.get('source')?.();
+  expect(opened).toEqual([path]);
+  release();
+  expect(actions.has('run')).toBe(false);
 });

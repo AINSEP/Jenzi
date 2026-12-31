@@ -336,6 +336,13 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     }
     const appId = input.appId === undefined ? undefined : chatId(input.appId);
     if (appId) await readApp(appId);
+    if (tool === 'chat.file_links' && appId && input.runId !== undefined) {
+      const row = byId('jenzi-operator', string(input.runId, 36), appId, string(input.thread, 128));
+      if (!row) return [];
+      const last = frames(row.runId, row.seq - 1)[0];
+      if (last?.kind !== 'end') return [];
+      return (last.data as { savedFiles?: { fileId: string; path: string }[] }).savedFiles ?? [];
+    }
     if (tool === 'chat.file_links') {
       if (!appId || !workspace || !Array.isArray(input.targets) || input.targets.length > 32) throw invalidInput('Invalid workspace citations.');
       const targets = input.targets.map(target => string(target, 2048));

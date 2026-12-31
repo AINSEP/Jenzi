@@ -830,6 +830,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         reporter.record({ error, step: 'Release chat attachments', operation: 'jenzi.chat' });
       });
     }
+    const workspace = scope.workspace;
+    if (admitted && id && workspace?.id === id && workspace.savedFiles?.size) {
+      result.savedFiles = Array.from(workspace.savedFiles, ([path, fileId]) => ({ path, fileId }));
+    }
     return result;
   }
 

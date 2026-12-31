@@ -103,3 +103,20 @@ test('retry carries the last interrupted reply’s app and bounded tool evidence
     appId: 'created-app', context: JSON.stringify({ partial: '', recentResults: [] }),
   });
 });
+
+test('file actions come only from the matching app, thread and run', async t => {
+  const history = await historyFixture(t);
+  const thread = await createThread(history, 'app-a');
+  const key = { owner, scope: 'app-a', thread, replyId: 'first' };
+  const { row } = history.runs.claim(key, 'first');
+  const other = history.runs.claim({ ...key, replyId: 'second' }, 'second');
+  const files = [{ fileId: 'source', path: 'src/demo.ts' }];
+  history.runs.checkpoint(row.runId, 'end', { status: 'succeeded', savedFiles: files }, 'succeeded');
+  history.runs.checkpoint(other.row.runId, 'end', { status: 'succeeded' }, 'succeeded');
+  const input = { appId: 'app-a', thread, runId: row.runId };
+  const links = (change = {}) => history.dispatch('chat.file_links', { ...input, ...change });
+  assert.deepEqual(await links(), files);
+  assert.deepEqual(await links({ appId: 'app-b' }), []);
+  assert.deepEqual(await links({ thread: 'another' }), []);
+  assert.deepEqual(await links({ runId: other.row.runId }), []);
+});
