@@ -1,4 +1,4 @@
-import { embedAppScreenPictures, maxScreenHtml, type ReadScreenAsset } from './screen-pictures.ts';
+import { embedAppScreenPictures, screenResources, maxScreenHtml, type ReadScreenAsset } from './screen-pictures.ts';
 import { randomUUID } from 'node:crypto';
 import { bindCanvasDesignCommands, type CanvasScreen, type CanvasSnapshot } from '@jini-ai/canvas';
 import { frames, maxItemScale, minItemScale, referenceSize,
@@ -357,7 +357,7 @@ function frame(value: unknown): Frame {
   return value as Frame;
 }
 // jini-first: glue — project the screen fields into Canvas inside the existing board transaction.
-async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens' | 'assets'>, appId: string, input: Record<string, unknown>, signal: AbortSignal, previous?: Screen): Promise<Screen> {
+async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens' | 'assets'>, appId: string, { input, resources }: { input: Record<string, unknown>; resources?: Screen['resources'] }, signal: AbortSignal, previous?: Screen): Promise<Screen> {
   const canvasScreen = (screen: Screen): CanvasScreen => ({
     ...screen, viewportWidth: frames[screen.frame].width, width: frames[screen.frame].width, height: screen.contentHeight,
   });
@@ -391,7 +391,7 @@ async function editScreen(board: Pick<DesignBoard, 'id' | 'revision' | 'screens'
   const { value } = await commands.mutate({ appId, boardId: board.id, mutation }, { signal });
   if (!('html' in value) || !value.frame || !value.title) invalid('Invalid screen.');
   const { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY } = value;
-  return { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY,
+  return { id, revision, frame: nextFrame, title: nextTitle, html: nextHtml, x: nextX, y: nextY, resources: html === undefined ? previous?.resources : resources,
     ...(previous?.scale !== undefined && { scale: previous.scale }),
     contentHeight: previous?.frame === nextFrame && previous.html === nextHtml ? previous.contentHeight : frames[nextFrame].height };
 }
@@ -429,8 +429,9 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
 
   async function screenInput(appId: string, input: Record<string, unknown>, signal: AbortSignal) {
     const { html } = input;
-    if (!ports.readScreenAsset || typeof html !== 'string' || html.length > maxScreenHtml) return input;
-    return { ...input, html: await embedAppScreenPictures(html, appId, signal, ports.readScreenAsset) };
+    if (!ports.readScreenAsset || typeof html !== 'string' || html.length > maxScreenHtml) return { input };
+    const embedded = await embedAppScreenPictures(html, appId, signal, ports.readScreenAsset);
+    return { input: { ...input, html: embedded }, resources: await screenResources(embedded, appId, signal, ports.readScreenAsset) };
   }
 
   function pick(screens: Screen[], value: unknown) {

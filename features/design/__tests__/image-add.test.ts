@@ -10,7 +10,7 @@ const appId = 'app-one';
 // A 1x1 PNG, and the same bytes as the data URI that Stillwave-style asset modules export.
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-async function setup() {
+async function setup(readScreenAsset?: Parameters<typeof createDesignTools>[1]['readScreenAsset']) {
   const dir = await mkdtemp(join(tmpdir(), 'design-image-'));
   await mkdir(join(dir, 'checkout'));
   await mkdir(join(dir, 'data', appId, 'files', 'core', 'art'), { recursive: true });
@@ -21,7 +21,7 @@ async function setup() {
   await writeFile(join(dir, 'data', appId, 'files', 'core', 'art', 'notes.txt'), 'no picture here');
   await symlink(dir, join(dir, 'data', appId, 'files', 'core', 'escape'));
   const tools = createDesignTools(join(dir, 'data'), {
-    checkout: join(dir, 'checkout'), isId: value => /^[a-z0-9-]+$/.test(value), designPath: (app, board) => `/design?app=${app}&board=${board}`,
+    readScreenAsset, checkout: join(dir, 'checkout'), isId: value => /^[a-z0-9-]+$/.test(value), designPath: (app, board) => `/design?app=${app}&board=${board}`,
     trashRecord: (() => { throw new Error('unused'); }) as never, loadSampleBoard: async () => ({ screens: [], sketch: [] }), sampleBoardTitle: 'Sample',
     reverseChanges: () => ({ conflicts: [], patch: {}, needsDelete: [] }),
   });
@@ -80,4 +80,28 @@ test('a board keeps taking sketch marks past two hundred and fifty', async () =>
   for (let index = 0; index < 251; index++) await tools.dispatch('design.sketch.add', appId, { boardId, kind: 'note', x: index, y: 0 }, signal);
   const opened = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { sketch: unknown[] };
   expect(opened.sketch).toHaveLength(251);
+});
+
+test('the saved screen pins approved SVG and font references alongside raster pictures', async () => {
+  const files = new Map([
+    ['assets/logo.svg', Buffer.from('<svg/>')], ['assets/type.woff2', Buffer.from('wOF2')],
+    ['assets/sun.png', png], ['assets/photo.jpg', Buffer.from([255, 216, 255, 224])],
+  ]);
+  const { tools, signal, boardId } = await setup(async (id, path) => {
+    expect(id).toBe(appId);
+    expect(path).toMatch(/^assets\//);
+    return files.get(path);
+  });
+  const html = '<style>@font-face{font-family:card;src:url("./assets/type.woff2")}</style>'
+    + '<img src="assets/logo.svg"><img src="assets/sun.png"><img src="assets/photo.jpg">'
+    + '<img src="assets/missing.svg"><img src="https://example.org/assets/logo.svg">';
+  await tools.dispatch('design.screen.add', appId, { boardId, title: 'Art', frame: 'phone', html }, signal);
+  const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { screens: { html: string; resources?: object }[] };
+  const saved = board.screens[0]!;
+  expect.soft(saved.html).toContain('data:image/png;base64,');
+  expect.soft(saved.html).toContain('data:image/jpeg;base64,');
+  expect(saved.resources).toEqual({
+    'assets/logo.svg': { mime: 'image/svg+xml', data: 'PHN2Zy8+' },
+    './assets/type.woff2': { mime: 'font/woff2', data: 'd09GMg==' },
+  });
 });

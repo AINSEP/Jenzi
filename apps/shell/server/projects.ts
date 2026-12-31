@@ -348,6 +348,11 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return withProject(id, async project => {
       const { revisionId } = await project.getRevision();
       const saved = await project.readRevision({ revisionId });
+      if (/\.svg$/i.test(relativePath) && Object.hasOwn(saved.parts, relativePath)) {
+        const text = saved.parts[relativePath];
+        if (Buffer.byteLength(text) <= maxBytes) return Buffer.from(text);
+        return;
+      }
       const asset = saved.binaries.find(file => file.path === relativePath);
       if (!asset || asset.size > maxBytes) return;
       signal.throwIfAborted();
