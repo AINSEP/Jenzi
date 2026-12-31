@@ -136,11 +136,6 @@ test('Holding the mic appends to an unsent draft', { timeout: 120_000 }, async t
   const mic = page.locator('button.jini-push-to-talk');
   await mic.waitFor(visible).catch(error => assert.fail('The composer has no push-to-talk mic button: ' + error.message.split('\n')[0]));
   await page.waitForFunction(() => !document.querySelector('button.jini-push-to-talk')?.disabled, null, visible);
-  await draft.focus();
-  await page.keyboard.down('Space');
-  await sleep(400);
-  await page.keyboard.up('Space');
-  assert.equal(await page.evaluate(() => window.voiceFixture.starts), 0, 'Holding Space started the mic');
   await draft.fill('Typed first');
   const hold = () => mic.dispatchEvent('pointerdown', primary);
   const release = () => mic.dispatchEvent('pointerup', primary);
@@ -178,5 +173,17 @@ test('Holding the mic appends to an unsent draft', { timeout: 120_000 }, async t
   for (let i = 0; i < 80 && (await readFile(speechLog, 'utf8')).split('completed').length < 3; i++) await sleep(100);
   assert.equal(await readFile(speechLog, 'utf8'), 'received\ncompleted\nreceived\ncompleted\n');
   assert.equal(await draft.inputValue(), 'New draft');
+
+  // A tap of Space types a space. A hold records, and appends to the draft without that space.
+  await draft.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Space');
+  assert.equal(await draft.inputValue(), 'New draft ');
+  assert.equal(await page.evaluate(() => window.voiceFixture.graphs), 2, 'A tap of Space started the mic');
+  await draft.fill('New draft');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => window.voiceFixture.graphs === 3, null, visible);
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => document.querySelector('textarea')?.value === 'New draft fixture transcript', null, visible);
   assert.equal(sends, 0);
 });

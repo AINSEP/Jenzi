@@ -176,7 +176,7 @@ export const parity = {
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },
   'agent.reply': chat,
-  'chat.record_voice': { exempt: 'owner-input', reason: 'Only a pointer gesture from the owner starts the microphone; the transcript is an unsent draft.' },
+  'chat.record_voice': { exempt: 'owner-input', reason: 'Only the owner holding the mic button or Space starts the microphone; the transcript is an unsent draft.' },
   'shell.theme': { tool: 'appearance.set' },
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },

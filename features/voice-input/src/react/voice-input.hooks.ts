@@ -30,7 +30,8 @@ export function useJenziMic(onTranscript: (text: string) => void) {
     controller: {
       ...voice,
       indicator: failed && reason ? { ...indicator, label: reason } : indicator,
-      startHold: () => { setNote({}); return voice.startHold(); },
+      // The input names the trigger (Space or pointer), so only its own release ends the hold.
+      startHold: (input?: Parameters<typeof voice.startHold>[0]) => { setNote({}); return voice.startHold(input); },
     },
     failure: note.dismissed ? undefined : reason,
     dismiss: () => setNote({ reason, dismissed: true }),
