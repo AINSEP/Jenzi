@@ -152,7 +152,7 @@ async function startShellVite({ api, host, shellPort, dataDir, storeFixture }) {
     // (about 1 GB at launch after a dependency change). Stack traces inside a package name the bundle instead.
     // Each file carries an empty map: Vite gives a file with none a generated inline one, which served
     // 173 MB of dependency code instead of 33 MB and raised the memory of every launch.
-    optimizeDeps: { esbuildOptions: { sourcemap: false, footer: { js: emptySourceMap } }, include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@jini-ai/canvas/adapters/parse5', '@jini-ai/canvas/html-editor',
+    optimizeDeps: { esbuildOptions: { sourcemap: false, footer: { js: emptySourceMap } }, include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/grapesjs', '@jini-ai/canvas/adapters/excalidraw', '@jini-ai/canvas/adapters/parse5', '@jini-ai/canvas/html-editor', '@jini-ai/canvas/adapters/browser-capture',
       // The shell-root AdminKit imports these; list them with the rest of its deep paths.
       '@jini-ai/chat/browser/agent-inventory', '@jini-ai/chat/core', '@jini-ai/chat/transports/http', '@jini-ai/plugins/host',
       '@jini-ai/ui/mcp-ui/surfaces', '@jini-ai/ui/renderers', '@jini-ai/ui/theme', '@jini-ai/ui/visible-interval', '@jini-ai/ui-kit/react/native', '@excalidraw/excalidraw', '@jenzi/design > @jini-ai/ui', '@jenzi/design > parse5', '@jenzi/design > html2canvas-pro', '@jenzi/design > @jini-ai/sidecar/respawn-policy', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',

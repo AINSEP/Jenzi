@@ -1,14 +1,34 @@
+// jini-first: glue — export a saved Design screen with Jini capture and browser download.
 import { FONT_FAMILY, convertToExcalidrawElements, restoreElements } from '@excalidraw/excalidraw';
 import type { CanvasSnapshot } from '@jini-ai/canvas';
+import { createBrowserCapture, type BrowserCaptureResult } from '@jini-ai/canvas/adapters/browser-capture';
 import { createExcalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
 import { projectBoard, type BoardSceneController, type BoardSceneElement, type BoardScenePort, type BoardStorePort } from '@jini-ai/canvas/board';
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ToggleEvent } from 'react';
+import { triggerBrowserDownload } from '@jini-ai/ui';
 import { useBoardRenderer } from './board-renderer.hooks';
+import { screenDocument } from './ScreenFrame';
 import type { DesignHost } from './ports';
 import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type DesignBoard, type DrawingElement, type Frame, type Screen,
   type SketchMark } from '../contract';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The Design action failed.';
+
+export function pictureFilename(title: string) {
+  const name = title.replace(/[<>:"/\\|?*\p{Cc}]/gu, '').trim().replace(/\.png$/i, '').replace(/[. ]+$/, '');
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name);
+  return (reserved ? '_' + name : name || 'screen') + '.png';
+}
+
+export function pictureScale(width: number, height: number) {
+  return Math.max(width, height) * 2 <= 8192 && width * height * 4 <= 16_000_000 ? 2 : 1;
+}
+
+export function downloadScreenPicture(title: string, { geometry, bytes, mime }: BrowserCaptureResult) {
+  if (geometry.truncated) return 'This screen is too large to save in full. No picture was saved.';
+  triggerBrowserDownload({ filename: pictureFilename(title), blob: new Blob([new Uint8Array(bytes)], { type: mime }) });
+  return 'Picture download started.';
+}
 
 /** The key of a design form. It moves with the server's revision only while the person has typed
  * nothing, so a change made elsewhere never replaces a draft. `stale` says one is being held back. */
@@ -169,6 +189,25 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     });
   }
 
+  function savePicture() {
+    const signal = activePoll.current;
+    if (!screen || !board || !signal || busy) return;
+    void perform(async () => {
+      const { width, height } = frames[screen.frame];
+      const source = {
+        html: screenDocument(screen.html), viewport: { width, height },
+        assertCurrent: () => !signal.aborted && loaded.current?.board.id === board.id &&
+          loaded.current.board.screens.some(item => item.id === screen.id && item.revision === screen.revision),
+      };
+      const capture = createBrowserCapture({ document });
+      const scale = pictureScale(width, Math.max(height, screen.contentHeight));
+      let result = await capture({ source, fullPage: true, scale }, { signal });
+      // The board caps contentHeight, so the full document may need more room.
+      if (scale === 2 && result.geometry.truncated) result = await capture({ source, fullPage: true, scale: 1 }, { signal });
+      setNotice(downloadScreenPicture(screen.title, result));
+    });
+  }
+
   function editScreen(action: 'design.screen.duplicate' | 'design.screen.remove') {
     if (!id || !board || !screen) return;
     void perform(async () => {
@@ -223,7 +262,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const canvas: DesignCanvasHost | undefined = id ? { appId: id, invoke, reload, select: setSelection, upload, warn: setNotice } : undefined;
 
   return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, focusBoardName,
-    addSampleBoard, removeBoard, readError, retryRead, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
+    addSampleBoard, removeBoard, readError, retryRead, saveScreen, savePicture, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
 }
 
 export const boardHeaderHeight = 32;
