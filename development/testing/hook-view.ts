@@ -4,7 +4,7 @@ import { afterEach, vi } from 'vitest';
 // the host only needs a root and event targets for delegated listeners.
 export function hookContainer() {
   const window = Object.assign(new EventTarget(), { HTMLIFrameElement: class {} });
-  const document = Object.assign(new EventTarget(), { nodeType: 9, defaultView: window });
+  const document = Object.assign(new EventTarget(), { nodeType: 9, defaultView: window, documentElement: { dataset: {} } });
   vi.stubGlobal('window', window);
   vi.stubGlobal('document', document);
   return Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument: document }) as unknown as HTMLElement;
