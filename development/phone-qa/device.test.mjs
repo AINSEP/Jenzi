@@ -159,3 +159,11 @@ test('a failed Expo launch records adb arguments, both streams and exit status',
   assert.match(log, /intent refused/);
   assert.match(log, /offline/);
 });
+
+test('a terminated opening flow has already announced the active app and step', t => {
+  const { stage, stub } = fixture(t);
+  stub('maestro', 'kill -TERM "$PPID"');
+  const result = stage('open');
+  assert.match(result.stdout, /android sample .*open.*starting/);
+  assert.match(result.stdout, /android sample .*dismiss.yaml.*starting/);
+});

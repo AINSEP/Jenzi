@@ -115,7 +115,8 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   [ -n "${debug_dir:-}" ] && debug=(--debug-output "$debug_dir" --flatten-debug-output)
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  notice notice "${flow##*/}" "starting"
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' "$flow_limit" maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} ${debug[@]+"${debug[@]}"} "${envs[@]}" "$flow" 2>&1 | tee "$dir/.last.log")
   local code=$?
   cat "$dir/.last.log" >> "$dir/maestro.log"
   # Flows mark a tap that did nothing and was pressed again. Say so: a passing run must not hide it.
@@ -375,6 +376,7 @@ stage_flows() { # the other apps: their own flows, then the generic crawler; run
     fieldnotes) controls=(--control "To do" --control "Done" --control "All tasks") ;;
     stillwave) controls=(--control "Shuffle" --control "Shuffle, on" --control "Next" --control "Previous" --control "Play" --control "Pause" --control "Repeat off" --control "Repeat all" --control "Repeat one" --control "Add to favorites" --control "Remove from favorites" --control "Open queue") ;;
   esac
+  notice notice crawl starting
   node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl --minutes 6 "${controls[@]}" || failed=1
   if [ "$platform" = android ] && ! expo_resumed after-crawl; then
     log "Expo Go is not on screen after the crawl; crash and kill lines follow"
@@ -406,6 +408,7 @@ stage_finish() { # device log, stop the server, gather screenshots, write result
 stage() { # stage <name> <app> [args] : run one stage, then annotate it with its time and outcome
   local stg=$1 t0; t0=$(date +%s); shift
   app_vars "$1"; shift
+  notice notice "$stg" "starting $*"
   [ "$stg" = prepare ] && log "=== $platform $app"
   "stage_${stg//-/_}" "$@"; local code=$?
   local kind=notice; [ $code = 0 ] || kind=error
@@ -473,6 +476,7 @@ if [ "${1:-}" = --stage ]; then
   [ -f "$work/device-$platform.env" ] && . "$work/device-$platform.env"
   export DEVICE
   t0=$(date +%s); app=device
+  case "$stg" in boot|install-go|device-logs) notice notice "$stg" starting ;; esac
   case "$stg" in
     boot) setup_device ;;
     install-go) install_expo_go ;;
@@ -484,8 +488,11 @@ if [ "${1:-}" = --stage ]; then
   notice $kind "$stg" "$([ $code = 0 ] && echo done || echo "failed (exit $code)") in $(( $(date +%s) - t0 ))s"
   exit $code
 fi
+app=device
+notice notice boot starting
 setup_device || exit 1
 export DEVICE
+notice notice install-go starting
 install_expo_go || exit 1
 failed_apps=''
 for a in "$@"; do run_app "$a" || failed_apps="$failed_apps $a"; done

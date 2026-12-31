@@ -78,6 +78,7 @@ stage_screens() { # stage_screens [<id>... | --rest <id>...] : probe screens, th
     rm -rf "$debug_dir"; mkdir -p "$debug_dir" "$dir/commands"
     probe_flow "${chunk[@]}" > "$flow"
     local limit=$((flow_limit + 120 * (${#chunk[@]} - 1))) code=0
+    notice notice screens "starting ${chunk[*]}"
     flow_limit=$limit maestro_test "$flow" "$shots" || code=$?
     local rows done_count=0 row
     rows=$(node "$qa/probe-verdict.mjs" --screens "${chunk[*]}" --platform "$platform" --maestro "$code" --debug "$debug_dir" --keep "$dir/commands/${chunk[0]}.json")
