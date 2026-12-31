@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -58,4 +59,30 @@ test('a saved asset is reported saved without reading the revision back, with th
   const fresh = await projects.readSource('fixture', signal);
   assert.deepEqual(saved.assets, fresh.assets);
   assert.equal(saved.assets['assets/logo.svg'].size, svg.byteLength);
+});
+
+test('listing uses saved image metadata and detects a same-size replacement', async t => {
+  const { files, projects, signal } = await fixture(t);
+  const path = 'assets/photo.jpg';
+  await mkdir(join(files, 'assets'));
+  await writeFile(join(files, path), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const before = await projects.readSource('fixture', signal);
+  const image = before.assets[path];
+  assert.equal(image.size, 4);
+  const opened = t.mock.method(fs, 'open');
+  syncBuiltinESMExports();
+  try {
+    const listing = await projects.readSource('fixture', signal);
+    assert.deepEqual(listing.assets, before.assets);
+    const paths = opened.mock.calls.map(call => String(call.arguments[0]));
+    assert.ok(paths.some(file => file.includes('history')), 'observed the project store');
+    assert.ok(!paths.some(file => file.endsWith(image.sha256) || file === join(files, path)));
+  } finally {
+    opened.mock.restore();
+    syncBuiltinESMExports();
+  }
+  await writeFile(join(files, path), Buffer.from([0xff, 0xd8, 0x01, 0xd9]));
+  const changed = await projects.readSource('fixture', signal);
+  assert.notEqual(changed.assets[path].sha256, image.sha256);
+  assert.notEqual(changed.revision.revisionId, before.revision.revisionId);
 });
