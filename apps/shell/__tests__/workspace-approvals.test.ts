@@ -70,3 +70,38 @@ test('an agent cannot approve a send card with self-approval off', async () => {
     approvals.delete('send-card');
   }
 });
+
+test.each(['approve', 'deny'])('a new app review survives a gap between subscriptions and accepts %s', async decision => {
+  const approvals = createWorkspaceApprovals('owner');
+  const answer = vi.fn();
+  const send = vi.fn();
+  const initial = await approvals.watch({ appId: 'first', windowId: 'viewer', signal, send });
+  initial();
+  const stop = await approvals.watch({ appId: 'old', windowId: 'viewer', signal, send });
+  stop();
+  await approvals.set('card', { appId: 'new', windowId: 'viewer', signal, render, card, answer });
+  const disconnect = await approvals.watch({ appId: 'new', windowId: 'viewer', signal, send });
+  try {
+    expect(send).toHaveBeenLastCalledWith([render('viewer')]);
+    expect(answer).not.toHaveBeenCalled();
+    const input = { windowId: 'viewer', decision };
+    await approvals.answer('card', input);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(input);
+  } finally {
+    disconnect();
+    approvals.delete('card');
+  }
+});
+
+test('a connected window on no app still gets an app review', async () => {
+  const approvals = createWorkspaceApprovals('owner');
+  const send = vi.fn();
+  const disconnect = await approvals.watch({ windowId: 'viewer', signal, send });
+  try {
+    await approvals.set('card', { appId: 'new', windowId: 'viewer', signal, render, card, answer: vi.fn() });
+    expect(send).toHaveBeenLastCalledWith([render('viewer')]);
+  } finally {
+    disconnect();
+    approvals.delete('card');
+  }
+});

@@ -1,3 +1,4 @@
+import { stopServingWithinGrace } from '@jini-ai/server/shutdown';
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { formatIncidentCopy, isIncidentId, NOOP_OPERATION_TRACKER, type ErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -54,10 +55,7 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
     .then(({ createAppStores }) => createAppStores(dataDir, openSqlite, {
       limiter, bind: (server, address) => portPlan.bind('member site', {
         start: port => listenTcp(server, port, address),
-        stop: () => new Promise<void>(resolve => {
-          server.close(() => resolve());
-          server.closeAllConnections();
-        }),
+        stop: () => stopServingWithinGrace({ server, workers: [] }),
       }),
       report: error => reporter.record({ error, step: 'Serve member request', operation: 'jenzi.app-backend' }),
     }, { observability }));
