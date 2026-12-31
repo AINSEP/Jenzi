@@ -65,13 +65,24 @@ const cases = [
     if (req.url === '/status') return res.end('packager-status:running');
     res.writeHead(503).end('private-fixture');
   }).listen(Number(process.argv[process.argv.indexOf('--port') + 1]), '127.0.0.1');`, /HTTP 503/],
+  ['occupied ports', healthy, /no free port|ports.*in use/i],
 ];
 for (const [name, cli, cause] of cases) {
   test('phone preview retries after ' + name, { timeout: 110_000 }, async t => {
-    const { request, id, dataDir } = await fixture(t);
+    const { request, id, dataDir, port } = await fixture(t);
     const directory = join(dataDir, 'expo', 'sdk-' + expoDependencies.expo);
     await fakeExpoInstall(directory, { cli });
+    const listeners = [];
+    if (name === 'occupied ports') {
+      for (const offset of [1, 2]) {
+        const listener = createServer();
+        await listenTcp(listener, port + offset, '127.0.0.1');
+        listeners.push(listener);
+        t.after(() => listener.close());
+      }
+    }
     const failed = await request('workspace.phone_preview', { id });
+    for (const listener of listeners) await listener[Symbol.asyncDispose]();
     await fakeExpoInstall(directory, { cli: healthy });
     const retry = await request('workspace.phone_preview', { id });
     assert.equal(retry.status, 200);

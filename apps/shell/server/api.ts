@@ -50,7 +50,7 @@ import type { RecentRuns } from './chat-inspection.ts';
 import { reportingCard, ApprovalExpired } from './tool-approval.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { turnPageContext } from './page-context.ts';
-import type { PortPlan } from './port-plan.ts';
+import { NoFreePort, type PortPlan } from './port-plan.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, providerRequestKind, fixedProviderPreset, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -1646,8 +1646,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
           revision: snapshot.revision.revisionId } : undefined, () => {
           const { step, message } = toolFailureMessage(failedTool, engineToolCatalog(true, true, true));
-          return incident(error, failedTool === phonePreviewOperation ? phoneStartStep(error) : step,
-            'jenzi.tools', message, 'Try the action again.');
+          const action = failedTool === phonePreviewOperation ? phoneStartStep(error) : step;
+          if (error instanceof NoFreePort) return incident(error, action + ' (no free port)', 'jenzi.tools',
+            'Jenzi could not find a free port.', 'Close another preview and try again.');
+          return incident(error, action, 'jenzi.tools', message, 'Try the action again.');
         });
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
