@@ -16,6 +16,17 @@ export async function checkPortAvailable(port) {
   await new Promise(resolve => server.close(resolve));
 }
 
+// Jenzi can print that it is running before the window commits its first load. The window may already be listed with
+// no URL yet, and then no further 'page' event arrives, so read the URLs again until one is Jenzi's.
+export async function jenziPage(browser, origin) {
+  const pages = () => browser.contexts().flatMap(context => context.pages());
+  const find = () => pages().find(page => URL.parse(page.url())?.origin === origin);
+  for (let i = 0; i < 250 && !find(); i++) await sleep(100);
+  const page = find();
+  assert.ok(page, `Playwright should see the Jenzi page at ${origin}, not: ${pages().map(page => page.url()).join(', ')}`);
+  return page;
+}
+
 export function launchDesktop(scratch, { args, port, cdp, command = 'pnpm', env = process.env }) {
   const desktop = spawn(command, args, {
     cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: {

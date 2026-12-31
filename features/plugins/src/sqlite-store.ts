@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import type { SQLInputValue } from 'node:sqlite';
-import type { SqliteClient } from '@jini-ai/core/contracts/storage';
+import type { NativeSqliteObservability, SqliteClient } from '@jini-ai/core/contracts/storage';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import type { PluginActivationRecord, PluginActivationRepoPort } from '@jini-ai/plugins/host';
 import { pluginActivationRepoFor, type PluginActivationDatabase } from '@jini-ai/plugins/host/sql';
@@ -21,7 +21,7 @@ const legacyState = z.object({ version: z.literal(1), plugins: z.record(pluginId
   z.object({ enabled: z.boolean(), installedAt: z.iso.datetime() })) });
 
 /** Match Tovu's activation schema on the Node SQLite connection Jenzi already uses. */
-function openActivationDb(path: string) {
+function openActivationDb(path: string, observability?: NativeSqliteObservability) {
   const db = new DatabaseSync(path);
   try {
     db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
@@ -44,7 +44,7 @@ function openActivationDb(path: string) {
         run: (...params) => stmt.run(...bind(params)), iterate: (...params) => stmt.iterate(...bind(params)) };
     },
   };
-  const kernel = sqliteKernel<PluginActivationDatabase>({ source });
+  const kernel = sqliteKernel<PluginActivationDatabase>({ source }, { observability, tables: ['plugin_activations'] });
   return { kernel, close: () => db.close() };
 }
 
@@ -68,12 +68,12 @@ async function importLegacy(root: string, repo: PluginActivationRepoPort, transa
 }
 
 /** Bind Jini activation rows to Jenzi's HTML-only package format. No site plugin code is loaded. */
-export async function createSqlitePluginRegistry({ dataDir, now = () => new Date(), reportError = error => console.error(error) }:
-  { dataDir: string; now?: () => Date; reportError?: (error: unknown) => void }): Promise<PluginRegistry & { close(): void }> {
+export async function createSqlitePluginRegistry({ dataDir, observability, now = () => new Date(), reportError = error => console.error(error) }:
+  { dataDir: string; observability?: NativeSqliteObservability; now?: () => Date; reportError?: (error: unknown) => void }): Promise<PluginRegistry & { close(): void }> {
   const root = resolve(dataDir, 'plugins');
   await mkdir(root, { recursive: true });
   const mutate = <T>(run: () => Promise<T>) => withFileLock({ lockPath: join(root, '.registry.lock'), run });
-  const { kernel, close } = openActivationDb(join(root, 'activations.sqlite'));
+  const { kernel, close } = openActivationDb(join(root, 'activations.sqlite'), observability);
   const repo = pluginActivationRepoFor({ kernel, tables: { activations: 'plugin_activations' } });
   // A damaged file from the old build must not stop Jenzi. The import is one transaction, so nothing is
   // half-added, and the file stays for the next start.

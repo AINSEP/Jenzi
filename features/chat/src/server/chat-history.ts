@@ -1,4 +1,4 @@
-import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { openNodeSqlite } from '@jini-ai/db/sqlite';
 import { mkdirSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -6,12 +6,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { constants, gunzipSync, gzip } from 'node:zlib';
-import type { SqliteClient } from '@jini-ai/core/contracts/storage';
+import { observeNativeSqlite, type NativeSqliteObservability } from '@jini-ai/core/contracts/storage';
 import { assistantContentFromEvents, deriveConversationTitle, redactUserMessage, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
 import { createChatMaintenanceForKernel } from '@jini-ai/chat/store/runtime';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
-import { migrateChatHistory } from './chat-history-migrations.ts';
+import { migrateChatHistory, type HistoryDatabase } from './chat-history-migrations.ts';
 import { withFailureNotice } from '../terminal-notice.ts';
 import { resolveCitation } from '../workspace-citations.ts';
 
@@ -40,7 +40,7 @@ function decodeFrame(data: unknown): unknown {
   return JSON.parse(data instanceof Uint8Array ? gunzipSync(data).toString('utf8') : String(data));
 }
 
-async function compressRunFrames(db: DatabaseSync, runId: string, signal: AbortSignal) {
+async function compressRunFrames(db: HistoryDatabase, runId: string, signal: AbortSignal) {
   let after = 0;
   while (!signal.aborted) {
     await nextTurn();
@@ -65,7 +65,7 @@ async function compressRunFrames(db: DatabaseSync, runId: string, signal: AbortS
 }
 
 /** Rewrite saved reply events in place; sequence numbers, and so follower cursors, do not move. */
-function rewriteFrames(db: DatabaseSync, runId: string, change: CleanReply) {
+function rewriteFrames(db: HistoryDatabase, runId: string, change: CleanReply) {
   const rows = db.prepare("SELECT seq, data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq").all(runId);
   const original = rows.map(row => decodeFrame(row.data) as AgentEvent);
   const before = original.map(event => JSON.stringify(event));
@@ -78,14 +78,14 @@ function rewriteFrames(db: DatabaseSync, runId: string, change: CleanReply) {
 }
 
 /** Before recovery marks them failed, so a crash part-way through cleans them again at the next start. */
-function cleanInterrupted(db: DatabaseSync, cleanReply: CleanReply) {
+function cleanInterrupted(db: HistoryDatabase, cleanReply: CleanReply) {
   for (const row of db.prepare("SELECT runId FROM jenzi_chat_runs WHERE status IN ('queued','running')").all()) {
     try {
       db.exec('BEGIN IMMEDIATE');
       rewriteFrames(db, String(row.runId), cleanReply);
       db.exec('COMMIT');
     } catch {
-      if (db.isTransaction) db.exec('ROLLBACK');
+      if (db.inTransaction) db.exec('ROLLBACK');
       // No error details: a parse error can quote reply text.
       console.warn('Jenzi could not clean keys from an interrupted reply.');
     }
@@ -93,31 +93,18 @@ function cleanInterrupted(db: DatabaseSync, cleanReply: CleanReply) {
 }
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
-async function openDatabase(dataDir: string, cleanReply: CleanReply) {
+async function openDatabase(dataDir: string, cleanReply: CleanReply, observability?: NativeSqliteObservability) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const name = join(dataDir, 'chat-history.sqlite');
-  const db = new DatabaseSync(name);
-  const client: SqliteClient = {
-    name, memory: false,
-    get inTransaction() { return db.isTransaction; },
-    exec: (sql) => db.exec(sql),
-    pragma: (sql) => db.exec('PRAGMA ' + sql),
-    close: () => db.close(),
-    backup: (file) => backup(db, file),
-    prepare(sql) {
-      const stmt = db.prepare(sql);
-      // Jini's better-sqlite3-shaped kernel binds positional parameters as one array.
-      // node:sqlite expects positional values as separate arguments instead.
-      const bind = (params: unknown[]) => (Array.isArray(params[0]) ? params[0] : params) as SQLInputValue[];
-      return { reader: stmt.columns().length > 0,
-        all: (...params) => stmt.all(...bind(params)),
-        run: (...params) => stmt.run(...bind(params)),
-        iterate: (...params) => stmt.iterate(...bind(params)) };
-    },
-  };
+  // Jini's better-sqlite3-shaped kernel binds positional parameters as one array.
+  // node:sqlite expects positional values as separate arguments instead.
+  const tables = ['ai_chats', 'ai_chat_messages', 'jenzi_chat_runs', 'jenzi_chat_run_frames',
+    'jenzi_chat_creations', 'jenzi_chat_creation_retries', 'jenzi_chat_import_receipts'];
+  const client = observeNativeSqlite({ db: openNodeSqlite(name), tables }, { observability });
+  const db: HistoryDatabase = client;
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
-    const kernel = sqliteKernel<ChatDatabase>({ source: client });
+    const kernel = sqliteKernel<ChatDatabase>({ source: client }, { observability, tables });
     await migrateChatHistory(db, kernel);
     // Keep the older marker as a reservation for profiles that already ran the first implementation.
     db.exec('CREATE TABLE IF NOT EXISTS jenzi_chat_imports (id TEXT PRIMARY KEY, scope TEXT NOT NULL)');
@@ -160,8 +147,9 @@ async function openDatabase(dataDir: string, cleanReply: CleanReply) {
 
 
 export async function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
-  isAppId, invalidInput, object, string, workspace, cleanReply, onDeleted,
+  isAppId, invalidInput, object, string, workspace, cleanReply, onDeleted, observability,
 }: {
+  observability?: NativeSqliteObservability;
   isAppId: (value: string) => boolean;
   invalidInput: (message: string) => Error;
   object: (value: unknown) => Record<string, unknown>;
@@ -188,7 +176,7 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
     return row as unknown as ChatMessage;
   }
 
-  const connection = await openDatabase(dataDir, cleanReply);
+  const connection = await openDatabase(dataDir, cleanReply, observability);
   const database = () => connection.db;
   const closing = new AbortController();
   async function compressFinishedFrames(signal: AbortSignal) {
@@ -207,11 +195,11 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
       }
     }
   }
-  function transaction<T>(work: (db: DatabaseSync) => T): T {
+  function transaction<T>(work: (db: HistoryDatabase) => T): T {
     const db = database();
     db.exec('BEGIN IMMEDIATE');
     try { const value = work(db); db.exec('COMMIT'); return value; }
-    catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+    catch (error) { if (db.inTransaction) db.exec('ROLLBACK'); throw error; }
   }
   function lookup(key: { owner: string; scope: string; thread: string; replyId: string }) {
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')

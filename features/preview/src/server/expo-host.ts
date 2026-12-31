@@ -25,6 +25,7 @@ export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   shellStaticRoot?: string;
   linkedBoard: LinkedBoardPort<Board>;
   listenTcp: ListenTcp;
+  metroFetch?: typeof fetch;
   runPhone: PreviewPhoneRunner;
   serveStatic: (options: InlineConfig & { preview: PreviewOptions }) => Promise<PreviewServer>;
   enableStaticPreviewStorage: (html: string) => string;

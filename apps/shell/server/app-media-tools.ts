@@ -84,6 +84,7 @@ export const appMediaEffects = {
 export const isAppMediaTool = (tool: string): tool is AppMediaTool => Object.hasOwn(appMediaCapabilities, tool);
 
 type Ports = {
+  trackClient?: Parameters<typeof assetSource>[2]['trackClient'];
   profile: string;
   trackSourceWork: <T>(id: string, run: () => Promise<T>) => Promise<T>;
   readApp: (id: string) => Promise<{ id: string; name: string; facesError?: unknown }>;
@@ -91,7 +92,7 @@ type Ports = {
 type Context = { appId: string | undefined; files: ChatFile[] | undefined; signal: AbortSignal };
 
 /** The Media screen's own library and checks, so both act on the same files. */
-export function bindAppMediaTools({ profile, trackSourceWork, readApp }: Ports) {
+export function bindAppMediaTools({ profile, trackClient, trackSourceWork, readApp }: Ports) {
   function chosen(args: Record<string, unknown>, current: string | undefined) {
     const chosenId = args.appId ?? current;
     if (typeof chosenId !== 'string') throw new BadRequest('Choose an app. Pass appId from apps.list.');
@@ -111,7 +112,7 @@ export function bindAppMediaTools({ profile, trackSourceWork, readApp }: Ports) 
   async function upload(name: string, value: unknown, context: Context) {
     // Base64 is the one form the shared asset reader takes as bare text.
     const given = value as { base64?: unknown };
-    const bytes = await assetSource(name, typeof given.base64 === 'string' ? given.base64 : value, context);
+    const bytes = await assetSource(name, typeof given.base64 === 'string' ? given.base64 : value, { ...context, trackClient });
     return { filename: name, dataBase64: Buffer.from(bytes).toString('base64') };
   }
 

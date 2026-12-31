@@ -1,5 +1,6 @@
 // jini-first: glue — the forms workspace.write_files accepts for an asset, on Jini's guarded client and content sniffer.
 import { readFile } from 'node:fs/promises';
+import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { sniffContentType } from '@jini-ai/cms/media';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { isBinaryAssetPath } from '../src/shared/contracts.ts';
@@ -7,7 +8,7 @@ import { BadRequest } from './bad-request.ts';
 
 /** A file the user attached to the running turn, under the name the assistant was told. */
 export type ChatFile = { name: string; path: string };
-type Context = { files?: ChatFile[]; signal: AbortSignal; ports?: ReturnType<typeof createNodeGuardedHttpPorts> };
+type Context = { trackClient?: (client: HttpClientPort) => HttpClientPort; files?: ChatFile[]; signal: AbortSignal; ports?: ReturnType<typeof createNodeGuardedHttpPorts> };
 
 // The same ceiling as an asset sent through the tool route.
 const maxDownloadBytes = 48 * 1024 * 1024;
@@ -30,10 +31,10 @@ function notAnImage(path: string, type: string, bytes: Buffer) {
   return !(/\.svg$/i.test(path) && /^\s*<[!?][\s\S]*<svg[\s>]/.test(bytes.toString('utf8')));
 }
 
-async function download(path: string, url: string, { signal, ports = createNodeGuardedHttpPorts({}) }: Context) {
-  const client = createHttpClient({ ...ports, userAgent: 'Jenzi',
+async function download(path: string, url: string, { signal, ports = createNodeGuardedHttpPorts({}), trackClient = client => client }: Context) {
+  const client = trackClient(createHttpClient({ ...ports, userAgent: 'Jenzi',
     policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 5,
-      connectTimeoutMs: 10_000, maxResponseBytes: maxDownloadBytes, maxDecompressedBytes: maxDownloadBytes } });
+      connectTimeoutMs: 10_000, maxResponseBytes: maxDownloadBytes, maxDecompressedBytes: maxDownloadBytes } }));
   // Jini resolves, checks and pins every hop, so a redirect cannot reach a private address.
   const response = await guardedFetch({ client, url, timeoutMs: 10_000 },
     { method: 'GET', redirect: 'follow', signal, totalDeadlineMs: 60_000 });
