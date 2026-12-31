@@ -1,3 +1,4 @@
+import { request as http } from 'playwright';
 import assert from 'node:assert/strict';
 import { unsealDirs } from './sealed-guidance.mjs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -5,6 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createApi } from '../server/api.ts';
@@ -34,7 +36,10 @@ async function fixture(t) {
   await listenTcp(server, port, '127.0.0.1');
   const tools = shellTools({ url: origin, sessionHeaders: () => api.sessionHeaders() });
   const { id } = await tools.call('apps.create', { name: 'Pocket notes', platform: 'expo', phoneStarter: true });
-  return { ...tools, id, dataDir, port };
+  const client = await http.newContext({ baseURL: origin + '/api/ai-providers/',
+    extraHTTPHeaders: { ...api.sessionHeaders(), origin, 'sec-fetch-site': 'same-origin' } });
+  t.after(() => client.dispose());
+  return { ...tools, id, dataDir, port, client };
 }
 
 async function checkIncident(dataDir, response, cause) {
@@ -53,7 +58,10 @@ async function checkIncident(dataDir, response, cause) {
   assert.match(row.traceId ?? '', /^[a-f0-9]{32}$/);
   const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
   try {
-    assert.ok(db.prepare('SELECT 1 FROM spans WHERE trace_id=? AND span_id=?').get(row.traceId, row.spanId));
+    const span = db.prepare('SELECT 1 FROM spans WHERE trace_id=? AND span_id=?');
+    const until = Date.now() + 5000;
+    while (!span.get(row.traceId, row.spanId) && Date.now() < until) await delay(50);
+    assert.ok(span.get(row.traceId, row.spanId));
   } finally { db.close(); }
 }
 
@@ -125,4 +133,35 @@ test('status retries after a missing program is installed', async t => {
     assert.equal((await call('expo.dev_build_status', { id })).status, 'FINISHED');
     await checkIncident(dataDir, failed, /not installed|missing/i);
   } finally { process.env.PATH = path; }
+});
+
+const preset = { protocol: 'openai', providerId: 'openai', baseUrl: 'https://api.openai.com/v1' };
+test('locked execution settings save can be retried', async t => {
+  const { client, dataDir } = await fixture(t);
+  const previous = await (await client.get('settings')).json();
+  const next = { ...previous, mode: 'byok', byok: { ...preset, model: 'fixture-model', apiKey: '' } };
+  const save = () => client.post('settings', { data: { previous, next } });
+  const db = new DatabaseSync(join(dataDir, 'execution-settings.sqlite'));
+  db.exec('BEGIN IMMEDIATE');
+  let failed;
+  try { failed = await save(); } finally { db.close(); }
+  assert.equal((await save()).status(), 200);
+  assert.equal((await (await client.get('settings')).json()).byok.model, 'fixture-model');
+  assert.equal(failed.status(), 500);
+  await checkIncident(dataDir, failed, /busy|locked/i);
+});
+
+test('personal settings stay unchanged on write denial and save on retry', async t => {
+  const { client, dataDir } = await fixture(t);
+  const path = '/api/settings/personal-cli-tools';
+  const save = () => client.put(path, { data: { enabled: false } });
+  const directory = join(dataDir, 'agent');
+  await chmod(directory, 0o500);
+  let failed;
+  try { failed = await save(); } finally { await chmod(directory, 0o700); }
+  assert.equal((await (await client.get(path)).json()).enabled, true);
+  assert.equal((await save()).status(), 200);
+  assert.equal((await (await client.get(path)).json()).enabled, false);
+  assert.equal(failed.status(), 500);
+  await checkIncident(dataDir, failed, /permission/i);
 });

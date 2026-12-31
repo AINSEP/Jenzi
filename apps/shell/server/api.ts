@@ -211,6 +211,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const errorId = failed.receipt?.errorId;
     return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
   }
+  function settingsFailure(error: unknown, action: string) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const busy = error instanceof Error && 'errcode' in error && error.errcode === 5;
+    const denied = code === 'EACCES' || code === 'EPERM';
+    const reason = busy ? 'Database busy' : denied ? 'Permission denied' : 'Storage failure';
+    const retry = denied ? 'Check write permission for Jenzi’s data folder and try again.' : 'Wait a moment and try again.';
+    return incident(error, action + ' (' + reason + ')', 'jenzi.settings', 'Could not ' + action + '. ' + reason + '.', retry);
+  }
   const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => describeChatFailure(reporter, error, tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
@@ -1105,8 +1113,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (typeof enabled !== 'boolean') throw new BadRequest('Expected a boolean enabled setting.');
           json(response, 200, await agents.personalCliTools.set({ enabled }));
         } catch (error) {
-          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
-            { error: error instanceof BadRequest ? error.message : 'Could not save personal CLI settings.' });
+          if (response.destroyed) return;
+          if (error instanceof BadRequest) return json(response, 400, { error: error.message });
+          json(response, 500, settingsFailure(error, 'save personal CLI settings'));
         }
       })();
       pending.add(task);
@@ -1282,9 +1291,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           await admitLocalExecution(nextConfig);
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
-          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
-            { error: error instanceof BadRequest ? error.message
-              : request.method === 'GET' ? 'Could not load execution settings.' : 'Could not save execution settings.' });
+          if (response.destroyed) return;
+          if (error instanceof BadRequest) return json(response, 400, { error: error.message });
+          json(response, 500, settingsFailure(error, request.method === 'GET' ? 'load execution settings' : 'save execution settings'));
         }
       })();
       pending.add(task);
