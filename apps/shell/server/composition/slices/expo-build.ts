@@ -1,8 +1,8 @@
 import { ToolInputError } from '@jini-ai/core';
-import { createEasBuilds, EasBuildInputError, type EasRunner } from '@jenzi/preview/server';
+import { createEasBuilds, EasBuildFault, EasBuildInputError, type EasRunner } from '@jenzi/preview/server';
 import { refreshPhoneOutputLock } from '../../dependencies.ts';
 import type { bindSecrets } from './secrets.ts';
-export type { EasRunner };
+export { EasBuildFault, type EasRunner };
 export { buildName, buildTarget, buildTargetChoices, platformNames } from '@jenzi/preview/server';
 
 /** Expo cloud development builds. The Expo access token comes from the Secrets page and never leaves the server. */
@@ -11,6 +11,7 @@ export function bindExpoBuild({ dataDir, secrets, run }: {
 }) {
   const builds = createEasBuilds({ dataDir, openToken: appId => secrets.openWellKnown('expo', appId), run, refreshLock: refreshPhoneOutputLock });
   const refuse = (error: unknown): never => {
+    if (error instanceof EasBuildFault) throw error;
     if (error instanceof EasBuildInputError) throw new ToolInputError({ message: error.message }, { cause: error });
     throw error;
   };

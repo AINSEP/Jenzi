@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { buildProfiles, buildTarget, buildTargetChoices, expoReadiness, type BuildTarget } from '../expo-readiness.ts';
-import { easHistory, EasBuildInputError, type EasBuildStarted } from './eas-history.ts';
+import { easHistory, EasBuildFault, EasBuildInputError, type EasBuildStarted } from './eas-history.ts';
 
 export { EasBuildInputError, type EasBuildStarted };
 
@@ -16,7 +16,6 @@ export type EasRunner = (args: readonly string[], options: { cwd: string; env: R
 export type EasBuildStatus = { started: false } | ({ started: true; status: string; installUrl?: string } & EasBuildStarted);
 
 export const missingExpoToken = 'Add your Expo access token on the Secrets page first.';
-const missingCli = 'The Expo build tool (eas) is not installed on this computer, so Jenzi cannot start a cloud build here yet.';
 const expoUrl = /^https:\/\/expo\.dev\//;
 const timeoutMs = 150_000;
 const terminalStatuses = new Set(['FINISHED', 'ERRORED', 'CANCELED']);
@@ -145,7 +144,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas, refreshLock 
     const env = { ...environment(token), ...(stage ? { EAS_PROJECT_ROOT: stage } : {}) };
     const result = await run(args, { cwd, signal, env });
     if (!result.ok) signal.throwIfAborted();
-    if (result.missing) throw new EasBuildInputError(missingCli);
+    if (result.missing) throw new EasBuildFault('missing');
     if (!result.ok) {
       // Redact the whole text first: a cut could leave half a credential with nothing to recognise it by.
       const detail = withoutOwnerDetails((result.stderr || result.stdout).split(token).join('[token]')).trim().slice(-400);

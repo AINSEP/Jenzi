@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { unsealDirs } from './sealed-guidance.mjs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,3 +93,36 @@ for (const [name, cli, cause] of cases) {
     await checkIncident(dataDir, failed, cause);
   });
 }
+
+for (const unreadable of [false, true]) {
+  test('build history recovers after ' + (unreadable ? 'permission loss' : 'file damage'), async t => {
+    const { request, call, id, dataDir } = await fixture(t);
+    const file = join(dataDir, 'expo', 'eas-builds.json');
+    await mkdir(join(dataDir, 'expo'), { recursive: true });
+    await writeFile(file, unreadable ? '{}' : '{"private-fixture":');
+    if (unreadable) await chmod(file, 0);
+    const tool = unreadable ? 'expo.dev_build_status' : 'expo.dev_build_usage';
+    const failed = await request(tool, { id });
+    await chmod(file, 0o600);
+    await writeFile(file, '{}');
+    const retry = await call(tool, { id });
+    assert.equal(unreadable ? retry.started : retry.used, unreadable ? false : 0);
+    await checkIncident(dataDir, failed, unreadable ? /permission/i : /damaged|invalid/i);
+  });
+}
+
+test('status retries after a missing program is installed', async t => {
+  const { request, call, id, dataDir } = await fixture(t);
+  await call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'private-fixture' });
+  await mkdir(join(dataDir, 'expo'), { recursive: true });
+  const last = { buildId: 'sample', url: 'https://expo.dev/builds/sample', startedAt: new Date().toISOString() };
+  await writeFile(join(dataDir, 'expo', 'eas-builds.json'), JSON.stringify({ [id]: { last } }));
+  const path = process.env.PATH;
+  process.env.PATH = dataDir;
+  try {
+    const failed = await request('expo.dev_build_status', { id });
+    await writeFile(join(dataDir, 'eas'), '#!/bin/sh\necho \'{"id":"sample","status":"FINISHED"}\'\n', { mode: 0o700 });
+    assert.equal((await call('expo.dev_build_status', { id })).status, 'FINISHED');
+    await checkIncident(dataDir, failed, /not installed|missing/i);
+  } finally { process.env.PATH = path; }
+});

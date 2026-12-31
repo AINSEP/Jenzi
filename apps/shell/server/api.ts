@@ -57,6 +57,7 @@ import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { createPreviewRepairs, type PreviewRepairTurn, type RepairDiagnostic } from './preview-repair.ts';
 import { createChatRuns, isOwnerStop, runReceipt } from './chat-runs.ts';
 import { watchWorkspaceEvents } from './workspace-events.ts';
+import { EasBuildFault } from './composition/slices/expo-build.ts';
 import { toolFailureMessage } from './tool-failure.ts';
 
 const workspaceTimingRoutes = new Set(['workspace.read_source', 'workspace.read', 'workspace.preview', 'apps.open',
@@ -1647,6 +1648,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           revision: snapshot.revision.revisionId } : undefined, () => {
           const { step, message } = toolFailureMessage(failedTool, engineToolCatalog(true, true, true));
           const action = failedTool === phonePreviewOperation ? phoneStartStep(error) : step;
+          if (error instanceof EasBuildFault) return incident(error, action + ' (' + error.detail + ')', 'jenzi.tools',
+            error.detail, error.action);
           if (error instanceof NoFreePort) return incident(error, action + ' (no free port)', 'jenzi.tools',
             'Jenzi could not find a free port.', 'Close another preview and try again.');
           return incident(error, action, 'jenzi.tools', message, 'Try the action again.');
