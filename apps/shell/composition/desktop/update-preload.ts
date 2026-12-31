@@ -1,0 +1,17 @@
+import type { UpdateCheckOutcome } from '@jini-ai/desktop-host/electron/updates';
+import { contextBridge, ipcRenderer } from 'electron';
+import { isOwnerShellUrl } from './owner-frame.ts';
+import { updateCheckChannel } from './update-channels.ts';
+
+type UpdateBridge = { checkNow: () => Promise<UpdateCheckOutcome> };
+
+declare global {
+  interface Window { jenziUpdates?: UpdateBridge }
+}
+
+export function exposeOwnerUpdates({ origin, paths }: { origin: string; paths: readonly string[] }) {
+  if (!process.isMainFrame || !isOwnerShellUrl(location.href, origin, paths)) return;
+  contextBridge.exposeInMainWorld('jenziUpdates', {
+    checkNow: () => ipcRenderer.invoke(updateCheckChannel),
+  } satisfies UpdateBridge);
+}
