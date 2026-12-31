@@ -1,4 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { SQLOutputValue } from 'node:sqlite';
+import type { SqliteDb, SqliteSyncStatement } from '@jini-ai/core/contracts/storage';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { runMigrations, sourceChecksum } from '@jini-ai/db/migrate';
 
@@ -47,7 +48,11 @@ CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_active ON ai_chat_messages(role,
   WHERE run_status IN ('queued', 'running');
 `;
 
-function addMissingColumns(db: DatabaseSync, table: 'ai_chats' | 'ai_chat_messages', columns: Record<string, string>) {
+export type HistoryDatabase = Pick<SqliteDb, 'exec' | 'inTransaction' | 'close'> & {
+  prepare(sql: string): SqliteSyncStatement<unknown[], Record<string, SQLOutputValue>>;
+};
+
+function addMissingColumns(db: HistoryDatabase, table: 'ai_chats' | 'ai_chat_messages', columns: Record<string, string>) {
   const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(({ name }) => name));
   if (!existing.size) return; // The frozen DDL will create a fresh table.
   for (const [column, type] of Object.entries(columns)) {
@@ -55,7 +60,7 @@ function addMissingColumns(db: DatabaseSync, table: 'ai_chats' | 'ai_chat_messag
   }
 }
 
-export function migrateChatHistory<DB>(db: DatabaseSync, kernel: KyselyKernel<DB>) {
+export function migrateChatHistory<DB>(db: HistoryDatabase, kernel: KyselyKernel<DB>) {
   return runMigrations(kernel, [{
     id: '0001_chat_history',
     checksum: sourceChecksum({ text: JSON.stringify({ conversationColumns, messageColumns, historyDdl }) }),

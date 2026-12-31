@@ -26,7 +26,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
-    metroConfig, runPhone, expoAppFiles, expoFacesFiles, reporter: hostPorts.reporter });
+    metroConfig, runPhone, metroFetch: hostPorts.metroFetch, expoAppFiles, expoFacesFiles, reporter: hostPorts.reporter });
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');

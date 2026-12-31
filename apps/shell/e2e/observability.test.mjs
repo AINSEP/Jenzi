@@ -360,6 +360,25 @@ test('owner timing reads report workspace request percentiles', async t => {
   assert.equal(row.p99Ms, row.p50Ms);
 });
 
+test('owner timings separate shell routes and chat reads without recording request values', async t => {
+  const { get, client } = await profileTraceFixture(t);
+  const timings = '/api/admin/v1/local-observability/timings?kinds=';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const settings = await get('/api/settings/personal-cli-tools?key=private-query');
+    assert.equal(settings.status, 200);
+    await settings.json();
+  }
+  const chat = await client('chat.list', {});
+  assert.equal(chat.status, 200);
+  await chat.json();
+  const requests = await (await get(timings + 'http.request')).json();
+  assert.equal(requests.rows.find(row => row.name === 'GET /api/settings/personal-cli-tools')?.count, 2);
+  assert.equal(requests.rows.find(row => row.name === 'POST /api/tools/call/chat.list')?.count, 1);
+  const queries = await (await get(timings + 'db.query')).json();
+  assert.ok(queries.rows.some(row => row.name.includes('ai_chats')));
+  assert.doesNotMatch(JSON.stringify([requests, queries]), /private-query|SELECT .* FROM/i);
+});
+
 test('browser observability accepts an authenticated batch', async t => {
   const { origin, get } = await profileTraceFixture(t);
   const body = JSON.stringify([{

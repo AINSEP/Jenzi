@@ -1,3 +1,4 @@
+import { dispatchTiming } from '../call-timings.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createSkillsService, skillsWorkspaceId } from '@jenzi/skills';
 import { bindSkillsTools } from '@jenzi/skills/tools';
@@ -79,7 +80,7 @@ export async function bindSkills({ dataDir, origin, ownerId, observability, skil
           body: { error: 'Skills requires the local Jenzi shell.' } }) });
       }
       out.setHeader('Cache-Control', 'no-store');
-      return dispatcher.handle({ incoming, out }, { origin });
+      return dispatcher.handle({ incoming, out }, dispatchTiming(out, origin));
     },
   };
 }

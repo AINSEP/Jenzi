@@ -16,6 +16,7 @@ import { isPluginsTool, type bindPlugins } from './composition/slices/plugins.ts
 import { isAgentPluginTool, type AgentPluginToolId, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindExpoBuild, buildTarget, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
+import { trackFetch } from '@jini-ai/observability';
 import { timedClients } from './composition/call-timings.ts';
 import { type bindAppBackend } from './composition/slices/app-backend.ts';
 import type { bindIntegrations } from './composition/slices/integrations.ts';
@@ -145,7 +146,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   localServerLanAddress?: () => string | undefined, androidPhoneRun?: AndroidPhoneRun, recentRuns?: RecentRuns) {
   const managedServer = createManagedServer(portPlan, localServerLanAddress);
   managedServer.onOriginChange(onChanged);
-  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview, managedServer.origin, observability.reporter,
+    trackFetch({ fetch, observability: observability.outbound }));
   const androidPhone = createAndroidPhone(expo.phone.androidShare, androidPhoneRun);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },

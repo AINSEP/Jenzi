@@ -11,7 +11,7 @@ import type { Principal } from '@jini-ai/core';
 import { ensureChatExecutionPickSettings } from '@jini-ai/cms/settings/site/chat-execution-write';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
-import type { SqliteClient } from '@jini-ai/core/contracts/storage';
+import type { NativeSqliteObservability, SqliteClient } from '@jini-ai/core/contracts/storage';
 import { buildSettingsRegistrations, ensureSettingDefinitions, getEffective, getSettingsAgentToolCatalog, retypeDefinition, SCOPE_BIT, set,
   type SettingDefinitionSpec, type SettingsToolDeps, type SettingsWriteServiceDeps } from '@jini-ai/core/settings';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
@@ -98,7 +98,7 @@ async function preserveInheritedSelection(deps: SettingsWriteServiceDeps, princi
 }
 
 export async function openExecutionSettings(dataDir: string, operator: Principal,
-  reporter?: Pick<ErrorReporter, 'record'>) {
+  reporter?: Pick<ErrorReporter, 'record'>, observability?: NativeSqliteObservability) {
   mkdirSync(dataDir, { mode: 0o700, recursive: true });
   const name = join(dataDir, 'execution-settings.sqlite');
   const db = new DatabaseSync(name);
@@ -123,7 +123,9 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     };
     ensureCredentialSchema(db);
     // Both adapters borrow one kernel so their transactions share one connection owner.
-    const kernel = sqliteKernel<SecretsVaultDatabase>({ source: client });
+    const kernel = sqliteKernel<SecretsVaultDatabase>({ source: client }, { observability, tables: [
+      'setting_definitions', 'setting_revisions', 'setting_values_global', 'setting_values_user', 'setting_values_workspace', 'secrets_vault',
+    ] });
     const credentials = bindCredentials(dataDir, kernel, operator.id, reporter);
     const repo = new SqlSettingsRepo({ kernel: kernel as unknown as ConstructorParameters<typeof SqlSettingsRepo>[0]['kernel'], tables: {
       definitions: 'setting_definitions', valuesGlobal: 'setting_values_global',

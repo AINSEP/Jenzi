@@ -65,11 +65,12 @@ config.resolver.resolveRequest = (context, name, platform) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter }: {
+export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter, metroFetch }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
   expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
+  metroFetch?: typeof fetch;
   reporter?: Pick<ErrorReporter, 'record'>;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
@@ -182,6 +183,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     session = active;
     tails.set(id, '');
     active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules, assetBytes }) => runPhone({
+      metroFetch,
       signal, clearCache: assistant === 'restart' || Boolean(clearSession),
       onMetro(child) { active.metro = child; },
       onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
@@ -191,7 +193,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         send(url, notice);
         if (update) active.listeners.add(update);
         if (origin) {
-          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge, reporter });
+          active.runtime = createPhoneRuntime({ metroFetch, origin, signal, emit, bridge: transport.bridge, reporter });
           transport.connect(origin);
           if (onChecked && refresh) {
             active.queue = phoneRefreshQueue(signal, () => refresh!(origin), error => {
@@ -271,7 +273,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           }
           try {
             await mirror({ ...next, ...input.assetBytes }, signal);
-            await recheckPhone(origin, signal);
+            await recheckPhone(origin, signal, metroFetch);
             signal.throwIfAborted();
           } catch (error) {
             // A failed edit must not replace the checked snapshot or the Board bound to this QR.

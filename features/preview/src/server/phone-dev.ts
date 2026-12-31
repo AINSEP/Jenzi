@@ -35,7 +35,8 @@ async function captureApp(device: Connected, bridge: PhoneBridge, request: Abort
 
 /** This session owns its Metro listener, inspector sockets and opaque target ids.
  * Only the runner supplies an origin. No phone data or UI input chooses a network destination. */
-export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, reporter }: {
+export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, reporter, metroFetch = fetch }: {
+  metroFetch?: typeof fetch;
   origin: string; signal: AbortSignal; emit: (event: PhoneRuntimeUpdate) => void;
   bridge?: PhoneBridge; usbRun?: UsbRun; reporter?: Pick<ErrorReporter, 'record'>;
 }) {
@@ -78,7 +79,7 @@ export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, repor
   }
   async function inspect() {
     try {
-      const found = await phoneTargets(origin, AbortSignal.any([signal, AbortSignal.timeout(3_000)]));
+      const found = await phoneTargets(origin, AbortSignal.any([signal, AbortSignal.timeout(3_000)]), metroFetch);
       if (signal.aborted) return;
       for (const [device, phone] of phones) {
         const target = found.get(device);
@@ -138,7 +139,7 @@ export function createPhoneRuntime({ origin, signal, emit, bridge, usbRun, repor
     if (action === 'capture') return { screenshot: await phone.capture(lifetime) };
     if (action !== 'openDebugger') throw new Error('Unknown phone command.');
     const query = new URLSearchParams({ target: phone.target.page });
-    const reply = await fetch(origin + '/open-debugger?' + query, { method: 'POST', redirect: 'error', signal: lifetime });
+    const reply = await metroFetch(origin + '/open-debugger?' + query, { method: 'POST', redirect: 'error', signal: lifetime });
     await reply.body?.cancel();
     if (!reply.ok) throw new Error('Metro could not open React Native DevTools.');
     return {};

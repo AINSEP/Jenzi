@@ -7,7 +7,8 @@ import { publishDoor } from '@jini-ai/sidecar';
 import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
-import { timedClients } from './composition/call-timings.ts';
+import { trackFetch } from '@jini-ai/observability';
+import { timedClients, dispatchTiming, shellRoute } from './composition/call-timings.ts';
 import { bindSkills } from './composition/slices/skills.ts';
 import { ExpoSetupRequired, observePreview, phoneStartStep, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
@@ -58,7 +59,9 @@ import { createChatRuns, isOwnerStop, runReceipt } from './chat-runs.ts';
 import { watchWorkspaceEvents } from './workspace-events.ts';
 import { toolFailureMessage } from './tool-failure.ts';
 
-const workspaceTimingRoutes = new Set(['workspace.read_source', 'workspace.read', 'workspace.preview', 'apps.open']);
+const workspaceTimingRoutes = new Set(['workspace.read_source', 'workspace.read', 'workspace.preview', 'apps.open',
+  'workspace.preview_shown', 'workspace.preview_errors', 'workspace.preview_repair_state', 'workspace.turns',
+  'apps.list', 'chat.list', 'chat.messages', 'chat.recent']);
 function markWorkspaceTiming(response: ServerResponse, tool: unknown) {
   // Fixed labels separate workspace-open steps without recording any app ID or tool input.
   if (typeof tool === 'string' && workspaceTimingRoutes.has(tool)) {
@@ -234,13 +237,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     }
   };
   const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers,
-    (error, step = 'Turn off a plugin before removing it') => reporter.record({ error: error as Error, step, operation: 'jenzi.plugins' })), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
+    (error, step = 'Turn off a plugin before removing it') => reporter.record({ error: error as Error, step, operation: 'jenzi.plugins' }),
+    observability.outbound), seedJenziGuidance({ dataDir, guideDirectory, reporter }).catch((error: unknown) => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     reporter.record({ error, step: 'Load local guidance', operation: 'jenzi.plugins' });
     return undefined;
   })]);
   plugins.service.onActivationChange(({ id }) => access.pluginAssets.revoke(id));
-  const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
+  const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability,
+    skillFetch: skillFetch && trackFetch({ fetch: skillFetch, observability: observability.outbound }) });
   let checkPlugin: Awaited<ReturnType<typeof bindAgentPlugins>>['isEnabled'] = async () => false;
   let readScopeDisabledPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>['readScopeDisabledPlugins'];
   const { integrations, installedSkills, mcpRoster, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
@@ -254,7 +259,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   readScopeDisabledPlugins = agentPlugins.readScopeDisabledPlugins;
   await followPluginActivation(plugins.service, agentPlugins.service);
   await agentPlugins.refreshMcp();
-  const execution = await openExecutionSettings(dataDir, operator, reporter);
+  const execution = await openExecutionSettings(dataDir, operator, reporter, observability.outbound);
   const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan, observability.outbound);
   // The owner is host identity, never a caller-selected field on a delegated read.
   const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
@@ -307,7 +312,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       if (issue) throw new BadRequest(issue);
     } catch (error) { throw new BadRequest((error as Error).message); }
   }
-  const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter, providerFetch });
+  const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter,
+    providerFetch: providerFetch && trackFetch({ fetch: providerFetch, observability: observability.outbound }),
+    catalogFetch: trackFetch({ fetch, observability: observability.outbound }) });
   const activeRuns = new Map<string, string | undefined>();
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
     reporter.record({ error, step: 'Checkpoint chat reply', operation: 'jenzi.chat' }));
@@ -1040,9 +1047,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
 
   function handle(request: IncomingMessage, response: ServerResponse, next: () => void) {
     // Track the fixed tool endpoint here. Mounted routes own their own telemetry.
-    if (request.url !== '/api/tools/call') return ingress(() => handleRequest(request, response, next));
+    const path = request.url?.split('?', 1)[0];
+    if (!path?.startsWith('/api/')) return ingress(() => handleRequest(request, response, next));
     const tracker = trackNodeRequest({ incoming: request, out: response, observability: observability.outbound },
-      { fallbackRoute: () => '/api/tools/call' });
+      { fallbackRoute: () => shellRoute(path) });
     return tracker.run(() => ingress(() => handleRequest(request, response, next)));
   }
 
@@ -1246,12 +1254,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       return streamPreviewChanges(request, response);
     }
     if (isTerminal) {
-      void terminals.handle({ incoming: request, out: response }, { origin });
+      void terminals.handle({ incoming: request, out: response }, dispatchTiming(response, origin));
       return;
     }
     if (isProvider) {
       response.setHeader('Cache-Control', 'no-store');
-      const task = providerHttp.handle({ incoming: request, out: response }, { origin });
+      const task = providerHttp.handle({ incoming: request, out: response }, dispatchTiming(response, origin));
       pending.add(task);
       void task.finally(() => pending.delete(task));
       return;
