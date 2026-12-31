@@ -45,7 +45,7 @@ test('a stalled user save before start leaves a recoverable message across reloa
     const send = window.fetch;
     window.fetch = async (url, options) => {
       const response = await send(url, options);
-      if (url !== '/api/tools/call' || typeof options?.body !== 'string' || !response.ok) return response;
+      if (new URL(url, location.href).pathname !== '/api/tools/call' || typeof options?.body !== 'string' || !response.ok) return response;
       const { tool, input } = JSON.parse(options.body);
       if (tool !== 'chat.save' || input.message.role !== 'user' || input.message.content !== text) return response;
       await response.arrayBuffer();
