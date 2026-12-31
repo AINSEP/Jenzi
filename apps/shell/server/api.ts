@@ -1,4 +1,5 @@
 import { AppMediaConflict, AppMediaMissing, maxAppMediaRequestBytes, readyAppMedia } from './app-media.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -289,6 +290,23 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   function trackPreviewReply(response: ServerResponse) {
     previewReplies.add(response);
     response.once('close', () => previewReplies.delete(response));
+  }
+
+  function trackPhoneStartup(response: ServerResponse) {
+    trackPreviewReply(response);
+    // Shutdown runs outside the request scope and child cleanup can outlast the socket drain.
+    const interrupt = AsyncLocalStorage.bind(() => {
+      if (response.headersSent || response.destroyed) return;
+      json(response, 503, incident(new Error('Shell shutdown'), 'Start phone preview (shell shutdown)',
+        'jenzi.preview', 'Jenzi closed while the phone preview was starting.', 'Reopen Jenzi and try again.'));
+    });
+    shutdown.signal.addEventListener('abort', interrupt, { once: true });
+    const done = () => {
+      shutdown.signal.removeEventListener('abort', interrupt);
+      previewReplies.delete(response);
+    };
+    response.once('close', done);
+    return done;
   }
 
   // jini-first: glue — Give pending screenshot replies time to flush before Vite destroys sockets.
@@ -1539,8 +1557,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (session !== undefined && (typeof session !== 'number' || !Number.isSafeInteger(session) || session < 1 || input.lastGood !== undefined)) {
             throw new BadRequest('Invalid phone session.');
           }
+          const started = trackPhoneStartup(response);
           try {
             await projects.openPhonePreview(id, signal, (url, revision, notice) => {
+              if (signal.aborted) return;
+              started();
               if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
               response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id),
                 sessionId: browserAction ? projects.phoneSessionId(id) : undefined }) + '\n');
