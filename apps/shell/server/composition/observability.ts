@@ -17,7 +17,7 @@ import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnos
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { parseTraceparent } from '@jini-ai/ui/browser';
-import { createLogBuffer, createRotatingLogFileSink, readLogFileEntries, type LogEntry, type LogInput } from '@jini-ai/observability/log-file';
+import { createLogBuffer, createRotatingLogFileSink, hostLogFields, readLogFileEntries, type LogEntry, type LogInput } from '@jini-ai/observability/log-file';
 import type { ServerLogEntry } from '@jini-ai/core/contracts/site/platform-server-logs';
 import { phoneStartCause } from '@jenzi/preview/server';
 import { loggedFailureFields } from '../chat-failure.ts';
@@ -32,10 +32,11 @@ export const versions = {
 };
 
 type AppIncidentScope = { appId: string; revision?: string };
-// jini-first: glue — Jini's log writer keeps only its own record keys, so Jenzi's incident facts are saved under `fields`.
 type IncidentFields = { appVersion: string; jiniVersion: string } & Partial<AppIncidentScope> & ReturnType<typeof loggedFailureFields>;
 type IncidentLogEntry = ServerLogEntry & Partial<IncidentFields>;
 
+// Compatibility with the previous writer workaround:
+// jini-first: glue — Jini's log writer keeps only its own record keys, so Jenzi's incident facts are saved under `fields`.
 /** Lines saved before `fields` hold the same facts at the top level and pass through unchanged. */
 function incidentRow({ fields, ...line }: LogEntry & { fields?: Partial<IncidentFields> }) {
   return { ...line, ...fields } as IncidentLogEntry;
@@ -47,11 +48,11 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   const redact = ({ text }: { text: string }) => redactSecretShapes({ text, policy: {} }).text;
   const buffer = createLogBuffer({ redact, maxMessageLength: 8_000 });
   const file = createRotatingLogFileSink({ filePath }, { redact });
-  buffer.subscribe({ listener: (entry: LogEntry & { fields?: Partial<IncidentFields> }) => { file.write({ entry, fields: entry.fields }); } });
-  function keep({ fields, ...line }: Pick<LogInput, 'level' | 'message' | 'errorId' | 'traceId' | 'spanId'> & { fields?: Partial<IncidentFields> }) {
+  buffer.subscribe({ listener: entry => { file.write({ entry, extra: hostLogFields({ record: entry }) }); } });
+  function keep(line: Pick<LogInput, 'level' | 'message' | 'errorId' | 'traceId' | 'spanId'> & Partial<IncidentFields>) {
     const input = { ...line, source: 'server', release: 'jenzi@' + versions.app,
       environment: process.versions.electron ? 'desktop' : 'local',
-      fields: { appVersion: versions.app, jiniVersion: versions.jini, ...fields } };
+      appVersion: versions.app, jiniVersion: versions.jini };
     buffer.append(input);
   }
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
@@ -73,7 +74,7 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
     const failure = activeFailure.getStore();
     const cause = failure?.phoneCause ? '\nCause: ' + failure.phoneCause : '';
     keep({ level, message: headline + identity + cause + '\ncorrelationId: ' + meta.errorId,
-      errorId: meta.errorId, ...activeTrace.getStore(), fields: { ...app, ...failure?.fields } });
+      errorId: meta.errorId, ...activeTrace.getStore(), ...app, ...failure?.fields });
   };
   const reporting = {
     ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
@@ -185,11 +186,11 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
     keep({ level: 'error',
       message: `[incident] Desktop ${processType} process (${reason}, exit code ${exitCode}) failed
 correlationId: ${errorId}`,
-      errorId, fields: { exitCode },
+      errorId, exitCode,
     });
   }
   function read(): readonly IncidentLogEntry[] | null {
-    const memory = buffer.entries().map(incidentRow);
+    const memory = buffer.entries() as readonly IncidentLogEntry[];
     try {
       // 2,000 lines, as many as the memory buffer keeps.
       const disk = readLogFileEntries({ filePath }, { maxBytes: 2_000_000 })?.map(incidentRow);
