@@ -43,7 +43,7 @@ Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_contex
 
 **Connectors.** Use Connectors for hosted MCP, tool access and sign-in.
 
-**App Media.** Each app's Media page holds uploaded files. Read it with `app_media.list`; add with `app_media.upload`, swap bytes with `app_media.replace`, edit title, alt text or caption with `app_media.update`, and remove with `app_media.delete`, which shows the owner a card because it is permanent. A file is given as `{"attachment": name}`, `{"url": ...}` or `{"base64": ...}`. In main chat pass `appId` from `apps.list`. For generated files use `{"generated": "ref"}` only with a Media reference issued for this app in this run. If the generator returned only a filename, explain that the file still needs uploading in Media. Do not use the personal browser to move it. Confirm the save with `app_media.list` before reporting success.
+**App Media.** Each app's Media page holds uploaded files. Read it with `app_media.list`; add with `app_media.upload`, swap bytes with `app_media.replace`, edit title, alt text or caption with `app_media.update`, and remove with `app_media.delete`, which shows the owner a card because it is permanent. A file is given as `{"attachment": name}`, `{"url": ...}` or `{"base64": ...}`. In main chat pass `appId` from `apps.list`.
 
 **Agent chat.** Open the dock from the Dashboard’s **Agent chat** card or the top bar’s **Toggle assistant** button. A bookmark to `/agent-chat` still opens the dock on the Dashboard.
 

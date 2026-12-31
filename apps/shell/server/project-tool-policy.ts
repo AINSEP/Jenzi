@@ -73,7 +73,7 @@ type ProjectToolPolicyContext = {
   readMemorySnapshot: ReadMemorySnapshot | undefined;
   fixtureStatus: ReturnType<typeof bindStorePublishing>['registration'] | undefined;
   deletionFacts: ReturnType<typeof import('./projects.ts').createProjects>['deletionFacts'];
-  callFromAgent: (runId: string, tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) => Promise<unknown>;
+  callFromAgent: (tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) => Promise<unknown>;
 };
 
 const isDesignRemoval = (tool: string) => tool === 'design.board.remove' || tool === 'design.screen.remove';
@@ -354,7 +354,7 @@ export function bindProjectToolPolicy({ apps, appBackend, secrets, design, trash
               }
               if (isSkillsTool(tool)) return await skillsTools.execute(tool, context);
               return await approvalReport.run(options?.onApprovalStateChange,
-                () => callFromAgent(run.id, tool, object(input), scope, signal, danger));
+                () => callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               throw toolFailure(tool, error, app && !signal.aborted ? observability.reporter : undefined);
             }

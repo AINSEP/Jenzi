@@ -628,7 +628,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (decision !== 'confirm') throw new ToolInputError({ message: 'The owner denied the plugin install.' });
   }
 
-  async function callFromAgent(runId: string, tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
+  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
     const input = (tool === 'workspace.write_files' || tool === 'apps.add_face') && args.files !== undefined
@@ -684,7 +684,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore') return dispatch(tool, args, signal);
     if (tool === 'apps.add_face') return addFaceFromAgent(input, workspace, signal);
-    if (isAppMediaTool(tool)) return appMedia.run(tool, args, { runId, appId: workspace?.id, files: scope.chatFiles, signal });
+    if (isAppMediaTool(tool)) return appMedia.run(tool, args, { appId: workspace?.id, files: scope.chatFiles, signal });
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
