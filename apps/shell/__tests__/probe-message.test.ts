@@ -5,12 +5,12 @@ import { presets } from '@jenzi/ai-providers';
 const probe = vi.hoisted(() => vi.fn());
 vi.mock('@jini-ai/agent-runtime', () => ({ listProviderModels: probe, testProviderConnection: probe }));
 
-async function answer(path: string) {
+async function answer(path: string, record = vi.fn()) {
   const { id, protocol, baseUrl } = presets.find(row => row.protocol === 'anthropic')!;
   const routes = providerRoutes({
     credentials: { status: vi.fn(), save: vi.fn(), disconnect: vi.fn(), open: async () => ({ apiKey: 'fixture', baseUrl }) },
     operator: { id: 'fixture', roles: ['owner'] },
-    reporter: { record: vi.fn() } as never,
+    reporter: { record } as never,
     host: { jsonBodyMaxBytes: 4096, reportInternalError: vi.fn(), context: { originPolicy: { isSameOrigin: () => true } } },
   });
   const route = routes.find(row => row.path === providerRoutesPrefix + path)!;
@@ -28,4 +28,15 @@ it.each(['models', 'test-connection'])('explains refused keys on %s and preserve
   expect(await answer(path)).toMatchObject({ ok: false, message: 'Timed out' });
   probe.mockResolvedValueOnce({ ok: false, kind: 'auth_failed', detail: 'invalid x-api-key' });
   expect(await answer(path)).toMatchObject({ ok: false, message: 'The provider rejected the saved key. Check the key and save it again.' });
+});
+
+it.each(['upstream_unavailable', 'unknown'])('keeps the original %s category for diagnostics without copying provider detail', async kind => {
+  const record = vi.fn(() => ({ errorId: 'incident' }));
+  probe.mockResolvedValueOnce({ ok: false, kind, status: 502, detail: 'private fixture text' });
+  const response = await answer('models', record);
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({
+    error: expect.objectContaining({ cause: { kind, status: 502 } }),
+  }));
+  expect(JSON.stringify(record.mock.calls)).not.toContain('private fixture text');
+  expect(JSON.stringify(response)).not.toContain('private fixture text');
 });

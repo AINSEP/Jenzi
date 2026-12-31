@@ -60,9 +60,11 @@ export function providerRoutes({ credentials, operator, host, reporter, provider
   }
   // The probe routes return a verdict even for an outage. Only the status belongs in the incident.
   function verdict<T extends { kind: string; status?: number }>(result: T, step: string) {
-    if (result.kind !== 'upstream_unavailable') return result;
+    if (result.kind !== 'upstream_unavailable' && result.kind !== 'unknown') return result;
     const reason = result.status ? 'Provider returned HTTP ' + result.status : 'Provider unavailable';
-    const { errorId } = reporter.record({ step: step + ' (' + reason + ')', operation: 'jenzi.providers', error: new Error(reason) });
+    const cause = { kind: result.kind, status: result.status };
+    const { errorId } = reporter.record({ step: step + ' (' + reason + ')', operation: 'jenzi.providers',
+      error: new Error(reason, { cause }) });
     return { ...result, detail: formatIncidentCopy({ message: 'The provider is unavailable. Try again later.', reference: errorId }) };
   }
 
