@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openAppMedia } from '../server/app-media.ts';
+import { actionFixture } from './action-fixture.mjs';
 
 test('Media returns a version that still works after reopening a file edited out of field order', async t => {
   const profile = await mkdtemp(join(tmpdir(), 'media-details-'));
@@ -27,4 +28,17 @@ test('Media returns a version that still works after reopening a file edited out
   await assert.rejects(library.write({ operation: 'update', id, patch: { title: 'Old', expectedVersion: edited.version } }),
     /file changed/);
   assert.deepEqual(await library.list(), [next]);
+});
+
+test('invalid app IDs give actionable errors when opening, renaming or rebuilding a workspace', async t => {
+  const { request } = await actionFixture(t, { sandbox: true });
+  const tools = ['apps.rename', 'workspace.read', 'workspace.read_source', 'workspace.preview', 'workspace.build', 'workspace.refresh_preview'];
+  const cases = await Promise.all(['', '雪 & Fern'].map(async id => {
+    const errors = await Promise.all(tools.map(async tool => {
+      const response = await request(tool, { id, name: 'Winter' });
+      return [tool, response.status, (await response.json()).error];
+    }));
+    return errors;
+  }));
+  assert.deepEqual(cases, cases.map(() => tools.map(tool => [tool, 400, 'Invalid app ID.'])));
 });
