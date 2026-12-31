@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
-import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
+import { checkPortAvailable, launchDesktop, jenziPage } from './desktop-launch.mjs';
 import { unsealDirs } from './sealed-guidance.mjs';
 
 const shellPort = 5415;
@@ -70,10 +70,7 @@ test('desktop exposes the Jenzi page over loopback-only CDP', { timeout: 90_000 
   assert.equal(new URL((await version.json()).webSocketDebuggerUrl).host, `127.0.0.1:${cdpPort}`);
 
   browser = await chromium.connectOverCDP(cdpURL, { timeout: 10_000 });
-  const pages = browser.contexts().flatMap(context => context.pages());
-  const page = pages.find(page => new URL(page.url()).origin === shellURL) ?? pages.find(page => page.url() === 'about:blank');
-  assert.ok(page, `Playwright should see the Jenzi page at ${shellURL}`);
-  await page.waitForURL(url => url.origin === shellURL, { timeout: 10_000 });
+  const page = await jenziPage(browser, shellURL);
   await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor({ timeout: 10_000 });
   await Promise.all(lanIPs.map(({ address }) => assertConnectionRefused(address)));
   assert.ok(startLine.includes(cdpURL), 'The desktop start line should include the CDP URL');

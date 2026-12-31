@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { jenziPage } from './desktop-launch.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
@@ -99,7 +100,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   assert.match(log.join(''), /Jenzi desktop is running at http:\/\/127\.0\.0\.1:5418/, 'The normal desktop entry did not open');
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   const context = browser.contexts()[0];
-  const page = context.pages().find(p => p.url().startsWith(origin)) ?? await context.waitForEvent('page', timeout);
+  const page = await jenziPage(browser, origin);
   ownerPage = page;
   await page.getByRole('link', { name: 'Apps', exact: true }).first().click(timeout);
   for (const { name } of existingApps) await page.getByRole('link', { name, exact: true }).waitFor(timeout);
