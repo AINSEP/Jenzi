@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { unsealDirs } from './sealed-guidance.mjs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createApi } from '../server/api.ts';
+import { createPortPlan, listenTcp } from '../server/port-plan.ts';
+import { expoDependencies } from '../server/starter.ts';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
+import { shellTools } from './shell-tools.mjs';
+
+async function fixture(t) {
+  const dataDir = await mkdtemp(join(tmpdir(), 'fault-recovery-'));
+  const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const port = Number(process.env.JENZI_PORT ?? 5480);
+  const portPlan = createPortPlan(port, port + '-' + (port + 2));
+  const origin = 'http://127.0.0.1:' + port;
+  const override = process.env.JENZI_TRACE_SQLITE;
+  delete process.env.JENZI_TRACE_SQLITE;
+  t.after(() => { if (override !== undefined) process.env.JENZI_TRACE_SQLITE = override; });
+  const api = await createApi({ dataDir, repoRoot, origin, portPlan, agyConfigHome: dataDir });
+  const server = createServer((req, res) => api.handle(req, res, () => res.writeHead(404).end()));
+  t.after(async () => {
+    server.closeAllConnections();
+    await server[Symbol.asyncDispose]();
+    await api.close();
+    await unsealDirs({ root: dataDir });
+    await rm(dataDir, { recursive: true, force: true });
+  });
+  await listenTcp(server, port, '127.0.0.1');
+  const tools = shellTools({ url: origin, sessionHeaders: () => api.sessionHeaders() });
+  const { id } = await tools.call('apps.create', { name: 'Pocket notes', platform: 'expo', phoneStarter: true });
+  return { ...tools, id, dataDir, port };
+}
+
+async function checkIncident(dataDir, response, cause) {
+  const body = await response.json();
+  const text = await readFile(join(dataDir, 'observability', 'incidents.jsonl'), 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  const rows = text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  assert.doesNotMatch(text + JSON.stringify(body), /private-fixture|fault-recovery-/);
+  assert.equal(rows.length, 1, JSON.stringify(body));
+  const [row] = rows;
+  assert.equal(row.errorId, body.errorId);
+  assert.match(row.message, cause);
+  assert.match(body.error, /try|check|free|again/i);
+  assert.match(row.traceId ?? '', /^[a-f0-9]{32}$/);
+  const db = new DatabaseSync(join(dataDir, 'traces', 'jenzi.sqlite'), { readOnly: true });
+  try {
+    assert.ok(db.prepare('SELECT 1 FROM spans WHERE trace_id=? AND span_id=?').get(row.traceId, row.spanId));
+  } finally { db.close(); }
+}
+
+const healthy = 'void import(' + JSON.stringify(new URL('./fixtures/phone-metro.mjs', import.meta.url).href) + ');';
+const cases = [
+  ['child crash', 'process.exit(23)', /exited with code 23/],
+  ['child hang', 'setInterval(() => {}, 1000)', /in time/],
+  ['preview server failure', `require('node:http').createServer((req,res) => {
+    if (req.url === '/status') return res.end('packager-status:running');
+    res.writeHead(503).end('private-fixture');
+  }).listen(Number(process.argv[process.argv.indexOf('--port') + 1]), '127.0.0.1');`, /HTTP 503/],
+];
+for (const [name, cli, cause] of cases) {
+  test('phone preview retries after ' + name, { timeout: 110_000 }, async t => {
+    const { request, id, dataDir } = await fixture(t);
+    const directory = join(dataDir, 'expo', 'sdk-' + expoDependencies.expo);
+    await fakeExpoInstall(directory, { cli });
+    const failed = await request('workspace.phone_preview', { id });
+    await fakeExpoInstall(directory, { cli: healthy });
+    const retry = await request('workspace.phone_preview', { id });
+    assert.equal(retry.status, 200);
+    const reader = retry.body.getReader();
+    const frame = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    assert.match(frame, /exp:\/\//);
+    await checkIncident(dataDir, failed, cause);
+  });
+}
