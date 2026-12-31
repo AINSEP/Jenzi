@@ -121,3 +121,15 @@ test('the BYOK trigger renders Jini’s preset initial when there is no provider
   assert.equal(await picker.locator('.agent-icon-fallback').innerText(), id[0].toUpperCase());
   assert.deepEqual(launches, []);
 });
+
+test('the menu’s Set up row for an API key opens Jenzi’s AI agent settings', { timeout: 60_000 }, async t => {
+  const { page, picker, menu, open, launches } = await dockFixture(t, agents);
+  await open();
+  await picker.click();
+  const row = menu.getByRole('button', { name: 'Use API · BYOK', exact: true });
+  await row.filter({ hasText: 'Set up' }).click();
+  await page.waitForURL(url => url.pathname !== '/agent-chat');
+  const { pathname, search } = new URL(page.url());
+  assert.equal(pathname + search, '/settings?tab=agents');
+  assert.deepEqual(launches, []);
+});
