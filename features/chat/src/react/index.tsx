@@ -233,7 +233,9 @@ function ScopedChatPane({ composerHandle, ...props }: Omit<ChatPaneProps, 'compo
   </>;
   return <QueueRecoverySlot.Provider value={queue.publish}><RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <ToolRetrySlot.Provider value={toolRetry.sender}><LargeInsertSlot.Provider value={paneAnchor}>
+      {/* Jini's "Set up" row opens its own /admin settings page; Jenzi's key form is on its AI agent tab. */}
       <ChatPane {...props} composerHandle={composerHandle as ChatPaneProps['composerHandle']} header={header} footer={footer} onMessagesChange={update}
+        onConfigureApi={ports.openApiKeySettings}
         className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards} attachmentDescription={attachmentHint} onRetryToolCall={toolRetry.onRetryToolCall}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane}
