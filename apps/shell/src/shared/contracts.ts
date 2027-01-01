@@ -1,4 +1,4 @@
-import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
+import type { ChatOperations, EngineSelection } from '../../composition/chat-contract.ts';
 export { opencodeEngineId, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
 import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewReportResult, PreviewShownResult, ExpoDownloadStatus, ExpoDownloadAction } from '../../composition/preview-contract.ts';
 export { buildCheck } from '../../composition/preview-contract.ts';

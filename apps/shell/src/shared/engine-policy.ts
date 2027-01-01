@@ -1,7 +1,7 @@
 import { resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import { createMcpOnlyToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeCapabilities } from '@jini-ai/core/contracts/agents';
-import { baseLaunchOptions, nativeLaunchOptions as lockedLaunchOptions, supportsLaunchSubagents } from './engine-policy-display.ts';
+import { baseLaunchOptions, hostDeniedTools, nativeLaunchOptions as lockedLaunchOptions, supportsLaunchSubagents } from './engine-policy-display.ts';
 
 export { displayedLaunchOptions, enginesWithNativeSubagents, nativeLaunchOptions, supportsMultiAgent } from './engine-policy-display.ts';
 
@@ -13,9 +13,9 @@ export function launchOptions(preferSubagents: boolean | undefined, agentId: str
   const base = baseLaunchOptions(agentId, row, granted);
   if (!subagents) return base;
   // Keep the restricted launch when delegation is the only native capability in use.
-  if ('allowedTools' in base) {
-    return { ...base, ...createMcpOnlyToolPolicy({ allowedTools: base.allowedTools }, {
-      subagents, disallowedTools: base.disallowedTools,
+  if (!base.nativeToolAccess) {
+    return { ...base, ...createMcpOnlyToolPolicy({ allowedTools: base.allowedTools ?? [] }, {
+      subagents, disallowedTools: hostDeniedTools,
     }), multipleAgentsGuidance: guidance };
   }
   return { ...base, nativeCapabilities: { ...base.nativeCapabilities, subagents }, multipleAgentsGuidance: guidance };
