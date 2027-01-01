@@ -32,7 +32,7 @@ export function AgentPluginsPanel(options: AgentPluginsPanelOptions) {
 
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Agent plugin sections')} activeId={view.tab} onChange={view.selectTab}
-      tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
+      tabs={agentPluginTabs.map(({ id, label, icon }) => ({ id, handle: 'agent-plugins-tab-' + id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
     <div className="jenzi-plugins-body" role="tabpanel" tabIndex={0} aria-label={t(agentPluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
       {view.unread ? <LoadFailureNotice message={t('Could not load agent plugins.')} detail={view.error} onRetry={view.refresh}
         retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />

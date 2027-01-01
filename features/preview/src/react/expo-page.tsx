@@ -28,7 +28,7 @@ const tabs = [
   { id: 'production', label: 'Store release' },
   { id: 'updates', label: 'Updates' },
   { id: 'notifications', label: 'Notifications' },
-];
+].map(tab => ({ ...tab, handle: 'expo-tab-' + tab.id }));
 
 type ExpoProps = { app: PreviewApp; host: PreviewHost; storePath?: string; draft: (text: string) => void };
 const questions: Record<string, string> = {

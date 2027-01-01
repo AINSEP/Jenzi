@@ -1,3 +1,4 @@
+import { agentHandle } from '@jini-ai/core/agent-handles';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { AdminShell, PageHeader, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
@@ -58,6 +59,7 @@ function PageBar({ chatOpen, toggleChat, memory }: { chatOpen: boolean; toggleCh
         const back = direction === 'back';
         return <button key={direction} className="jenzi-page-button" type="button" disabled={!history[direction]}
           aria-label={t(back ? 'Go back' : 'Go forward')} title={t(back ? 'Go back' : 'Go forward')}
+          {...agentHandle({ handle: 'history-' + direction }, { role: 'button', label: back ? 'Go back' : 'Go forward' })}
           aria-keyshortcuts={shortcut + '+' + (back ? '[' : ']')} onClick={() => stepPageHistory(direction)}>
           <RemixIcon name={back ? 'arrow-left-s-line' : 'arrow-right-s-line'} size={18} />
         </button>;
@@ -84,12 +86,14 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
   return <section className="jini-page overview-page">
     <PageHeader title={t("Dashboard")} description="Build and preview React and Expo apps in your local workspace." />
     <div className="dashboard-actions">
-      <a className="dash-panel dashboard-action" href="/apps">
+      <a className="dash-panel dashboard-action" href="/apps"
+        {...agentHandle({ handle: 'dashboard-coding' }, { role: 'link', label: 'Vibe coding' })}>
         <span className="app-icon primary-icon"><RemixIcon name="code-s-slash-line" size={20} /></span>
         <span><strong>Vibe coding</strong><small>Create or reopen an app.</small></span>
         <RemixIcon name="arrow-right-line" className="row-arrow" size={16} />
       </a>
-      <button type="button" className="dash-panel dashboard-action dashboard-chat-action" onClick={openChat}>
+      <button type="button" className="dash-panel dashboard-action dashboard-chat-action" onClick={openChat}
+        {...agentHandle({ handle: 'dashboard-chat' }, { role: 'button', label: 'Agent chat' })}>
         <span className="app-icon"><RemixIcon name={assistantIcon} size={19} /></span>
         <span><strong>Agent chat</strong><small>Ask a question or plan your next app.</small></span>
         <RemixIcon name="arrow-right-line" className="row-arrow" size={16} />
@@ -98,7 +102,7 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
     <section className="dash-panel">
       <header className="dash-panel-head">
         <h2 className="dash-panel-title">Recent apps</h2>
-        <a className="text-link" href="/apps">View all apps <RemixIcon name="arrow-right-s-line" size={15} /></a>
+        <a className="text-link" href="/apps" {...agentHandle({ handle: 'dashboard-all-apps' }, { role: 'link', label: 'View all apps' })}>View all apps <RemixIcon name="arrow-right-s-line" size={15} /></a>
       </header>
       {apps.loading ? <p role="status" className="dash-panel-body">Loading apps…</p>
         : apps.loadError ? <LoadFailureNotice className="dash-panel-body" message="Could not load your apps." detail={apps.loadError}
@@ -190,7 +194,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       : <section className="jini-page overview-page"><PageHeader title="Workspace" />
           <div className="dash-panel empty-state">
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? 'Loading…' : 'Choose an app to open its workspace.'}</p>
-            {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
+            {!apps.loading && <a className="text-link" href="/apps"
+              {...agentHandle({ handle: 'workspace-choose-app' }, { role: 'link', label: 'Go to Apps' })}>Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
@@ -198,7 +203,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? missing('Expo') : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} appLabel={activeAppLabel} draft={text => void draftInChat(activeApp.id, text)} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
-            {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
+            {!apps.loading && <a className="text-link" href="/apps"
+              {...agentHandle({ handle: 'expo-choose-app' }, { role: 'link', label: 'Go to Apps' })}>Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </section> },
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? missing('Design canvas') : <Suspense fallback={<p role="status">Opening Design…</p>}><Design

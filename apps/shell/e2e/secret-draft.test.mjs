@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+
+test('replacing an existing secret keeps a separate unfinished custom secret', { timeout: 150_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true });
+  const app = await fx.call('apps.create', { name: 'Draft project', platform: 'react' });
+  await fx.call('secrets.save', { name: 'EXISTING', value: 'dummy' });
+  const page = await fx.page('/secrets');
+  const form = page.getByRole('form', { name: 'Custom secret', exact: true });
+  const field = name => form.getByLabel(name, { exact: true });
+  const button = name => form.getByRole('button', { name, exact: true });
+  const replace = page.getByRole('row').filter({ hasText: 'EXISTING' }).getByRole('button', { name: 'Replace' });
+  await field('Scope').selectOption(app.id);
+  await field('Secret name').fill('DRAFT');
+  await field('Secret value').fill('example');
+  await button('Add value').click();
+  await field('Field name 1').fill('EXTRA');
+  await field('Field value 1').fill('other');
+  await replace.press('Enter');
+  await button('Cancel').waitFor();
+  assert.equal(await field('Secret value').inputValue(), '');
+  await field('Secret value').press('Escape');
+  await field('Secret name').waitFor();
+  assert.equal(await field('Scope').inputValue(), app.id);
+  assert.equal(await field('Secret name').inputValue(), 'DRAFT');
+  assert.equal(await field('Secret value').inputValue(), 'example');
+  assert.equal(await field('Field name 1').inputValue(), 'EXTRA');
+  assert.equal(await field('Field value 1').inputValue(), 'other');
+
+  await replace.click();
+  await field('Secret value').fill('changed');
+  await button('Save secret').click();
+  await field('Secret name').waitFor();
+  assert.equal(await field('Scope').inputValue(), app.id);
+  assert.equal(await field('Secret name').inputValue(), 'DRAFT');
+  assert.equal(await field('Secret value').inputValue(), 'example');
+  assert.equal(await field('Field value 1').inputValue(), 'other');
+  await button('Save secret').click();
+  const saved = page.getByRole('row').filter({ hasText: 'DRAFT' });
+  await saved.waitFor();
+  await page.reload();
+  await saved.waitFor();
+  assert.equal(await field('Secret value').inputValue(), '');
+});
