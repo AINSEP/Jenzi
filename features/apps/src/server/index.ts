@@ -62,7 +62,7 @@ export function createAppDirectory(dataDir: string, { starters, invalid, slugify
   }
 
   function location(id: string) {
-    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
+    if (!appIdPattern.test(id)) return invalid('Invalid app ID.');
     return join(dataDir, id);
   }
 
