@@ -125,9 +125,11 @@ export async function openAppMedia(profile: string, id: string) {
 
   function asset(name: string, bytes: Uint8Array, meta: Metadata): MediaAsset {
     const sha256 = digest(bytes);
+    // Use the same field order as a fresh metadata read, even when edits added fields out of order.
+    const versionData = JSON.stringify(meta, [...metadataFields]);
     return { ...meta, id: name, title: meta.title ?? name, alt: meta.alt ?? '', caption: meta.caption ?? '', credit: meta.credit ?? '',
       sha256, contentType: sniffContentType({ bytes }), publicUrl: null, byteSize: bytes.byteLength,
-      status: 'active', createdAt: '', updatedAt: '', version: Number.parseInt(digest(sha256 + JSON.stringify(meta)).slice(0, 12), 16) };
+      status: 'active', createdAt: '', updatedAt: '', version: Number.parseInt(digest(sha256 + versionData).slice(0, 12), 16) };
   }
 
   function uploaded(value: unknown) {

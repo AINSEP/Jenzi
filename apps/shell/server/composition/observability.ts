@@ -12,7 +12,7 @@ import { settleTracker } from '@jini-ai/core/errors/idioms';
 import { pagePaths } from '../../src/shared/shell-pages.ts';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
-import { createErrorReporter, isIncidentId, type ErrorReporter } from '@jini-ai/core/errors/reporter';
+import { createErrorReporter, endOnce, isIncidentId, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { Logger } from '@jini-ai/core/primitives';
 import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnostics/observability/node';
@@ -54,14 +54,14 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   const buffer = createLogBuffer({ redact, maxMessageLength: 8_000 });
   const file = createRotatingLogFileSink({ filePath }, { redact });
   buffer.subscribe({ listener: entry => { file.write({ entry, extra: hostLogFields({ record: entry }) }); } });
-  function keep(line: Pick<LogInput, 'level' | 'message' | 'errorId' | 'traceId' | 'spanId'> & Partial<IncidentFields>) {
-    const input = { ...line, source: 'server', release: 'jenzi@' + versions.app,
+  function keep(line: Pick<LogInput, 'level' | 'message' | 'errorId' | 'traceId' | 'spanId'> & Partial<IncidentFields> & { source?: 'page' }) {
+    const input = { source: 'server', ...line, release: 'jenzi@' + versions.app,
       environment: process.versions.electron ? 'desktop' : 'local',
       appVersion: versions.app, jiniVersion: versions.jini };
     buffer.append(input);
   }
   const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
-  const activeTrace = new AsyncLocalStorage<TraceIds>();
+  const activeTrace = new AsyncLocalStorage<TraceIds | ({ source: 'page' } & Partial<TraceIds>)>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
   const activeFailure = new AsyncLocalStorage<ReturnType<typeof failureFacts>>();
   function failureFacts(error: unknown) {
@@ -149,10 +149,13 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   } : undefined;
   const coreReporter = createErrorReporter({ ...reporting, observability: outbound });
   function trace<T>(tracker: OperationTracker | undefined, work: () => T): T {
-    let ids: TraceIds | undefined;
-    try { ids = tracker?.traceIds?.(); } catch { /* A tracker cannot break reporting. */ }
-    return ids && /^[0-9a-f]{32}$/i.test(ids.traceId) && /^[0-9a-f]{16}$/i.test(ids.spanId)
-      ? activeTrace.run({ traceId: ids.traceId, spanId: ids.spanId }, work) : work();
+    // A page fault keeps its source while the request IDs are filled in.
+    const current = activeTrace.getStore();
+    let ids: Partial<TraceIds> | undefined;
+    try { ids = tracker?.traceIds?.() ?? current ?? outbound.activeTraceIds?.(); } catch { /* A tracker cannot break reporting. */ }
+    const { traceId, spanId } = ids ?? {};
+    return traceId && spanId && /^[0-9a-f]{32}$/i.test(traceId) && /^[0-9a-f]{16}$/i.test(spanId)
+      ? activeTrace.run({ ...current, traceId, spanId }, work) : work();
   }
   const reporter: ErrorReporter = {
     ...coreReporter,
@@ -178,13 +181,17 @@ export async function createObservability(dataDir: string, importSavedCrashes?: 
   }
   // jini-first: glue — Correlate the renderer receipt with the private Jenzi incident log.
   function recordRendererFault({ route, requireStored = true }: { route?: string; requireStored?: boolean } = {}) {
-    const ingressId = randomBytes(16).toString('hex');
-    const spanId = randomBytes(8).toString('hex');
-    const { errorId } = activeTrace.run({ traceId: ingressId, spanId }, () => ingress(() =>
-      reporter.record({ error: new Error('Renderer fault'),
-        step: route ? `Run Jenzi renderer (type: error, route: ${route})` : 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' })));
-    if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
-    return { ingressId, errorId };
+    const tracker = startOperation({ observability: outbound, name: 'jenzi.ui' });
+    try {
+      const ids = enabled ? tracker.traceIds?.() : undefined;
+      const { errorId } = activeTrace.run({ source: 'page', ...ids }, () => ingress(() =>
+        reporter.record({ error: new Error('Renderer fault'),
+          step: route ? `Run Jenzi renderer (type: error, route: ${route})` : 'Run Jenzi renderer', operation: 'jenzi.ui' }, { tracker: 'skip' })));
+      if (requireStored && !file.isHealthy()) throw new Error('Renderer fault could not be stored.');
+      return { ingressId: ids?.traceId ?? randomBytes(16).toString('hex'), errorId };
+    } finally {
+      endOnce({ tracker, verdict: { outcome: 'failed', failed: true } });
+    }
   }
   // jini-first: glue — map the outcomes of Jenzi-owned processes to Jini's crash signal.
   function recordCrash({ role, reason, exitCode, lastOperation }: Pick<ProcessCrashSignal,

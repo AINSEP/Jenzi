@@ -1,3 +1,5 @@
+import { executionClient } from './execution-client';
+import { chatTransport } from './chat-transport';
 import type { ComponentProps, ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
@@ -22,7 +24,7 @@ import { appAdminPath, codeCitationPath, pagePaths } from '../../shared/shell-pa
 
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
-  ...transport,
+  ...transport, reply: chatTransport,
   watchApprovals: (id, receive) => subscribeWorkspace({ topic: 'approvals', id }, data => {
     if (Array.isArray(data)) receive(data);
   }),
@@ -48,8 +50,8 @@ const ports: ChatDockPorts = {
   },
   execution: {
     defaultConfig: defaultExecution,
-    useSettings: useExecutionSettings,
-    useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
+    useSettings: () => useExecutionSettings(executionClient),
+    useCredentialConnected: (config, change) => useSettingsCredential(config, change, executionClient).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
     providerIconId,
     launchOptions: displayedLaunchOptions, nativeLaunchOptions, hasNativeSubagents: enginesWithNativeSubagents.size > 0,

@@ -10,7 +10,7 @@ import { createPagesPublisher } from './publish.ts';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt.ts';
 import { createShippingGitHub, shippingProviders, slot, type ProviderId, type ShippingTransport } from './github.ts';
 import { packageSource, sourceInventory, sourceStem } from './artifacts.ts';
-import { SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPushResult } from './store.ts';
+import { DEFAULT_MAX_TOTAL_PLANS, SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPushResult } from './store.ts';
 
 const targetField = { type: 'string', enum: ['cloudflare-pages'], description: 'Set for Cloudflare Pages. Omit for GitHub Pages.' } as const;
 export const shippingCapabilities = {
@@ -57,7 +57,7 @@ export const shippingCapabilities = {
       'Use when: the user asks to download or export their app’s source code as a ZIP file.\n' +
       'Don\'t use when: pushing source to a private GitHub repository — use shipping.push_plan and shipping.push instead; publishing a live web build — use shipping.publish_plan and shipping.publish instead.\n' +
       'Arguments: webOnly (optional boolean; omit or false to include full saved web and mobile source, which linked templates require; set true for a standalone React web export).\n' +
-      'Returns: { url, revision, filename, expiresAt, skipped } with an owner-only download link valid for 5 minutes.\n' +
+      'Returns: { url, revision, filename, expiresAt, skipped } with a single-use owner link valid for up to 5 minutes. Older links can expire sooner when the download store fills.\n' +
       'Side effects: Saves a temporary 5-minute in-memory ZIP download record for the owner; does not modify project files or external services.\n' +
       'Fails when: webOnly is not a boolean (ToolInputError), the app or source cannot be read (ToolInputError), an unsupported target argument is passed (ToolInputError), or the request is aborted.\n' +
       'Keywords: download zip, export source code, backup archive. Example requests: "Download my app as a ZIP"; "Export just the web version of my app".',
@@ -187,7 +187,8 @@ export function createShippingOperations(ports: ShippingPorts) {
     return { connection, token: secret.value.trim(), secretId: secret.id };
   }
   const github = createShippingGitHub(transport, ports.reporter, ports.trackClient);
-  const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
+  // Tabs and chat share one owner. Let their ZIP links share the full download capacity.
+  const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000, maxPlans: DEFAULT_MAX_TOTAL_PLANS });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
   const jobs = new SiteBackupPushJobs<BackupPushResult>({});
   const receipts = new Map<string, SourcePushReceipt>();

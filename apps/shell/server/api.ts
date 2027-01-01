@@ -1,4 +1,5 @@
 import { AppMediaConflict, AppMediaMissing, maxAppMediaRequestBytes, readyAppMedia } from './app-media.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { finished } from 'node:stream/promises';
 import { createDeadlineSignal } from '@jini-ai/platform';
 import { mountAgentDoor } from '@jini-ai/agent-door';
@@ -50,13 +51,14 @@ import type { RecentRuns } from './chat-inspection.ts';
 import { reportingCard, ApprovalExpired } from './tool-approval.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { turnPageContext } from './page-context.ts';
-import type { PortPlan } from './port-plan.ts';
+import { NoFreePort, type PortPlan } from './port-plan.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, providerRequestKind, fixedProviderPreset, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { createPreviewRepairs, type PreviewRepairTurn, type RepairDiagnostic } from './preview-repair.ts';
 import { createChatRuns, isOwnerStop, runReceipt } from './chat-runs.ts';
 import { watchWorkspaceEvents } from './workspace-events.ts';
+import { EasBuildFault } from './composition/slices/expo-build.ts';
 import { toolFailureMessage } from './tool-failure.ts';
 
 const workspaceTimingRoutes = new Set(['workspace.read_source', 'workspace.read', 'workspace.preview', 'apps.open',
@@ -210,6 +212,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const errorId = failed.receipt?.errorId;
     return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
   }
+  function settingsFailure(error: unknown, action: string) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const busy = error instanceof Error && 'errcode' in error && error.errcode === 5;
+    const denied = code === 'EACCES' || code === 'EPERM';
+    const reason = busy ? 'Database busy' : denied ? 'Permission denied' : 'Storage failure';
+    const retry = denied ? 'Check write permission for Jenzi’s data folder and try again.' : 'Wait a moment and try again.';
+    return incident(error, action + ' (' + reason + ')', 'jenzi.settings', 'Could not ' + action + '. ' + reason + '.', retry);
+  }
   const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => describeChatFailure(reporter, error, tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
@@ -280,6 +290,23 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   function trackPreviewReply(response: ServerResponse) {
     previewReplies.add(response);
     response.once('close', () => previewReplies.delete(response));
+  }
+
+  function trackPhoneStartup(response: ServerResponse) {
+    trackPreviewReply(response);
+    // Shutdown runs outside the request scope and child cleanup can outlast the socket drain.
+    const interrupt = AsyncLocalStorage.bind(() => {
+      if (response.headersSent || response.destroyed) return;
+      json(response, 503, incident(new Error('Shell shutdown'), 'Start phone preview (shell shutdown)',
+        'jenzi.preview', 'Jenzi closed while the phone preview was starting.', 'Reopen Jenzi and try again.'));
+    });
+    shutdown.signal.addEventListener('abort', interrupt, { once: true });
+    const done = () => {
+      shutdown.signal.removeEventListener('abort', interrupt);
+      previewReplies.delete(response);
+    };
+    response.once('close', done);
+    return done;
   }
 
   // jini-first: glue — Give pending screenshot replies time to flush before Vite destroys sockets.
@@ -927,7 +954,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const stream = openToolStream(response, signal);
     try {
       await chatRuns.follow(run, after, input.live === true ? string(input.windowId, 36) : undefined, signal,
-        (kind, data, seq, backlog) => stream.send(kind, data, seq ?? 0, backlog));
+        (kind, data, seq, backlog) => stream.send(kind, data, seq ?? 0, backlog),
+        input.reviewWindowId === undefined ? undefined : string(input.reviewWindowId, 36));
     } finally { await stream.close(); }
   }
 
@@ -940,7 +968,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (tool === 'agent.reply.start') return startDurableReply(context);
     const run = lookupDurableReply({ tool, input });
     if (!run) return json(response, 404, { error: 'Reply not found.' });
-    if (tool === 'agent.reply.status') return json(response, 200, runReceipt(run));
+    if (tool === 'agent.reply.status') return json(response, 200, chatRuns.status(run));
     if (tool === 'agent.reply.stop') {
       const settled = await chatRuns.stop(run);
       if (!response.destroyed) json(response, settled ? 200 : 503, settled ?? { error: 'Stop was not confirmed.' });
@@ -1104,8 +1132,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (typeof enabled !== 'boolean') throw new BadRequest('Expected a boolean enabled setting.');
           json(response, 200, await agents.personalCliTools.set({ enabled }));
         } catch (error) {
-          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
-            { error: error instanceof BadRequest ? error.message : 'Could not save personal CLI settings.' });
+          if (response.destroyed) return;
+          if (error instanceof BadRequest) return json(response, 400, { error: error.message });
+          json(response, 500, settingsFailure(error, 'save personal CLI settings'));
         }
       })();
       pending.add(task);
@@ -1281,9 +1310,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           await admitLocalExecution(nextConfig);
           json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
-          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
-            { error: error instanceof BadRequest ? error.message
-              : request.method === 'GET' ? 'Could not load execution settings.' : 'Could not save execution settings.' });
+          if (response.destroyed) return;
+          if (error instanceof BadRequest) return json(response, 400, { error: error.message });
+          json(response, 500, settingsFailure(error, request.method === 'GET' ? 'load execution settings' : 'save execution settings'));
         }
       })();
       pending.add(task);
@@ -1529,8 +1558,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (session !== undefined && (typeof session !== 'number' || !Number.isSafeInteger(session) || session < 1 || input.lastGood !== undefined)) {
             throw new BadRequest('Invalid phone session.');
           }
+          const started = trackPhoneStartup(response);
           try {
             await projects.openPhonePreview(id, signal, (url, revision, notice) => {
+              if (signal.aborted) return;
+              started();
               if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
               response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id),
                 sessionId: browserAction ? projects.phoneSessionId(id) : undefined }) + '\n');
@@ -1646,8 +1678,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
           revision: snapshot.revision.revisionId } : undefined, () => {
           const { step, message } = toolFailureMessage(failedTool, engineToolCatalog(true, true, true));
-          return incident(error, failedTool === phonePreviewOperation ? phoneStartStep(error) : step,
-            'jenzi.tools', message, 'Try the action again.');
+          const action = failedTool === phonePreviewOperation ? phoneStartStep(error) : step;
+          if (error instanceof EasBuildFault) return incident(error, action + ' (' + error.detail + ')', 'jenzi.tools',
+            error.detail, error.action);
+          if (error instanceof NoFreePort) return incident(error, action + ' (no free port)', 'jenzi.tools',
+            'Jenzi could not find a free port.', 'Close another preview and try again.');
+          return incident(error, action, 'jenzi.tools', message, 'Try the action again.');
         });
         if (response.headersSent) { response.destroy(); return; }
         json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);

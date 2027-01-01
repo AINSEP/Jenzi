@@ -22,13 +22,30 @@ class OwnerStop extends DOMException {}
 export const isOwnerStop = (signal: AbortSignal) => signal.aborted && signal.reason instanceof OwnerStop;
 
 export function createChatRuns(store: Store, shutdown: AbortSignal, report: (error: unknown) => void) {
+  const unconfirmed = new Set<string>();
+  function reconcile(row: Row) {
+    if (!unconfirmed.has(row.runId)) return;
+    try {
+      const current = store.byId(row.owner, row.runId, row.scope, row.thread);
+      if (current && !terminal(current.status)) {
+        store.checkpoint(row.runId, 'end', { status: 'failed', error: 'The reply could not be saved.' }, 'failed');
+      }
+      unconfirmed.delete(row.runId);
+    } catch (error) { report(error); }
+  }
+  function status(row: Row) {
+    if (!unconfirmed.has(row.runId)) return runReceipt(row);
+    reconcile(row);
+    return { ...runReceipt(store.byId(row.owner, row.runId, row.scope, row.thread) ?? row),
+      unconfirmed: unconfirmed.has(row.runId) };
+  }
   const active = new Map<string, {
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
     windowId?: string; effects: Effect[]; live?: Publish;
     link?: Extract<WindowEvent, { type: 'app-link' }>;
     landing?: Extract<WindowEvent, { type: 'navigate' | 'history' }>;
     superseded?: true;
-    reviews: Map<string, WindowEvent>;
+    reviews: Map<string, WindowEvent>; reviewFollower?: Publish;
   }>();
 
   function launch(row: Row, windowId: string | undefined, run: (signal: AbortSignal, event: (ev: AgentEvent) => void,
@@ -92,7 +109,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
             // Only outstanding reviews survive a broken follower. No tokens in the durable transcript.
             if (event.html) live.reviews.set(event.token, event);
             else live.reviews.delete(event.token);
-            live.live?.('window', event);
+            live.reviewFollower?.('window', event);
           }
           else effect('window', event);
         });
@@ -106,7 +123,15 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       // A commit that fails after the engine returned must still reach a terminal receipt.
       const failed = (cause: unknown) => {
         report(cause);
-        persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed');
+        try { persist('end', { status: 'failed', error: 'Jenzi could not finish this reply.' }, 'failed'); }
+        catch (error) {
+          unconfirmed.add(key);
+          // A detached browser may never reconnect. Retry a bounded number of times without relaunching.
+          for (const delay of [1000, 5000, 15000]) {
+            setTimeout(() => { if (!shutdown.aborted) reconcile(row); }, delay).unref();
+          }
+          report(error);
+        }
       };
       try {
         if (!sawText && result.text) agent({ kind: 'text', text: result.text });
@@ -139,22 +164,34 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     return live.done;
   }
 
-  async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish) {
-    const { owner, runId, scope, thread } = row;
-    const live = active.get(runId);
-    const ownsEffects = windowId !== undefined && live?.windowId === windowId;
-    if (ownsEffects && live) {
+  function attachWindow(live: NonNullable<ReturnType<typeof active.get>>, ownsEffects: boolean,
+    reviewWindowId: string | undefined, send: Publish) {
+    // Reopening a transcript must not replay navigation, app links or other window effects.
+    if (ownsEffects) {
       live.live = send;
       for (const frame of live.effects.splice(0)) send(frame.kind, frame.data);
       if (live.landing) {
         send('window', live.landing);
         delete live.landing;
       }
-      for (const review of live.reviews.values()) send('window', review);
-    }
+    } else if (!reviewWindowId || reviewWindowId !== live.windowId) return;
+    live.reviewFollower = send;
+    for (const review of live.reviews.values()) send('window', review);
+  }
+
+  async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish, reviewWindowId?: string) {
+    const { owner, runId, scope, thread } = row;
+    const live = active.get(runId);
+    const ownsEffects = windowId !== undefined && live?.windowId === windowId;
     try {
+      if (live) attachWindow(live, ownsEffects, reviewWindowId, send);
       let replay = true;
       while (!signal.aborted) {
+        reconcile(row);
+        if (unconfirmed.has(runId)) {
+          send('unconfirmed', { runId });
+          return;
+        }
         for (const frame of store.frames(runId, after)) {
           // A fast reply can finish before the caller follows. Deliver the link
           // after its transcript and only to that window, never as saved history.
@@ -178,10 +215,11 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
           signal.addEventListener('abort', wake, { once: true });
           if (signal.aborted) wake();
         });
-        if (!active.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
+        if (!active.has(runId) && !unconfirmed.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
       }
     } finally {
       if (live?.live === send) live.live = undefined;
+      if (live?.reviewFollower === send) live.reviewFollower = undefined;
     }
   }
 
@@ -189,6 +227,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     const run = active.get(row.runId);
     if (!terminal(row.status)) run?.stop.abort(new OwnerStop('The owner stopped this reply.', 'AbortError'));
     await run?.done;
+    reconcile(row);
     const receipt = store.byId(row.owner, row.runId, row.scope, row.thread);
     if (!receipt || !terminal(receipt.status)) return;
     const end = store.frames(row.runId, Math.max(0, receipt.seq - 1))[0]?.data as { error?: string } | undefined;
@@ -201,5 +240,5 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     await Promise.all(runs.map(run => run.done));
   }
 
-  return { launch, follow, stop, stopAll };
+  return { launch, follow, stop, stopAll, status };
 }

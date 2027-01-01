@@ -118,6 +118,7 @@ export default function Design({ apps, id, appLabel, route, boardId, screenId, n
               <form key={editing.key} onInput={editing.touch} onSubmit={event => design.saveScreen(event, screen, editing.saved)}>{screenFields(screen)}</form>
               <div className="design-actions">
                 <button className={secondary + ' design-build'} type="button" disabled={busy} onClick={() => design.buildInApp(screen)}>Build in app</button>
+                <button className={secondary} type="button" disabled={busy} onClick={design.savePicture}>Save picture</button>
                 <button className={secondary} type="button" disabled={busy} onClick={() => design.editScreen('design.screen.duplicate')}>Duplicate</button>
                 <button className="jini-btn jini-btn-ghost design-remove" type="button" disabled={busy} onClick={() => design.editScreen('design.screen.remove')} aria-label="Move screen to Trash">Remove</button>
               </div>

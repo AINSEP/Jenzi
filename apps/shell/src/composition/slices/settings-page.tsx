@@ -1,3 +1,4 @@
+import { executionClient } from './execution-client';
 import type { ComponentProps } from 'react';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useT } from '@jini-ai/ui';
@@ -72,13 +73,13 @@ function DeleteApprovalSetting() {
 
 function ExecutionSettings({ retry }: { retry: () => void }) {
   const t = useT();
-  const settings = useExecutionSettings();
+  const settings = useExecutionSettings(executionClient);
   if (settings.loadError) return <LoadFailureNotice message={t('Could not load execution settings.')}
     detail={settings.loadError} onRetry={retry} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} />;
   return <>
     {!settings.value && <p role="status">{t('Loading…')}</p>}
     {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
-    {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}
+    {settings.value && <SettingsExecution client={executionClient} value={settings.value} onChange={settings.onChange} />}
   </>;
 }
 
