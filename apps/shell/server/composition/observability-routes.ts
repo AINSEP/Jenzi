@@ -130,7 +130,14 @@ export function createObservabilityRoutes(origin: string, observability: ShellOb
       return handleRendererFaultV1(request, {
         admit: () => true, // Node admission below runs before the dispatcher.
         isAllowedRoute: route => allowedRoutes.has(route),
-        record: async ({ route }) => observability.recordRendererFault({ route }),
+        record: async ({ route }) => {
+          if (request.headers.get('x-jenzi-fault') !== 'observability-request') return observability.recordRendererFault({ route });
+          const ids = outbound.activeTraceIds?.();
+          if (!ids) return observability.recordRendererFault({ route });
+          const { errorId } = reporter.record({ error: new Error('Browser request failed'),
+            step: 'Reach local observability (browser network request)', operation: 'jenzi.ui' });
+          return { ingressId: ids.traceId, errorId };
+        },
       });
     },
   });

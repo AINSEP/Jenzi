@@ -99,14 +99,15 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
         if (loadedKey !== artifactKey || leaseVersion <= retired.current) return;
         reactShown.current = leaseVersion;
       } else {
-        if (reactShown.current === undefined && !shown?.phone) return;
+        if (reactShown.current === undefined) return;
         reactShown.current = undefined;
         retired.current = leaseVersion;
       }
     }
-    if (phone && react) {
-      reactShown.current = undefined;
-      retired.current = leaseVersion;
+    if (phone) {
+      // A hide must follow the outgoing phone intent even while its reply is in flight.
+      reactShown.current = leaseVersion;
+      if (react) retired.current = leaseVersion;
     }
     let mounted = true;
     // Hiding is explicit. Unmount, reload and SSE disconnect don't revoke intent.

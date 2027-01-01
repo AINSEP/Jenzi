@@ -88,6 +88,8 @@ test('a failure with no structured record still tells the person the cause', asy
 test.each([
   [{ message: '{"error":{"message":"invalid x-api-key private-body"}}', code: 'authentication_error' }, /refused the saved key/i],
   [{ message: 'rate limit exceeded private-body' }, /limit was reached/i],
+  [{ message: 'The request timed out private-body' }, /provider request timed out/i],
+  [{ message: 'Request refused private-body', code: '400' }, /provider rejected the request/i],
   [{ message: 'prompt is too long: 210000 tokens private-body' }, /too long for this model/i],
 ])('a hosted provider’s refusal says why, without its response body: %o', async (event, cause) => {
   const failed = await runHostedTurn({

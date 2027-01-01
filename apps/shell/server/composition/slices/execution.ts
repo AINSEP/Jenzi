@@ -2,7 +2,8 @@ import type { Principal } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { providerRoutes, providerRoutesPrefix, settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
+import { providerRoutes, providerRoutesPrefix } from '../provider-routes.ts';
+import { settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
 
 export { executionToolCatalog, openExecutionSettings, resolveTurnCredential, type ExecutionSettings } from '@jenzi/ai-providers/server';
 export { fixedProviderPreset } from '@jenzi/ai-providers';
@@ -15,6 +16,6 @@ export function mountProviderRoutes({ execution, operator, host, reporter, provi
   execution: ExecutionSettings; operator: Principal; host: DaemonRouteHost; reporter: ErrorReporter; providerFetch?: typeof fetch; catalogFetch?: typeof fetch;
 }) {
   const dispatcher = createNodeDispatcher({}, { reporter });
-  for (const route of providerRoutes({ credentials: execution.credentials, operator, host, providerFetch, catalogFetch })) dispatcher.server.route(route);
+  for (const route of providerRoutes({ credentials: execution.credentials, operator, host, reporter, providerFetch, catalogFetch })) dispatcher.server.route(route);
   return dispatcher;
 }
