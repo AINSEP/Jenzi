@@ -10,9 +10,9 @@
     "./server": "./src/server/index.ts"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.69",
-    "@jini-ai/core": "0.7.69",
-    "@jini-ai/ui": "0.7.69",
+    "@jini-ai/admin": "0.7.70",
+    "@jini-ai/core": "0.7.70",
+    "@jini-ai/ui": "0.7.70",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

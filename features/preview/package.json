@@ -15,10 +15,10 @@
     "react-dom": "19.3.0"
   },
   "dependencies": {
-    "@jini-ai/core": "0.7.69",
-    "@jini-ai/platform": "0.7.69",
-    "@jini-ai/ui": "0.7.69",
-    "@jini-ai/ui-kit": "0.7.69",
+    "@jini-ai/core": "0.7.70",
+    "@jini-ai/platform": "0.7.70",
+    "@jini-ai/ui": "0.7.70",
+    "@jini-ai/ui-kit": "0.7.70",
     "esbuild": "0.25.12",
     "parse5": "7.3.0",
     "postcss": "8.5.28",
