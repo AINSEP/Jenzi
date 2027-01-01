@@ -21,7 +21,7 @@ export function PluginsPage(options: PluginsPanelOptions) {
   const view = usePluginsPanel(options);
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Plugin sections')} activeId={view.tab} onChange={view.selectTab}
-      tabs={pluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
+      tabs={pluginTabs.map(({ id, label, icon }) => ({ id, handle: 'plugins-tab-' + id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
     <div className="jenzi-plugins-body" role="tabpanel" tabIndex={0} aria-label={t(pluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
       {view.status === 'error' && !view.plugins.length
         ? <LoadFailureNotice message={t('Could not load plugins.')} detail={view.error ?? undefined} onRetry={view.refresh}

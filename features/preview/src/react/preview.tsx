@@ -13,7 +13,10 @@ const refreshLabel = 'Refresh preview';
 
 type WorkspacePreviewModel = ReturnType<typeof useWorkspacePreviewState>;
 type PreviewFaceModel = ReturnType<typeof usePreviewFace>;
-const faceTabs = [{ id: 'web', label: 'Web' }, { id: 'phone', label: 'Phone' }];
+const faceTabs = [
+  { id: 'web', label: 'Web', handle: 'preview-face-web' },
+  { id: 'phone', label: 'Phone', handle: 'preview-face-phone' },
+];
 
 /** A Both app's Web | Phone switch. Web and Mobile apps have one face, so they show none. */
 function PreviewFaceSwitch({ face }: { face: PreviewFaceModel }) {

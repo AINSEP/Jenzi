@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { reconnectsOnSave } from './reconnect';
@@ -41,7 +41,8 @@ export function useSecrets() {
   const [shareError, setShareError] = useState('');
   const [newName, setNewName] = useState('');
   const [invalid, setInvalid] = useState<'appId' | 'name' | 'value'>();
-  const [fieldCount, setFieldCount] = useState(0);
+  const [addCount, setAddCount] = useState(0);
+  const [replaceCount, setReplaceCount] = useState(0);
   const [error, setError] = useState('');
   // Which forms hold a typed value: only those show their save button as the primary action.
   const [typed, setTyped] = useState<Record<string, boolean>>({});
@@ -59,9 +60,8 @@ export function useSecrets() {
   function edit(row?: SecretMetadata) {
     clearError();
     setEditing(row);
-    setNewName('');
-    setFieldCount(0);
-    mark('custom', false);
+    setReplaceCount(0);
+    mark('replace', false);
   }
   // Cancel removes itself, so focus goes back to the row's Replace button that opened the form.
   const opener = useRef<HTMLElement | null>(null);
@@ -71,8 +71,6 @@ export function useSecrets() {
   }
   function cancelReplace() {
     edit();
-    const back = opener.current;
-    requestAnimationFrame(() => back?.focus());
   }
   function escapeReplace(event: KeyboardEvent) {
     if (event.key !== 'Escape' || !editing || busy) return;
@@ -82,6 +80,13 @@ export function useSecrets() {
   const [readError, setReadError] = useState('');
   const reading = useRef<AbortController | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const focusValue = useCallback((input: HTMLInputElement | null) => input?.focus(), []);
+  useLayoutEffect(() => {
+    // Saving disables the row until the refreshed list arrives.
+    if (editing || busy) return;
+    if (document.activeElement === document.body) opener.current?.focus();
+    opener.current = null;
+  }, [editing, busy]);
   const refresh = useCallback(async () => {
     reading.current?.abort();
     const { signal } = reading.current = new AbortController();
@@ -100,6 +105,28 @@ export function useSecrets() {
     return () => { reading.current?.abort(); unsubscribe(); };
   }, [refresh]);
 
+  function customInput(fields: FormData) {
+    const value = String(fields.get('value') ?? '');
+    const fieldCount = editing ? replaceCount : addCount;
+    const extra = fieldCount ? { fields: Array.from({ length: fieldCount }, (_, index) => ({
+      name: String(fields.get('field-name-' + index) ?? ''), value: String(fields.get('field-value-' + index) ?? ''),
+    })) } : {};
+    const name = String(fields.get('name') ?? '');
+    return editing ? { id: editing.id, value, ...extra }
+      : { name, appId: selection === globalScope ? undefined : selection, value, ...extra };
+  }
+  async function showSaveError(message: string) {
+    if (message === secretSaveErrors.appId) {
+      setInvalid('appId');
+      setError(chooseAgain);
+      await refresh();
+      return;
+    }
+    if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
+    else if (message === secretSaveErrors.value) setInvalid('value');
+    setError(message);
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -110,34 +137,23 @@ export function useSecrets() {
       setError(chooseAgain);
       return;
     }
-    const value = String(fields.get('value') ?? '');
-    const extra = fieldCount ? { fields: Array.from({ length: fieldCount }, (_, index) => ({
-      name: String(fields.get('field-name-' + index) ?? ''), value: String(fields.get('field-value-' + index) ?? ''),
-    })) } : {};
-    const name = String(fields.get('name') ?? '');
     setBusy(true);
     clearError();
     try {
-      await port.save(editing ? { id: editing.id, value, ...extra }
-        : { name, appId: selection === globalScope ? undefined : selection, value, ...extra });
+      await port.save(customInput(fields));
       // Keep rejected drafts in their mounted inputs only. Reset after the
       // server accepts the exact scope, never before awaiting its decision.
       form.reset();
-      mark('custom', false);
-      if (!editing) setSelection(scope ? globalScope : selection === globalScope ? '' : selection);
+      if (!editing) {
+        mark('custom', false);
+        setNewName('');
+        setAddCount(0);
+        setSelection(scope ? globalScope : selection === globalScope ? '' : selection);
+      }
       edit();
       await refresh();
     } catch (failure) {
-      const message = (failure as Error).message;
-      if (message === secretSaveErrors.appId) {
-        setInvalid('appId');
-        setError(chooseAgain);
-        await refresh();
-        return;
-      }
-      if (message === secretSaveErrors.name || message === secretSaveErrors.duplicate) setInvalid('name');
-      else if (message === secretSaveErrors.value) setInvalid('value');
-      setError(message);
+      await showSaveError((failure as Error).message);
     }
     finally { setBusy(false); }
   }
@@ -217,7 +233,8 @@ export function useSecrets() {
   }
   const chooseTokenScope = (key: WellKnownKey, next: TokenScope) => setTokenScopes(current => ({ ...current, [key]: next }));
   const shown = scope ? rows.filter(row => !row.appId || row.appId === scope) : rows;
-  return { rows: shown, read: roster !== undefined, tokens, apps, scope, busy, error, readError, refresh, editing, replace, cancelReplace, escapeReplace, fieldCount, setFieldCount, save, saveWellKnown,
+  return { rows: shown, read: roster !== undefined, tokens, apps, scope, busy, error, readError, refresh, editing, focusValue, replace, cancelReplace, escapeReplace,
+    addCount, setAddCount, replaceCount, setReplaceCount, save, saveWellKnown,
     selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove, typed, noteTyped, setNewName, newReconnects, beginTokenDraft, chooseTokenScope, useForAllApps, share, shareError, replacing, setReplacing };
 }

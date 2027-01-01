@@ -78,7 +78,8 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
   const tabs = [
     { id: 'jenzi', label: 'Jenzi', icon: <RemixIcon name="code-s-slash-line" size={15} /> },
     { id: 'app', label: appLabel, icon: <RemixIcon name={nav.status === 'unavailable' ? 'error-warning-line' : 'apps-2-line'} size={15} /> },
-  ].map(tab => ({ ...tab, tabId: panelId + '-' + tab.id, ariaControls: panelId }));
+  ].map(tab => ({ ...tab, handle: 'sidebar-tab-' + tab.id, handleLabel: tab.id === 'app' ? 'App' : 'Jenzi',
+    tabId: panelId + '-' + tab.id, ariaControls: panelId }));
   return <div className="jenzi-app-nav" data-app-status={nav.status} data-app-tab={showApp || undefined} ref={node => {
     // Jini 0.7.8's TabBar does not expose a title prop for individual buttons.
     const appTab = node?.querySelector<HTMLButtonElement>(':scope > [role="tablist"] > [role="tab"]:last-child');
