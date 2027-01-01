@@ -5,6 +5,7 @@ import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
 import { appByRoute, type AgentReply, type AppSummary } from '../shared/contracts';
+import { shellCommitted } from './browser-telemetry';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
@@ -32,9 +33,10 @@ export function useRepairSender() {
 
 /** A phone image belongs only to the app and thread selected at the click. */
 export function usePhoneReport(appId: string | undefined, dockId: string | undefined, openChat: () => void) {
-  const [draftFailure, setDraftFailure] = useState<string>();
+  const [draft, setDraft] = useState<{ id: string; failure?: string }>();
   // The notice belongs to the chat it failed in.
-  useEffect(() => setDraftFailure(undefined), [dockId]);
+  if (draft && draft.id !== dockId) setDraft(undefined);
+  const draftFailure = draft?.id === dockId ? draft?.failure : undefined;
   const draftTarget: {
     current: ((text: string, image?: File) => Promise<void>) | null;
     opened?: (appId: string) => Promise<boolean>;
@@ -49,11 +51,13 @@ export function usePhoneReport(appId: string | undefined, dockId: string | undef
   }
   /** A screen's suggested request. It is added after anything already typed, and never sent. */
   async function draftInChat(id: string, text: string) {
-    setDraftFailure(undefined);
+    const attempt = { id };
+    setDraft(attempt);
     try { await (await openDraftBox(id))(text); }
     catch (error) {
       console.warn('[Jenzi] The draft was not added to the chat', error);
-      setDraftFailure(toolActionNotice(error, 'Could not add the draft to the chat. Try again.', 'DRAFT_NOT_ADDED'));
+      const failure = toolActionNotice(error, 'Could not add the draft to the chat. Try again.', 'DRAFT_NOT_ADDED');
+      setDraft(current => current === attempt ? { id, failure } : current);
     }
   }
   function openDesignDraft(id: string, text: string) {
@@ -136,6 +140,7 @@ export function useDocumentTitle(title: string) {
 
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
+  useEffect(() => shellCommitted(route), [route]);
   const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';
   const apps = useApps({ openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;

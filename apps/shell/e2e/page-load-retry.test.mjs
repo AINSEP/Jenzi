@@ -130,5 +130,8 @@ test('failed reads are described as reads, in words', { timeout: 120_000 }, asyn
     const answer = await fetch(address);
     return [answer.status, await answer.json()];
   }, url + '/api/ai-providers/settings');
-  assert.deepEqual(response, [500, { error: 'Could not load execution settings.' }]);
+  const [status, body] = response;
+  assert.equal(status, 500);
+  assert.match(body.errorId, /^ERR(-[0-9A-F]{4}){4}$/);
+  assert.deepEqual(body, { error: `Could not load execution settings. Storage failure. Wait a moment and try again. (error ${body.errorId})`, errorId: body.errorId });
 });

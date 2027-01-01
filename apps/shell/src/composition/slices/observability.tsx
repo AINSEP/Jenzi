@@ -4,6 +4,7 @@ import { KitErrorBoundary } from '@jini-ai/ui';
 import { lazy, Suspense } from 'react';
 import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { ApiError } from '../../shared/api';
+import { reportObservabilityRequest } from '../../app/browser-telemetry';
 import { navigation } from '../../app/history.hooks';
 import { useMemoryPorts } from './observability.hooks';
 
@@ -16,7 +17,12 @@ const loadObservability = () => import('@jenzi/observability/react');
 const ObservabilityPage = lazy(async () => ({ default: (await loadObservability()).bindObservability({
   readSpeed: { ...data, readTimings: data.readTimings!, readExamples: data.readExamples! },
   async request<T>({ path }: { path: string }, options?: { init?: RequestInit }) {
-    const response = await fetch('/api/admin/v1' + path, options?.init);
+    const response = await fetch('/api/admin/v1' + path, options?.init).catch(async (error: unknown) => {
+      if (options?.init?.signal?.aborted) throw error;
+      const receipt = await reportObservabilityRequest();
+      const message = 'Jenzi could not reach the local observability service. Try again.';
+      throw new ApiError(formatIncidentCopy({ message, reference: receipt?.errorId }), 0, 'NETWORK_ERROR', receipt?.errorId);
+    });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       // Jenzi refusals use a flat envelope. Jini route failures carry error.message and error.requestId.
