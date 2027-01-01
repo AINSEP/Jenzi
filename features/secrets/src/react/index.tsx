@@ -1,4 +1,3 @@
-import { Activity } from 'react';
 import { Security } from '@jini-ai/admin/security/react/live/Security';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
@@ -51,9 +50,10 @@ function Vault() {
       </form>
     </section>)}</div>
     {/* Keep the unfinished values in their own mounted inputs, outside the replacement submission. */}
-    <Activity mode={s.editing ? 'hidden' : 'visible'}>
+    {/* Not <Activity>: it renders hidden content late, so this form would briefly keep the replacement's field label. */}
+    <div hidden={!!s.editing}>
       <CustomForm s={s} scopeName={scopeName} draft="custom" fieldCount={s.addCount} setFieldCount={s.setAddCount} />
-    </Activity>
+    </div>
     {s.editing && <CustomForm key={s.editing.id} s={s} scopeName={scopeName}
       draft="replace" fieldCount={s.replaceCount} setFieldCount={s.setReplaceCount} />}
     {s.shareError && <p className="page-error" role="alert">{t(s.shareError)}</p>}
