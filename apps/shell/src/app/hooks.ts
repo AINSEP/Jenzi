@@ -168,7 +168,7 @@ export function useShell() {
     sessionStorage.setItem('jenzi-current-app', activeId);
     setLastId(activeId);
   }, [activeId, requestedId]);
-  return { apps, activeApp, pathname, route };
+  return { apps, activeApp, pathname, route, hasSelection: Boolean(requestedId ?? lastId) };
 }
 
 /** Keep the address readable when page controls generate a route using the app's internal ID. */

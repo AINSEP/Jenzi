@@ -43,3 +43,19 @@ test('unconfirmed completion stops reconnecting without claiming a saved termina
   expect(request).toHaveBeenCalledTimes(3);
   expect(onTerminal).not.toHaveBeenCalled();
 });
+
+test('a reopened Dashboard keeps review delivery through an unconfirmed save without replaying live effects', async () => {
+  const request = vi.fn<ReplyIO['request']>()
+    .mockResolvedValueOnce(new Response('event: unconfirmed\ndata: {}\n\n'))
+    .mockResolvedValueOnce(new Response('id: 5\nevent: end\ndata: {"status":"succeeded"}\n\n'));
+  const onTerminal = vi.fn();
+  await client(request).follow({ runId: 'run', threadId: 'thread', after: 4,
+    handlers: { onEvent: vi.fn(), onTerminal } as never });
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const [action, input] of request.mock.calls) {
+    expect(action).toBe('follow');
+    expect(input).toMatchObject({ after: 4, reviewWindowId: 'window', windowId: undefined, live: false });
+  }
+  expect(onTerminal).toHaveBeenCalledOnce();
+  expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run', status: 'succeeded' }));
+});

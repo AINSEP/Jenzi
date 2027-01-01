@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import type { JobRunSignal, ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
-import { AGENT_BEHAVIOR_SWITCHES, type AgentBehaviorSettings } from '@jini-ai/core/settings';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
@@ -81,10 +80,6 @@ function bindHistoryCompaction(history: HistoryStore, chatBehavior: ExecutionSet
   };
 }
 
-// Jini's defaults for the switches Jenzi does not offer.
-const agentBehaviorDefaults = Object.fromEntries(
-  AGENT_BEHAVIOR_SWITCHES.map(({ key, defaultValue }) => [key, defaultValue])) as AgentBehaviorSettings;
-
 export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials, toolCallJsonMaxBytes, chatBehavior }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   toolCallJsonMaxBytes: number;
@@ -101,8 +96,7 @@ export async function bindChat({ dataDir, repoRoot, origin, projects, portPlan, 
     }),
     approvals: scopeOf => agentPermissionApprovals(operator, scopeOf),
     readAlwaysOn: async () => (await chatBehavior.get()).alwaysOn,
-    readAgentBehavior: async () => ({ ...agentBehaviorDefaults,
-      allowDeleteWithoutApproval: (await chatBehavior.get()).allowDeleteWithoutApproval }),
+    readAgentBehavior: chatBehavior.readAgentBehavior,
     launchOptions,
     installedSkills: installedSkills ? {
       prepare: installedSkills.prepare,

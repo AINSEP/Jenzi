@@ -66,9 +66,9 @@ function switchTarget(next: AppSummary, sections: readonly AppSection[]) {
  * other page the Jenzi tab. The owner can look at the other tab without navigating until the
  * route changes. A deep link to an unknown or trashed app is unavailable; it never shows the last app.
  */
-export function useAppNav({ apps, loading, failed = false, activeApp, pathname, route, navigate }: {
+export function useAppNav({ apps, loading, failed = false, activeApp, pathname, route, hasSelection, navigate }: {
   apps: readonly AppSummary[]; loading: boolean; failed?: boolean; activeApp: AppSummary | undefined;
-  pathname: string; route: string; navigate: (routePath: string) => void;
+  hasSelection: boolean; pathname: string; route: string; navigate: (routePath: string) => void;
 }) {
   const query = new URLSearchParams(route.split('?')[1]);
   const linkedId = routeAppId(pathname, query);
@@ -99,7 +99,7 @@ export function useAppNav({ apps, loading, failed = false, activeApp, pathname, 
     tab: picked.route === route ? picked.tab : routeTab,
     selectTab: (tab: SidebarTab) => {
       // With no app chosen the App tab has nothing to show, so the Apps list opens to pick one.
-      const pickApp = tab === 'app' && status === 'none';
+      const pickApp = tab === 'app' && (status === 'none' || (status === 'loading' && !hasSelection && !linkedId));
       setPicked({ route: pickApp ? pagePaths.apps : route, tab });
       if (pickApp) navigate(pagePaths.apps);
     },
