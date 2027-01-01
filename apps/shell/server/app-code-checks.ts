@@ -10,7 +10,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import { appFaces, hasReactWeb, inSourceRoots, isEditableSourcePath, isProjectModule, sourceLayout, type Files, type WorkspaceSource } from '../src/shared/contracts.ts';
 import shell from '../package.json' with { type: 'json' };
 import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
-import { generatedChecker, generatedCheckPath } from './generated-app-check.ts';
+import { generatedChecker, generatedCheckPath } from './starter.ts';
 import { phoneScreenWarnings } from './phone-screen-check.ts';
 
 export const checkEntry = 'jenzi-check.mjs';
