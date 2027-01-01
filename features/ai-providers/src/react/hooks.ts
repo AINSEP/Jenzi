@@ -4,8 +4,8 @@ import { decodeSseStream } from '@jini-ai/core/primitives';
 import { EXECUTION_NAMESPACE, reconcileExecutionConfigRefresh } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { useSettingsSlice, type SettingsSliceRefreshPort } from '@jini-ai/ui/panel-kit';
-import { defaultExecution, settingsPath } from '../config.ts';
-import { providerProbes } from './settings-credential.hooks.ts';
+import { defaultExecution } from '../config.ts';
+import type { ExecutionClient } from '../execution-client.ts';
 
 export { defaultExecution };
 
@@ -13,15 +13,6 @@ const refreshPort: SettingsSliceRefreshPort = {
   publish: ({ namespaces }) => publishSettingsRefresh(namespaces),
   subscribe: ({ listener }) => subscribeToSettingsRefresh(listener),
 };
-
-async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch(path, body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  } : undefined);
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error ?? 'Could not load execution settings.');
-  return value;
-}
 
 // jini-first: glue — Jini's execution ledger returns only the selected CLI's model and effort, so keep the
 // others that this window already holds when a saved copy is read back.
@@ -46,18 +37,18 @@ function nonSecret(config: ExecutionConfig) {
     localCli: { agentId, modelByAgentId, reasoningByAgentId } };
 }
 
-export function useExecutionSettings() {
+export function useExecutionSettings(client: ExecutionClient) {
   // Jini coalesces edits for 600ms before its saveState changes to "saving".
   // Track the actual value passed to that queue, including the debounce interval.
   const pending = useRef<{ value: ExecutionConfig; saved: Promise<boolean>; finish: (ok: boolean) => void } | null>(null);
   const settings = useSettingsSlice({
     defaultValue: defaultExecution,
-    load: () => request<ExecutionConfig>(settingsPath),
+    load: client.load,
     async save({ next, previous }) {
       const edit = pending.current;
       let saved = false;
       try {
-        const written = await request<string[]>(settingsPath, { next: nonSecret(next), previous: nonSecret(previous) });
+        const written = await client.save(nonSecret(next), nonSecret(previous));
         saved = true;
         return written;
       } finally {
@@ -84,11 +75,11 @@ export function useExecutionSettings() {
 
 type ListModels = NonNullable<ExecutionPort['listModels']>;
 
-export function useByokModelDiscovery(config: ExecutionConfig, change: (next: ExecutionConfig) => void, canDiscover: boolean) {
+export function useByokModelDiscovery(config: ExecutionConfig, change: (next: ExecutionConfig) => void, canDiscover: boolean, client: ExecutionClient) {
   const { mode, byok: { providerId, protocol, baseUrl } } = config;
   const active = useRef<{ listModels: ListModels; config: ExecutionConfig; change: typeof change } | null>(null);
   const listModels = useMemo(() => {
-    const load = providerProbes.listModels;
+    const load = client.listModels;
     if (!canDiscover || mode !== 'byok' || !load) return;
     let latestRequest = 0;
     return async function discover(request: ByokConfig) {
@@ -103,7 +94,7 @@ export function useByokModelDiscovery(config: ExecutionConfig, change: (next: Ex
       }
       return models;
     };
-  }, [canDiscover, mode, providerId, protocol, baseUrl]);
+  }, [client, canDiscover, mode, providerId, protocol, baseUrl]);
   useLayoutEffect(() => {
     active.current = listModels ? { listModels, config, change } : null;
     return () => { active.current = null; };
@@ -115,11 +106,8 @@ type Inventory = { id: string; name: string; available: boolean; needsSetup?: bo
   authStatus?: 'ok' | 'missing' | 'unknown'; models?: { id: string; label: string }[] };
 type LocalAgent = ExecutionCardAgent & Pick<Inventory, 'available' | 'unsupportedReason'>;
 
-async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: LocalAgent) => void) {
-  const response = await fetch('/api/tools/call', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ tool: 'agent.inventory', input: { rescan } }), signal,
-  });
+async function streamInventory(client: ExecutionClient, rescan: boolean, signal: AbortSignal, onAgent: (row: LocalAgent) => void) {
+  const response = await client.inventory(rescan, signal);
   const failure = 'Could not scan local CLIs.';
   if (!response.ok || !response.body) throw new Error(failure);
   const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available && !row.unsupportedReason });
@@ -150,7 +138,7 @@ type Scan = { controller: AbortController; firstRows: Promise<Rows> };
 type Snapshot = { scan: Scan } & ({ rows: Rows; pending: boolean } | { error: unknown });
 
 /** Show ready cards immediately, but keep the scan open until the last CLI has reported. */
-export function useLocalAgentInventory(enabled: boolean) {
+export function useLocalAgentInventory(enabled: boolean, client: ExecutionClient) {
   const active = useRef<Scan | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   useLayoutEffect(() => () => {
@@ -171,7 +159,7 @@ export function useLocalAgentInventory(enabled: boolean) {
     if (rescan) setSnapshot({ scan, rows: [], pending: true });
     const rows = new Map<string, LocalAgent>();
     const stillCurrent = () => active.current === scan && !controller.signal.aborted;
-    void streamInventory(rescan, controller.signal, row => {
+    void streamInventory(client, rescan, controller.signal, row => {
       if (!stillCurrent()) return;
       rows.set(row.id, row);
       const found = [...rows.values()];
@@ -189,7 +177,7 @@ export function useLocalAgentInventory(enabled: boolean) {
       if (stillCurrent()) setSnapshot({ scan, error });
     });
     return firstRows;
-  }, []);
+  }, [client]);
 
   // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest
   // snapshot without launching another probe, polling, or replacing any of its controls.
@@ -212,9 +200,9 @@ export function useLocalAgentInventory(enabled: boolean) {
 
 /** The Jini tab rechecks discovery when the port changes. Only a matching committed key (not the draft) enables it. */
 export function useExecutionPort(inventory: ReturnType<typeof useLocalAgentInventory>['inventory'],
-  listModels: ReturnType<typeof useByokModelDiscovery>) {
+  listModels: ReturnType<typeof useByokModelDiscovery>, client: ExecutionClient) {
   return useMemo(() => ({
-    ...inventory, testConnection: providerProbes.testConnection,
+    ...inventory, testConnection: client.testConnection,
     ...(listModels ? { listModels } : {}),
-  }), [inventory, listModels]);
+  }), [inventory, listModels, client]);
 }

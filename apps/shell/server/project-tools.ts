@@ -302,6 +302,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued: false };
   }
 
+  // A stale window can outlive the app. A missing file inside a live app is still a storage failure.
+  const recheckApp = (id: unknown) => async (error: unknown): Promise<never> => {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') await apps.find(id);
+    throw error;
+  };
+
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string, chatFiles?: ChatFile[]) {
     const id = string(input.id, 36);
     const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }])
@@ -404,9 +410,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'apps.rename': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
-        return apps.rename(string(input.id, 36), name, signal);
+        return apps.rename(string(input.id, 36), name, signal).catch(recheckApp(input.id));
       }
-      case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
+      case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal).catch(recheckApp(input.id));
       case 'workspace.turns': return projects.listTurns(string(input.id, 36));
       case 'workspace.undo_turn': {
         const id = string(input.id, 36), turnId = designId(input.turnId, 'turn');
@@ -425,7 +431,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (!result.confirmationRequired) return result;
         return { ...result, confirmationToken: offerUndo(id, turnId, result.confirmationRequired) };
       }
-      case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal).catch(recheckApp(input.id));
       case 'workspace.check_code': {
         const id = string(input.id, 36);
         const source = await projects.readSource(id, signal);
@@ -489,7 +495,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const serverOrigin = managedServer.origin(id);
         return { ...preview, ...(phone && { lastGoodPhoneRevision: phone.revision }), ...(serverOrigin && { serverOrigin }) };
       }
-      case 'workspace.save_file': return save(input, signal, true);
+      case 'workspace.save_file': return save(input, signal, true).catch(recheckApp(input.id));
       case 'workspace.run_tests': return testApp(string(input.id, 36), signal);
       case 'workspace.build':
       case 'workspace.refresh_preview': {
@@ -502,7 +508,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         }
         return view;
       }
-      case 'workspace.write_files': return save(input, signal);
+      case 'workspace.write_files': return save(input, signal).catch(recheckApp(input.id));
       case 'workspace.offline_todo': return applyStarter(string(input.id, 36), signal);
       default: throw new BadRequest('Unknown tool.');
     }

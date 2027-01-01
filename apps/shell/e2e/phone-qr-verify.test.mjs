@@ -211,7 +211,10 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
   await popup.getByRole('button', { name: 'Return to Jenzi' }).click();
   await waitUntil(() => !listenerPid(boardPort) && !listenerPid(metroPort) && !processes.some(existsPid),
     'Closing the preview window must remove the Board route, Metro and its workers');
-  assert.deepEqual(await readdir(join(data, 'expo/phone')), []);
+  // The session folder is removed only after Metro exits, so it can outlive those processes for a moment.
+  const phone = join(data, 'expo/phone');
+  await waitUntil(async () => !(await readdir(phone)).length, 'Closing the preview window left a phone session');
+  assert.deepEqual(await readdir(phone), []);
 
   await main.getByRole('tab', { name: 'Preview' }).click();
   const second = await openFromPanel(main);
@@ -225,7 +228,6 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
   await waitUntil(() => ![port, debugPort, second.port, metroPort, boardPort].some(listenerPid) && !quitting.some(existsPid),
     'Quitting Jenzi must remove its listeners and process tree');
   // A session left behind says which failed: an intact folder was never removed, a part-empty one failed part way.
-  const phone = join(data, 'expo/phone');
   const left = await readdir(phone);
   const contents = await Promise.all(left.map(async (name) => name + ': ' + (await readdir(join(phone, name))).join(', ')));
   assert.deepEqual(left, [], 'Quitting left a phone session.\n' + contents.join('\n') + '\n' + log.join('').slice(-4000));

@@ -2,3 +2,4 @@
 export * from './hooks.ts';
 export * from './settings-credential.hooks.ts';
 export * from './SettingsExecution.tsx';
+export type { ExecutionClient, Stored } from '../execution-client.ts';

@@ -1,6 +1,7 @@
 import { classifyAgentServiceFailure } from '@jini-ai/agent-runtime';
 import { createStoredExecutionCredentialPort } from '@jini-ai/agent-runtime/providers/credentials';
 import { providerTurnAdapters, runProviderToolTurn, type ProviderToolResult, type ProviderToolTurnInput, type ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
+import { classifyToolError } from '@jini-ai/core/contracts/ai-trace';
 import { redactSecrets, redactValue } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { workspaceId, type ExecutionCredentials } from './credentials.ts';
@@ -18,7 +19,8 @@ export async function resolveTurnCredential(config: ExecutionConfig, principalId
 }
 
 /** Why the provider refused, in Jenzi's words. Its response body may hold credentials and is never shown. */
-function refusalCause(text: string) {
+function refusalCause(message: string, status: string) {
+  const text = `${status} ${message}`;
   const code = classifyAgentServiceFailure({ text });
   if (code === 'AGENT_AUTH_REQUIRED' || /authentication_error|invalid[ _-](x-)?api[ _-]key|permission_error/i.test(text)) {
     return { code: 'AGENT_AUTH_REQUIRED', vendorMessage: 'The provider refused the saved key. Check the key in Settings.' };
@@ -28,6 +30,12 @@ function refusalCause(text: string) {
     return { code: 'CONTEXT_TOO_LONG', vendorMessage: 'The conversation is too long for this model. Start a new chat or shorten the message.' };
   }
   if (code === 'UPSTREAM_UNAVAILABLE') return { code, vendorMessage: 'The provider is not available right now. Try again shortly.' };
+  if (classifyToolError({ content: text }) === 'timeout') {
+    return { code: 'UPSTREAM_UNAVAILABLE', vendorMessage: 'The provider request timed out. Try again shortly.' };
+  }
+  if (status === '400') {
+    return { code: 'BAD_REQUEST', vendorMessage: 'The provider rejected the request. Check the model and message before retrying.' };
+  }
   return undefined;
 }
 
@@ -67,7 +75,8 @@ export async function runHostedTurn({ credential, messages, system, tools, execu
     onEvent(event) {
       if (event.type === 'error') {
         failed = true;
-        refusal = refusalCause(`${'code' in event ? event.code : ''} ${event.message}`);
+        const status = 'code' in event ? String(event.code) : '';
+        refusal = refusalCause(event.message, status);
         return; // Do not echo a raw response body that may contain credentials.
       }
       onEvent(event);

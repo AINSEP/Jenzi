@@ -9,6 +9,7 @@ import { FacesManifestError, isBinaryAssetPath, summaryFaces } from '../src/shar
 import type { OpenBoard } from '../src/shared/design.ts';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import type { bindAppMediaTools } from './app-media-tools.ts';
+import { describePluginRefusal } from './composition/add-ons.ts';
 import { bindMemoryReadTool, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { appEntryRegistrations, type bindAppBackend } from './composition/slices/app-backend.ts';
@@ -38,6 +39,10 @@ export type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description'
 function toolFailure(tool: string, error: unknown, reporter?: ShellObservability['reporter']) {
   if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {
     return new ToolInputError({ message: error.message });
+  }
+  const refusal = describePluginRefusal(error);
+  if (refusal && ['not-found', 'invalid-input', 'AGENT_PLUGIN_NOT_INSTALLED', 'AGENT_PLUGIN_INVALID_MANIFEST'].includes(refusal.code)) {
+    return new ToolInputError({ message: refusal.error });
   }
   return reporter ? delegatedFailure(tool, error, reporter) : error;
 }
