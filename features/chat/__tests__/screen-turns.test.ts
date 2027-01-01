@@ -14,7 +14,7 @@ const turn = { history: [user], conversationId: thread, assistantMessageId: fail
   signal: new AbortController().signal, agentId: 'artist', context: { model: 'small' }, attachments: [{ path: 'sketch.png' }] };
 
 function dock(request: ReplyIO['request'], persistUserTurn = vi.fn(async () => {})) {
-  const reply = { request, pause: async () => {}, repair: { endpoint: '/fixture', fetch: vi.fn() }, newId: () => 'local', repairRequest: () => ({}) };
+  const reply = { request, pause: async () => {} };
   return bindScopedTransport({
     ports: { reply, shellWindowId: () => 'window', readPageContext: () => null, completeWindowTurn() {} } as never,
     config: { chats: { persistUserTurn }, configLoaded: true, executionMode: 'byok' } as never,

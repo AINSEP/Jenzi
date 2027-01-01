@@ -29,7 +29,7 @@ export async function clickRepair(tab, onReply) {
       };
     });
   });
-  const isReply = request => request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply';
+  const isReply = request => request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply.start';
   let sent = false;
   const note = request => { sent ||= isReply(request); };
   tab.on('request', note);
@@ -43,7 +43,6 @@ export async function clickRepair(tab, onReply) {
   if (!response.ok()) assert.fail('Repair admission refused: ' + response.status() + ' ' + await response.text());
   await onReply?.(response.request().postDataJSON().input);
   const body = await tab.evaluate(() => window.__repairStream);
-  assert.match(body, /event: end/, body);
-  assert.doesNotMatch(body, /event: error/, body);
+  assert.match(body, /event: end\ndata: \{"status":"succeeded"/, body);
   return response.request().postDataJSON().input;
 }

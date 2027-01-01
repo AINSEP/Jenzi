@@ -3,13 +3,11 @@ import type { RuntimeAccess } from '../react/runtime-inventory';
 import type { ChatDockPorts, Landing } from '../react/ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
-import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
+import { decodeSseFrames } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { type AgentEvent, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
 import { withFailureNotice } from '../terminal-notice.ts';
-import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 import { replyHistory } from './reply-input';
 
-export const legacyRunPrefix = 'preview-repair:';
 type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
 type FollowConnection = { signal?: AbortSignal; windowId?: string };
 export type ScopedTransport = ChatTransport & { follow: (input: FollowCall, options?: FollowConnection) => Promise<void> };
@@ -23,9 +21,6 @@ class ReplyHttpError extends Error {
 export type ReplyIO = {
   request(action: 'start' | 'status' | 'follow' | 'stop', input: object, signal?: AbortSignal): Promise<Response>;
   pause(attempt: number, signal: AbortSignal): Promise<void>;
-  newId(): string;
-  repair: Pick<Parameters<typeof createFetchSseTransport>[0], 'endpoint' | 'fetch'>;
-  repairRequest(input: object): RequestInit;
 };
 
 async function replyRequest(io: ReplyIO, { action, input }: { action: Parameters<ReplyIO['request']>[0]; input: object }, { signal }: { signal?: AbortSignal }) {
@@ -179,34 +174,6 @@ function bindWindowDecoder({ ports, config, clearAppChatQueue }: { clearAppChatQ
   };
 }
 
-function bindLegacyTransport(io: ReplyIO, { config, replyInput, decodeWindow }: {
-  config: ScopedTransportSettings; replyInput: ReplyInputFactory; decodeWindow: DecodeWindow;
-}) {
-  const { appId, onResult, onSettled } = config;
-  return createFetchSseTransport({
-    ...io.repair, agentId: 'jenzi', ids: () => legacyRunPrefix + io.newId(),
-    decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
-    maxHistoryMessages: 0, maxHistoryMessageChars: 0,
-    requestBuilder({ input, message }) {
-      return io.repairRequest(replyInput({ input, message }));
-    },
-    frameMapper({ frame }) {
-      if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
-      if (frame.event === 'app') {
-        onResult?.('app', frame.data);
-        return {};
-      }
-      if (frame.event === 'workspace') {
-        onResult?.('workspace', frame.data);
-        return {};
-      }
-      return mapJsonChatSseFrame({ frame, directiveEventName: 'directive', streamError: 'The engine failed.' });
-    },
-    copy: { noUserMessage: 'Enter a message.', missingBody: 'The agent response was empty.',
-      requestFailed: ({ status }) => `The agent request failed (${status}).` },
-  }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
-}
-
 async function recoverRunReceipt(io: ReplyIO, { payload, signal, appId, conversationId }: {
   payload: ReturnType<typeof buildReplyInput>; signal: AbortSignal; appId: string | undefined; conversationId: string;
 }): Promise<Receipt | undefined> {
@@ -235,8 +202,8 @@ async function requestRunReceipt(io: ReplyIO, input: {
   }
 }
 
-function bindStartRun(io: ReplyIO, { recordPendingSave, config, transport, replyInput, follow }: {
-  recordPendingSave: PendingSave; config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
+function bindStartRun(io: ReplyIO, { recordPendingSave, config, replyInput, follow }: {
+  recordPendingSave: PendingSave; config: ScopedTransportSettings; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
 }): ChatTransport['startRun'] {
   const { appId, chats, configLoaded } = config;
   const { ensureConversationId, persistUserTurn } = chats;
@@ -271,7 +238,6 @@ function bindStartRun(io: ReplyIO, { recordPendingSave, config, transport, reply
     const { thread, user } = await Promise.race([pending(), interrupted])
       .finally(() => gate.removeEventListener('abort', stop));
     const turn = { ...input, conversationId: thread };
-    if (input.context?.previewRepair) return transport.startRun(turn, handlers);
     input.signal.throwIfAborted();
     if (!user?.content || !thread || !input.assistantMessageId) throw new Error('Enter a message in an open chat.');
     const payload = replyInput({ input: turn, message: user.content });
@@ -294,7 +260,6 @@ export function bindScopedTransport({ recordPendingSave, ports, config, activeTh
   const replyInput: ReplyInputFactory = ({ input, message }) => buildReplyInput({ ports, config, input, message });
   const decodeWindow = bindWindowDecoder({ ports, config, clearAppChatQueue });
   const io = ports.reply;
-  const transport = bindLegacyTransport(io, { config, replyInput, decodeWindow });
   const terminals = new Map<string, (end: SavedTerminal) => void>();
   function currentThread() {
     if (!activeThread.current) throw new Error('Open the chat thread for this reply.');
@@ -306,24 +271,21 @@ export function bindScopedTransport({ recordPendingSave, ports, config, activeTh
       // App chats have an approval subscription. Dashboard reviews live only on the initiating stream.
       reviewWindowId: appId || options.windowId ? undefined : ports.shellWindowId(),
     });
-  return { ...transport, follow,
+  return { follow,
     async reattachRun(runId, handlers, options) {
-      if (runId.startsWith(legacyRunPrefix)) return transport.reattachRun(runId, handlers, options);
       return follow({ runId, threadId: currentThread(), handlers, after: 0 }, { signal: options?.signal });
     },
-    requiresTerminalConfirmation: runId => !runId.startsWith(legacyRunPrefix),
+    requiresTerminalConfirmation: () => true,
     async fetchRunStatus(runId) {
-      if (runId.startsWith(legacyRunPrefix)) return transport.fetchRunStatus(runId);
       try {
         const receipt: Receipt = await (await replyRequest(io, { action: 'status', input: { id: appId, threadId: currentThread(), runId } }, { signal: AbortSignal.timeout(3000) })).json();
         return receipt.status;
       } catch { return null; }
     },
     async stopRun(runId) {
-      if (runId.startsWith(legacyRunPrefix)) return transport.stopRun(runId);
       const end: SavedTerminal = await (await replyRequest(io, { action: 'stop', input: { id: appId, threadId: currentThread(), runId } }, { signal: AbortSignal.timeout(12_000) })).json();
       terminals.get(runId)?.(end);
     },
-    startRun: bindStartRun(ports.reply, { recordPendingSave, config, transport, replyInput, follow }),
+    startRun: bindStartRun(ports.reply, { recordPendingSave, config, replyInput, follow }),
   };
 }

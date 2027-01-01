@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { bindScopedTransport, type ReplyIO } from '../src/client/durable-run';
 
 function client(request: ReplyIO['request']) {
-  const reply = { request, pause: async () => {}, repair: { endpoint: '/fixture', fetch: vi.fn() }, newId: () => 'local', repairRequest: () => ({}) };
+  const reply = { request, pause: async () => {} };
   return bindScopedTransport({
     ports: { reply, shellWindowId: () => 'window', readPageContext: () => null, completeWindowTurn() {} } as never,
     config: { chats: { persistUserTurn: async () => {} }, configLoaded: true, executionMode: 'byok' } as never,
@@ -58,4 +58,24 @@ test('a reopened Dashboard keeps review delivery through an unconfirmed save wit
   }
   expect(onTerminal).toHaveBeenCalledOnce();
   expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run', status: 'succeeded' }));
+});
+
+test('a Preview repair starts the same saved run as any other message', async () => {
+  const previewRepair = { viewId: 'view', offer: 'offer' };
+  const calls: string[] = [];
+  const transport = client(async (action, input) => {
+    calls.push(action);
+    if (action === 'start') {
+      expect(input).toMatchObject({ previewRepair, replyId: 'reply', threadId: 'thread' });
+      return Response.json({ runId: 'run', status: 'queued' });
+    }
+    return new Response('id: 1\nevent: end\ndata: {"status":"succeeded"}\n\n');
+  });
+  const done = Promise.withResolvers<void>();
+  const receipt = await transport.startRun({ conversationId: 'thread', assistantMessageId: 'reply', signal: new AbortController().signal,
+    context: { previewRepair }, history: [{ role: 'user', content: 'Fix it' }] } as never,
+  { onEvent() {}, onTerminal: () => done.resolve(), onError: done.reject } as never);
+  await done.promise;
+  expect(receipt).toEqual({ runId: 'run' });
+  expect(calls).toEqual(['start', 'follow']);
 });

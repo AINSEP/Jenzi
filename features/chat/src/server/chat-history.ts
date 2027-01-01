@@ -352,7 +352,9 @@ export async function createChatHistory(dataDir: string, readApp: (id: string) =
         const messages = await store.messages({ conversationId });
         return messages.map(message => {
           const row = message.runId && message.id === message.runId ? byId(owner, message.runId, scopeId, conversationId) : undefined;
-          if (!row) return message;
+          // Older versions streamed a Preview repair without saving its run, so an unfinished one cannot be resumed.
+          const lost = message.runId?.startsWith('preview-repair:') && (message.runStatus === 'queued' || message.runStatus === 'running');
+          if (!row) return lost ? { ...message, runStatus: 'failed' } : message;
           const receipt = row.status === 'failed' ? frames(row.runId, row.seq - 1)[0] : undefined;
           const error = receipt?.kind === 'end' ? (receipt.data as { error?: string })?.error : undefined;
           const savedEvents = withFailureNotice({ status: row.status, events: events(row.runId), error });

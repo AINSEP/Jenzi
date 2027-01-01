@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 
 export const runtimeSource = `const root = document.getElementById('root');
@@ -37,7 +38,7 @@ export async function oneRepair({ call, request, before, after, turns }) {
     assert.equal(change.before, before.files[change.path] ?? null);
     assert.equal(change.after, after.files[change.path] ?? null);
   }
-  const replay = await request('agent.reply', input, 'text/event-stream');
+  const replay = await request('agent.reply.start', { ...input, replyId: randomUUID() });
   assert.equal(replay.status, 400);
   assert.match(await replay.text(), /offer.*(stale|already been used|no longer current)/i);
 }

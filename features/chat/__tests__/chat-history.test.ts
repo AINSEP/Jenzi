@@ -103,3 +103,15 @@ test('retry carries the last interrupted reply’s app and bounded tool evidence
     appId: 'created-app', context: JSON.stringify({ partial: '', recentResults: [] }),
   });
 });
+
+test('an unfinished Preview repair from an older version reads as interrupted, not as still running', async t => {
+  const history = await historyFixture(t);
+  const thread = await createThread(history, 'app-a');
+  const save = (id: string, runStatus: string) => history.dispatch('chat.save', { appId: 'app-a', id: thread,
+    message: { id, role: 'assistant', content: 'Partial', runId: 'preview-repair:' + id, runStatus } });
+  await save('left-running', 'running');
+  await save('finished', 'succeeded');
+  const messages = await history.dispatch('chat.messages', { appId: 'app-a', id: thread });
+  assert.ok(Array.isArray(messages));
+  assert.deepEqual(messages.map(row => 'runStatus' in row && row.runStatus), ['failed', 'succeeded']);
+});
