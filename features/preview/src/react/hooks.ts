@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { copyToClipboard } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
+import { previewContentSecurityPolicy } from '../network-policy.ts';
 import type { BuildTarget } from '../expo-readiness.ts';
 import type { CloudBuild, PreviewApp, PreviewHost, PreviewKind } from './host.ts';
 import { type FaceControls, useAddFace, useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
@@ -83,10 +84,10 @@ export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
     return host.bindStorage(reportScope.id, () => [errorFrame.current], () => setStorageFailure(artifact.key));
   }, [host, reportScope.id, artifact?.key, errorFrame, reportScope.serverOrigin]);
   const html = artifact && 'html' in artifact ? artifact.html : null;
-  const connect = reportScope.serverOrigin ?? "'none'";
+  const serverOrigin = reportScope.serverOrigin;
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
-    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; connect-src " + connect,
-  }) : null, [html, connect]);
+    csp: previewContentSecurityPolicy({ connectionOrigins: serverOrigin ? [serverOrigin] : [] }),
+  }) : null, [html, serverOrigin]);
   return { errorFrame, storageFailure, srcDoc };
 }
 

@@ -1,11 +1,13 @@
+import { isDeployedApiHostname } from '@jini-ai/core/net';
 import { BrowserWindow, session } from 'electron';
 
 const width = 390;
 const height = 844;
 
 /**
- * Render only the isolated phone document. No owner preload, profile, network, popups or native
- * permissions reach generated code. A stalled app loses its window after ten seconds.
+ * Render the isolated phone document with secure outside requests in a separate partition.
+ * The owner preload, profile, popups and native permissions stay outside the capture.
+ * A stalled app loses its window after ten seconds.
  */
 export async function capturePhone(html: string, screen?: string) {
   if (typeof html !== 'string' || html.length > 8_000_000 ||
@@ -15,7 +17,11 @@ export async function capturePhone(html: string, screen?: string) {
   const isolated = session.fromPartition('jenzi-phone-capture', { cache: false });
   isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
   isolated.setPermissionCheckHandler(() => false);
-  isolated.webRequest.onBeforeRequest((details, done) => done({ cancel: !details.url.startsWith('data:') && !details.url.startsWith('about:') }));
+  isolated.webRequest.onBeforeRequest(({ url }, done) => {
+    const target = new URL(url);
+    const outside = (target.protocol === 'https:' || target.protocol === 'wss:') && isDeployedApiHostname(target);
+    done({ cancel: !outside && target.protocol !== 'data:' && target.protocol !== 'about:' });
+  });
   const window = new BrowserWindow({ width, height, useContentSize: true, show: false, frame: false,
     webPreferences: { session: isolated, nodeIntegration: false, sandbox: true, contextIsolation: true,
       webSecurity: true, disableDialogs: true, backgroundThrottling: false } });
@@ -25,7 +31,9 @@ export async function capturePhone(html: string, screen?: string) {
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
     contents.on('will-navigate', event => event.preventDefault());
     contents.on('will-frame-navigate', event => {
-      if (event.url !== 'about:srcdoc' && event.url !== 'about:blank') event.preventDefault();
+      if (event.url === 'about:srcdoc' || event.url === 'about:blank') return;
+      // Keep the generated app in its own srcdoc. Its nested frames may load HTTPS.
+      if (!event.frame?.parent?.parent || !event.url.startsWith('https:')) event.preventDefault();
     });
     // Only a fixed host is loaded. The app runs as a sandboxed srcdoc with an opaque origin.
     await contents.loadURL('data:text/html,' + encodeURIComponent(
