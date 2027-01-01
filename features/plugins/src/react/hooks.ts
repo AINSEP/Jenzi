@@ -32,18 +32,29 @@ export function createPluginsController(deps: { readonly client: PluginsClient }
   const set = (patch: Partial<PluginsState>) => { state = { ...state, ...patch }; for (const listener of listeners) listener(); };
   const message = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.');
 
+  // An earlier read can finish after the list fetched by a removal or toggle.
+  let latestRead = 0;
+  async function readPlugins(recovered: Partial<PluginsState>, failure: Partial<PluginsState>) {
+    const ticket = ++latestRead;
+    try {
+      const plugins = await client.list();
+      if (ticket === latestRead) set({ status: 'ready', plugins, ...recovered });
+    } catch (error) {
+      if (ticket === latestRead) set({ ...failure, error: message(error) });
+    }
+  }
+
   async function refresh(): Promise<void> {
     // A successful retry also retires the message the failed read left behind.
     const recovered = state.status === 'error' ? { error: null } : {};
     set({ status: state.status === 'ready' ? 'ready' : 'loading' });
-    try { set({ status: 'ready', plugins: await client.list(), ...recovered }); }
-    catch (error) { set({ status: 'error', error: message(error) }); }
+    await readPlugins(recovered, { status: 'error' });
   }
   async function act(busyId: string, work: () => Promise<void>): Promise<boolean> {
     set({ busyId });
     let ok = false;
     try { await work(); ok = true; set({ error: null }); } catch (error) { set({ error: message(error) }); }
-    try { set({ plugins: await client.list(), status: 'ready' }); } catch (error) { set({ error: message(error) }); }
+    await readPlugins({}, {});
     set({ busyId: null });
     return ok;
   }
