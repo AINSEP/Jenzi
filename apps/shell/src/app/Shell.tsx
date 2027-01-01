@@ -129,7 +129,7 @@ function selectedAppLabel(app: AppSummary | undefined, apps: readonly AppSummary
 }
 
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
-  const { apps, activeApp, pathname, route } = useShellHook();
+  const { apps, activeApp, pathname, route, hasSelection } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
   const appRef = routeAppId(pathname, query);
   const routeApp = appRef && (appRef === activeApp?.id || appRef === activeApp?.slug) ? activeApp : undefined;
@@ -165,7 +165,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
   const translateNav = useTranslatedNav(sidebarGroupIds);
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
-  const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, failed: !!apps.loadError, activeApp, pathname, route, navigate: openRoute });
+  const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, failed: !!apps.loadError, activeApp, pathname, route, hasSelection, navigate: openRoute });
   const activeAppLabel = selectedAppLabel(activeApp, apps.apps);
   // A deep link to an unknown or trashed app never falls back to another app.
   const unavailable = appNav.status === 'unavailable' || appNav.status === 'failed';
