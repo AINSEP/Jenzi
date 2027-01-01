@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { redactSecrets } from '@jini-ai/core/redaction';
 
 const phoneAlertPatterns = [
@@ -11,6 +14,27 @@ export function sanitizePhoneDiagnostic(text, max = 400) {
   const input = String(text ?? '').slice(0, 4000);
   return redactSecrets({ input }, { extraPatterns: phoneAlertPatterns })
     .replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+async function within(ms, work) {
+  const done = new AbortController();
+  try {
+    return await Promise.race([work, sleep(ms, undefined, { signal: done.signal })
+      .then(() => { throw new Error('No answer within ' + ms / 1000 + ' s'); })]);
+  } finally { done.abort(); }
+}
+
+// jini-first: glue — what a failed QR wait leaves for CI to upload, before the test deletes its profile.
+export async function savePhoneFailure({ page, dir, sections }, limitMs = 60_000) {
+  await mkdir(dir, { recursive: true });
+  await within(limitMs, page.screenshot({ path: join(dir, 'phone-qr-failure.png') })).catch(() => {});
+  const text = [];
+  for (const [title, read] of Object.entries(sections)) {
+    const found = await within(limitMs, Promise.resolve().then(read)).catch(error => 'Could not read: ' + error.message);
+    // The repository is public, so its CI artifacts are too. Keep the newest lines of each part.
+    text.push('## ' + title, redactSecrets({ input: String(found).slice(-20_000) }, { extraPatterns: phoneAlertPatterns }), '');
+  }
+  await writeFile(join(dir, 'phone-qr-failure.log'), text.join('\n'));
 }
 
 export const nativeHeaders = (platform) => ({

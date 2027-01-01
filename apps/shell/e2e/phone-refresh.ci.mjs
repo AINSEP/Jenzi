@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { realpath, symlink } from 'node:fs/promises';
+import { readdir, readFile, realpath, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from './phone-preview.mjs';
+import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr, savePhoneFailure } from './phone-preview.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
 // CI already ran npm ci for the locked starter. The real phone SDK is separate,
@@ -90,11 +90,29 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
     async function timedQr(button, stage) {
       const start = performance.now();
       await button.click();
-      const qr = await readQr(page, 240_000);
+      const qr = await readQr(page, 240_000).catch(async error => {
+        await saveFailure(stage).catch(problem => t.diagnostic('Could not save the phone failure: ' + problem.message));
+        throw error;
+      });
       assertPlainExpoUrl(qr);
       assertQrPort(qr);
       t.diagnostic(JSON.stringify({ stage, qrMs: elapsed(start), starts }));
       return qr;
+    }
+    function saveFailure(stage) {
+      const profile = join(f.scratch, 'profile');
+      return savePhoneFailure({ page, dir: process.env.JENZI_DESKTOP_SHOTS, sections: {
+        'Failed stage': () => stage + ', phone starts requested: ' + starts,
+        'Phone panel': () => panel.innerText({ timeout: 5_000 }),
+        // No staged session folder means the start never got past preparing the app's files.
+        'Phone session folders': async () => (await readdir(join(profile, 'expo', 'phone'))).join(', '),
+        'Metro output and phone status': async () => {
+          const toolId = 'workspace.phone_logs';
+          const turn = await f.turn([{ toolId, input: {}, read: true }], id);
+          return JSON.stringify(toolOutput(turn.results[0], toolId), null, 2).replaceAll('\\n', '\n');
+        },
+        'Server incidents': () => readFile(join(profile, 'observability', 'incidents.jsonl'), 'utf8'),
+      } });
     }
     const qr = await timedQr(phone, 'cold');
     assert.equal(await panel.getAttribute('data-checked-revision'), first.revision.revisionId);
