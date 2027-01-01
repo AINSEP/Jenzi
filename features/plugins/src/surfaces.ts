@@ -7,15 +7,44 @@
 import {
   AdminSurfaceActionError, adminSurfaceFrameAttributes, createAdminSurfaceActionDispatcher, createAdminSurfaceBootstrap,
   type AdminSurfaceActionHandler, type AdminSurfaceActionOutcome, type AdminSurfaceDescriptor,
+  readAdminSurfaceFile,
 } from '@jini-ai/agent-plugins/admin-surfaces';
+import { readInstalledAdminSurfaceFile } from '@jini-ai/agent-plugins/admin-surfaces/node';
 import type { PluginsService } from './service.ts';
-import { admittedPlugin, serveAdmittedFile } from './admin-surfaces-jini078.ts';
+
+// The shell's own request limit. No larger file could have been installed, so an older plugin keeps working.
+const servedFileBytes = 64 * 1024 * 1024;
 
 /** One admitted surface as the Jini admin frame hook lists it. */
 export interface PluginSurfaceSummary { readonly id: string; readonly title: string; readonly src: string; readonly actions: AdminSurfaceDescriptor['actions']; readonly linkOrigins?: readonly string[] }
 export type ServeResult =
   | { readonly ok: true; readonly body: string; readonly headers: Readonly<Record<string, string>> }
-  | { readonly ok: false; readonly reason: 'disabled' | 'not-found' | 'not-declared' };
+  | { readonly ok: false; readonly reason: 'disabled' | 'not-found' | 'not-declared' | 'too-large' };
+
+async function admittedPlugin(service: PluginsService, pluginId: string) {
+  if (!service.isEnabled(pluginId)) return undefined;
+  const plugin = await service.registry.get(pluginId);
+  return plugin?.enabled ? plugin : undefined;
+}
+
+class AssetMissing extends Error {}
+
+async function serveAdmittedFile({ registry }: PluginsService, pluginId: string, descriptor: AdminSurfaceDescriptor, path: string) {
+  const packageRoot = registry.installedRoot?.(pluginId);
+  const surface = { plugin: { pluginId, packageRoot: packageRoot ?? '' }, descriptor };
+  if (packageRoot) return readInstalledAdminSurfaceFile({ surface, path, maxBytes: servedFileBytes });
+  // A registry without a folder (the in-memory one) hands over its own copy of the file.
+  try {
+    return await readAdminSurfaceFile({ surface, path, async readFile({ filename }) {
+      const body = await registry.readFile(pluginId, filename);
+      if (body === undefined) throw new AssetMissing();
+      return body;
+    } });
+  } catch (error) {
+    if (error instanceof AssetMissing) return { ok: false, reason: 'not-found' } as const;
+    throw error;
+  }
+}
 
 /**
  * @param options.mountPath - URL prefix the shell serves files under; the frame `src` is `<mountPath>/<plugin>/<surface>/<entry>`.
