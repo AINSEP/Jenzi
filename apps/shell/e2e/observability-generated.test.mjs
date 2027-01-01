@@ -30,7 +30,7 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   assert.notEqual(initial.files['web/src/App.tsx'], broken);
   await call('workspace.write_files', { id, revision: initial.revision, files: { 'web/src/App.tsx': broken } });
 
-  const tab = await page('/__obs_fixture__.txt');
+  const tab = await page('/brand/jenzi-mark-black-64.png');
   await tab.setViewportSize(width);
   await tab.addInitScript(() => { globalThis.__obsCrash = true; });
   await tab.goto(url + '/workspace?app=' + id + '&tab=preview', { waitUntil: 'commit' });
@@ -104,7 +104,7 @@ test('linked web crash reaches the AI log and stale or foreign frame does not', 
     '$&\n  if (Reflect.get(globalThis, "__obsCrash")) throw new Error("token=' + secret + '");');
   assert.notEqual(initial.files[path], crash, 'The fixture must modify the render beneath the linked boundary.');
   const saved = await call('workspace.write_files', { id, revision: initial.revision, files: { [path]: crash } });
-  const tab = await page('/__obs_fixture__.txt');
+  const tab = await page('/brand/jenzi-mark-black-64.png');
   await tab.addInitScript(() => { globalThis.__obsCrash = true; });
   const isAction = (request, tool) => new URL(request.url()).pathname === '/api/tools/call'
     && request.method() === 'POST' && request.postDataJSON()?.tool === tool;

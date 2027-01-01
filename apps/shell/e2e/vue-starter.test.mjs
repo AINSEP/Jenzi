@@ -27,7 +27,7 @@ test('Bundled Vue runtime and license match their recorded SHA-256 hashes', asyn
 
 test('Vue New App seeds source and renders an interactive Preview offline', { timeout: 90_000 }, async t => {
   const { call, page, profile, scratch, url } = await actionFixture(t, { scratchRoot });
-  const tab = await page('/__vue_fixture__.txt');
+  const tab = await page('/brand/jenzi-mark-black-64.png');
   const external = [];
   await tab.context().route('**/*', route => {
     const request = route.request();
@@ -141,7 +141,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
   }
   // CI terminals colour Vite's port number, which splits it from the host in the raw log.
   assert.match(stripVTControlCharacters(dev.logs()), new RegExp(`localhost:${port}|127\\.0\\.0\\.1:${port}`), 'Vite must bind the assigned PORT');
-  const tab = await page('/__vue_fixture__.txt');
+  const tab = await page('/brand/jenzi-mark-black-64.png');
   await tab.context().route('**/*', route => route.request().url().startsWith(devUrl) ? route.continue() : route.abort());
   assert.ok((await tab.goto(devUrl)).ok());
   await tab.getByRole('button', { name: 'Count: 0', exact: true }).click();

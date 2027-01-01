@@ -136,7 +136,12 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   async function open(id, windowId, platform = 'linked') {
     const viewId = randomUUID();
     const query = new URLSearchParams({ app: id, view: viewId, ...(windowId && { window: windowId }) });
-    const stream = await boundedFetch(`${url}/api/preview/changes?${query}`, { headers: { ...shell.sessionHeaders(), origin: url } });
+    // Bound the handshake only. The live view still needs its stream while other previews build.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const stream = await fetch(`${url}/api/preview/changes?${query}`, {
+      headers: { ...shell.sessionHeaders(), origin: url }, signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
     if (platform === 'linked') assert.ok(preview.artifact?.webUrl && !('expoUrl' in preview.artifact), preview.error);
