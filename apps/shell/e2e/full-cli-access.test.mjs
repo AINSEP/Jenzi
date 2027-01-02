@@ -84,11 +84,15 @@ async function remove(hooks, file) {
   record({ file, refused, exists: fs.existsSync(file) });
 }
 
+// A real session offers its models as a config option. Jini refuses an OpenCode run whose selected model is not offered.
+const configOptions = [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'anthropic/claude-sonnet-5',
+  options: [{ value: 'anthropic/claude-sonnet-5', name: 'Claude Sonnet 5' }] }];
+
 let hooks = [];
 async function answer({ id, method }) {
   if (method === 'session/new' && !fs.existsSync(${JSON.stringify(skipPlugins)})) hooks = await loadPlugins();
   if (method !== 'session/prompt') {
-    return send({ id, result: method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'ses_fixture' } });
+    return send({ id, result: method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'ses_fixture', configOptions } });
   }
   if (hooks.length) {
     await remove(hooks, 'denied.txt');
