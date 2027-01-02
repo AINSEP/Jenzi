@@ -58,11 +58,12 @@ test('a preview reuses its cached build without reading the asset bytes again', 
     isSetupRequired: (_error): _error is Error => false,
   });
 
-  await cache.readPreview('app');
-  expect((await cache.readPreview('app')).artifact?.revision).toBe('first');
+  const initial = await cache.readPreview('app');
+  expect(initial.artifact).toMatchObject({ html: 'first', revision: 'first' });
+  expect(await cache.readPreview('app')).toEqual(initial);
   revisionId = 'second';
   expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
-  await cache.readPreview('app', { force: true });
+  expect((await cache.readPreview('app', { force: true })).artifact).toMatchObject({ html: 'second', revision: 'second' });
   expect(byteReads).toEqual([true, false, true, true]);
   expect(build.mock.calls.map(call => call[4])).toEqual([assetBytes, assetBytes, assetBytes]);
 });
