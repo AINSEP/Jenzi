@@ -3,6 +3,7 @@ import { Button, Spinner } from '@jini-ai/ui-kit/react';
 import { QRCodeCanvas } from 'qrcode.react';
 import type { PreviewHost } from './host.ts';
 import { PhoneDev } from './phone-dev';
+import { useExpoPackages } from './expo-download.hooks.ts';
 import { usePhonePreview } from './phone-preview.hooks';
 
 const expoGoStores = [
@@ -31,6 +32,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
 }) {
   const { preview, open, close, restart, clearCache, link } = usePhonePreview(id, host, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
   const starting = preview.state === 'starting';
+  const downloading = useExpoPackages({ id, host, starting });
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
   const failed = preview.state === 'error';
@@ -59,8 +61,9 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
     {starting && <div role="status" className="phone-share-starting">
       <Spinner label="Starting phone preview" />
       <div>
-        <p><strong>Starting… building the app for Android and iPhone</strong></p>
-        <p>This can take a minute or two. The QR code appears here when both are ready.</p>
+        <p><strong>{downloading.length ? `Downloading ${downloading.join(', ')} for this app…` : 'Starting… building the app for Android and iPhone'}</strong></p>
+        <p>{downloading.length ? 'This happens once. Then the app is built for Android and iPhone.'
+          : 'This can take a minute or two. The QR code appears here when both are ready.'}</p>
       </div>
     </div>}
     {!failed && <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>

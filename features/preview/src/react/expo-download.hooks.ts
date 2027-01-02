@@ -37,3 +37,23 @@ export function useExpoDownload({ id, host, auto }: { id: string; host: PreviewH
   };
   return { status, error, download };
 }
+
+/** What a starting phone preview is downloading for this app. Empty when nothing is, or when the question fails. */
+export function useExpoPackages({ id, host, starting }: { id: string; host: PreviewHost; starting: boolean }) {
+  const [packages, setPackages] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!starting) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    const check = () => void host.expoDownload(id, 'packages', signal).then(next => next.packages ?? [], () => []).then(next => {
+      if (signal.aborted) return;
+      setPackages(next);
+      timer = window.setTimeout(check, checkEveryMs);
+    });
+    // Most starts fetch nothing and need no question: the first one waits a moment.
+    timer = window.setTimeout(check, 1000);
+    return () => { controller.abort(); window.clearTimeout(timer); setPackages([]); };
+  }, [id, host, starting]);
+  return packages;
+}

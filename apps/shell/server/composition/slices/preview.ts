@@ -90,6 +90,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     ...cache,
     sharedPackages: expo.sharedPackages,
     sharedRequirements: expo.sharedRequirements,
+    addSharedPackages: expo.addPackages,
     publicAssets: (id, files, bytes) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), bytes),
     staticWeb: (id, files, bytes) =>
       renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true, bytes),

@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createExpoPreview } from '../src/server/expo-preview.ts';
+import type { PhoneSdk } from '../src/server/expo-sdk.ts';
 
 export type FakePackage = { dependencies?: Record<string, string>; peerDependencies?: Record<string, string>;
   peerDependenciesMeta?: Record<string, { optional: boolean }>; version?: string; files?: string[]; nests?: string[] };
@@ -65,6 +66,11 @@ export async function fakeNpm(root: string, { registry, catalog }: { registry: R
     },
   };
 }
+
+/** An SDK copy that never changes, for previews that fetch nothing. */
+export const fixedSdk = (modules: string): PhoneSdk => ({
+  add: async () => {}, lacking: async () => [], claim: async (_signal, record) => { await record(modules); return modules; },
+});
 
 const unused = async () => { throw new Error('Unexpected preview operation'); };
 

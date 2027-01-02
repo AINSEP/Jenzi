@@ -1,14 +1,13 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ExpoDownloadStatus } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { activateExpoSdk, createExpoCache, ExpoSdkRollbackError, dependenciesInstalled, exists, waitForExpoLock } from './expo-cache.ts';
-import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } from './expo-go-modules.ts';
+import { createExpoCache, ExpoSdkRollbackError, exists } from './expo-cache.ts';
+import { withSdkPeers } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
-import { runExpoNpm } from './expo-npm.ts';
-import { removeNativeLibraries } from './expo-natives.ts';
-import { createExpoTidy, sdkInstallLock } from './expo-storage.ts';
+import { createExpoSdk } from './expo-sdk.ts';
+import { createExpoTidy } from './expo-storage.ts';
 type Files = Record<string, string>;
 
 // Expo's own Metro defaults. Expo Go resolves whatever the installed SDK provides, @expo/ui included.
@@ -25,30 +24,33 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
   const { runPhone, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
-  const sdk = join(work, 'sdk-' + expoDependencies.expo);
+  const sdk = createExpoSdk(work, expoDependencies);
   const tidy = createExpoTidy({ work, reporter: hostPorts.reporter });
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
+  const phone = createPhonePreview({ dataDir, sdk, expoDependencies,
     metroConfig, runPhone, metroFetch: hostPorts.metroFetch, expoAppFiles, expoFacesFiles, reporter: hostPorts.reporter, onEnded: () => void tidy.run() });
   const shutdown = new AbortController();
 
-  const marker = join(sdk, '.installed');
-  const core = Object.keys(expoDependencies);
-  const nodeModules = join(sdk, 'node_modules');
-  /** Every package the staged SDK's own list names (the shared cache). Empty until Expo itself is installed. */
-  async function goModules(): Promise<ReadonlySet<string>> {
-    const bundled = await readBundledModules(nodeModules);
-    return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
-  }
-  /** What an export of an app using `names` must declare from the shared SDK, at the versions sharedPackages reports. */
+  const { installed, catalog, goModules } = sdk;
+  /**
+   * What an export of an app using `names` must declare from the shared SDK, at the versions sharedPackages reports.
+   * A package's peers and exact version are known only once it is there, so this fetches what is missing. Before the
+   * owner accepted the Expo download there is nothing to read: the catalog's ranges are used and nothing is fetched.
+   */
   async function sharedRequirements(names: readonly string[]) {
-    const needed = await withSdkPeers(nodeModules, names, await sharedPackages([]));
+    await addPackages(names);
+    const needed = await withSdkPeers(await sdk.modules(), names, await catalog());
     const packages = await sharedPackages(needed);
     return Object.fromEntries(needed.map(name => [name, packages[name]!]));
   }
-  /** Report installed versions for requested packages and keep the catalog ranges until setup. */
+  /** Fetches the catalog packages among `names` that are not there yet, once the owner has accepted the Expo download. */
+  async function addPackages(names: readonly string[], signal: AbortSignal = shutdown.signal) {
+    if (await installed()) await sdk.add(names, AbortSignal.any([signal, shutdown.signal]));
+  }
+  /** Every package of the catalog: the installed version for `names`, and Expo's range for the rest or when not installed. */
   async function sharedPackages(names: readonly string[]) {
-    const packages = await sdkPackages(nodeModules, expoDependencies);
+    const nodeModules = await sdk.modules();
+    const packages = await catalog();
     for (const name of names) {
       if (!Object.hasOwn(packages, name)) continue;
       try {
@@ -60,53 +62,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
     return packages;
   }
-  async function sdkReady(modules = nodeModules) {
-    if (!await exists(join(modules, 'expo', 'bin', 'cli'))) return false;
-    const bundled = await readBundledModules(modules);
-    // A missing catalog must not make an interrupted install look like a complete SDK with zero modules.
-    if (!bundled || typeof bundled !== 'object' || Array.isArray(bundled) || !Object.keys(bundled).length) return false;
-    return dependenciesInstalled(modules, [...core, ...Object.keys(expoGoDependencies(bundled, core))]);
-  }
-  const installed = async () => await exists(marker) && sdkReady();
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview,
     expoVersion: expoDependencies.expo, host: hostPorts, sharedSdk: { installed, installApproved } });
 
-  async function install(signal: AbortSignal) {
-    if (await installed()) return;
-    signal.throwIfAborted();
-    // Built beside the real folder and swapped in when complete, so a failure leaves an earlier copy as it was.
-    const next = sdk + '.next';
-    const nextModules = join(next, 'node_modules');
-    await rm(next, { recursive: true, force: true });
-    try { await stage(next, nextModules, signal); }
-    // The npm cache is in there too, so neither a finished nor a failed install keeps it.
-    finally { await rm(next, { recursive: true, force: true }); }
-  }
-
-  async function stage(next: string, nextModules: string, signal: AbortSignal) {
-    await mkdir(next, { recursive: true });
-    const npm = async (dependencies: Record<string, string>, peers: 'strict' | 'skip') => {
-      await writeFile(join(next, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
-      // Expo's list includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
-      // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
-      await runExpoNpm(next, ['install', ...peers === 'skip' ? ['--legacy-peer-deps'] : []], { signal, timeout: 180_000 })
-        .catch((error: Error) => { throw new Error('Could not install Expo preview dependencies. ' + error.message, { cause: error.cause }); });
-    };
-    await npm(expoDependencies, 'strict');
-    // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
-    const bundled = await readBundledModules(nextModules);
-    await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
-    await removeNativeLibraries(nextModules, signal);
-    if (!await sdkReady(nextModules)) throw new Error('Expo preview setup did not install all required Expo Go packages.');
-    signal.throwIfAborted();
-    await writeFile(join(next, '.installed'), '');
-    await activateExpoSdk(next, sdk);
-  }
-
   /** Only the Expo download below calls this, for Preview or phone_qr. No build can install. */
   function installApproved(requestSignal: AbortSignal) {
-    const signal = AbortSignal.any([shutdown.signal, requestSignal]);
-    return waitForExpoLock({ lockPath: join(work, sdkInstallLock), signal, timeoutMs: Infinity, run: () => install(signal) });
+    return sdk.install(AbortSignal.any([shutdown.signal, requestSignal]));
   }
 
   type ExpoKind = 'expo' | 'linked';
@@ -171,7 +132,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const restoreReact = (isLiveReact: (id: string) => Promise<boolean>) =>
     cache.restoreReact(isLiveReact, restoreFailed).catch((error: unknown) => { restoreFailed(error); throw error; });
 
-  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact, removeApp, tidy, async close() {
+  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, addPackages, sdkModules: sdk.modules, openView: cache.openView, restoreReact, removeApp, tidy, async close() {
     await tidy.close();
     await phone.close();
     await linked.close();

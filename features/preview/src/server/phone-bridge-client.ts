@@ -89,3 +89,6 @@ export function phoneBridgeClient(session: string) {
 }
 `;
 }
+
+/** Packages the bridge runs with. Some only by trying, so a missing one would turn a phone control off without an error. */
+export const phoneBridgePackages = [...new Set([...phoneBridgeClient('').matchAll(/require\('([^'.][^']*)'\)/g)].map(match => match[1]!))];

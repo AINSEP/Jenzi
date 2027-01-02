@@ -1609,7 +1609,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (tool === 'workspace.expo_download') {
           if (!browserAction) return json(response, 403, { error: 'Use the local preview.' });
           const { action } = input;
-          if (action !== 'status' && action !== 'start' && action !== 'retry') throw new BadRequest('Invalid Expo download action.');
+          if (action !== 'status' && action !== 'start' && action !== 'retry' && action !== 'packages') throw new BadRequest('Invalid Expo download action.');
           const { id, platform } = await expoTarget(input.id);
           const result = await projects.expoDownload(id, platform, action);
           if (!response.destroyed) json(response, 200, result);

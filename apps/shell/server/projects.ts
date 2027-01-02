@@ -84,6 +84,8 @@ export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
   sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
   sharedRequirements: (names: readonly string[]) => Promise<Record<string, string>>;
+  /** Fetch packages of Expo's catalog that are not there yet. Does nothing before the owner accepted the Expo download. */
+  addSharedPackages: (names: readonly string[], signal: AbortSignal) => Promise<void>;
   publicAssets: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files, assetBytes?: Record<string, Uint8Array>) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -728,7 +730,9 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const refusal = packageRefusal(name, { platform, faces });
         if (refusal) throw new ToolInputError({ message: refusal });
       }
-      const shared = faces.mobile ? await preview.sharedPackages(change.requests.map(request => request.name)) : undefined;
+      const names = change.requests.map(request => request.name);
+      if (faces.mobile && change.action === 'add') await preview.addSharedPackages(names, signal);
+      const shared = faces.mobile ? await preview.sharedPackages(names) : undefined;
       pinned = await withProject(id, project => changePackages(location(id), change, registry, signal, shared, async edits => {
         signal.throwIfAborted();
         const patch: Files = platform === 'linked' ? {} : manifestPatch(files, edits, faces.mobile);

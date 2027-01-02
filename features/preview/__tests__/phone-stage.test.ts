@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fixedSdk } from './expo-fake-npm.ts';
 import { createPhonePreview } from '../src/server/expo-phone.ts';
 import type { PreviewPhoneRunner } from '../src/server/expo-host.ts';
 import { linkedLayouts, linkedMetroConfig } from '../src/server/linked.ts';
@@ -50,7 +51,7 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
     await inspect?.(root, cwd);
     send('exp://192.0.2.10:8081');
   };
-  const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles, expoDependencies: { react: '19.3.0' } });
+  const phone = createPhonePreview({ dataDir, sdk: fixedSdk(join(dataDir, 'sdk')), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles, expoDependencies: { react: '19.3.0' } });
   const linked = linkedLayout && { files, modules: join(dataDir, 'linked-sdk'), mobile: linkedLayouts[linkedLayout].mobile,
     metroConfig: linkedMetroConfig(linkedLayouts[linkedLayout]), board: async () => {} };
   await phone.open({ id, signal: new AbortController().signal, send: () => {},

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fixedSdk } from './expo-fake-npm.ts';
 import { createPhonePreview } from '../src/server/expo-phone.ts';
 import type { PreviewPhoneRunner } from '../src/server/expo-host.ts';
 
@@ -9,7 +10,7 @@ const runPhone: PreviewPhoneRunner = async ({ signal, send }) => {
   await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
 };
 const prepare = async () => ({ app: { name: 'Fieldnotes' }, files: {} });
-const phonePreview = () => createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '', runPhone, expoAppFiles: {} });
+const phonePreview = () => createPhonePreview({ dataDir: '/nonexistent', sdk: fixedSdk(''), metroConfig: '', runPhone, expoAppFiles: {} });
 
 describe('one phone preview at a time', () => {
   it('an approved share survives the tool signal and panels attach only to that session', async () => {
@@ -98,7 +99,7 @@ describe('one phone preview at a time', () => {
       await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
       send('exp://192.0.2.10:8081');
     };
-    const phone = createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '', runPhone, expoAppFiles: {} });
+    const phone = createPhonePreview({ dataDir: '/nonexistent', sdk: fixedSdk(''), metroConfig: '', runPhone, expoAppFiles: {} });
     const sent: string[] = [];
     const owner = new AbortController();
     const opening = phone.open({ id: 'app-1', signal: owner.signal, send: url => sent.push(url), prepare });
@@ -129,7 +130,7 @@ describe('phone logs per app', () => {
   };
 
   it('keeps a bounded tail of the running app\'s Metro output and drops it for another app', async () => {
-    const phone = createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '',
+    const phone = createPhonePreview({ dataDir: '/nonexistent', sdk: fixedSdk(''), metroConfig: '',
       runPhone: chatty(['x'.repeat(30_000), 'ERROR (android) boom\n']), expoAppFiles: {} });
     const owner = new AbortController();
     const running = phone.open({ id: 'app-1', signal: owner.signal, send() {}, prepare });

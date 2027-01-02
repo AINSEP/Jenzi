@@ -181,10 +181,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }),
   });
   const { phoneSnapshot, phoneWindow, controlPhone, phoneConflict, requestPhoneShare, openPhonePreview } =
-    bindProjectPhone({ apps, expo, projects, onChanged, reporter: observability.reporter });
+    bindProjectPhone({ apps, expo, projects, onChanged, isTest: workspaceScaffold.isAppTestPath, reporter: observability.reporter });
   const expoInstalled = (kind: ExpoKind) => kind === 'linked' ? expo.linked.installed() : expo.installed();
   /** Preview's view of the download phone_qr also uses. Only a retry repeats a failed one. */
   async function expoDownload(id: string, kind: ExpoKind, action: ExpoDownloadAction) {
+    // A phone preview that is starting asks this again and again, so it must not make every view read the app again.
+    if (action === 'packages') return { ...await expo.expoDownload.status(kind), packages: [...expo.phone.downloading(id)] };
     const { state } = await expo.expoDownload.status(kind);
     const tell = () => onChanged(id);
     // Watching a running download is enough to be told when it finishes.
@@ -803,7 +805,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         await expo.phone.settled(id);
         const revision = expo.phone.checkedRevision(id);
         if (!revision) {
-          return { status, ...(download?.error && { message: 'The Expo SDK download failed. Start again to retry. ' + download.error }) };
+          const packages = expo.phone.downloading(id);
+          return { status, ...(packages.length && { message: `Downloading ${packages.join(', ')} for this app. The preview starts when that is done. Check again with action "status".` }),
+            ...(download?.error && { message: 'The Expo SDK download failed. Start again to retry. ' + download.error }) };
         }
         const current = (await projects.readSource(id, signal)).revision.revisionId;
         return { status, revision, stale: revision !== current || expo.phone.restartRequired(id) };
