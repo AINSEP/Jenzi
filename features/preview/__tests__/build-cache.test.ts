@@ -27,7 +27,8 @@ test('an SDK setup requirement does not cache an earlier artifact under the new 
   expect((await cache.readPreview('app')).artifact?.revision).toBe('first');
   revisionId = 'second';
   installed = false;
-  expect(await cache.readPreview('app')).toMatchObject({ artifact: null, needsExpoSdk: true });
+  expect(await cache.readPreview('app')).toMatchObject({ artifact: null, error: setupRequired.message,
+    needsExpoSdk: true, needsExpoSdkToShow: true });
   installed = true;
   expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
   expect(build).toHaveBeenCalledTimes(3);
