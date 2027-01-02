@@ -44,9 +44,11 @@ export type PreviewStatus = PreviewObservation & {
 export type PreviewView = { artifact: PreviewArtifact | null; skipped?: { path: string; reason: string }[]; error?: string; needsExpoSdk?: true; needsExpoSdkToShow?: true; sourceRevision?: string; leaseVersion?: number;
   assistantPhoneSession?: number; serverOrigin?: string };
 /** The one Expo SDK download, shared by Preview and the assistant's phone_qr. */
-export type ExpoDownloadStatus = { state: 'needed' | 'downloading' | 'installed' } | { state: 'failed'; message: string };
-/** `start` never repeats a failed download, so automatic starts cannot loop. Only `retry` does. */
-export type ExpoDownloadAction = 'status' | 'start' | 'retry';
+export type ExpoDownloadStatus = ({ state: 'needed' | 'downloading' | 'installed' } | { state: 'failed'; message: string })
+  /** Answers `packages` only: the add-ons this app's starting phone preview is fetching now. */
+  & { packages?: string[] };
+/** `start` never repeats a failed download, so automatic starts cannot loop. Only `retry` does. `packages` starts nothing. */
+export type ExpoDownloadAction = 'status' | 'start' | 'retry' | 'packages';
 export type PreviewRepairState = {
   offer?: string;
   diagnostic?: string;

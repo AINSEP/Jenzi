@@ -6,16 +6,18 @@ import { ExpoSetupRequired, type bindExpoPreview } from './composition/slices/pr
 import { BadRequest, string } from './project-tool-catalog.ts';
 import type { AgentToolScope, WorkspaceScope } from './project-tools.ts';
 import type { createProjects } from './projects.ts';
+import { previewPackages } from './shipping-packages.ts';
 
 type ProjectPhoneContext = {
   apps: Pick<ReturnType<typeof bindAppDirectory>, 'location' | 'summary'>;
-  expo: Pick<ReturnType<typeof bindExpoPreview>, 'phone' | 'installed' | 'linked'>;
+  expo: Pick<ReturnType<typeof bindExpoPreview>, 'phone' | 'installed' | 'linked' | 'sharedPackages'>;
   projects: Pick<ReturnType<typeof createProjects>, 'readSource' | 'readOutputSource' | 'rememberPhone' | 'rememberBuildFailure' | 'lastPhone'>;
   onChanged: (id: string) => void;
+  isTest: (path: string) => boolean;
   reporter?: Pick<ErrorReporter, 'record'>;
 };
 
-export function bindProjectPhone({ apps, expo, projects, onChanged, reporter }: ProjectPhoneContext) {
+export function bindProjectPhone({ apps, expo, projects, onChanged, isTest, reporter }: ProjectPhoneContext) {
   const phoneFailed = (error: unknown, step: string) =>
     reporter?.record({ error: new Error('A phone request failed.', { cause: error }), step, operation: 'jenzi.preview' });
   // Use the same session and redacted device snapshots as the panel. No URL or device address comes from the agent.
@@ -142,8 +144,11 @@ export function bindProjectPhone({ apps, expo, projects, onChanged, reporter }: 
         const files = previous ? previous.files : source.files;
         if (!refresh && app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
         const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
+        const appModules = join(apps.location(id), 'deps', 'node_modules');
+        const packages = await previewPackages({ platform: app.platform, files }, [appModules, ...linked ? [linked.modules] : []],
+          await expo.sharedPackages([]), isTest);
         return { app, files, linked, assetBytes: previous ? previous.assetBytes : source.assetBytes, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
-          appModules: join(apps.location(id), 'deps', 'node_modules') };
+          appModules, packages };
       },
     }).catch(error => {
       if (source && !lastGood && !signal.aborted) {

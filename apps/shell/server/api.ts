@@ -276,6 +276,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
     skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner, localServerLanAddress, androidPhoneRun, recentRuns);
   await projects.reconcilePreview();
+  projects.tidyExpo();
   const { designId } = projects.design;
   const { agents, history, attachments } = await bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills: withOffPluginsNote(installedSkills, plugins.service, agentPlugins.service),
@@ -1608,7 +1609,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         if (tool === 'workspace.expo_download') {
           if (!browserAction) return json(response, 403, { error: 'Use the local preview.' });
           const { action } = input;
-          if (action !== 'status' && action !== 'start' && action !== 'retry') throw new BadRequest('Invalid Expo download action.');
+          if (action !== 'status' && action !== 'start' && action !== 'retry' && action !== 'packages') throw new BadRequest('Invalid Expo download action.');
           const { id, platform } = await expoTarget(input.id);
           const result = await projects.expoDownload(id, platform, action);
           if (!response.destroyed) json(response, 200, result);

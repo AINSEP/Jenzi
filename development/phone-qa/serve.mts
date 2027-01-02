@@ -2,7 +2,9 @@
 // Phone preview does (createExpoPreview's approved install, then createPhonePreview + runPhonePreview).
 // It writes status.json ({ state, url, error }) and metro.log into --out, and keeps Metro up until SIGTERM.
 //
-//   node development/phone-qa/serve.mts --app starter|fieldnotes|dir:<folder> --data <dir> --out <dir>
+//   node development/phone-qa/serve.mts --app starter|fieldnotes|dir:<folder> --data <dir> --out <dir> [--install-only] [--all-packages]
+// --all-packages also fetches every package of Expo's catalog, which the probe app needs to list and open them all.
+// status.json names the SDK copy in use (sdk), which changes when an add-on is fetched.
 //
 // starter    = the Mobile starter a new Jenzi phone app gets (apps/shell/server/starter.ts phoneStarter, faces layout).
 // fieldnotes = the Web + Expo ("Both") template in examples/linked-task-list, served the linked way with its Board.
@@ -17,10 +19,13 @@ import { runPhonePreview } from '../../features/preview/src/server/expo-phone-la
 import { linkedStarterFiles } from '../../features/preview/src/server/linked.ts';
 import { createPortPlan, listenTcp } from '../../apps/shell/server/port-plan.ts';
 import { expoAppFiles, expoDependencies, expoFacesFiles, phoneStarter } from '../../apps/shell/server/starter.ts';
+import { previewPackages } from '../../apps/shell/server/shipping-packages.ts';
+import { isAppTestPath } from '../../apps/shell/server/app-test-layout.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../examples/linked-task-list/core/logic.ts';
 
 type Files = Record<string, string>;
-const { values: args } = parseArgs({ options: { app: { type: 'string' }, data: { type: 'string' }, out: { type: 'string' }, 'install-only': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ options: { app: { type: 'string' }, data: { type: 'string' }, out: { type: 'string' }, 'install-only': { type: 'boolean', default: false },
+  'all-packages': { type: 'boolean', default: false } } });
 if (!args.app || !args.data || !args.out) throw new Error('Usage: serve.mts --app <starter|fieldnotes|dir:path> --data <dir> --out <dir>');
 const out = resolve(args.out);
 const data = resolve(args.data);
@@ -89,19 +94,22 @@ try {
   // The phone preview's Expo download runs exactly these installs.
   if (app.linked) await expo.linked.installApproved(shutdown.signal);
   else await expo.installApproved(shutdown.signal);
+  if (args['all-packages']) await expo.addPackages([...await expo.goModules()], shutdown.signal);
   const installSeconds = Math.round((Date.now() - began) / 1000);
   const goModules = app.linked ? [] : [...await expo.goModules()].sort();
   await status('starting', { linked: app.linked, name: app.name, installSeconds, goModules: goModules.length });
   await writeFile(join(out, 'expo-go-modules.txt'), goModules.join('\n') + '\n');
-  if (args['install-only']) { await status('installed', { linked: app.linked, installSeconds, goModules: goModules.length }); process.exit(0); }
+  if (args['install-only']) { await status('installed', { linked: app.linked, installSeconds, goModules: goModules.length, sdk: await expo.sdkModules() }); process.exit(0); }
   const linked = app.linked ? await expo.linked.phone(id, app.files) : undefined;
+  const packages = await previewPackages({ platform: app.linked ? 'linked' : 'expo', files: app.files }, linked ? [linked.modules] : [],
+    await expo.sharedPackages([]), isAppTestPath);
   await expo.phone.open({
     id, signal: shutdown.signal,
     send(url, notice) {
       void status('ready', { url, notice, linked: app.linked, name: app.name, installSeconds, readySeconds: Math.round((Date.now() - began) / 1000) });
       console.log('[phone-qa] ready ' + url);
     },
-    prepare: async () => ({ app: { name: app.name }, files: app.files, linked, layout: 'faces' as const }),
+    prepare: async () => ({ app: { name: app.name }, files: app.files, linked, packages, layout: 'faces' as const }),
   });
   if (!shutdown.signal.aborted) await status('stopped', { error: 'Metro exited by itself.' });
 } catch (error) {

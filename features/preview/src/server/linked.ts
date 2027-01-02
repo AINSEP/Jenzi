@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
@@ -11,7 +11,10 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { activateExpoSdk, dependenciesInstalled, exists, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { runExpoNpm } from './expo-npm.ts';
+import { cloneExpoCopy, removeNativeLibraries } from './expo-natives.ts';
+import { foldersInUse, ownFolder, sdkLayout, sdkUseLock, within } from './expo-storage.ts';
 export { linkedCssEscape };
 type Files = Record<string, string>;
 
@@ -184,20 +187,52 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       // Built beside the real folder and swapped in when complete, so a failure leaves an earlier copy as it was.
       const next = batch + '.next';
       await rm(next, { recursive: true, force: true });
-      await mkdir(next, { recursive: true });
-      await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
-        writeFile(join(next, path), await readFile(join(template, path)))));
-      const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: next, env: expoInstallEnv(next), signal, timeout: 90_000 });
-      signal.throwIfAborted();
-      if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''),
-        { cause: { code: result.code, exitCode: result.code, signal: (result.error as { signal?: string } | null)?.signal } });
-      await writeFile(join(next, '.installed'), '');
-      await activateExpoSdk(next, batch);
+      try { await stageStarter(next, signal); }
+      // The npm cache is in there too, so neither a finished nor a failed install keeps it.
+      finally { await rm(next, { recursive: true, force: true }); }
     } });
     // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
     // after releasing the starter lock, so the two installs never write into the same tree.
     await sharedSdk.installApproved(signal);
+  }
+
+  async function stageStarter(next: string, signal: AbortSignal) {
+    await mkdir(next, { recursive: true });
+    await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
+      writeFile(join(next, path), await readFile(join(template, path)))));
+    // A preview runs the starter's dependencies. Its dev tools only serve someone who works on the starter itself.
+    await runExpoNpm(next, ['ci', '--omit=dev'], { signal, timeout: 90_000 })
+      .catch((error: Error) => { throw new Error('Could not install linked preview dependencies. ' + error.message, { cause: error.cause }); });
+    await removeNativeLibraries(join(next, 'node_modules'), signal);
+    await writeFile(join(next, '.installed'), sdkLayout);
+    await activateExpoSdk(next, batch);
+  }
+
+  /** Drops native libraries and dev tools from a copy of an earlier Jenzi, unless a preview has it open. It then waits. */
+  async function shrink(signal: AbortSignal) {
+    const work = join(dataDir, 'expo');
+    const name = basename(batch);
+    const full = async () => await ownFolder(work, name) && await exists(join(batch, '.installed'))
+      && await readFile(join(batch, '.installed'), 'utf8') !== sdkLayout;
+    const open = async () => (await foldersInUse(work)).some(path => within(path, name));
+    if (!await full() || await open()) return;
+    await waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
+      const next = batch + '.next';
+      const modules = join(next, 'node_modules');
+      if (!await full()) return;
+      await rm(next, { recursive: true, force: true });
+      try {
+        await cloneExpoCopy(batch, next, signal);
+        await runExpoNpm(next, ['prune', '--omit=dev', '--offline'], { signal, timeout: 90_000 });
+        if (!await exists(join(modules, expoCli)) || !await dependenciesInstalled(modules, await starterDependencies(next))) {
+          throw new Error('npm removed a package the linked starter needs.');
+        }
+        await writeFile(join(next, '.installed'), sdkLayout);
+        await waitForExpoLock({ lockPath: join(work, sdkUseLock), signal, async run() {
+          if (!await open()) await activateExpoSdk(next, batch);
+        } });
+      } finally { await rm(next, { recursive: true, force: true }); }
+    } });
   }
 
   function boardFor(id: string) {
@@ -521,8 +556,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, reconcile, phone, board, revoke, installApproved, sdkModules,
-    installed: async () => Boolean(await installedModules()) && sharedSdk.installed(), async close() {
+  return { render, reconcile, phone, board, revoke, installApproved, sdkModules, shrink,
+    installed: async () => Boolean(await installedModules()) && sharedSdk.installed(),
+    starterInstalled: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };

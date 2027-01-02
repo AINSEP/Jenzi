@@ -59,7 +59,7 @@ jobs:
           path: |
             ~/.local/share/pnpm/store
             qa-data/expo
-          key: phone-qa-gate-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'apps/shell/server/starter.ts', 'examples/linked-task-list/package-lock.json') }}
+          key: phone-qa-gate-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'features/preview/src/server/expo-sdk.ts', 'apps/shell/server/starter.ts', 'examples/linked-task-list/package-lock.json') }}
           restore-keys: phone-qa-gate-${{ runner.os }}-
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @jenzi/shell... --filter @jenzi/preview...
       - name: Stage Jenzi's Expo SDK
@@ -67,7 +67,7 @@ jobs:
         run: node development/phone-qa/serve.mts --app starter --data "$QA_DATA" --out "$QA_OUT/gate/stage" --install-only
       - name: Run Jenzi's checks against every Expo Go package
         if: ${{ !cancelled() }}
-        run: node development/phone-qa/gate.mts --sdk "$QA_DATA/expo/sdk-58.1.1/node_modules" --out "$QA_OUT/gate" --metro --data "$QA_DATA"
+        run: node development/phone-qa/gate.mts --sdk "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).sdk' "$QA_OUT/gate/stage/status.json")" --out "$QA_OUT/gate" --metro --data "$QA_DATA"
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: phone-qa-gate, path: out, if-no-files-found: warn}
@@ -99,7 +99,7 @@ jobs:
             ~/Library/pnpm/store
             qa-data/expo
             qa-cache
-          key: phone-qa-ios-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'apps/shell/server/starter.ts', 'development/phone-qa/apps/capability-probe-vanilla/package.json') }}-${{ strategy.job-index }}
+          key: phone-qa-ios-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'features/preview/src/server/expo-sdk.ts', 'apps/shell/server/starter.ts', 'development/phone-qa/apps/capability-probe-vanilla/package.json') }}-${{ strategy.job-index }}
           restore-keys: phone-qa-ios-
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts --filter @jenzi/shell... --filter @jenzi/preview...
       - name: Install Maestro
@@ -273,7 +273,7 @@ jobs:
             ~/.local/share/pnpm/store
             qa-data/expo
             qa-cache
-          key: phone-qa-android-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'apps/shell/server/starter.ts', 'development/phone-qa/apps/capability-probe-vanilla/package.json') }}-${{ strategy.job-index }}
+          key: phone-qa-android-${{ hashFiles('pnpm-lock.yaml', 'features/preview/src/server/expo-go-modules.ts', 'features/preview/src/server/expo-sdk.ts', 'apps/shell/server/starter.ts', 'development/phone-qa/apps/capability-probe-vanilla/package.json') }}-${{ strategy.job-index }}
           restore-keys: phone-qa-android-
       # The system image and a booted emulator snapshot, so later runs skip the cold boot.
       - id: avd-cache

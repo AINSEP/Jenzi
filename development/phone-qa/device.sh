@@ -241,8 +241,8 @@ stage_prepare() { # copy and install the app; the probe also gets its generated 
   case "$app" in
     probe)
       rm -rf "$work/probe" && cp -R "$qa/apps/capability-probe" "$work/probe"
-      node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
-      node "$qa/gen-modules.mts" --platform "$platform" --sdk "$data/expo/sdk-58.1.1/node_modules" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
+      node "$qa/serve.mts" --app "dir:$work/probe" --data "$data" --out "$dir" --install-only --all-packages > "$dir/install.log" 2>&1 || { log "probe install-only failed"; tail -20 "$dir/install.log"; save_state; return 1; }
+      node "$qa/gen-modules.mts" --platform "$platform" --sdk "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).sdk' "$dir/status.json")" --out "$work/probe/mobile/src/probe/screens/modules.generated.ts" --prune "$work/probe/mobile/src/probe/screens.ts" | tee "$dir/pruned.txt" || { log "probe module list failed (gen-modules.mts)"; save_state; return 1; } ;;
     probe-vanilla) stage_vanilla "$dir" || { save_state; return 1; } ;;
   esac
   save_state

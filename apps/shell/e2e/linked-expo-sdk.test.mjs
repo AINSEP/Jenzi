@@ -81,16 +81,16 @@ async function linkedApp(t) {
   return { ...f, id, read };
 }
 
-test('a linked starter install alone keeps Web ready but still requires the Expo Go packages', { timeout: 90_000 }, async t => {
+test('a linked starter install alone keeps Web ready but still requires the phone SDK', { timeout: 90_000 }, async t => {
   const { id, profile, call } = await linkedApp(t);
   await fakeExpoInstall(join(profile, 'expo', 'linked-sdk-' + expoDependencies.expo), { linked: true, cli: '' });
   const view = await call('workspace.preview', { id });
   assert.ok(view.artifact?.webUrl);
-  assert.equal(view.needsExpoSdk, true, 'The starter lock does not provide the Expo Go module set');
+  assert.equal(view.needsExpoSdk, true, 'The starter lock does not provide the phone SDK');
   assert.deepEqual(installs, []);
 });
 
-test('one linked download stages the shared Expo Go version for both phone platforms without changing source or starter pins',
+test('one linked download and the app’s first phone preview stage the shared Expo Go version for both phone platforms without changing source or starter pins',
   { timeout: 120_000 }, async t => {
     const { id, profile, call, page, read } = await linkedApp(t);
     const before = await read();
@@ -107,14 +107,17 @@ test('one linked download stages the shared Expo Go version for both phone platf
       await new Promise(resolve => setTimeout(resolve, 200));
     }
     assert.ok(installs.some(row => row.command === 'ci'), 'Preserve the locked starter install');
-    assert.ok(installs.some(row => row.dependencies[native] === pin), 'Missing Expo Go package at the published SDK pin');
+    assert.ok(!installs.some(row => Object.hasOwn(row.dependencies, native)), 'The download holds the core packages only');
     assert.deepEqual(installs.flatMap(({ command, leaked }) => leaked.map(key => [command, key])), []);
     assert.equal((await call('workspace.preview', { id })).needsExpoSdk, undefined);
     const receipt = await call('workspace.phone_preview', { id });
     assert.equal(receipt.revision, before.revision.revisionId);
-    const entry = realpathSync(join(profile, 'expo', 'sdk-' + expoDependencies.expo, 'node_modules', native, 'index.js'));
+    // Opening the phone preview fetched the package the app imports, and made the copy that has it the current one.
+    assert.equal(installs.at(-1).dependencies[native], pin, 'Missing Expo Go package at the published SDK pin');
+    const copy = await readFile(join(profile, 'expo', 'sdk-' + expoDependencies.expo + '.current'), 'utf8');
+    const sdk = join(profile, 'expo', copy, 'node_modules');
+    const entry = realpathSync(join(sdk, native, 'index.js'));
     assert.deepEqual(resolved, [entry, entry]);
-    const sdk = join(profile, 'expo', 'sdk-' + expoDependencies.expo, 'node_modules');
     const starter = realpathSync(join(profile, 'expo', 'linked-sdk-' + expoDependencies.expo, 'node_modules/@jini-ai/ui/index.js'));
     const react = realpathSync(join(sdk, 'react/index.js'));
     assert.deepEqual(runtimes, ['android', 'ios'].map(os => ({
@@ -122,7 +125,7 @@ test('one linked download stages the shared Expo Go version for both phone platf
     })));
     // A later partial SDK must be downloaded again, even though the locked starter is still complete.
     const count = installs.length;
-    await rm(join(sdk, native, 'package.json'));
+    await rm(join(sdk, '@expo/ui', 'package.json'));
     assert.equal((await call('workspace.preview', { id })).needsExpoSdk, true);
     assert.deepEqual(await download('status'), { state: 'needed' });
     assert.equal(installs.length, count);

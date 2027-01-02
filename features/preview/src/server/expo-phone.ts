@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
+import { mkdir, rm, stat, symlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
 import { createPhoneRuntime } from './phone-dev.ts';
@@ -12,11 +12,15 @@ import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
 import { sdkConfigPlugins, sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
+import type { PhoneSdk } from './expo-sdk.ts';
+import { openPhoneSession } from './expo-storage.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
 type AssetBytes = Record<string, Uint8Array>;
 type PhoneSource = { assetBytes?: AssetBytes; revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone;
-  layout?: 'src' | 'faces'; appModules?: string };
+  layout?: 'src' | 'faces'; appModules?: string;
+  /** Packages the app's files need. Those of Expo's catalog are fetched before Metro starts. */
+  packages?: readonly string[] };
 type Update = (PhoneRuntimeUpdate | { type: 'revision'; revision: string; restartRequired?: true }) & { sessionId: string };
 type Listener = (update: Update) => void;
 
@@ -65,18 +69,26 @@ config.resolver.resolveRequest = (context, name, platform) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter, metroFetch }: {
-  dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
+/** The package that Metro or Expo's config could not find. Their own resolvers decide; this only reads the answer. */
+function unresolvedPackage(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  return /(?:Unable to resolve (?:module )?|Cannot find module |Failed to resolve plugin for module )["'`]?((?:@[\w.-]+\/)?[\w-][\w.-]*)/.exec(message)?.[1];
+}
+
+export function createPhonePreview({ dataDir, sdk, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter, metroFetch, onEnded }: {
+  dataDir: string; sdk: PhoneSdk; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
   expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
   metroFetch?: typeof fetch;
   reporter?: Pick<ErrorReporter, 'record'>;
+  /** A preview has stopped and let go of its folders. */
+  onEnded?: () => void;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
     viewers: number; release?: ReturnType<typeof setTimeout>; pinned: boolean;
     sessionId: string; listeners: Set<Listener>; runtime?: ReturnType<typeof createPhoneRuntime>;
-    queue?: ReturnType<typeof phoneRefreshQueue>; dirty?: boolean; restartRequired?: boolean; failed?: boolean;
+    queue?: ReturnType<typeof phoneRefreshQueue>; downloading?: readonly string[]; dirty?: boolean; restartRequired?: boolean; failed?: boolean;
     link?: { url: string; notice?: string; revision?: string }; ready: Promise<void>; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
   let sequence = 0;
@@ -161,8 +173,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     }
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
-    const dir = join(dataDir, 'expo', 'phone');
-    let root: string | undefined;
+    let folder: Awaited<ReturnType<typeof openPhoneSession>> | undefined;
     const controller = new AbortController();
     const abort = () => controller.abort();
     const signal = controller.signal;
@@ -182,7 +193,18 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     let attempted: string | null = null;
     session = active;
     tails.set(id, '');
-    active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules, assetBytes }) => runPhone({
+    /** Shows which packages the preview waits for, while it waits. */
+    async function fetchPackages(names: readonly string[]) {
+      try { await sdk.add(names, signal, missing => { active.downloading = missing; }); }
+      finally { active.downloading = undefined; }
+    }
+    /** A package of Expo's catalog that the failed bundle needed and this copy of the SDK does not have. */
+    async function absentPackage(error: unknown) {
+      const name = unresolvedPackage(error);
+      return name && expoModules ? (await sdk.lacking([name], expoModules))[0] : undefined;
+    }
+    let expoModules: string | undefined;
+    const run = ({ app, files, linked, layout, revision, appModules, assetBytes }: PhoneSource) => runPhone({
       metroFetch,
       signal, clearCache: assistant === 'restart' || Boolean(clearSession),
       onMetro(child) { active.metro = child; },
@@ -208,8 +230,10 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         ready();
       },
       async stage({ signal }) {
-        await mkdir(dir, { recursive: true });
-        root = await realpath(await mkdtemp(join(dir, 'session-')));
+        folder = await openPhoneSession(join(dataDir, 'expo'));
+        const { root, uses } = folder;
+        const cacheFor = (modules: string) => join(cacheRoot(id), createHash('sha256').update(modules).digest('hex'));
+        const modules = expoModules = await sdk.claim(signal, tree => uses([tree, ...linked ? [linked.modules] : [], cacheFor(tree)]));
         const onFaces = !linked && layout === 'faces';
         const face = linked ? linked.mobile + '/' : onFaces ? faces.mobile + '/' : '';
         const cwd = join(root, face);
@@ -220,8 +244,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         // A faces app gets a Both app's Metro config: it watches core/ and keeps core/ off platform imports.
         // Linked apps run Expo and React from the same SDK as Mobile. Keep starter-only packages
         // reachable without letting a starter importer pick a second React from its ancestors.
-        const sdkNames = Object.keys(await sdkPackages(expoModules, expoDependencies));
-        const configPlugins = await sdkConfigPlugins(expoModules, sdkNames);
+        const sdkNames = Object.keys(await sdkPackages(modules, expoDependencies));
+        const configPlugins = await sdkConfigPlugins(modules, sdkNames);
         const metro = (linked ? linked.metroConfig : onFaces ? linkedMetroConfig(faces) : metroConfig + '\n'
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
@@ -252,7 +276,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         if (face) await mkdir(join(root, 'assets'), { recursive: true });
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
         if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
-        await symlink(expoModules, join(root, 'node_modules'), 'dir');
+        await symlink(modules, join(root, 'node_modules'), 'dir');
         if (appModules && await stat(appModules).then(entry => entry.isDirectory(), () => false)) {
           await symlink(appModules, join(root, 'app_modules'), 'dir');
         }
@@ -267,6 +291,12 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           if (!input.revision || active.restartRequired || (!active.failed && input.revision === active.link.revision)) return;
           attempted = input.revision;
           const next = stageFiles(input);
+          // Metro keeps the copy of the SDK it opened with. New packages are in a newer one, which a restart uses.
+          if ((await sdk.lacking(input.packages ?? [], modules)).length) {
+            await fetchPackages(input.packages ?? []);
+            requireRestart(active);
+            return;
+          }
           if (input.layout !== layout || input.linked?.mobile !== linked?.mobile || needsPhoneRestart(staged, next, face)) {
             requireRestart(active);
             return;
@@ -278,7 +308,11 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           } catch (error) {
             // A failed edit must not replace the checked snapshot or the Board bound to this QR.
             if (!signal.aborted) await mirror({ ...staged, ...stagedAssets }, signal).catch(() => requireRestart(active));
-            throw error;
+            const missing = signal.aborted ? undefined : await absentPackage(error);
+            if (!missing) throw error;
+            await fetchPackages([missing]);
+            requireRestart(active);
+            return;
           }
           if (active.restartRequired) return;
           staged = next;
@@ -290,13 +324,31 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           emit({ type: 'revision', revision: input.revision });
         };
         // Sessions are disposable. Keep only Metro transforms, scoped to this profile, app and SDK.
-        const cache = join(cacheRoot(id), createHash('sha256').update(expoModules).digest('hex'));
+        const cache = cacheFor(modules);
         await mkdir(cache, { recursive: true });
+        // Cleanup drops the cache that was opened longest ago.
+        const now = new Date();
+        await utimes(cache, now, now);
         signal.throwIfAborted();
         const serveBoard: PhoneBuild['board'] = board ? (request, response, origin) => board!(request, response, origin) : undefined;
-        return { cwd, cli: join(expoModules, 'expo/bin/cli'), cache, board: serveBoard };
+        return { cwd, cli: join(modules, 'expo/bin/cli'), cache, board: serveBoard };
       },
-    })).catch(error => {
+    });
+    active.done = prepare(signal).then(async source => {
+      const found: string[] = [];
+      for (;;) {
+        await fetchPackages([...source.packages ?? [], ...found]);
+        try { return await run(source); }
+        catch (error) {
+          // A package can need another one that no file of the app names. Metro says which.
+          const missing = active.link || signal.aborted ? undefined : await absentPackage(error);
+          if (!missing || found.includes(missing)) throw error;
+          found.push(missing);
+          await folder?.close();
+          folder = undefined;
+        }
+      }
+    }).catch(error => {
       // Agent stop also works during startup. End the owner's stream normally in that case.
       if (!controller.signal.aborted || requestSignal.aborted) {
         // The assistant already has its QR reply, so nothing else will record a preview that dies later.
@@ -310,10 +362,11 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       controller.abort();
       active.listeners.clear();
       await active.queue?.settled();
-      try { if (root) await rm(root, { recursive: true, force: true }); }
+      try { await folder?.close(); }
       finally {
         if (session === active) session = undefined;
         onEnd?.();
+        onEnded?.();
       }
     });
     return assistant ? Promise.race([active.ready, active.done]) : active.done;
@@ -354,6 +407,9 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     }
   }
 
+  /** Packages of Expo's catalog that this app's preview is fetching right now. */
+  const downloading = (id: string) => session?.id === id && !session.signal.aborted ? session.downloading ?? [] : [];
+
   const sessionId = (id: string) => session?.id === id && !session.signal.aborted ? session.sessionId : undefined;
   const settled = (id: string) => session?.id === id ? session.queue?.settled() : undefined;
   const restartRequired = (id: string) => session?.id === id && Boolean(session.restartRequired);
@@ -387,5 +443,5 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
 
   const logs = (id: string) => tails.get(id) ?? '';
 
-  return { open, status, otherShare, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, androidShare, settled, restartRequired, removeCache };
+  return { open, status, downloading, otherShare, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, androidShare, settled, restartRequired, removeCache };
 }

@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
 /**
- * The shared phone SDK cache: every package the SDK's own expo/bundledNativeModules.json lists, at the versions it lists
- * (what `npx expo install` picks). `core` names are already installed by Jenzi at their own pins. The cache is only for
- * speed: an app adds anything else with workspace.add_package, and Metro decides what resolves.
+ * Every package the SDK's own expo/bundledNativeModules.json lists, at the versions it lists (what `npx expo install`
+ * picks). `core` names are already installed by Jenzi at their own pins. All of them are offered from the start, and
+ * expo-sdk.ts fetches one when an app needs it. An app adds anything else with workspace.add_package, and Metro decides
+ * what resolves.
  */
 export function expoGoDependencies(bundled: unknown, core: readonly string[]): Record<string, string> {
   const known = bundled && typeof bundled === 'object' && !Array.isArray(bundled) ? bundled as Record<string, unknown> : undefined;
@@ -41,8 +42,9 @@ export async function sdkPackages(nodeModules: string, core: Readonly<Record<str
 }
 
 /** `names` plus the peers their installed copies require, as far as the SDK has them. npm would otherwise pick the newest
- * peer in range, not the SDK's. Before the SDK is installed there is no copy to read, so no peers are added. */
-export async function withSdkPeers(nodeModules: string, names: readonly string[], sdk: Readonly<Record<string, string>>) {
+ * peer in range, not the SDK's. Before the SDK is installed there is no copy to read, so no peers are added.
+ * `optional` adds the optional peers too: a package then works with them as it does when they are there. */
+export async function withSdkPeers(nodeModules: string, names: readonly string[], sdk: Readonly<Record<string, string>>, optional = false) {
   const wanted = new Set(names.filter(name => Object.hasOwn(sdk, name)));
   // A Set also visits what is added while iterating, so peers of peers are included.
   for (const name of wanted) {
@@ -53,7 +55,7 @@ export async function withSdkPeers(nodeModules: string, names: readonly string[]
       throw error;
     }
     for (const peer of Object.keys(manifest.peerDependencies ?? {})) {
-      if (!manifest.peerDependenciesMeta?.[peer]?.optional && Object.hasOwn(sdk, peer)) wanted.add(peer);
+      if ((optional || !manifest.peerDependenciesMeta?.[peer]?.optional) && Object.hasOwn(sdk, peer)) wanted.add(peer);
     }
   }
   return [...wanted];

@@ -1,5 +1,5 @@
 // Phone QA harness: which Expo capabilities does Jenzi's own code refuse, and where?
-// It calls Jenzi's real checks (no copies): expoGoExcluded / expoGoDependencies (what the phone SDK stages),
+// It calls Jenzi's real checks (no copies): expoGoExcluded / expoGoDependencies (what the phone SDK offers; a package is fetched when an app needs it),
 // planFeature (the move-feature import resolver), isEditableSourcePath (what a workspace may hold) and the
 // pinned faces scaffold (index.js, app.json). With --metro it also opens a tiny app per refused package through
 // serve.mts, so the report shows the error a real phone preview gives.

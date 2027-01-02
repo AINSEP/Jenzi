@@ -78,7 +78,8 @@ export async function phoneDev(t, { source, browser = false, shellOptions } = {}
     const qr = await readQr(tab, 20_000);
     port = Number(qr.port);
     const root = join(expo, 'phone');
-    const sessions = await readdir(root);
+    // Beside each session folder are its lock and notes.
+    const sessions = (await readdir(root, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
     assert.equal(sessions.length, 1);
     return { port, cwd: await realpath(join(root, sessions[0], 'mobile')) };
   }
