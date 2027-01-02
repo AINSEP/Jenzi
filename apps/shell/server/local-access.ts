@@ -37,7 +37,18 @@ function jsonRequired(request: IncomingMessage, path: string) {
   return path === '/api/tools/call' || !!request.headers['transfer-encoding'] || Number(request.headers['content-length']) > 0;
 }
 
-/** App-local: Jini's http-kit/local-access does not yet cover the launcher header credential and sandboxed plugin module scripts. */
+// Headers the decision below reads. Each may appear once, as in Jini's http-kit/local-access.
+const decidingHeaders = new Set(['host', 'origin', 'authorization', 'cookie', 'content-type', 'x-jenzi-session',
+  'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest']);
+function repeatsDecidingHeader({ rawHeaders = [] }: Partial<Pick<IncomingMessage, 'rawHeaders'>>) {
+  const names = rawHeaders.filter((_, index) => index % 2 === 0).map(name => name.toLowerCase()).filter(name => decidingHeaders.has(name));
+  return new Set(names).size !== names.length;
+}
+
+/**
+ * App-local: Jini's http-kit/local-access does not yet cover signed MCP sign-in links, the redirect from another loopback
+ * name, removing other launches' session cookies, or plugin frames mounted under a one-time path.
+ */
 export async function localAccessPolicy(dataDir: string, origin: string, ownerId: string,
   { scopedWorkspace = false }: { scopedWorkspace?: boolean } = {}): Promise<LocalAccessPolicy> {
   const { host, port } = new URL(origin);
@@ -131,6 +142,7 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       const site = headers['sec-fetch-site'];
       const launcher = matches(headers['x-jenzi-session'], launcherKey);
       delete headers['x-jenzi-session'];
+      if (repeatsDecidingHeader(request)) return { status: 403, launcher: false };
       const path = (request.url ?? '').split('?', 1)[0]!;
       // A plugin surface is a sandboxed frame with an opaque origin, so its module
       // loads arrive cross-site with Origin: null even though the shell hosts them.

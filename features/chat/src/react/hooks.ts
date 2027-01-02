@@ -12,7 +12,7 @@ import { useChatPane, type ChatPaneProps, type UseChatPaneOptions, type UseChatP
 import { failureForDisplay } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
 import { clearAppChatQueue, queueStorageFor } from './thread.hooks';
-import { bindScopedTransport, legacyRunPrefix, type ScopedTransport, type ScopedTransportSettings } from '../client/durable-run';
+import { bindScopedTransport, type ScopedTransport, type ScopedTransportSettings } from '../client/durable-run';
 export * from './thread.hooks';
 export * from './preferences.hooks';
 export { replyHistory } from '../client/reply-input';
@@ -91,7 +91,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   const transport = useMemo((): ChatTransport => {
     const base = options.transport as ScopedTransport;
     return { ...base, reattachRun(runId, handlers, opts) {
-      return threadId && saved?.runId === runId && !runId.startsWith(legacyRunPrefix)
+      return threadId && saved?.runId === runId
         ? base.follow({ runId, threadId, handlers, after: Number(saved.lastRunEventId ?? 0) }, { signal: opts?.signal })
         : base.reattachRun(runId, handlers, opts);
     } };
@@ -176,9 +176,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [scope, options.conversationId, draft]);
   // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
   const cancel = useCallback(() => {
-    const { conversation: current } = latest.current!;
-    if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
-    else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
+    void latest.current!.conversation.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
   }, []);
   const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
   async function retryPrompt(text: string, replyId: string) {

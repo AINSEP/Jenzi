@@ -1,3 +1,4 @@
+import { AGENT_PERMISSION_SWITCHES, agentPermissionRunOptions } from '@jini-ai/agent-runtime/agent-permissions';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { expect, test } from 'vitest';
@@ -63,4 +64,40 @@ test('the preference enables Claude delegation while keeping the owner’s other
   }
   expect(launchOptions(false, claude.id, false, false, claude, locked).nativeCapabilities).toEqual(locked);
   expect(launchOptions(true, claude.id, false, true, claude, locked).nativeCapabilities).toEqual(locked);
+});
+
+test('every turn without native access denies the same built-in tools', () => {
+  const claude = { id: 'claude', supportsNativeToolAccess: true, supportsSubagents: true };
+  const allOff = Object.fromEntries(AGENT_PERMISSION_SWITCHES.map(({ key }) => [key, false]));
+  const locked = agentPermissionRunOptions({ agentId: 'claude', saved: allOff }).disallowedTools ?? [];
+  expect(locked.length).toBeGreaterThan(40);
+  const launches = {
+    'switches off': launchOptions(false, claude.id, false, false, claude, nativeLaunchOptions.nativeCapabilities),
+    'nothing saved': launchOptions(false, claude.id, false, false, claude),
+    'repair and read-only chat': launchOptions(true, claude.id, false, true, claude, { ...nativeLaunchOptions.nativeCapabilities, shell: true }),
+    'shown in the dock': displayedLaunchOptions(false, claude.id, claude),
+  };
+  for (const [name, options] of Object.entries(launches)) {
+    expect(options.disallowedTools, name).toEqual([...locked, 'mcp__claude-in-chrome__*']);
+    expect(options.allowedTools, name).toEqual(['mcp__jini__*']);
+  }
+  // Delegating adds only the tool that hands a subagent's result back.
+  expect(launchOptions(true, claude.id, false, false, claude).disallowedTools)
+    .toEqual([...locked.filter(tool => tool !== 'SubagentHandback'), 'mcp__claude-in-chrome__*']);
+});
+
+test('a turn without native access gives OpenCode no allow-list, so it can still start', () => {
+  const opencode = { id: 'opencode', supportsNativeToolAccess: true };
+  for (const options of [launchOptions(false, 'opencode', false, false, opencode),
+    launchOptions(true, 'opencode', false, true, opencode), displayedLaunchOptions(false, 'opencode')]) {
+    expect(options.allowedTools).toBeUndefined();
+    expect(options.permissionMode).toBe('restricted');
+    expect(options.nativeToolAccess).toBe(false);
+  }
+});
+
+test('a saved switch that is on keeps every saved choice and adds no extra limits', () => {
+  const saved = { ...nativeLaunchOptions.nativeCapabilities, shell: true };
+  expect(launchOptions(false, 'claude', false, false, { id: 'claude', supportsNativeToolAccess: true }, saved))
+    .toEqual({ permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, nativeCapabilities: saved });
 });

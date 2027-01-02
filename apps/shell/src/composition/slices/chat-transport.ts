@@ -24,9 +24,6 @@ export function createChatTransport(browser: Pick<Window, 'fetch'>): ChatDockPor
   return {
     request: (action, input, signal) => browser.fetch(endpoint, request('agent.reply.' + action, input, action === 'follow', signal)),
     pause: pauseReply,
-    newId: () => crypto.randomUUID(),
-    repair: { endpoint, fetch: (url, init) => browser.fetch(url, init) },
-    repairRequest: input => request('agent.reply', input, true),
   };
 }
 

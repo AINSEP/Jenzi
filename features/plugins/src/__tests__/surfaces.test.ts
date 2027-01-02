@@ -62,6 +62,11 @@ describe('plugin surface host (Jini admin-surfaces)', () => {
       await expect(read()).resolves.toMatchObject({ ok: false, reason: 'not-found' });
       await unlink(app);
       await expect(read()).resolves.toMatchObject({ ok: false, reason: 'not-found' });
+      await symlink(join(dataDir, 'plugins/hello-widget/jenzi.plugin.json'), app);
+      await expect(read()).resolves.toMatchObject({ ok: false, reason: 'not-found' });
+      await unlink(app);
+      await writeFile(app, 'window.restored = true;');
+      await expect(read()).resolves.toMatchObject({ ok: true, body: 'window.restored = true;' });
     } finally { registry?.close(); await rm(dataDir, { recursive: true, force: true }); }
   });
   it('dispatches only declared actions with schema-valid input', async () => {

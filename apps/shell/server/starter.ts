@@ -305,11 +305,11 @@ export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escape
   files['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
   return addGeneratedReactChecks(files, index);
 }
-const checkPath = 'check-generated.mjs';
-const smokeTestPath = '__tests__/integration/web-entry.test.mjs';
+export const generatedCheckPath = 'check-generated.mjs';
 
 // jini-first: glue — select the exported React source roots and report the shared analyzer's findings.
-const checker = `import { globSync, readFileSync, realpathSync, statSync } from 'node:fs';
+// Jenzi runs these same bytes on a saved web app, so a finding never waits until after export.
+export const generatedChecker = `import { globSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { checkGeneratedApp } from '@jini-ai/devops/generated-app-checks';
 
@@ -326,14 +326,32 @@ function readSource(path) {
   return [path.split(sep).join('/'), readFileSync(path, 'utf8')];
 }
 
-const sources = Object.fromEntries(paths.map(readSource));
-const { ok, findings } = await checkGeneratedApp({ sources }, { browser: true });
-for (const { path, line, severity, rule } of findings) {
-  console.log(path + ':' + line + ' ' + severity + ' ' + rule);
+// The shared analyzer has no Vite or React types, and reads files without imports as one scope.
+// npm run check knows these forms and still reports the real errors among them.
+function missingPlatformType({ path, line, rule }, sources) {
+  if (path.startsWith('server/')) return false;
+  const text = sources[path].split('\\n')[line - 1] ?? '';
+  if (rule === 'TS2339') return /\\bimport\\.meta\\.env\\b|\\bthis\\.(?:props|setState)\\b/.test(text);
+  if (rule === 'TS2322' || rule === 'TS2741') return /\\.[jt]sx$/.test(path) && /<[A-Za-z]/.test(text);
+  return rule === 'TS2393' || rule === 'TS2451';
 }
-if (!ok) process.exitCode = 1;
-else console.log('Generated app checks passed.');
+
+async function runChecks(sources) {
+  const checked = Object.entries(sources).filter(([path]) => !/\\.d\\.[cm]?ts$/.test(path));
+  const bytes = checked.reduce((total, [, text]) => total + Buffer.byteLength(text), 0);
+  // npm run check has no size limit and covers the same rules.
+  if (checked.length > 300 || bytes > 2_000_000) return console.log('Generated app checks skipped: over 300 files or 2 MB.');
+  const { findings } = await checkGeneratedApp({ sources }, { browser: true });
+  const actionable = findings.filter(finding => !missingPlatformType(finding, sources));
+  for (const { path, line, severity, rule } of actionable) console.log(path + ':' + line + ' ' + severity + ' ' + rule);
+  if (actionable.some(({ severity }) => severity === 'error')) process.exitCode = 1;
+  else console.log('Generated app checks passed.');
+}
+
+await runChecks(Object.fromEntries(paths.map(readSource)));
 `;
+
+const smokeTestPath = '__tests__/integration/web-entry.test.mjs';
 
 function smokeTest(index: string) {
   return `import assert from 'node:assert/strict';
@@ -356,9 +374,9 @@ function addGeneratedReactChecks(files: Files, index: string) {
   const manifest = JSON.parse(files['package.json']!);
   // The workflow calls the existing code checks as well as the new lane.
   if (!Object.hasOwn(files, 'jenzi-check.mjs') || !manifest.scripts?.check) return false;
-  files[checkPath] = checker;
+  files[generatedCheckPath] = generatedChecker;
   files[smokeTestPath] ??= smokeTest(index);
-  manifest.scripts['check:generated'] = 'node --max-old-space-size=512 ' + checkPath;
+  manifest.scripts['check:generated'] = 'node --max-old-space-size=512 ' + generatedCheckPath;
   manifest.devDependencies = { ...manifest.devDependencies, '@jini-ai/devops': shellManifest.dependencies['@jini-ai/devops'] };
   files['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
   return true;

@@ -1,22 +1,11 @@
 import { z } from 'zod';
 import { PluginError } from './errors.ts';
-import { declaredFiles, isContainedPath, MANIFEST_FILENAME, parseManifest } from './manifest.ts';
+import { fileTooLarge, installableFiles, MANIFEST_FILENAME, notText, packageLimits, parseManifest, validatePackage } from './manifest.ts';
 import type { PluginPackage } from './types.ts';
 
 const picked = z.object({ confirmed: z.literal(true), upload: z.object({
   manifestRaw: z.string(), files: z.record(z.string(), z.string()),
 }).strict() }).strict();
-
-function entries(manifestRaw: string) {
-  const manifest = parseManifest(manifestRaw);
-  const paths = declaredFiles(manifest);
-  for (const path of paths) {
-    if (!isContainedPath(path) || path === MANIFEST_FILENAME || path.split('/').some(part => part.startsWith('.') || part === 'node_modules')) {
-      throw new PluginError('path-escape', 'A plugin asset must be a plain, visible file inside the selected folder.');
-    }
-  }
-  return { manifest, paths };
-}
 
 /** Read only declared text assets. Other files in the picker never enter the request. */
 export async function preparePluginUpload(files: readonly File[]) {
@@ -26,14 +15,16 @@ export async function preparePluginUpload(files: readonly File[]) {
   async function read(path: string) {
     const file = selected.get(path);
     if (!file) throw new PluginError('missing-file', `Missing required file ${path}.`);
+    if (file.size > packageLimits.maxFileBytes) throw fileTooLarge(path);
     try { return new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
-    catch { throw new PluginError('invalid-input', `Could not read ${path} as UTF-8 text.`); }
+    catch { throw notText(path); }
   }
   const manifestRaw = await read(MANIFEST_FILENAME);
-  const { manifest, paths } = entries(manifestRaw);
+  const manifest = parseManifest(manifestRaw);
   const assets: Record<string, string> = Object.create(null);
-  for (const path of paths) assets[path] = await read(path);
+  for (const path of installableFiles(manifest)) assets[path] = await read(path);
   const upload = { manifestRaw, files: assets };
+  validatePackage(upload);
   return { name: manifest.name, version: manifest.version, upload };
 }
 
@@ -42,8 +33,8 @@ export function confirmedPluginUpload(input: unknown): PluginPackage {
   const parsed = picked.safeParse(input);
   if (!parsed.success) throw new PluginError('invalid-input', 'Review and confirm a plugin folder before uploading.');
   const { upload } = parsed.data;
-  const { paths } = entries(upload.manifestRaw);
-  if (paths.length !== Object.keys(upload.files).length || paths.some(path => !Object.hasOwn(upload.files, path))) {
+  const { files } = validatePackage(upload);
+  if (Object.keys(files).length !== Object.keys(upload.files).length) {
     throw new PluginError('missing-file', 'The upload must contain exactly the required plugin files.');
   }
   return upload;

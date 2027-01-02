@@ -1,4 +1,4 @@
-import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
+import type { ChatOperations, EngineSelection } from '../../composition/chat-contract.ts';
 export { opencodeEngineId, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
 import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewView, PreviewRuntimeReport, PreviewReportResult, PreviewShownResult, ExpoDownloadStatus, ExpoDownloadAction } from '../../composition/preview-contract.ts';
 export { buildCheck } from '../../composition/preview-contract.ts';
@@ -202,7 +202,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext; previewRepair?: PreviewRepairIntent }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

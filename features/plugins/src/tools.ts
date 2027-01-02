@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { PluginError, type PluginErrorCode } from './errors.ts';
-import { parseManifest, pluginIdSchema, type ParsedManifest } from './manifest.ts';
+import { pluginIdSchema, validatePackage, type ParsedManifest } from './manifest.ts';
 import { confirmedPluginUpload } from './upload.ts';
 import type { PluginsService } from './service.ts';
 import type { InstalledPlugin, PluginPackage } from './types.ts';
@@ -109,7 +109,9 @@ export function createPluginTools(deps: { readonly service: PluginsService; read
     let pkg: PluginPackage;
     try { pkg = await deps.readPackage(path); }
     catch (error) { if (error instanceof PluginError) throw error; throw new PluginError('install-failed', 'That folder could not be read.'); }
-    if (review) await review(parseManifest(pkg.manifestRaw));
+    // Refuse an unusable plugin before asking the owner about it.
+    const { manifest } = validatePackage(pkg);
+    if (review) await review(manifest);
     return summarize(await service.install(pkg));
   }
   const runners: Record<string, (input: any) => Promise<unknown>> = {

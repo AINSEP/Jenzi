@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -38,7 +39,7 @@ test('Vue offers one owner-triggered Fix it for the shown runtime failure', { ti
   const request = await clickRepair(tab);
   await tab.frameLocator('iframe[title="Vue app preview"]').getByRole('heading', { name: 'Vue repaired' }).waitFor();
   assert.equal((await f.read()).files[path], fixed);
-  assert.equal((await f.request('agent.reply', request, 'text/event-stream')).status, 400);
+  assert.equal((await f.request('agent.reply.start', { ...request, replyId: randomUUID() })).status, 400);
   await repairAction(tab).waitFor({ state: 'hidden', timeout: 5000 });
   const view = { id: f.id, viewId: input.viewId };
   const current = await f.call('workspace.preview', view);
@@ -72,7 +73,7 @@ test('linked Web Fix it recovers the shown saved revision and preserves Mobile',
   const after = await f.read();
   assert.deepEqual(after.files, { ...before.files, [path]: source });
   assert.equal(await tab.locator('.linked-preview').getAttribute('data-revision'), after.revision.revisionId);
-  assert.equal((await f.request('agent.reply', input, 'text/event-stream')).status, 400);
+  assert.equal((await f.request('agent.reply.start', { ...input, replyId: randomUUID() })).status, 400);
 });
 
 // The fake Metro sees the real staged files. Only the iOS bundle fails.
@@ -113,7 +114,7 @@ test('Phone marks stale QR, checks both bundles, repairs the saved failure once 
   await panel.getByRole('button', { name: 'Open last checked version' }).waitFor();
   await scriptReactRepair(f, id, path, source + '\n// recovered');
   const input = await clickRepair(tab);
-  assert.equal((await f.request('agent.reply', input, 'text/event-stream')).status, 400);
+  assert.equal((await f.request('agent.reply.start', { ...input, replyId: randomUUID() })).status, 400);
   const repair = (await f.log()).findLast(row => row.args);
   const overlay = repair.args.join('\n') + '\n' + repair.prompt;
   assert.match(overlay, /renders real native UI from React/);

@@ -801,13 +801,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         permission = chatEdits.begin();
         scope.readOnlyLobby = permission.readOnly;
       }
-      const retry = admitted && threadId && replyId && input.retryReplyId !== undefined
+      const retry = !repair && admitted && threadId && replyId && input.retryReplyId !== undefined
         ? history.runs.retry({ owner: operator.id, scope: id ?? 'agent', thread: threadId, replyId }, string(input.retryReplyId, 128))
         : undefined;
       // Resolve from the original run, never from a model result, prompt or app name.
       if (retry && !id) scope.retryReads = new Map();
       if (retry?.appId && scope.readOnlyLobby) throw new BadRequest('Open the saved app chat to continue. Dashboard chat is read-only.');
-      const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
+      const { selection, credential } = admitted ?? await replyExecution(input, signal);
       if (!repair && !retry) observability.recordUsage('chat_message_sent');
       // The eval shell bounds the turn even before a harness writes any preferences.
       const restrictedEval = evalSession && selection && !getAgentDef({ id: selection.agentId })?.fullCliAccessOnly;
@@ -907,7 +907,6 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   async function startDurableReply({ input, response, receivedAt }: {
     input: Record<string, unknown>; response: ServerResponse; receivedAt: number;
   }) {
-    if (input.previewRepair !== undefined) throw new BadRequest('Use Fix it in the current Workspace Preview.');
     const { id, key } = runScope(input);
     const { windowId } = replyInput(input);
     const fingerprint = replyFingerprint(input);
@@ -921,21 +920,30 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (duplicate) return acknowledge(duplicate);
     if (id) await projects.readApp(id);
     // Finishing admission after a lost response gives status lookup an authoritative answer.
-    const admitted = await replyExecution(input, shutdown.signal);
-    const concurrent = prior();
-    if (concurrent) return acknowledge(concurrent);
+    const repair = input.previewRepair === undefined ? undefined : await admitRepair(input, shutdown.signal);
+    const admitted = repair?.execution ?? await replyExecution(input, shutdown.signal);
     const runKey = `${id ?? 'jenzi'}/${key.thread}`;
-    checkReplySlot(runKey);
-    const { row, won } = history.runs.claim(key, fingerprint, admitted.selection?.agentId);
-    if (won) {
-      activeRuns.set(runKey, windowId);
-      const task = chatRuns.launch(row, windowId, (runSignal, event, effect) => reply(input, runSignal, event, receivedAt,
-        input.windowEvents === true && windowId ? effect : undefined, undefined, admitted),
-      () => { activeRuns.delete(runKey); });
-      pending.add(task);
-      void task.finally(() => pending.delete(task));
-    }
-    return acknowledge(row);
+    let launched = false;
+    try {
+      const concurrent = prior();
+      if (concurrent) return acknowledge(concurrent);
+      checkReplySlot(runKey);
+      const { row, won } = history.runs.claim(key, fingerprint, admitted.selection?.agentId);
+      if (won) {
+        activeRuns.set(runKey, windowId);
+        launched = true;
+        const task = chatRuns.launch(row, windowId, (runSignal, event, effect) => reply(input, runSignal, event, receivedAt,
+          input.windowEvents === true && windowId ? effect : undefined, repair, admitted),
+        () => {
+          activeRuns.delete(runKey);
+          // A run stopped before its turn began never reached the turn's own cleanup.
+          repair?.finish();
+        });
+        pending.add(task);
+        void task.finally(() => pending.delete(task));
+      }
+      return acknowledge(row);
+    } finally { if (!launched) repair?.finish(); }
   }
 
   function lookupDurableReply({ tool, input }: { tool: string; input: Record<string, unknown> }) {
@@ -977,7 +985,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return followDurableReply({ ...context, run });
   }
 
-  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, repair?: AdmittedRepair) {
+  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number) {
     const stream = openToolStream(response, signal);
     const { send } = stream;
     let landing: Extract<WindowEvent, { type: 'navigate' | 'history' | 'app-link' }> | undefined;
@@ -986,7 +994,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         input.windowEvents === true && input.windowId ? (event) => {
           if (event.type === 'navigate' || event.type === 'history' || event.type === 'app-link') landing = event;
           else send('window', event);
-        } : undefined, repair);
+        } : undefined);
       if (result.workspace) send('workspace', result.workspace);
       if (result.app) send('app', result.app);
       if (result.error) send('error', { message: result.error, errorId: result.errorId });
@@ -1606,16 +1614,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           if (!response.destroyed) json(response, 200, result);
           return;
         }
-        if (tool === 'workspace.preview_repair_state' || tool === 'agent.reply' && input.previewRepair !== undefined) {
+        if (tool === 'agent.reply' && input.previewRepair !== undefined) throw new BadRequest('Use Fix it in the current Workspace Preview.');
+        if (tool === 'workspace.preview_repair_state') {
           if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined) {
             return json(response, 403, { error: 'Use Fix it in the local Workspace Preview.' });
           }
-          if (tool === 'workspace.preview_repair_state') return json(response, 200, await previewRepairState(input, signal));
-          if (request.headers.accept !== 'text/event-stream') throw new BadRequest('Preview repair requires chat streaming.');
-          const repair = await admitRepair(input, signal);
-          try { await streamReply(input, response, signal, receivedAt, repair); }
-          finally { repair.finish(); }
-          return;
+          return json(response, 200, await previewRepairState(input, signal));
         }
         if (tool === 'agent.reply.start' || tool === 'agent.reply.status' || tool === 'agent.reply.follow' || tool === 'agent.reply.stop') {
           await durableReply({ tool, input, request, response, signal, receivedAt });

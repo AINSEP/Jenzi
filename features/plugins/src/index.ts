@@ -2,7 +2,7 @@
 export { PluginError, type PluginErrorCode } from './errors.ts';
 export type { ActivationChange, InstalledPlugin, PluginPackage } from './types.ts';
 export type { PluginRegistry } from './ports.ts';
-export { MANIFEST_FILENAME, parseManifest, validatePackage, type ParsedManifest } from './manifest.ts';
+export { MANIFEST_FILENAME, packageLimits, parseManifest, validatePackage, type ParsedManifest } from './manifest.ts';
 export { createMemoryPluginRegistry } from './memory.ts';
 export { createSqlitePluginRegistry } from './sqlite-store.ts';
 export { readPluginFolder } from './folder.ts';

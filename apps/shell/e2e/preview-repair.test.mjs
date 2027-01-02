@@ -131,7 +131,7 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
   // A concurrent Preview refresh can re-acknowledge the same saved failure just before admission.
   await tab.route('**/api/tools/call', async route => {
     const request = route.request().postDataJSON();
-    if (request?.tool !== 'agent.reply') return route.fallback();
+    if (request?.tool !== 'agent.reply.start') return route.fallback();
     const input = { id: f.id, viewId: request.input.previewRepair.viewId };
     const refreshed = await f.call('workspace.preview', input);
     await f.call('workspace.preview_shown', { ...input, leaseVersion: refreshed.leaseVersion, visible: true });
@@ -182,7 +182,7 @@ test('Fix it pressed while the chat is still being found sends once, to that cha
   let replies = 0;
   await tab.route('**/api/tools/call', async route => {
     const { tool } = route.request().postDataJSON() ?? {};
-    if (tool === 'agent.reply') replies += 1;
+    if (tool === 'agent.reply.start') replies += 1;
     if (tool === 'chat.list') { asked(); await held; }
     await route.fallback();
   });
@@ -238,13 +238,13 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
   let changed = false;
   const endpoint = '**/api/tools/call';
   const stale = async route => {
-    if (changed || route.request().postDataJSON()?.tool !== 'agent.reply') return route.fallback();
+    if (changed || route.request().postDataJSON()?.tool !== 'agent.reply.start') return route.fallback();
     changed = true;
     await f.write(runtime(runtimeError, '// independent source change before admission'));
     await route.fallback();
   };
   await tab.route(endpoint, stale);
-  const [staleReply] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);
+  const [staleReply] = await Promise.all([responseFor(tab, 'agent.reply.start'), action(tab).click()]);
   assert.equal(staleReply.ok(), false, 'Stale offer must fail before a stream starts');
   await tab.unroute(endpoint, stale);
   assert.deepEqual(await f.launches(), []);
@@ -259,15 +259,19 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
     await f.script(earlierSave, [{ toolId: 'workspace.write_files', input: { files: { [path]: candidate } } }]);
     const reported = responseFor(tab, 'workspace.preview_errors');
     const first = clickRepair(tab);
-    const response = await responseFor(tab, 'agent.reply');
+    const response = await responseFor(tab, 'agent.reply.start');
     // Replay the actual button request while the admitted engine is still working.
-    const replay = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
-    assert.equal(replay.ok, false, 'An active repair must not admit a repeated click');
+    const { input } = response.request().postDataJSON();
+    const { runId } = await response.json();
+    const repeat = replyId => f.request('agent.reply.start', { ...input, replyId });
+    assert.equal((await repeat(randomUUID())).ok, false, 'An active repair must not admit a repeated click');
+    const resent = await repeat(input.replyId);
+    assert.equal((await resent.json()).runId, runId, 'A resent request must name the run it already started');
     await first;
     assert.equal((await f.read()).files[path], candidate, 'A repair turn can save more than once');
     await reported;
-    const again = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
-    assert.equal(again.ok, false, 'A finished repair must not admit the spent offer');
+    assert.equal((await repeat(randomUUID())).ok, false, 'A finished repair must not admit the spent offer');
+    assert.equal((await f.request('agent.reply', input, 'text/event-stream')).ok, false, 'Only the saved chat run may repair');
     assert.equal((await f.launches()).length, index + 1);
     await tab.reload();
     await frame(tab).getByText('Narrow frame', { exact: true }).waitFor();
@@ -292,6 +296,35 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
     .catch(error => defects.push(error.message));
   assert.deepEqual(defects, [], 'Fix it is an owner action and must rearm for an independent source generation');
   assert.equal((await f.launches()).length, 2, 'A new offer is not itself a launch');
+});
+
+test('a Fix it reply is saved like any chat reply: keys hidden, and followed again after a reload', timeout, async t => {
+  const f = await setup(t);
+  const tab = await buildFailure(f);
+  await requireOffer(tab, 'Saved build failure');
+  const token = 'ghp_' + randomUUID().replaceAll('-', '') + 'ABCD';
+  await f.script(render(token));
+  // Drop the page while the repair works. The run belongs to the shell, not to the page that asked.
+  const started = responseFor(tab, 'agent.reply.start');
+  await action(tab).click();
+  const response = await started;
+  assert.equal(response.status(), 202);
+  const { runId } = await response.json();
+  const { threadId, replyId } = response.request().postDataJSON().input;
+  const followed = responseFor(tab, 'agent.reply.follow');
+  await tab.reload();
+  assert.equal((await followed).request().postDataJSON().input.runId, runId, 'The reopened page must follow the same run');
+  let reply;
+  for (const until = Date.now() + 20_000; Date.now() < until;) {
+    reply = (await f.call('chat.messages', { appId: f.id, id: threadId })).find(row => row.id === replyId);
+    if (reply?.runStatus === 'succeeded') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(reply?.runStatus, 'succeeded');
+  assert.ok(reply.events.some(event => event.kind === 'tool_use'), 'The saved reply lost its steps');
+  assert.ok(!JSON.stringify(reply).includes(token), 'The saved reply shows a key');
+  assert.ok((await f.read()).files[path].includes(token), 'Hiding a key in the chat must not change the file');
+  assert.equal((await f.launches()).length, 1);
 });
 
 test('Undo of a repair never overwrites the last working build with an invalid draft', timeout, async t => {
@@ -376,7 +409,7 @@ test('Fix it launches the committed model when a second window changes the picke
   await f.script(repaired);
   const nextModel = 'claude-opus-4-5';
   await tab.route('**/api/tools/call', async route => {
-    if (route.request().postDataJSON()?.tool !== 'agent.reply') return route.fallback();
+    if (route.request().postDataJSON()?.tool !== 'agent.reply.start') return route.fallback();
     const settings = f.url + '/api/ai-providers/settings';
     const previous = await (await fetch(settings)).json();
     const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: nextModel } } };

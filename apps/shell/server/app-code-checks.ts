@@ -7,9 +7,10 @@ import { execFileBuffered, type BufferedCommandResult } from '@jini-ai/platform/
 import { ToolInputError } from '@jini-ai/core';
 import { describeChildExit } from '@jini-ai/core/redaction';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
-import { isEditableSourcePath, type Files, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, hasReactWeb, inSourceRoots, isEditableSourcePath, isProjectModule, sourceLayout, type Files, type WorkspaceSource } from '../src/shared/contracts.ts';
 import shell from '../package.json' with { type: 'json' };
 import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
+import { generatedChecker, generatedCheckPath } from './starter.ts';
 import { phoneScreenWarnings } from './phone-screen-check.ts';
 
 export const checkEntry = 'jenzi-check.mjs';
@@ -63,7 +64,7 @@ export function withCodeChecks(files: Files): Files {
 
 /** Only pinned tool packages are linked into an otherwise source-only, disposable directory. */
 async function linkTools(cwd: string) {
-  for (const name of tools) {
+  for (const name of [...tools, '@jini-ai/devops']) {
     const link = join(cwd, 'node_modules', name);
     await mkdir(dirname(link), { recursive: true });
     await symlink(join(toolchain, name), link, 'junction');
@@ -77,6 +78,24 @@ function timedOut({ error, code }: BufferedCommandResult) {
 
 const childExit = ({ code, error }: BufferedCommandResult) =>
   describeChildExit({ exitCode: typeof code === 'number' ? code : undefined, signal: error?.signal });
+
+/** The code an exported web app's own check:generated step would read, or nothing when it has no such step. */
+function exportedWebFiles({ platform, files }: WorkspaceSource, code: Files): Files {
+  const faces = appFaces(platform, files);
+  if (!hasReactWeb({ platform, faces })) return {};
+  const layout = sourceLayout(Object.keys(files));
+  return Object.fromEntries(Object.entries(code).filter(([path]) => inSourceRoots('react', layout, path) ||
+    !faces.mobile && path.startsWith('server/') && isProjectModule(path)));
+}
+
+/** Once the app's own check passes, add what only the exported step reports. The steps share most rules. */
+function withExportFindings(app: BufferedCommandResult, exported: BufferedCommandResult): BufferedCommandResult {
+  if (exported.ok || !app.ok) return app;
+  const reported = exported.stdout.split('\n').filter(line => / error \S+$/.test(line));
+  const stdout = app.stdout.replace(/\nCode checks passed · [1-9]\d* source files\.\s*$/, '');
+  // Without a finding the step broke. Its exit says why.
+  return { ...exported, stdout: [stdout, ...reported].join('\n') };
+}
 
 export function checkResult(result: BufferedCommandResult, revision: string, warnings: string[] = []) {
   const { stdout } = result;
@@ -107,15 +126,20 @@ export async function checkAppCode({ id, source, read, signal }: {
   if (!knownChecker(source.files[checkEntry]!, trusted)) return { ok: false, revision, output: 'The saved checker differs from the Jenzi version. Review it before continuing.' };
   const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/i.test(path)));
   if (!Object.keys(files).length) return { ok: false, revision, output: 'Save some source code first.' };
+  const exported = exportedWebFiles(source, files);
+  const run = (code: Files, entry: string, text: string, args: string[] = []) =>
+    withAppTaskStage({ files: { ...code, [entry]: text }, signal }, async cwd => {
+      await linkTools(cwd);
+      signal.throwIfAborted();
+      return execFileBuffered(process.execPath, ['--max-old-space-size=512', entry, ...args],
+        { cwd, env: sanitizedAppEnv(cwd), signal, timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 128_000 });
+    });
   // Never start the app's script, import its config, or run an install. Even the entry bytes come from Jenzi.
-  const result = await withAppTaskStage({ files: { ...files, [checkEntry]: trusted }, signal }, async cwd => {
-    await linkTools(cwd);
-    signal.throwIfAborted();
-    // Legacy src/ alone cannot distinguish phone and web. Face-specific roots identify themselves.
-    const platform = source.platform === 'expo' || source.platform === 'react' ? ['--platform=' + source.platform] : [];
-    return execFileBuffered(process.execPath, ['--max-old-space-size=512', checkEntry, ...platform],
-      { cwd, env: sanitizedAppEnv(cwd), signal, timeout: 45_000, killSignal: 'SIGKILL', maxBuffer: 128_000 });
-  });
+  // Legacy src/ alone cannot distinguish phone and web. Face-specific roots identify themselves.
+  const platform = source.platform === 'expo' || source.platform === 'react' ? ['--platform=' + source.platform] : [];
+  const [appRun, exportRun] = await Promise.all([run(files, checkEntry, trusted, platform),
+    Object.keys(exported).length ? run(exported, generatedCheckPath, generatedChecker) : undefined]);
+  const result = exportRun ? withExportFindings(appRun, exportRun) : appRun;
   signal.throwIfAborted();
   const latest = await read(id, signal);
   if (latest.revision.generation !== source.revision.generation || latest.revision.revisionId !== revision) {
