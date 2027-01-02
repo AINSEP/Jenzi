@@ -39,7 +39,7 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
     packageJson: unknown; index: string; metro: string; appModules?: string; help?: string; photo?: Buffer } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
-    const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
+    const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone'), { withFileTypes: true })).find(entry => entry.isDirectory())!.name);
     const base = relative(root, cwd);
     const staged = await listFiles(root);
     seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: staged, appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),

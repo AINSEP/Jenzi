@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
+import { mkdir, rm, stat, symlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
 import { createPhoneRuntime } from './phone-dev.ts';
@@ -12,6 +12,7 @@ import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
 import { sdkConfigPlugins, sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
+import { openPhoneSession } from './expo-storage.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
 type AssetBytes = Record<string, Uint8Array>;
@@ -65,13 +66,15 @@ config.resolver.resolveRequest = (context, name, platform) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter, metroFetch }: {
+export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {}, reporter, metroFetch, onEnded }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
   expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
   metroFetch?: typeof fetch;
   reporter?: Pick<ErrorReporter, 'record'>;
+  /** A preview has stopped and let go of its folders. */
+  onEnded?: () => void;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
     viewers: number; release?: ReturnType<typeof setTimeout>; pinned: boolean;
@@ -161,8 +164,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     }
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
-    const dir = join(dataDir, 'expo', 'phone');
-    let root: string | undefined;
+    let folder: Awaited<ReturnType<typeof openPhoneSession>> | undefined;
     const controller = new AbortController();
     const abort = () => controller.abort();
     const signal = controller.signal;
@@ -208,8 +210,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         ready();
       },
       async stage({ signal }) {
-        await mkdir(dir, { recursive: true });
-        root = await realpath(await mkdtemp(join(dir, 'session-')));
+        folder = await openPhoneSession(join(dataDir, 'expo'));
+        const { root } = folder;
         const onFaces = !linked && layout === 'faces';
         const face = linked ? linked.mobile + '/' : onFaces ? faces.mobile + '/' : '';
         const cwd = join(root, face);
@@ -291,7 +293,11 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         };
         // Sessions are disposable. Keep only Metro transforms, scoped to this profile, app and SDK.
         const cache = join(cacheRoot(id), createHash('sha256').update(expoModules).digest('hex'));
+        await folder.uses([expoModules, ...linked ? [linked.modules] : [], cache]);
         await mkdir(cache, { recursive: true });
+        // Cleanup drops the cache that was opened longest ago.
+        const now = new Date();
+        await utimes(cache, now, now);
         signal.throwIfAborted();
         const serveBoard: PhoneBuild['board'] = board ? (request, response, origin) => board!(request, response, origin) : undefined;
         return { cwd, cli: join(expoModules, 'expo/bin/cli'), cache, board: serveBoard };
@@ -310,10 +316,11 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       controller.abort();
       active.listeners.clear();
       await active.queue?.settled();
-      try { if (root) await rm(root, { recursive: true, force: true }); }
+      try { await folder?.close(); }
       finally {
         if (session === active) session = undefined;
         onEnd?.();
+        onEnded?.();
       }
     });
     return assistant ? Promise.race([active.ready, active.done]) : active.done;

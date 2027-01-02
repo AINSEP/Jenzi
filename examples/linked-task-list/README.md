@@ -4,7 +4,7 @@ From the Jenzi checkout, install the pinned template batch if it is not already 
 
 ```bash
 cd examples/linked-task-list
-npm ci --offline --ignore-scripts
+npm ci --ignore-scripts
 ```
 
 Use a supported Node version (22.13+, 24.3+ on the 24.x line, or 26+).
