@@ -87,7 +87,12 @@ it.each([
   }, undefined, 'owner', () => confirm);
   const result = registration.handler({ executionId: 'execution', principal: { id: 'owner' },
     run: { id: 'run' }, input, signal: new AbortController().signal });
-  if (card) await expect(result).rejects.toThrow('not approved');
+  if (card) {
+    await expect(result).rejects.toThrow('not approved');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({
+      description: id, details: expect.arrayContaining([{ label: 'Tool', value: id }]),
+    }));
+  }
   else await expect(result).resolves.toBe('done');
   expect(confirm).toHaveBeenCalledTimes(card ? 1 : 0);
   expect(execute).toHaveBeenCalledTimes(card ? 0 : 1);
