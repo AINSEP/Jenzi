@@ -67,9 +67,11 @@ test('a reopened Dashboard keeps review delivery through an unconfirmed save wit
 test('a Preview repair starts the same saved run as any other message', async () => {
   const previewRepair = { viewId: 'view', offer: 'offer' };
   const calls: string[] = [];
+  let sent: object | undefined;
   const transport = client(async (action, input) => {
     calls.push(action);
     if (action === 'start') {
+      sent = input;
       expect(input).toMatchObject({ previewRepair, replyId: 'reply', threadId: 'thread' });
       return Response.json({ runId: 'run', status: 'queued' });
     }
@@ -77,9 +79,11 @@ test('a Preview repair starts the same saved run as any other message', async ()
   });
   const done = Promise.withResolvers<void>();
   const receipt = await transport.startRun({ conversationId: 'thread', assistantMessageId: 'reply', signal: new AbortController().signal,
-    context: { previewRepair }, history: [{ role: 'user', content: 'Fix it' }] } as never,
+    context: { previewRepair, retryReplyId: 'previous' }, folders: ['old'], attachments: [{ path: 'draft.txt' }],
+    history: [{ role: 'user', content: 'Fix it' }] } as never,
   { onEvent() {}, onTerminal: () => done.resolve(), onError: done.reject } as never);
   await done.promise;
   expect(receipt).toEqual({ runId: 'run' });
+  expect(sent).toMatchObject({ message: 'Fix it', retryReplyId: undefined, folders: undefined, attachmentRefs: undefined });
   expect(calls).toEqual(['start', 'follow']);
 });
