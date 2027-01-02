@@ -1,8 +1,8 @@
 // jini-first: glue — which files under <workspace>/expo Jenzi made itself and may delete again
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { lstat, mkdir, readdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { sweepOwnedTempRoots, withFileLock, withOwnedTempRoot } from '@jini-ai/platform/fs';
@@ -16,6 +16,10 @@ const dayMs = 24 * 60 * 60 * 1000;
 /** Metro rebuilds what is missing, so these only trade disk for the time of an app's next first bundle. */
 export const metroCacheLimits = { maxAgeMs: 14 * dayMs, maxBytes: 150 * 1024 * 1024 };
 export const sdkInstallLock = 'sdk-install.lock';
+/** Held for a moment to choose an SDK copy and note its use, and to check that before one is removed. */
+export const sdkUseLock = 'sdk-use.lock';
+/** What `.installed` says in a copy without native libraries and spare packages. Copies made before 2027-01 left it empty. */
+export const sdkLayout = '2';
 
 function missing(error: NodeJS.ErrnoException) {
   if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
@@ -43,7 +47,7 @@ export async function whileNoInstall(work: string, signal: AbortSignal, run: () 
 const sessionPrefix = 'session-';
 /** Beside a session folder: which folders of <workspace>/expo it reads, relative to it. */
 const usesSuffix = '.uses';
-const within = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
+export const within = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
 
 /** The folder of one phone preview. Its lock names the running process, so no cleanup removes it or what it uses. */
 export async function openPhoneSession(work: string) {
@@ -93,7 +97,7 @@ async function sweepPhoneSessions(work: string, signal: AbortSignal) {
 }
 
 /** Every folder of <workspace>/expo a phone preview still reads, relative to it. Counts sessions of any Jenzi here. */
-async function foldersInUse(work: string) {
+export async function foldersInUse(work: string) {
   const phone = join(work, 'phone');
   const base = await realpath(work);
   const used = await Promise.all((await folderNames(phone)).map(async (name): Promise<string[]> => {
@@ -134,11 +138,63 @@ async function trimMetroCache(work: string, signal: AbortSignal) {
   }
 }
 
+const sdkFolder = /^(linked-)?sdk-(\d+)\.(\d+)\.(\d+)(?:-[a-f0-9]{8})?(\.next|\.previous-\w+|\.current)?$/;
+/** Below zero when this name belongs to an earlier Expo version than `version`. */
+function compareVersion(parts: readonly string[], version: string) {
+  const current = version.split('.').map(Number);
+  return parts.map((part, index) => Number(part) - (current[index] ?? 0)).find(Boolean) ?? 0;
+}
+
+type Installed = { installed: () => Promise<boolean> };
+
+/**
+ * Removes the SDK copies nobody needs once this version's SDK works: earlier Expo versions, staging and rollback folders,
+ * and copies an add-on replaced. Never one that an open preview uses, and never a later version's.
+ */
+async function retireCopies({ work, version, sdk, linked, signal }: {
+  work: string; version: string; sdk: Installed & { modules: () => Promise<string> }; linked: Installed; signal: AbortSignal;
+}) {
+  if (!await sdk.installed()) return;
+  const trash = join(work, 'evicted');
+  const moved: string[] = [];
+  const names = async () => (await folderNames(work)).filter(name => sdkFolder.test(name));
+  const current = async () => basename(dirname(await sdk.modules()));
+  const first = 'sdk-' + version;
+  // Most passes find only the copies in place, and need no lock to see that.
+  const settled = new Set([await current(), first + '.current', 'linked-' + first]);
+  if ((await names()).every(name => settled.has(name))) return;
+  await whileNoInstall(work, signal, () => waitForExpoLock({ lockPath: join(work, sdkUseLock), signal, async run() {
+    if (!await sdk.installed()) return;
+    const [inPlace, used, linkedReady] = [await current(), await foldersInUse(work), await linked.installed()];
+    for (const name of await names()) {
+      const [, isLinked, major, minor, patch, leftover] = sdkFolder.exec(name)!;
+      const age = compareVersion([major!, minor!, patch!], version);
+      const spare = age < 0 || age === 0 && leftover !== '.current'
+        && (isLinked ? Boolean(leftover) && linkedReady : name !== inPlace);
+      if (!spare || used.some(path => within(path, name))) continue;
+      if (leftover === '.current') { await rm(join(work, name), { force: true }); continue; }
+      if (!await ownFolder(work, name)) continue;
+      // Out of place at once, so a deletion cut short cannot leave a part that looks installed.
+      await mkdir(trash, { recursive: true });
+      const target = join(trash, randomUUID());
+      await rename(join(work, name), target);
+      moved.push(target);
+    }
+  } }));
+  for (const path of moved) await rm(path, { recursive: true, force: true });
+}
+
 /** Frees what earlier runs left in <workspace>/expo. Each step stands alone, so one that fails does not stop the others. */
-export function createExpoTidy({ work, reporter }: { work: string; reporter?: Pick<ErrorReporter, 'record'> }) {
+export function createExpoTidy({ work, version, sdk, linked, reporter }: {
+  work: string; version: string; reporter?: Pick<ErrorReporter, 'record'>;
+  sdk: Parameters<typeof retireCopies>[0]['sdk'] & { shrink: (used: () => Promise<readonly string[]>, signal: AbortSignal) => Promise<void> };
+  linked: Installed & { shrink: (signal: AbortSignal) => Promise<void> };
+}) {
   const shutdown = new AbortController();
   const { signal } = shutdown;
   let running: Promise<void> | undefined;
+  let again = false;
+  let usedPackages: (() => Promise<readonly string[]>) | undefined;
 
   const steps: [string, () => Promise<unknown>][] = [
     // Before 2027-01 both installs shared one cache and nothing removed it.
@@ -149,9 +205,18 @@ export function createExpoTidy({ work, reporter }: { work: string; reporter?: Pi
     }],
     ['Remove stale phone sessions', () => sweepPhoneSessions(work, signal)],
     ['Limit the Metro cache', () => trimMetroCache(work, signal)],
+    ['Shrink the Expo SDK', async () => { if (usedPackages) await sdk.shrink(usedPackages, signal); }],
+    ['Shrink the linked Expo SDK', () => linked.shrink(signal)],
+    ['Remove earlier Expo SDKs', () => retireCopies({ work, version, sdk, linked, signal })],
+    // What a quit cut short. Nothing is ever taken back out of this folder.
+    ['Empty the deleted folders', async () => {
+      if (!await ownFolder(work, 'evicted')) return;
+      for (const name of await folderNames(join(work, 'evicted'))) await rm(join(work, 'evicted', name), { recursive: true, force: true });
+    }],
   ];
 
   async function pass() {
+    again = false;
     if (!(await folderNames(work)).length) return;
     for (const [step, run] of steps) {
       if (signal.aborted) return;
@@ -162,14 +227,26 @@ export function createExpoTidy({ work, reporter }: { work: string; reporter?: Pi
         reporter?.record({ error, step, operation: 'jenzi.preview' });
       }
     }
+    if (again) await pass();
   }
 
-  const run = () => signal.aborted ? Promise.resolve() : running ??= pass().finally(() => { running = undefined; });
+  function run() {
+    if (signal.aborted) return Promise.resolve();
+    // What changed during a pass can be what that pass already looked at.
+    again = Boolean(running);
+    return running ??= pass().finally(() => { running = undefined; });
+  }
   return {
-    /** One pass at a time. A caller during a pass waits for that one. */
+    /** One pass at a time. */
     run,
-    /** The pass after startup. It waits until the shell has opened, and the shell does not wait for it. */
-    start() { void sleep(startDelayMs, undefined, { signal, ref: false }).then(run, () => {}); },
+    /**
+     * The pass after startup. It waits until the shell has opened, and the shell does not wait for it. `packages` names
+     * what the apps here use, so a copy from an earlier Jenzi keeps it.
+     */
+    start(packages: () => Promise<readonly string[]>) {
+      usedPackages = packages;
+      void sleep(startDelayMs, undefined, { signal, ref: false }).then(run, () => {});
+    },
     async close() { shutdown.abort(); await running; },
   };
 }

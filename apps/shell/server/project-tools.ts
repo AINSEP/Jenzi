@@ -26,7 +26,7 @@ import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
 import { dependencyPins, linkedPackageEdits, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
-import { usedSharedPackages } from './shipping-packages.ts';
+import { previewPackages, usedSharedPackages } from './shipping-packages.ts';
 import { ToolInputError } from '@jini-ai/core';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { appFaces, appKind, appPlatforms, supportsLocalAppBackend, summaryFaces, type AppFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -198,6 +198,24 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     // Whoever asks here has a view that says Expo is missing. Have it read again when it is not.
     if (result.state === 'installed') tell();
     return result;
+  }
+  /** What the phone apps here use of Expo's catalog, so that cleanup keeps it. */
+  async function packagesInUse() {
+    const shared = await expo.sharedPackages([]);
+    const starter = await expo.linked.sdkModules().catch(() => undefined);
+    const names = new Set<string>();
+    for (const app of await apps.list()) {
+      if (!summaryFaces(app).mobile) continue;
+      try {
+        const { files } = await projects.readSource(app.id, AbortSignal.timeout(30_000));
+        const modules = [join(apps.location(app.id), 'deps', 'node_modules'), ...starter ? [starter] : []];
+        for (const name of await previewPackages({ platform: app.platform, files }, modules, shared, workspaceScaffold.isAppTestPath)) names.add(name);
+      } catch (error) {
+        // Its packages are fetched again when it opens.
+        observability.reporter.record({ error, step: 'Read which Expo packages an app uses', operation: 'jenzi.preview' });
+      }
+    }
+    return [...names];
   }
   /** Returns when the work settles or the wait runs out, whichever is first. */
   async function waitFor(work: Promise<void>, signal: AbortSignal) {
@@ -979,5 +997,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     expoDownload,
     watchSource: projects.watchSource, trackSourceWork: projects.trackSourceWork, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
     async close() { await managedServer.close(); await projects.close(); },
-    reconcilePreview: projects.reconcilePreview, tidyExpo: expo.tidy.start, linkedMarker: projects.linkedMarker };
+    reconcilePreview: projects.reconcilePreview, tidyExpo: () => expo.tidy.start(packagesInUse), linkedMarker: projects.linkedMarker };
 }

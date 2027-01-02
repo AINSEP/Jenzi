@@ -1,22 +1,17 @@
 // jini-first: glue — Jenzi's one Expo SDK: what the first download holds, how an add-on joins it, and which copy is current
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
-import { cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { activateExpoSdk, dependenciesInstalled, exists, ExpoSetupRequired, waitForExpoLock } from './expo-cache.ts';
 import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } from './expo-go-modules.ts';
 import { phoneBridgePackages } from './phone-bridge-client.ts';
-import { isNativeLibrary, removeNativeLibraries } from './expo-natives.ts';
+import { cloneExpoCopy, removeNativeLibraries } from './expo-natives.ts';
 import { ExpoNpmError, runExpoNpm } from './expo-npm.ts';
-import { sdkInstallLock } from './expo-storage.ts';
+import { ownFolder, sdkInstallLock, sdkLayout, sdkUseLock } from './expo-storage.ts';
 
 type Versions = Record<string, string>;
-
-/** What `.installed` says in a copy laid out this way. Copies made before 2027-01 left it empty. */
-export const sdkLayout = '2';
-export const sdkUseLock = 'sdk-use.lock';
 
 const readOptional = (path: string) => readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT') throw error;
@@ -55,7 +50,7 @@ async function unmetPackages(modules: string, catalog: Versions) {
  * fetched when an app needs it. A copy never changes once it is current: an add-on is installed in a clone that then
  * becomes the current one, so a running preview keeps the copy it opened with and a failure leaves nothing behind.
  */
-export function createExpoSdk(work: string, dependencies: Versions & { expo: string }) {
+export function createExpoSdk(work: string, dependencies: Versions & { expo: string }, onPublished: () => void = () => {}) {
   const core = Object.keys(dependencies);
   const first = 'sdk-' + dependencies.expo;
   const pointer = join(work, first + '.current');
@@ -114,15 +109,8 @@ export function createExpoSdk(work: string, dependencies: Versions & { expo: str
     signal.throwIfAborted();
     await rm(next, { recursive: true, force: true });
     try {
-      if (from) {
-        const source = join(work, from);
-        await cp(source, next, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true, preserveTimestamps: true,
-          filter(path) {
-            signal.throwIfAborted();
-            const name = relative(source, path);
-            return name !== '.installed' && !isNativeLibrary(name);
-          } });
-      } else await mkdir(next, { recursive: true });
+      if (from) await cloneExpoCopy(join(work, from), next, signal);
+      else await mkdir(next, { recursive: true });
       await installTree(wanted, !from, signal);
       const tree = join(next, 'node_modules');
       await removeNativeLibraries(tree, signal);
@@ -140,6 +128,7 @@ export function createExpoSdk(work: string, dependencies: Versions & { expo: str
     const name = first + '-' + randomBytes(4).toString('hex');
     await rename(next, join(work, name));
     await writeFileAtomicAsync({ filePath: pointer, content: name });
+    onPublished();
   }
 
   const locked = <T>(signal: AbortSignal, run: () => Promise<T>) =>
@@ -186,6 +175,32 @@ export function createExpoSdk(work: string, dependencies: Versions & { expo: str
     });
   }
 
+  /** The current copy's name when it was made before 2027-01, with all of Expo's catalog and its native libraries. */
+  async function fullCopy() {
+    const name = await folder();
+    return await installed() && await readOptional(join(work, name, '.installed')) !== sdkLayout && await ownFolder(work, name) ? name : undefined;
+  }
+
+  /** Brings a copy of an earlier Jenzi down to the core packages and what `used` names. Until that is done it stays as it is. */
+  async function shrink(used: () => Promise<readonly string[]>, signal: AbortSignal) {
+    if (!await fullCopy()) return;
+    const names = await used();
+    await locked(signal, async () => {
+      const from = await fullCopy();
+      if (!from) return;
+      const tree = modulesOf(from);
+      const known = await catalog();
+      const needed = await withSdkPeers(tree, [...core, ...phoneBridgePackages, ...names], known, true);
+      const keep = new Set((await Promise.all(needed.map(async name => await exists(join(tree, name, 'package.json')) ? [name] : []))).flat());
+      if (Object.keys(await requested(from)).some(name => !keep.has(name))) {
+        const wanted = Object.fromEntries([...keep].map(name => [name, known[name]!]));
+        return build({ from, wanted, signal, publish: publishClone });
+      }
+      await removeNativeLibraries(tree, signal);
+      await writeFileAtomicAsync({ filePath: join(work, from, '.installed'), content: sdkLayout });
+    });
+  }
+
   /** Hands out the current copy. `record` notes who uses it before cleanup can look, so cleanup cannot remove it. */
   const claim = (signal: AbortSignal, record: (tree: string) => Promise<void>) =>
     waitForExpoLock({ lockPath: join(work, sdkUseLock), signal, async run() {
@@ -200,7 +215,7 @@ export function createExpoSdk(work: string, dependencies: Versions & { expo: str
     return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
   }
 
-  return { installed, install, add, lacking, claim, catalog, goModules, modules };
+  return { installed, install, add, lacking, claim, catalog, goModules, modules, shrink };
 }
 
 /** What a phone preview needs of the SDK. */

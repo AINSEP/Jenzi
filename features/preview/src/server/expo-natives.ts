@@ -1,5 +1,6 @@
 // jini-first: glue — which files of an Expo copy only a native app build reads
-import { readdir, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readdir, readlink, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -29,6 +30,26 @@ export async function removeNativeLibraries(modules: string, signal: AbortSignal
       if (entry.isDirectory() && !path.endsWith('.xcframework')) await visit(path);
       else if ((entry.isDirectory() || entry.isFile()) && isNativeLibrary(path)) await rm(join(modules, path), { recursive: true, force: true });
     }
+  }
+  await visit('');
+}
+
+/**
+ * Copies a finished Expo copy to work on, without its native libraries. It counts as unfinished: `.installed` stays
+ * behind. Node's recursive cp takes fifteen times as long on these tens of thousands of small files, while a person waits.
+ */
+export async function cloneExpoCopy(source: string, target: string, signal: AbortSignal) {
+  async function visit(folder: string) {
+    signal.throwIfAborted();
+    await mkdir(join(target, folder), { recursive: true });
+    const entries = (await readdir(join(source, folder), { withFileTypes: true }))
+      .map(entry => ({ entry, path: folder ? folder + '/' + entry.name : entry.name }))
+      .filter(({ path }) => path !== '.installed' && !isNativeLibrary(path));
+    await Promise.all(entries.map(async ({ entry, path }) => {
+      if (entry.isSymbolicLink()) await symlink(await readlink(join(source, path)), join(target, path));
+      else if (entry.isFile()) await copyFile(join(source, path), join(target, path), constants.COPYFILE_FICLONE);
+    }));
+    for (const { entry, path } of entries) if (entry.isDirectory()) await visit(path);
   }
   await visit('');
 }

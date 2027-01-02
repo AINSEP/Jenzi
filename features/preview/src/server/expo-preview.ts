@@ -24,8 +24,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
   const { runPhone, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
-  const sdk = createExpoSdk(work, expoDependencies);
-  const tidy = createExpoTidy({ work, reporter: hostPorts.reporter });
+  const sdk = createExpoSdk(work, expoDependencies, () => void tidy.run());
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const phone = createPhonePreview({ dataDir, sdk, expoDependencies,
     metroConfig, runPhone, metroFetch: hostPorts.metroFetch, expoAppFiles, expoFacesFiles, reporter: hostPorts.reporter, onEnded: () => void tidy.run() });
@@ -64,6 +63,8 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   }
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview,
     expoVersion: expoDependencies.expo, host: hostPorts, sharedSdk: { installed, installApproved } });
+  const tidy = createExpoTidy({ work, version: expoDependencies.expo, sdk, reporter: hostPorts.reporter,
+    linked: { installed: linked.starterInstalled, shrink: linked.shrink } });
 
   /** Only the Expo download below calls this, for Preview or phone_qr. No build can install. */
   function installApproved(requestSignal: AbortSignal) {
@@ -96,6 +97,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
           return;
         }
         downloads.delete(kind);
+        void tidy.run();
         for (const tell of started.waiting.values()) tell();
       })();
       downloads.set(kind, download = started);

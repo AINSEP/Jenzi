@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { removeNativeLibraries } from '../src/server/expo-natives.ts';
+import { cloneExpoCopy, removeNativeLibraries } from '../src/server/expo-natives.ts';
 
 // Real paths from an Expo SDK 58 install, plus the look-alikes that must stay.
 const native = [
@@ -41,10 +41,16 @@ it('removes prebuilt iOS and Android code by file kind, and nothing a preview or
     await writeFile(join(outside, 'libkeep.a'), '');
     await symlink(outside, join(modules, 'linked-package'), 'dir');
     await symlink(join(outside, 'libkeep.a'), join(modules, 'linked.a'));
+    const filesIn = async (dir: string) => (await readdir(dir, { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(dir.length + 1).replaceAll('\\', '/')).sort();
+    await chmod(join(modules, 'hermes-compiler/hermesc/osx-bin/hermesc'), 0o755);
+    const clone = join(root, 'clone');
+    await cloneExpoCopy(modules, clone, new AbortController().signal);
+    expect(await filesIn(clone)).toEqual([...kept].sort());
+    expect((await stat(join(clone, 'hermes-compiler/hermesc/osx-bin/hermesc'))).mode & 0o777).toBe(0o755);
+    expect(await readlink(join(clone, 'linked-package'))).toBe(outside);
     await removeNativeLibraries(modules, new AbortController().signal);
-    const files = (await readdir(modules, { recursive: true, withFileTypes: true }))
-      .filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(modules.length + 1).replaceAll('\\', '/'));
-    expect(files.sort()).toEqual([...kept].sort());
+    expect(await filesIn(modules)).toEqual([...kept].sort());
     expect(await readdir(outside)).toEqual(['libkeep.a']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
