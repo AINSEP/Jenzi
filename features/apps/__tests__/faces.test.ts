@@ -28,9 +28,11 @@ it('keeps a grown web app React, isolates a broken manifest, and still detects o
   try {
     const starters = [both, { ...both, 'jenzi.json': '{' }, { 'mobile/app.json': '{}' }];
     const apps = createAppDirectory(root, { starters: { react: () => starters.shift()! }, invalid(message) { throw new Error(message); } });
-    for (const name of ['Both', 'Broken', 'Legacy']) await apps.create(name, 'react');
+    const grown = await apps.create('Starter', 'react');
+    await apps.rename(grown.id, 'Both', new AbortController().signal);
+    for (const name of ['Broken', 'Legacy']) await apps.create(name, 'react');
     expect(await apps.list()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: 'Both', platform: 'react', faces: { web: true, mobile: true } }),
+      expect.objectContaining({ id: grown.id, createdAt: grown.createdAt, name: 'Both', platform: 'react', faces: { web: true, mobile: true } }),
       expect.objectContaining({ name: 'Broken', platform: 'react', facesError: expect.stringContaining('jenzi.json') }),
       expect.objectContaining({ name: 'Legacy', platform: 'expo' }),
     ]));
