@@ -12,6 +12,10 @@ it('warns when an app’s first own token takes over from a connected all-apps o
 
 it('warns for a typed name only when it is the token a connection uses', () => {
   const wide = { id: 'wide', name: 'CLOUDFLARE_API_TOKEN', cloudflare: true as const };
+  const own = { ...wide, id: 'own', appId: 'pantry' };
+  const unused = { id: 'unused', name: wide.name };
+  expect(reconnectsOnSave([unused, own], { name: wide.name, appId: own.appId })).toBe(true);
+  expect(reconnectsOnSave([own, unused], { name: wide.name })).toBe(false);
   expect(reconnectsOnSave([wide], { name: 'CLOUDFLARE_API_TOKEN' })).toBe(true);
   expect(reconnectsOnSave([wide], { name: 'CLOUDFLARE_API', appId: 'pantry' })).toBe(false);
 });
