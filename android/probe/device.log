@@ -1,0 +1,20 @@
+--------- beginning of system
+01-02 09:22:22.785 I/ActivityManager(  582): Start proc 6198:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i1 for  {host.exp.exponent/org.chromium.content.app.SandboxedProcessService0:0}
+01-02 09:22:33.057 I/ActivityManager(  582): Killing 6198:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a209i1 (adj 0): isolated not needed
+--------- beginning of main
+01-02 09:22:55.139 I/ExpoModulesCore( 4177): ✅ JSI interop was installed
+01-02 09:22:55.174 E/ReactNativeJS( 4177): Text strings must be rendered within a <Text> component.
+01-02 09:23:13.462 I/ActivityManager(  582): Process com.google.android.apps.wellbeing (pid 1434) has died: prev LAST
+01-02 09:23:28.805 W/ExpoModulesCore( 4177): Introspectable data is missing for class expo.modules.camera.records.DocumentScannerOptions. Falling back to reflection-based conversion, which may have performance implications. To fix this, ensure that the Record class is properly annotated with expo.modules.kotlin.types.Introspectable and that the necessary metadata is available at runtime.
+01-02 09:23:44.312 I/ActivityManager(  582): Force stopping dev.mobile.maestro appid=10220 user=-1: deletePackageX
+01-02 09:23:44.313 I/ActivityManager(  582): Killing 6085:dev.mobile.maestro/u0a220 (adj 0): stop dev.mobile.maestro due to deletePackageX
+01-02 09:23:44.314 W/ActivityManager(  582): Crash of app dev.mobile.maestro running instrumentation ComponentInfo{dev.mobile.maestro.test/androidx.test.runner.AndroidJUnitRunner}
+01-02 09:23:44.314 I/ActivityManager(  582): Force stopping dev.mobile.maestro appid=10220 user=0: finished inst
+01-02 09:23:44.340 W/ActivityManager(  582): pid 582 system sent binder code 1 with flags 1 to frozen apps and got error -32
+01-02 09:23:44.369 W/ActivityManager(  582): pid 582 system sent binder code 18 with flags 1 to frozen apps and got error -32
+01-02 09:23:44.369 W/ActivityManager(  582): Error shutting down UiAutomationConnection
+01-02 09:23:44.449 I/ActivityManager(  582): Force stopping dev.mobile.maestro appid=10220 user=0: pkg removed
+01-02 09:23:44.523 I/ActivityManager(  582): Start proc 6399:com.google.android.apps.wellbeing/u0a142 for broadcast {com.google.android.apps.wellbeing/com.google.android.apps.wellbeing.common.receiver.coalescedreceivers.PackageFullyRemovedCoalescedBroadcast_Receiver}
+01-02 09:23:44.600 I/ActivityManager(  582): Force stopping dev.mobile.maestro.test appid=10221 user=-1: deletePackageX
+01-02 09:23:44.677 I/ActivityManager(  582): Force stopping dev.mobile.maestro.test appid=10221 user=0: pkg removed
+01-02 09:23:45.075 W/ActivityManager(  582): Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found

@@ -1,0 +1,2 @@
+    topResumedActivity=ActivityRecord{9c11f5c u0 host.exp.exponent/.experience.ExperienceActivity t13}
+  ResumedActivity: ActivityRecord{9c11f5c u0 host.exp.exponent/.experience.ExperienceActivity t13}

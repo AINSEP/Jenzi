@@ -1,0 +1,93 @@
+{
+  "platform": "ios",
+  "startedAt": "2027-01-02T10:06:44.011Z",
+  "taps": [
+    {
+      "label": "To do",
+      "input": false,
+      "point": [
+        144,
+        318
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-To-do.png",
+      "changed": true,
+      "appeared": [
+        "Vertical scroll bar, 1 page"
+      ],
+      "vanished": [
+        "Write the launch brief",
+        "Design",
+        "Share kickoff notes",
+        "Vertical scroll bar, 2 pages"
+      ]
+    },
+    {
+      "label": "Done",
+      "input": false,
+      "point": [
+        218,
+        318
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Done.png",
+      "changed": true,
+      "appeared": [
+        "Write the launch brief",
+        "Design",
+        "Share kickoff notes"
+      ],
+      "vanished": [
+        "Phone QA task",
+        "Review the mobile layout",
+        "Review",
+        "Connect the staging API",
+        "Build"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Fieldnotes",
+    "Shared board",
+    "Small steps.",
+    "A running list for the work in front of you.",
+    "Progress",
+    "2 of 5 complete",
+    "Tasks",
+    "All tasks",
+    "To do",
+    "Done",
+    "New task",
+    "Add task",
+    "Phone QA task",
+    "Inbox",
+    "Write the launch brief",
+    "Design",
+    "Review the mobile layout",
+    "Review",
+    "Connect the staging API",
+    "Build",
+    "Share kickoff notes",
+    "Appearance",
+    "Dark",
+    "Light",
+    "Bold",
+    "Pastel",
+    "Vertical scroll bar, 2 pages"
+  ],
+  "targets": [
+    "To do",
+    "Done",
+    "All tasks"
+  ],
+  "untried": [
+    "All tasks"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2027-01-02T10:17:01.478Z"
+}

@@ -1,0 +1,38 @@
+{
+  "platform": "ios",
+  "startedAt": "2027-01-02T09:42:04.202Z",
+  "taps": [
+    {
+      "label": "Quiet mode",
+      "input": false,
+      "point": [
+        343,
+        100
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Quiet-mode.png",
+      "changed": true,
+      "appeared": [
+        "Sounds off"
+      ],
+      "vanished": [
+        "Sounds on"
+      ],
+      "retapped": true
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Quiet mode",
+    "Sounds on"
+  ],
+  "targets": [
+    "Quiet mode"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2027-01-02T09:48:50.857Z"
+}

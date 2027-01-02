@@ -1,0 +1,11 @@
+--------- beginning of system
+01-02 09:18:24.584 I/ActivityManager(  575): Force stopping dev.mobile.maestro appid=10244 user=-1: deletePackageX
+01-02 09:18:24.586 I/ActivityManager(  575): Killing 7103:dev.mobile.maestro/u0a244 (adj 0): stop dev.mobile.maestro due to deletePackageX
+01-02 09:18:24.587 W/ActivityManager(  575): Crash of app dev.mobile.maestro running instrumentation ComponentInfo{dev.mobile.maestro.test/androidx.test.runner.AndroidJUnitRunner}
+01-02 09:18:24.619 I/ActivityManager(  575): Force stopping dev.mobile.maestro appid=-1 user=0: finished inst
+01-02 09:18:24.634 I/ActivityManager(  575): Force stopping dev.mobile.maestro appid=10244 user=0: pkg removed
+01-02 09:18:24.649 W/ActivityManager(  575): pid 575 system sent binder code 18 with flags 1 to frozen apps and got error -32
+01-02 09:18:24.649 W/ActivityManager(  575): Error shutting down UiAutomationConnection
+01-02 09:18:24.690 I/ActivityManager(  575): Force stopping dev.mobile.maestro.test appid=10245 user=-1: deletePackageX
+01-02 09:18:24.766 I/ActivityManager(  575): Force stopping dev.mobile.maestro.test appid=10245 user=0: pkg removed
+01-02 09:18:24.791 W/ActivityManager(  575): Unable to start service Intent { cmp=com.google.android.apps.tachyon/.clientapi.ClientApiService } U=0: not found

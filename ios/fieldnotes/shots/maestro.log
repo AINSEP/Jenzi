@@ -1,0 +1,129 @@
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Fieldnotes opens and loads the shared Board
+Run ../common/dismiss.yaml...
+  Tap on (Optional) "Open"... WARNED
+  Run flow when "Open in .*Expo Go.*" is visible...
+  Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+  Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+  Tap on (Optional) "Continue"... WARNED
+  Tap on (Optional) "Got it"... WARNED
+  Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+  Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+  Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+  Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Run ../common/dismiss.yaml... COMPLETED
+Assert that "Fieldnotes" is visible... COMPLETED
+Take screenshot fieldnotes-01-open... COMPLETED
+Assert that "Write the launch brief" is visible... COMPLETED
+Take screenshot fieldnotes-02-board-loaded... COMPLETED
+Assert that "1 of 4 complete" is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Filter buttons narrow the list
+Tap on "To do"... COMPLETED
+Wait for animation to end... COMPLETED
+Run flow when "Share kickoff notes" is visible...
+Run flow when "Share kickoff notes" is visible... SKIPPED
+Take screenshot fieldnotes-03-filter-todo... COMPLETED
+Assert that "Share kickoff notes" is not visible... COMPLETED
+Tap on "Done"... COMPLETED
+Wait for animation to end... COMPLETED
+Run flow when "Write the launch brief" is visible...
+Run flow when "Write the launch brief" is visible... SKIPPED
+Take screenshot fieldnotes-04-filter-done... COMPLETED
+Assert that "Share kickoff notes" is visible... COMPLETED
+Assert that "Write the launch brief" is not visible... COMPLETED
+Tap on "All tasks"... COMPLETED
+Wait for animation to end... COMPLETED
+Run flow when "Write the launch brief" is not visible...
+Run flow when "Write the launch brief" is not visible... SKIPPED
+Assert that "Write the launch brief" is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Add a task from the phone
+Tap on "What needs doing\?"... COMPLETED
+Input text Phone QA task... COMPLETED
+Run flow when "Phone QA task" is not visible...
+Run flow when "Phone QA task" is not visible... SKIPPED
+Take screenshot fieldnotes-05-typing... COMPLETED
+Run flow when Platform is ANDROID...
+Run flow when Platform is ANDROID... SKIPPED
+Tap on "Add task"... COMPLETED
+Assert that (Optional) "1 of 5 complete" is visible... COMPLETED
+Run flow when "1 of 5 complete" is not visible...
+Run flow when "1 of 5 complete" is not visible... SKIPPED
+Assert that "Phone QA task" is visible... COMPLETED
+Take screenshot fieldnotes-06-task-added... COMPLETED
+Assert that "1 of 5 complete" is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Tick a task and the progress count moves
+Run flow when Platform is IOS and id: delete is visible...
+  Press Enter key... COMPLETED
+Run flow when Platform is IOS and id: delete is visible... COMPLETED
+Run flow when Platform is IOS and "Phone QA task" is visible...
+  Tap on "0", Index: 1... COMPLETED
+Run flow when Platform is IOS and "Phone QA task" is visible... COMPLETED
+Run flow when Platform is IOS and "Phone QA task" is not visible...
+Run flow when Platform is IOS and "Phone QA task" is not visible... SKIPPED
+Run flow when Platform is ANDROID...
+Run flow when Platform is ANDROID... SKIPPED
+Assert that (Optional) "2 of .+ complete" is visible... COMPLETED
+Run flow when "2 of .+ complete" is not visible...
+Run flow when "2 of .+ complete" is not visible... SKIPPED
+Assert that "2 of .+ complete" is visible... COMPLETED
+Take screenshot fieldnotes-07-task-ticked... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow Appearance buttons switch the theme
+Run flow when Platform is IOS and id: delete is visible...
+Run flow when Platform is IOS and id: delete is visible... SKIPPED
+Scrolling DOWN until "Pastel" is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on "Light"... COMPLETED
+Assert that (Optional) id: theme-light is visible... COMPLETED
+Run flow when id: theme-light is not visible...
+Run flow when id: theme-light is not visible... SKIPPED
+Assert that id: theme-light is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot fieldnotes-08-theme-light... COMPLETED
+Tap on "Bold"... COMPLETED
+Assert that (Optional) id: theme-bold is visible... COMPLETED
+Run flow when id: theme-bold is not visible...
+Run flow when id: theme-bold is not visible... SKIPPED
+Assert that id: theme-bold is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot fieldnotes-09-theme-bold... COMPLETED
+Tap on "Pastel"... COMPLETED
+Assert that (Optional) id: theme-pastel is visible... COMPLETED
+Run flow when id: theme-pastel is not visible...
+Run flow when id: theme-pastel is not visible... SKIPPED
+Assert that id: theme-pastel is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot fieldnotes-10-theme-pastel... COMPLETED
+Tap on "Dark"... COMPLETED
+Assert that (Optional) id: theme-glass is visible... COMPLETED
+Run flow when id: theme-glass is not visible...
+Run flow when id: theme-glass is not visible... SKIPPED
+Assert that id: theme-glass is visible... COMPLETED
+Wait for animation to end... COMPLETED
+Take screenshot fieldnotes-11-theme-dark... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED

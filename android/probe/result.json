@@ -1,0 +1,187 @@
+{
+  "app": "probe",
+  "platform": "android",
+  "served": true,
+  "finished": true,
+  "url": "exp://10.1.0.108:5418",
+  "seconds": 531,
+  "status": {
+    "app": "dir:/home/runner/work/Jenzi/Jenzi/qa-work/probe",
+    "state": "ready",
+    "at": "2027-01-02T09:15:20.210Z",
+    "url": "exp://10.1.0.108:5418",
+    "linked": false,
+    "name": "Capability probe",
+    "installSeconds": 0,
+    "readySeconds": 20
+  },
+  "flows": [],
+  "probe": [
+    {
+      "id": "glass",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: Android: GlassView falls back to a plain view",
+      "seconds": 14,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: Android: GlassView falls back to a plain view"
+    },
+    {
+      "id": "blur",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: BlurView rendered",
+      "seconds": 20,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: BlurView rendered"
+    },
+    {
+      "id": "symbols",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: SymbolView rendered",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: SymbolView rendered"
+    },
+    {
+      "id": "image",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: remote image 384x240",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: remote image 384x240"
+    },
+    {
+      "id": "audio",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: play advanced to 1.09s, pause stopped it",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: play advanced to 1.09s, pause stopped it"
+    },
+    {
+      "id": "haptics",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: impact + notification haptics sent",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: impact + notification haptics sent"
+    },
+    {
+      "id": "notifications",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: permission undetermined; local notification scheduled (301d27e0)",
+      "seconds": 16,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: permission undetermined; local notification scheduled (301d27e0)"
+    },
+    {
+      "id": "location",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: foreground permission undetermined; services on",
+      "seconds": 24,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: foreground permission undetermined; services on"
+    },
+    {
+      "id": "storage",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: sqlite ok; secure ok; file ok",
+      "seconds": 24,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: sqlite ok; secure ok; file ok"
+    },
+    {
+      "id": "device",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true",
+      "seconds": 27,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true"
+    },
+    {
+      "id": "svg",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: react-native-svg rendered",
+      "seconds": 27,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: react-native-svg rendered"
+    },
+    {
+      "id": "reanimated",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: worklet animation running",
+      "retaps": [
+        "open"
+      ],
+      "seconds": 26,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: worklet animation running (a tap did nothing and was pressed again: open)"
+    },
+    {
+      "id": "flash-list",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: FlashList with 500 rows",
+      "seconds": 20,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: FlashList with 500 rows"
+    },
+    {
+      "id": "webview",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: WebView rendered inline HTML",
+      "seconds": 29,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: WebView rendered inline HTML"
+    },
+    {
+      "id": "compose",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: Jetpack Compose Host rendered",
+      "seconds": 33,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: Jetpack Compose Host rendered"
+    },
+    {
+      "id": "all-modules",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: all 112 modules loaded",
+      "retaps": [
+        "open"
+      ],
+      "seconds": 30,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: all 112 modules loaded (a tap did nothing and was pressed again: open)"
+    }
+  ]
+}

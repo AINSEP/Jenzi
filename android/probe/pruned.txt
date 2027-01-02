@@ -1,0 +1,7 @@
+[phone-qa] Expo Go unavailable: expo-app-metrics (ExpoAppMetrics)
+[phone-qa] Expo Go unavailable: expo-observe (ExpoObserve)
+[phone-qa] Expo Go unavailable: expo-brownfield (ExpoBrownfieldModule)
+[phone-qa] Expo Go unavailable: expo-widgets (ExpoWidgets)
+[phone-qa] skipped 2 packages with no JS entry: expo-app-loader-provider, unimodules-app-loader
+[phone-qa] 112 modules -> /home/runner/work/Jenzi/Jenzi/qa-work/probe/mobile/src/probe/screens/modules.generated.ts
+[phone-qa] pruned 0 probe screens: none

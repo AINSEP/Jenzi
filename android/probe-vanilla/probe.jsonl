@@ -1,0 +1,22 @@
+{"id":"native-tabs","maestro":0,"outcome":"ok","text":"OK: this app runs on expo-router; the bar at the bottom is NativeTabs","seconds":11,"passed":true,"accepted":true,"summary":"OK: this app runs on expo-router; the bar at the bottom is NativeTabs"}
+{"id":"camera","maestro":0,"outcome":"ok","text":"OK: camera permission undetermined; available undefined","seconds":20,"passed":true,"accepted":true,"summary":"OK: camera permission undetermined; available undefined"}
+{"id":"expo-maps","maestro":0,"outcome":"ok","text":"OK: expo-maps GoogleMaps.View rendered","seconds":20,"passed":true,"accepted":true,"summary":"OK: expo-maps GoogleMaps.View rendered"}
+{"id":"react-native-maps","maestro":0,"outcome":"ok","text":"OK: react-native-maps MapView rendered","seconds":20,"passed":true,"accepted":true,"summary":"OK: react-native-maps MapView rendered"}
+{"id":"skia","maestro":0,"outcome":"ok","text":"OK: Skia canvas rendered","retaps":["open"],"seconds":19,"passed":true,"accepted":true,"summary":"OK: Skia canvas rendered (a tap did nothing and was pressed again: open)"}
+{"id":"image-manipulator","maestro":0,"outcome":"ok","text":"OK: resized to 100x75","seconds":22,"passed":true,"accepted":true,"summary":"OK: resized to 100x75"}
+{"id":"glass","maestro":0,"outcome":"ok","text":"OK: Android: GlassView falls back to a plain view","seconds":16,"passed":true,"accepted":true,"summary":"OK: Android: GlassView falls back to a plain view"}
+{"id":"blur","maestro":0,"outcome":"ok","text":"OK: BlurView rendered","seconds":25,"passed":true,"accepted":true,"summary":"OK: BlurView rendered"}
+{"id":"symbols","maestro":0,"outcome":"ok","text":"OK: SymbolView rendered","seconds":25,"passed":true,"accepted":true,"summary":"OK: SymbolView rendered"}
+{"id":"image","maestro":0,"outcome":"ok","text":"OK: remote image 384x240","seconds":27,"passed":true,"accepted":true,"summary":"OK: remote image 384x240"}
+{"id":"audio","maestro":0,"outcome":"ok","text":"OK: play advanced to 1.10s, pause stopped it","seconds":27,"passed":true,"accepted":true,"summary":"OK: play advanced to 1.10s, pause stopped it"}
+{"id":"haptics","maestro":0,"outcome":"ok","text":"OK: impact + notification haptics sent","seconds":27,"passed":true,"accepted":true,"summary":"OK: impact + notification haptics sent"}
+{"id":"notifications","maestro":0,"outcome":"ok","text":"OK: permission undetermined; local notification scheduled (6ed41999)","seconds":19,"passed":true,"accepted":true,"summary":"OK: permission undetermined; local notification scheduled (6ed41999)"}
+{"id":"location","maestro":0,"outcome":"ok","text":"OK: foreground permission undetermined; services on","seconds":30,"passed":true,"accepted":true,"summary":"OK: foreground permission undetermined; services on"}
+{"id":"storage","maestro":0,"outcome":"ok","text":"OK: sqlite ok; secure ok; file ok","seconds":29,"passed":true,"accepted":true,"summary":"OK: sqlite ok; secure ok; file ok"}
+{"id":"device","maestro":0,"outcome":"ok","text":"OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true","seconds":30,"passed":true,"accepted":true,"summary":"OK: device sdk_gphone64_x86_64; battery 1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer true"}
+{"id":"svg","maestro":0,"outcome":"ok","text":"OK: react-native-svg rendered","seconds":31,"passed":true,"accepted":true,"summary":"OK: react-native-svg rendered"}
+{"id":"reanimated","maestro":0,"outcome":"ok","text":"OK: worklet animation running","seconds":31,"passed":true,"accepted":true,"summary":"OK: worklet animation running"}
+{"id":"flash-list","maestro":0,"outcome":"ok","text":"OK: FlashList with 500 rows","seconds":26,"passed":true,"accepted":true,"summary":"OK: FlashList with 500 rows"}
+{"id":"webview","maestro":0,"outcome":"ok","text":"OK: WebView rendered inline HTML","seconds":32,"passed":true,"accepted":true,"summary":"OK: WebView rendered inline HTML"}
+{"id":"compose","maestro":0,"outcome":"ok","text":"OK: Jetpack Compose Host rendered","seconds":34,"passed":true,"accepted":true,"summary":"OK: Jetpack Compose Host rendered"}
+{"id":"all-modules","maestro":0,"outcome":"ok","text":"OK: all 43 modules loaded","seconds":34,"passed":true,"accepted":true,"summary":"OK: all 43 modules loaded"}

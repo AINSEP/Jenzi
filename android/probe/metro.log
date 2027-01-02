@@ -1,0 +1,69 @@
+Starting project at /home/runner/work/Jenzi/Jenzi/qa-data/expo/phone/session-WNMXwQ/mobile
+Starting Metro Bundler
+
+Skipping TypeScript setup: EXPO_NO_TYPESCRIPT_SETUP is enabled.
+Waiting on http://localhost:5418
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+Android Bundled 6383ms jenzi-phone-entry.js (4144 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+iOS Bundled 2387ms jenzi-phone-entry.js (4121 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+Android Bundled 1650ms jenzi-phone-entry.js (4144 modules)
+ WARN  Waiting for a DevTools connection to app='host.exp.exponent' on device='sdk_gphone64_x86_64 - 15 - API 35'.
+    Try again when the main bundle for the app is built and connection is established.
+    If no connection occurs, try to:
+    - Restart the app. For Android, force stopping the app first might be required.
+    - Ensure a stable connection to the device.
+    - Ensure that the app is built in a mode that supports debugging.
+    - Take the app out of running in the background.
+ WARN  [expo-notifications] Push notifications (remote notifications) are unavailable in Expo Go on Android since SDK 53. Local notifications remain available. Use a development build for push notifications: https://docs.expo.dev/develop/development-builds/introduction/
+ WARN  `expo-notifications` functionality is not fully supported in Expo Go:
+We recommend you instead use a development build to avoid limitations. Learn more: https://expo.fyi/dev-client.
+ WARN  [Reanimated] Reduced motion setting is enabled on this device. This warning is visible only in the development mode. Some animations will be disabled by default. You can override the behavior for individual animations, see https://docs.swmansion.com/react-native-reanimated/docs/guides/troubleshooting#reduced-motion-setting-is-enabled-on-this-device.
+ ERROR  Text strings must be rendered within a <Text> component. 
+
+Code: jenzi-phone-dev.js
+[0m [90m 37 |[39m       console[level] [33m=[39m ([33m...[39margs) [33m=>[39m {
+ [90m 38 |[39m         report(level[33m,[39m args)[33m;[39m
+[31m[1m>[22m[39m[90m 39 |[39m         [36mreturn[39m original[33m.[39mapply(console[33m,[39m args)[33m;[39m
+ [90m    |[39m                              [31m[1m^[22m[39m
+ [90m 40 |[39m       }[33m;[39m
+ [90m 41 |[39m     }
+ [90m 42 |[39m     [36mconst[39m previous [33m=[39m globalThis[33m.[39m[33mErrorUtils[39m[33m?[39m[33m.[39mgetGlobalHandler[33m?[39m[33m.[39m()[33m;[39m[0m
+Call Stack
+  console.level (jenzi-phone-dev.js:39:30) 
+
+Code: NativeViewManagerAdapter.native.js
+[0m [90m 147 |[39m         }
+ [90m 148 |[39m         render() {
+[31m[1m>[22m[39m[90m 149 |[39m             [36mreturn[39m [90m/*#__PURE__*/[39m _jsx([33mReactNativeComponent[39m[33m,[39m {
+ [90m     |[39m                                      [31m[1m^[22m[39m
+ [90m 150 |[39m                 [33m...[39mmapAriaProps([36mthis[39m[33m.[39mprops)[33m,[39m
+ [90m 151 |[39m                 ref[33m:[39m [36mthis[39m[33m.[39mnativeRef
+ [90m 152 |[39m             })[33m;[39m[0m
+Call Stack
+  NativeComponent#render (../../../sdk-58.1.1/node_modules/expo-modules-core/build/NativeViewManagerAdapter.native.js:149:38)
+  Component (../../../sdk-58.1.1/node_modules/@expo/ui/build/jetpack-compose/Button/index.js:22:34)
+  Compose (src/probe/screens/Compose.tsx:13:56)
+  ProbeApp (src/probe/ProbeApp.tsx:26:26)
+  App (src/App.tsx:5:10)

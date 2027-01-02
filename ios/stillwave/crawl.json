@@ -1,0 +1,82 @@
+{
+  "platform": "ios",
+  "startedAt": "2027-01-02T09:24:48.178Z",
+  "taps": [
+    {
+      "label": "Shuffle",
+      "input": false,
+      "point": [
+        44,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Shuffle.png",
+      "changed": true,
+      "appeared": [
+        "Shuffle, on",
+        "Afterglow"
+      ],
+      "vanished": [
+        "Shuffle",
+        "End of queue"
+      ]
+    },
+    {
+      "label": "Next",
+      "input": false,
+      "point": [
+        292,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Next.png",
+      "changed": true,
+      "appeared": [
+        "Pine Island"
+      ],
+      "vanished": [
+        "Lunar Tide"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "targets": [
+    "Shuffle",
+    "Next",
+    "Previous",
+    "Play",
+    "Repeat off",
+    "Add to favorites",
+    "Open queue"
+  ],
+  "untried": [
+    "Previous",
+    "Play",
+    "Repeat off",
+    "Add to favorites",
+    "Open queue"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2027-01-02T09:33:07.770Z"
+}

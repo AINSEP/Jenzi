@@ -1,0 +1,23 @@
+{"id":"glass","maestro":0,"outcome":"ok","text":"OK: Liquid Glass live (API true)","seconds":25,"passed":true,"accepted":true,"summary":"OK: Liquid Glass live (API true)"}
+{"id":"swiftui-glass","maestro":0,"outcome":"ok","text":"OK: SwiftUI Host rendered","retaps":["open"],"seconds":50,"passed":true,"accepted":true,"summary":"OK: SwiftUI Host rendered (a tap did nothing and was pressed again: open)"}
+{"id":"native-tabs","maestro":0,"outcome":"ok","text":"OK: this app runs on expo-router; the bar at the bottom is NativeTabs","seconds":22,"passed":true,"accepted":true,"summary":"OK: this app runs on expo-router; the bar at the bottom is NativeTabs"}
+{"id":"camera","maestro":0,"outcome":"ok","text":"OK: camera permission undetermined; available undefined","seconds":23,"passed":true,"accepted":true,"summary":"OK: camera permission undetermined; available undefined"}
+{"id":"expo-maps","maestro":0,"outcome":"ok","text":"OK: expo-maps AppleMaps.View rendered","seconds":32,"passed":true,"accepted":true,"summary":"OK: expo-maps AppleMaps.View rendered"}
+{"id":"react-native-maps","maestro":0,"outcome":"ok","text":"OK: react-native-maps MapView rendered","seconds":24,"passed":true,"accepted":true,"summary":"OK: react-native-maps MapView rendered"}
+{"id":"skia","maestro":0,"outcome":"ok","text":"OK: Skia canvas rendered","seconds":23,"passed":true,"accepted":true,"summary":"OK: Skia canvas rendered"}
+{"id":"image-manipulator","maestro":0,"outcome":"ok","text":"OK: resized to 100x75","seconds":23,"passed":true,"accepted":true,"summary":"OK: resized to 100x75"}
+{"id":"blur","maestro":0,"outcome":"ok","text":"OK: BlurView rendered","retaps":["open"],"seconds":22,"passed":true,"accepted":true,"summary":"OK: BlurView rendered (a tap did nothing and was pressed again: open)"}
+{"id":"mesh-gradient","maestro":0,"outcome":"ok","text":"OK: MeshGradientView rendered","seconds":30,"passed":true,"accepted":true,"summary":"OK: MeshGradientView rendered"}
+{"id":"symbols","maestro":0,"outcome":"ok","text":"OK: SymbolView rendered","seconds":27,"passed":true,"accepted":true,"summary":"OK: SymbolView rendered"}
+{"id":"image","maestro":0,"outcome":"ok","text":"OK: remote image 800x500","seconds":28,"passed":true,"accepted":true,"summary":"OK: remote image 800x500"}
+{"id":"audio","maestro":0,"outcome":"ok","text":"OK: play advanced to 0.55s, pause stopped it","seconds":28,"passed":true,"accepted":true,"summary":"OK: play advanced to 0.55s, pause stopped it"}
+{"id":"haptics","maestro":0,"outcome":"ok","text":"OK: impact + notification haptics sent","seconds":30,"passed":true,"accepted":true,"summary":"OK: impact + notification haptics sent"}
+{"id":"notifications","maestro":0,"outcome":"ok","text":"OK: permission undetermined; local notification scheduled (53a57a1f)","seconds":27,"passed":true,"accepted":true,"summary":"OK: permission undetermined; local notification scheduled (53a57a1f)"}
+{"id":"location","maestro":0,"outcome":"ok","text":"OK: foreground permission undetermined; services on","seconds":38,"passed":true,"accepted":true,"summary":"OK: foreground permission undetermined; services on"}
+{"id":"storage","maestro":0,"outcome":"ok","text":"OK: sqlite ok; secure ok; file ok","seconds":32,"passed":true,"accepted":true,"summary":"OK: sqlite ok; secure ok; file ok"}
+{"id":"device","maestro":0,"outcome":"ok","text":"OK: device Simulator iOS; battery -1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer false","seconds":30,"passed":true,"accepted":true,"summary":"OK: device Simulator iOS; battery -1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer false"}
+{"id":"svg","maestro":0,"outcome":"ok","text":"OK: react-native-svg rendered","seconds":38,"passed":true,"accepted":true,"summary":"OK: react-native-svg rendered"}
+{"id":"reanimated","maestro":0,"outcome":"ok","text":"OK: worklet animation running","seconds":38,"passed":true,"accepted":true,"summary":"OK: worklet animation running"}
+{"id":"flash-list","maestro":0,"outcome":"ok","text":"OK: FlashList with 500 rows","seconds":69,"passed":true,"accepted":true,"summary":"OK: FlashList with 500 rows"}
+{"id":"webview","maestro":1,"outcome":"none","text":"scrolling to open-webview failed","passed":false,"accepted":false,"summary":"no verdict read: scrolling to open-webview failed (maestro exit 1)"}
+{"id":"all-modules","maestro":1,"outcome":"none","text":"scrolling to open-all-modules failed","passed":false,"accepted":false,"summary":"no verdict read: scrolling to open-all-modules failed (maestro exit 1)"}

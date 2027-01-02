@@ -1,0 +1,94 @@
+{
+  "platform": "android",
+  "startedAt": "2027-01-02T09:25:06.128Z",
+  "taps": [
+    {
+      "label": "To do",
+      "input": false,
+      "point": [
+        166,
+        287
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-To-do.png",
+      "changed": true,
+      "appeared": [
+        "Review the mobile layout",
+        "Review"
+      ],
+      "vanished": [
+        "Write the launch brief",
+        "Design"
+      ]
+    },
+    {
+      "label": "Done",
+      "input": false,
+      "point": [
+        255,
+        287
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Done.png",
+      "changed": true,
+      "appeared": [
+        "Write the launch brief",
+        "Design",
+        "Share kickoff notes"
+      ],
+      "vanished": [
+        "Phone QA task",
+        "Review the mobile layout",
+        "Review"
+      ]
+    },
+    {
+      "label": "All tasks",
+      "input": false,
+      "point": [
+        66,
+        287
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-All-tasks.png",
+      "changed": true,
+      "appeared": [
+        "Phone QA task"
+      ],
+      "vanished": [
+        "Share kickoff notes"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Tools",
+    "Fieldnotes",
+    "Shared board",
+    "Small steps.",
+    "A running list for the work in front of you.",
+    "Progress",
+    "2 of 5 complete",
+    "Tasks",
+    "All tasks",
+    "To do",
+    "Done",
+    "New task",
+    "What needs doing?",
+    "Add task",
+    "Phone QA task",
+    "Inbox",
+    "Write the launch brief",
+    "Design"
+  ],
+  "targets": [
+    "To do",
+    "Done",
+    "All tasks"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2027-01-02T09:26:02.827Z"
+}

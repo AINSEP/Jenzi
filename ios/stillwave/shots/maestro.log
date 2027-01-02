@@ -1,0 +1,17 @@
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... COMPLETED
+Run flow when "Open in .*Expo Go.*" is visible...
+  RETAP open-in-expo-go... COMPLETED
+  Long press on (Optional) "Open"... COMPLETED
+Run flow when "Open in .*Expo Go.*" is visible... COMPLETED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .ready
+Assert that "Now Playing" is visible... COMPLETED

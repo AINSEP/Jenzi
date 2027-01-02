@@ -1,0 +1,392 @@
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... COMPLETED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .ready
+Tap on (Optional) "Continue"... WARNED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-glass is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-glass... COMPLETED
+Run flow when id: probe-list is visible...
+  RETAP glass-open... COMPLETED
+  Long press on (Optional) id: open-glass... WARNED
+Run flow when id: probe-list is visible... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT glass ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-glass... COMPLETED
+Scroll vertically... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot probe-glass-scrolled... COMPLETED
+DONE glass... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-swiftui-glass is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-swiftui-glass... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT swiftui-glass ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-swiftui-glass... COMPLETED
+Tap on (Optional) "Show glass sheet"... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Run flow when "Show glass sheet" is visible and "Close sheet" is not visible...
+Run flow when "Show glass sheet" is visible and "Close sheet" is not visible... SKIPPED
+Take screenshot probe-swiftui-glass-sheet... COMPLETED
+Tap on (Optional) "Close sheet"... COMPLETED
+Run flow when "Close sheet" is visible...
+  RETAP swiftui-glass-close... COMPLETED
+  Long press on (Optional) "Close sheet"... WARNED
+Run flow when "Close sheet" is visible... COMPLETED
+DONE swiftui-glass... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-blur is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-blur... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT blur ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-blur... COMPLETED
+DONE blur... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-mesh-gradient is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-mesh-gradient... COMPLETED
+Run flow when id: probe-list is visible...
+  RETAP mesh-gradient-open... COMPLETED
+  Long press on (Optional) id: open-mesh-gradient... COMPLETED
+Run flow when id: probe-list is visible... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT mesh-gradient ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-mesh-gradient... COMPLETED
+DONE mesh-gradient... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-symbols is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-symbols... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT symbols ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-symbols... COMPLETED
+DONE symbols... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-image is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-image... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT image ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-image... COMPLETED
+DONE image... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-audio is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-audio... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT audio ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-audio... COMPLETED
+DONE audio... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-haptics is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-haptics... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT haptics ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-haptics... COMPLETED
+DONE haptics... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-notifications is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-notifications... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT notifications ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-notifications... COMPLETED
+DONE notifications... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-location is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-location... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT location ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-location... COMPLETED
+DONE location... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-storage is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-storage... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT storage ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-storage... COMPLETED
+DONE storage... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-device is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-device... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT device ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-device... COMPLETED
+DONE device... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-svg is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-svg... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT svg ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-svg... COMPLETED
+DONE svg... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-reanimated is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-reanimated... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT reanimated ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms...WARNING: GL pipe is running in software mode (Renderer ID=0x1020400)
+ COMPLETED
+Take screenshot probe-reanimated... COMPLETED
+DONE reanimated... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-flash-list is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... FAILED
+
+No visible element found: id: open-flash-list
+
+Could not find a visible element matching selector: id: open-flash-list
+Tip: Try adjusting the following settings to improve detection:
+- `timeout`: current = 20000ms → Increase if you need more time to find the element
+- `speed`: current = 40 (0-100 scale) → Increase for faster scrolling if element is far away
+- `waitToSettleTimeoutMs`: current = Not defined → Set this value (e.g., 500ms) if your UI updates frequently between scrolls
+- `visibilityPercentage`: current = 100% → Lower this value if you want to detect partially visible elements
+- `centerElement`: current = true → Disable if you don't need the element to be centered after finding it
+
+
+==== Debug output (logs & screenshots) ====
+
+/Users/runner/work/Jenzi/Jenzi/qa-work/maestro-batch
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .ready
+Tap on (Optional) "Continue"... WARNED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Run flow when "Open in .*Expo Go.*" is visible...
+Run flow when "Open in .*Expo Go.*" is visible... SKIPPED
+Assert that "Open in .*Expo Go.*" is not visible... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible...
+Run flow when Platform is ANDROID and "Toggle Dev Menu" is visible... SKIPPED
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible...
+Run flow when Platform is ANDROID and "Toggle performance monitor" is visible... SKIPPED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-batch
+Scrolling DOWN until id: open-webview is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-webview... COMPLETED
+Run flow when id: probe-list is visible...
+Run flow when id: probe-list is visible... SKIPPED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT webview ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-webview... COMPLETED
+DONE webview... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Scrolling DOWN until id: open-all-modules is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering enabled... COMPLETED
+Tap on id: open-all-modules... COMPLETED
+Run flow when id: probe-list is visible...
+  RETAP all-modules-open... COMPLETED
+  Long press on (Optional) id: open-all-modules... COMPLETED
+Run flow when id: probe-list is visible... COMPLETED
+Assert that (Optional) "(OK|FAILED): .*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED): .*"... COMPLETED
+VERDICT all-modules ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-all-modules... COMPLETED
+DONE all-modules... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible...
+  Tap on id: probe-back... COMPLETED
+  Run flow when id: probe-back is visible...
+  Run flow when id: probe-back is visible... SKIPPED
+  Assert that id: probe-list is visible... COMPLETED
+Run /Users/runner/work/Jenzi/Jenzi/development/phone-qa/flows/common/back.yaml when id: probe-back is visible... COMPLETED
+Assert that id: probe-list is visible... COMPLETED

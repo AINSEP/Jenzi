@@ -1,0 +1,202 @@
+{
+  "app": "probe",
+  "platform": "ios",
+  "served": true,
+  "finished": true,
+  "url": "exp://192.168.64.14:5418",
+  "seconds": 1865,
+  "status": {
+    "app": "dir:/Users/runner/work/Jenzi/Jenzi/qa-work/probe",
+    "state": "ready",
+    "at": "2027-01-02T09:19:14.454Z",
+    "url": "exp://192.168.64.14:5418",
+    "linked": false,
+    "name": "Capability probe",
+    "installSeconds": 0,
+    "readySeconds": 78
+  },
+  "flows": [],
+  "probe": [
+    {
+      "id": "glass",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: Liquid Glass live (API true)",
+      "retaps": [
+        "open"
+      ],
+      "seconds": 57,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: Liquid Glass live (API true) (a tap did nothing and was pressed again: open)"
+    },
+    {
+      "id": "swiftui-glass",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: SwiftUI Host rendered",
+      "retaps": [
+        "close"
+      ],
+      "seconds": 65,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: SwiftUI Host rendered (a tap did nothing and was pressed again: close)"
+    },
+    {
+      "id": "blur",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: BlurView rendered",
+      "seconds": 18,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: BlurView rendered"
+    },
+    {
+      "id": "mesh-gradient",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: MeshGradientView rendered",
+      "retaps": [
+        "open"
+      ],
+      "seconds": 42,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: MeshGradientView rendered (a tap did nothing and was pressed again: open)"
+    },
+    {
+      "id": "symbols",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: SymbolView rendered",
+      "seconds": 21,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: SymbolView rendered"
+    },
+    {
+      "id": "image",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: remote image 800x500",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: remote image 800x500"
+    },
+    {
+      "id": "audio",
+      "maestro": 0,
+      "outcome": "failed",
+      "text": "FAILED: play() did not advance: currentTime=0.169856584",
+      "seconds": 25,
+      "passed": false,
+      "accepted": false,
+      "summary": "FAILED: play() did not advance: currentTime=0.169856584"
+    },
+    {
+      "id": "haptics",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: impact + notification haptics sent",
+      "seconds": 27,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: impact + notification haptics sent"
+    },
+    {
+      "id": "notifications",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: permission undetermined; local notification scheduled (f5883b25)",
+      "seconds": 22,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: permission undetermined; local notification scheduled (f5883b25)"
+    },
+    {
+      "id": "location",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: foreground permission undetermined; services on",
+      "seconds": 32,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: foreground permission undetermined; services on"
+    },
+    {
+      "id": "storage",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: sqlite ok; secure ok; file ok",
+      "seconds": 25,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: sqlite ok; secure ok; file ok"
+    },
+    {
+      "id": "device",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: device Simulator iOS; battery -1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer false",
+      "seconds": 26,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: device Simulator iOS; battery -1.00; clipboard probe; sha256 ba9c736f; biometric hw true; accelerometer false"
+    },
+    {
+      "id": "svg",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: react-native-svg rendered",
+      "seconds": 30,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: react-native-svg rendered"
+    },
+    {
+      "id": "reanimated",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: worklet animation running",
+      "seconds": 36,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: worklet animation running"
+    },
+    {
+      "id": "flash-list",
+      "maestro": 1,
+      "outcome": "none",
+      "text": "scrolling to open-flash-list failed",
+      "passed": false,
+      "accepted": false,
+      "summary": "no verdict read: scrolling to open-flash-list failed (maestro exit 1)"
+    },
+    {
+      "id": "webview",
+      "maestro": 0,
+      "outcome": "ok",
+      "text": "OK: WebView rendered inline HTML",
+      "seconds": 38,
+      "passed": true,
+      "accepted": true,
+      "summary": "OK: WebView rendered inline HTML"
+    },
+    {
+      "id": "all-modules",
+      "maestro": 0,
+      "outcome": "failed",
+      "text": "FAILED: 2 of 114 modules threw on load (expo-brownfield, expo-widgets). expo-brownfield: Cannot find native module 'ExpoBrownfieldModule' | expo-widgets: Cannot find native module 'ExpoWidgets'",
+      "retaps": [
+        "open"
+      ],
+      "seconds": 34,
+      "passed": false,
+      "accepted": false,
+      "summary": "FAILED: 2 of 114 modules threw on load (expo-brownfield, expo-widgets). expo-brownfield: Cannot find native module 'ExpoBrownfieldModule' | expo-widgets: Cannot find native module 'ExpoWidgets' (a tap did nothing and was pressed again: open)"
+    }
+  ]
+}

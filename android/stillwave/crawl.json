@@ -1,0 +1,189 @@
+{
+  "platform": "android",
+  "startedAt": "2027-01-02T09:16:18.746Z",
+  "taps": [
+    {
+      "label": "Shuffle",
+      "input": false,
+      "point": [
+        44,
+        499
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Shuffle.png",
+      "changed": true,
+      "appeared": [
+        "Shuffle, on",
+        "Pine Island"
+      ],
+      "vanished": [
+        "Shuffle",
+        "End of queue"
+      ]
+    },
+    {
+      "label": "Next",
+      "input": false,
+      "point": [
+        223,
+        499
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Next.png",
+      "changed": true,
+      "appeared": [
+        "Preparing song",
+        "Still Water"
+      ],
+      "vanished": [
+        "Lunar Tide",
+        "Play"
+      ]
+    },
+    {
+      "label": "Previous",
+      "input": false,
+      "point": [
+        98,
+        499
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Previous.png",
+      "changed": true,
+      "appeared": [
+        "Lunar Tide",
+        "Play"
+      ],
+      "vanished": [
+        "Preparing song",
+        "Still Water"
+      ]
+    },
+    {
+      "label": "Play",
+      "input": false,
+      "point": [
+        160,
+        499
+      ],
+      "tapped": true,
+      "screenshot": "crawl-04-Play.png",
+      "changed": true,
+      "appeared": [
+        "Seek, 0:06",
+        "Pause"
+      ],
+      "vanished": [
+        "Seek, 0:00",
+        "Play"
+      ]
+    },
+    {
+      "label": "Repeat off",
+      "input": false,
+      "point": [
+        276,
+        499
+      ],
+      "tapped": true,
+      "screenshot": "crawl-05-Repeat-off.png",
+      "changed": true,
+      "appeared": [
+        "Seek, 0:24",
+        "Repeat all"
+      ],
+      "vanished": [
+        "Seek, 0:06",
+        "Repeat off"
+      ]
+    },
+    {
+      "label": "Add to favorites",
+      "input": false,
+      "point": [
+        276,
+        362
+      ],
+      "tapped": true,
+      "screenshot": "crawl-06-Add-to-favorites.png",
+      "changed": true,
+      "appeared": [
+        "Remove from favorites",
+        "Seek, 0:40"
+      ],
+      "vanished": [
+        "Add to favorites",
+        "Seek, 0:24"
+      ]
+    },
+    {
+      "label": "Open queue",
+      "input": false,
+      "point": [
+        260,
+        572
+      ],
+      "tapped": true,
+      "screenshot": "crawl-07-Open-queue.png",
+      "changed": true,
+      "appeared": [
+        "Close sheet",
+        "Drag handle",
+        "Queue",
+        "Close Queue",
+        "Now playing",
+        "Stillwave · 2:50",
+        "Then, on repeat",
+        "Stillwave · 2:39",
+        "Still Water"
+      ],
+      "vanished": [
+        "Tools",
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Remove from favorites",
+        "Seek, 0:40",
+        "Shuffle, on",
+        "Previous",
+        "Pause",
+        "Next",
+        "Repeat all"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Tools",
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek, 0:00",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "targets": [
+    "Shuffle",
+    "Next",
+    "Previous",
+    "Play",
+    "Repeat off",
+    "Add to favorites",
+    "Open queue"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2027-01-02T09:18:25.192Z"
+}
