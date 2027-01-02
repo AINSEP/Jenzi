@@ -86,6 +86,16 @@ test('every turn without native access denies the same built-in tools', () => {
     .toEqual([...locked.filter(tool => tool !== 'SubagentHandback'), 'mcp__claude-in-chrome__*']);
 });
 
+test('a turn without native access gives OpenCode no allow-list, so it can still start', () => {
+  const opencode = { id: 'opencode', supportsNativeToolAccess: true };
+  for (const options of [launchOptions(false, 'opencode', false, false, opencode),
+    launchOptions(true, 'opencode', false, true, opencode), displayedLaunchOptions(false, 'opencode')]) {
+    expect(options.allowedTools).toBeUndefined();
+    expect(options.permissionMode).toBe('restricted');
+    expect(options.nativeToolAccess).toBe(false);
+  }
+});
+
 test('a saved switch that is on keeps every saved choice and adds no extra limits', () => {
   const saved = { ...nativeLaunchOptions.nativeCapabilities, shell: true };
   expect(launchOptions(false, 'claude', false, false, { id: 'claude', supportsNativeToolAccess: true }, saved))

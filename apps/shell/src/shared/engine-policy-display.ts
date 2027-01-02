@@ -34,7 +34,10 @@ export function baseLaunchOptions(agentId: string | null | undefined, row?: Engi
   capabilities: NativeCapabilities = allOff): LaunchPolicy {
   // Jini turns each switch into the selected engine's own CLI flags, and refuses what an engine cannot honour.
   if (Object.values(capabilities).some(Boolean)) return permissionOptions(agentId, capabilities);
-  if (row && (row.id !== agentId || row.fullCliAccessOnly || !row.supportsNativeToolAccess)) return nativeLaunchOptions;
+  // Jini's locked policy carries an MCP allow-list, and OpenCode refuses to start with one unless it has a
+  // private config home (bug#9370).
+  if (agentId === 'opencode') return { ...nativeLaunchOptions, allowedTools: undefined };
+  if (row &&(row.id !== agentId || row.fullCliAccessOnly || !row.supportsNativeToolAccess)) return nativeLaunchOptions;
   // Jini 0.7.20 requires Codex's existing MCP consent to start. Its native tool lock
   // separately strips personal MCP and settings from the staged home and disables
   // plugins, apps and skill installation in the CLI on both creation and resume.
