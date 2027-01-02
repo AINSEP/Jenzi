@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
@@ -50,5 +50,8 @@ it('removes partially written starter files when creating an app fails', async (
     await expect(apps.create('Broken starter', 'react')).rejects.toMatchObject({ code: 'EEXIST' });
     expect(await readdir(root)).toEqual([]);
     expect(await apps.list()).toEqual([]);
+    const retry = await apps.create('Broken starter', 'react', { starter: { 'src/index.ts': 'recovered' } });
+    expect(await apps.list()).toMatchObject([{ id: retry.id, name: 'Broken starter' }]);
+    expect(await readFile(join(root, retry.id, 'files', 'src/index.ts'), 'utf8')).toBe('recovered');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
