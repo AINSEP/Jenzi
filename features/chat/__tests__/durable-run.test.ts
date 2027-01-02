@@ -39,8 +39,10 @@ test('lost start receipt recovers by reply ID and reconnects after the last uniq
 test('unconfirmed completion stops reconnecting without claiming a saved terminal', async () => {
   const request = vi.fn(async () => new Response('event: unconfirmed\ndata: {}\n\n'));
   const onTerminal = vi.fn();
+  const onEvent = vi.fn();
   await expect(client(request).follow({ runId: 'run', threadId: 'thread', after: 0,
-    handlers: { onEvent: vi.fn(), onTerminal } as never })).rejects.toThrow('could not be confirmed');
+    handlers: { onEvent, onTerminal } as never })).rejects.toThrow('could not be confirmed');
+  expect(onEvent.mock.calls.map(([event]) => event)).toEqual([{ kind: 'status', label: 'Reconnecting…' }]);
   expect(request).toHaveBeenCalledTimes(3);
   expect(onTerminal).not.toHaveBeenCalled();
 });
