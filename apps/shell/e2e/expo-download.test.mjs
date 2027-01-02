@@ -75,8 +75,8 @@ test('a cold Expo preview downloads Expo by itself, then the phone preview opens
   const show = page.getByRole('region', { name: 'Real phone preview' }).locator('button:enabled')
     .filter({ hasText: /^(?:Show phone preview|Stop phone preview|Retry)$/ }).first();
   await show.waitFor({ timeout: 30_000 });
-  // One download installs Expo, then the Expo Go packages at the versions Expo lists (two npm runs).
-  assert.equal((await runs()).length, 2, 'One download must run npm once for Expo and once for its Expo Go packages');
+  // The first download installs the core packages only. This app names nothing else, so npm runs once.
+  assert.equal((await runs()).length, 1, 'The first download must install the core packages and nothing more');
   assert.equal((await call('workspace.build', { id })).status, 200);
   // A Mobile app has only its phone preview: no web artifact, and no Expo web export.
   const { body: warm } = await call('workspace.preview', { id });
@@ -87,6 +87,6 @@ test('a cold Expo preview downloads Expo by itself, then the phone preview opens
   const reloaded = await (await warmPreview).json();
   assert.deepEqual([reloaded.artifact, reloaded.needsExpoSdk], [null, undefined]);
   await show.waitFor({ timeout: 15_000 });
-  assert.equal((await runs()).length, 2, 'Warm builds must not download again');
+  assert.equal((await runs()).length, 1, 'Warm builds must not download again');
   assert.deepEqual((await calls(expoReceipt)).filter(args => args.includes('export')), [], 'Jenzi must not export the app for the web');
 });

@@ -32,7 +32,7 @@ fs.writeFileSync('node_modules/expo/bin/cli', '');
   await fakeExpoInstall(sdk, { cli: 'throw new Error("This copy is incomplete");' });
   const manifest = join(sdk, 'node_modules', 'expo', 'package.json');
   const saved = await readFile(manifest, 'utf8');
-  await rm(join(sdk, 'node_modules', 'expo-audio', 'package.json'));
+  await rm(join(sdk, 'node_modules', '@expo/ui', 'package.json'));
 
   const page = await f.page('/workspace?app=' + id + '&tab=preview');
   const failure = page.locator('.expo-download');
@@ -49,5 +49,5 @@ fs.writeFileSync('node_modules/expo/bin/cli', '');
   await writeFile(online, '');
   await again.click();
   await failure.waitFor({ state: 'detached', timeout: 30_000 });
-  assert.equal(await runs(), 3, 'Try again runs npm once for Expo and once for its Expo Go packages');
+  assert.equal(await runs(), 2, 'Try again runs npm once, for the core packages');
 });
