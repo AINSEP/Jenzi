@@ -21,7 +21,7 @@ test('restore preserves both copies when an app has been recreated under its old
   await reopen().moveApp(id, 'owner', signal);
   const trash = reopen();
   const { items } = await trash.list(undefined, signal);
-  expect(items).toMatchObject([{ entityId: id, title: 'Notes' }]);
+  expect(items).toMatchObject([{ entityId: id, title: 'Notes', entityType: 'App', actorPrincipalId: 'owner', actorUsername: 'Owner' }]);
   await mkdir(live);
   await writeFile(join(live, 'draft'), 'replacement');
   expect(await trash.restore(items, signal)).toMatchObject({ restored: 0, results: [{ outcome: 'version-changed' }] });
