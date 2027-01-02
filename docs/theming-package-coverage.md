@@ -1,6 +1,6 @@
 # Shared theming package coverage
 
-## Compatibility with the pinned 0.7.69 release
+## Compatibility with the pinned 0.7.70 release
 
 The published source and declarations match the archive integrity in the lockfile. This is a source comparison. The server swap is blocked by the asset lifecycle.
 
