@@ -13,6 +13,9 @@ import { ownFolder, sdkInstallLock, sdkLayout, sdkUseLock } from './expo-storage
 
 type Versions = Record<string, string>;
 
+/** Some packages are large downloads: Skia's are 290 MB, though most of it is dropped again. The owner can cancel sooner. */
+const installTimeoutMs = 600_000;
+
 const readOptional = (path: string) => readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
   if (error.code !== 'ENOENT') throw error;
   return undefined;
@@ -93,7 +96,7 @@ export function createExpoSdk(work: string, dependencies: Versions & { expo: str
       await writeFile(join(next, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies: wanted }));
       // Expo's catalog includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
       // React pin. Peers come from the catalog below, at Expo's versions; npm just does not pick its own.
-      await runExpoNpm(next, ['install', ...peers ? [] : ['--legacy-peer-deps']], { signal, timeout: 180_000 });
+      await runExpoNpm(next, ['install', ...peers ? [] : ['--legacy-peer-deps']], { signal, timeout: installTimeoutMs });
       const tree = join(next, 'node_modules');
       const known = await sdkPackages(tree, dependencies);
       const more = (await unmetPackages(tree, known)).filter(name => !Object.hasOwn(wanted, name));
