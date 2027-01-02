@@ -89,12 +89,11 @@ async function sweepPhoneSessions(work: string, signal: AbortSignal) {
   const parent = await realpath(join(work, 'phone'));
   await sweepOwnedTempRoots({ roots: [{ parent, prefix: sessionPrefix }], fs, lock: withFileLock, clock: { nowMs: Date.now }, signal },
     { olderThanMs: 0, limit: Infinity });
-  const names = await folderNames(parent);
-  for (const name of names) {
+  for (const name of await folderNames(parent)) {
     // Sessions made before 2027-01 name no owner. A preview left open for a whole day is not worth weeks of leftovers.
     const old = /^session-[A-Za-z0-9]{6}$/.test(name) && await ownFolder(parent, name)
       && Date.now() - (await lstat(join(parent, name))).mtimeMs > dayMs;
-    const orphan = name.endsWith(usesSuffix) && !names.includes(name.slice(0, -usesSuffix.length) + '.lock');
+    const orphan = name.endsWith(usesSuffix) && !await lstat(join(parent, name.slice(0, -usesSuffix.length) + '.lock')).catch(missing);
     if (old || orphan) await rm(join(parent, name), { recursive: true, force: true });
   }
 }
