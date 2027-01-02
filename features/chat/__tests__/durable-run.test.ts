@@ -50,7 +50,7 @@ test('unconfirmed completion stops reconnecting without claiming a saved termina
 test('a reopened Dashboard keeps review delivery through an unconfirmed save without replaying live effects', async () => {
   const request = vi.fn<ReplyIO['request']>()
     .mockResolvedValueOnce(new Response('event: unconfirmed\ndata: {}\n\n'))
-    .mockResolvedValueOnce(new Response('id: 5\nevent: end\ndata: {"status":"succeeded"}\n\n'));
+    .mockResolvedValueOnce(new Response('id: 5\nevent: end\ndata: {"status":"succeeded","events":[{"kind":"text","text":"saved reply"}]}\n\n'));
   const onTerminal = vi.fn();
   await client(request).follow({ runId: 'run', threadId: 'thread', after: 4,
     handlers: { onEvent: vi.fn(), onTerminal } as never });
@@ -60,7 +60,8 @@ test('a reopened Dashboard keeps review delivery through an unconfirmed save wit
     expect(input).toMatchObject({ after: 4, reviewWindowId: 'window', windowId: undefined, live: false });
   }
   expect(onTerminal).toHaveBeenCalledOnce();
-  expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run', status: 'succeeded' }));
+  expect(onTerminal).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run', status: 'succeeded',
+    events: [{ kind: 'text', text: 'saved reply' }] }));
 });
 
 test('a Preview repair starts the same saved run as any other message', async () => {
