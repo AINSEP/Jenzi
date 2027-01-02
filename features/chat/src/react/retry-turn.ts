@@ -34,7 +34,7 @@ function pendingSave(pane: UseChatPaneResult, appId: string | undefined, thread:
 }
 
 /** Skip notices, but never cross another reply to find a user message. */
-function candidate(messages: readonly ChatMessage[]) {
+export function retryCandidate(messages: readonly ChatMessage[]) {
   let replyId: string | undefined;
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
@@ -47,10 +47,6 @@ function candidate(messages: readonly ChatMessage[]) {
     replyId = message.id;
   }
   return undefined;
-}
-
-export function retryTurnText(messages: readonly ChatMessage[]) {
-  return candidate(messages)?.text;
 }
 
 function ready(pane: UseChatPaneResult, thread: string | null) {
@@ -77,7 +73,7 @@ export function useRetryTurn(pane: RetryPane, { appId, thread, waitForSave }: Re
   // offer after reopening a saved chat where the original controller is gone.
   const eligible = publish && ready(pane, thread);
   const pending = eligible ? pendingSave(pane, appId, thread) : undefined;
-  const offer = pending ?? (eligible ? candidate(pane.conversation.messages) : undefined);
+  const offer = pending ?? (eligible ? retryCandidate(pane.conversation.messages) : undefined);
   const notStarted = !!pending?.notStarted;
   const { replyId, text } = offer ?? {};
   const { agentId, model, reasoning } = pane.selection;

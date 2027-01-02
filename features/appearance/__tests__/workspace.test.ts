@@ -11,8 +11,9 @@ test('reopening keeps the explicit appearance after a refused edit and a late le
   const look = createAppearance(dir);
   await look.migrateMode({ mode: 'light' }, signal);
   expect(await look.get()).toMatchObject({ mode: 'light' });
-  await look.set({ mode: 'dark', font: 'geist' }, signal);
+  await look.set({ mode: 'dark', font: 'geist', accent: '#A1B2C3' }, signal);
+  await look.set({ font: 'geist' }, signal);
   await expect(look.set({ mode: 'light', font: 'missing' }, signal)).rejects.toThrow(/Font/);
   await look.migrateMode({ mode: 'light' }, signal);
-  expect(await createAppearance(dir).get()).toMatchObject({ mode: 'dark', font: 'geist' });
+  expect(await createAppearance(dir).get()).toMatchObject({ mode: 'dark', font: 'geist', accent: '#a1b2c3' });
 });

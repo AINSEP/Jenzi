@@ -2,29 +2,33 @@
 // They are written by hand: no run had saved a real commands.json yet. Runs now keep each one in <app>/commands/.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { batchVerdicts, describeProbe, probeAccepted, probePassed, probeVerdict } from './probe-verdict.mjs';
+import { batchVerdicts, describeProbe, probeAccepted, probePassed } from './probe-verdict.mjs';
 
 const LABEL = 'VERDICT ${maestro.copiedText}';
 const step = (command, evaluatedCommand, sequenceNumber, status = 'COMPLETED') =>
   ({ command, metadata: { status, timestamp: 1766300000000, duration: 40, sequenceNumber, evaluatedCommand } });
 const wait = { assertConditionCommand: { condition: { visible: { textRegex: '(OK|FAILED): .*' } }, timeout: '15000', optional: true } };
 const read = (label) => ({ assertConditionCommand: { condition: { scriptCondition: 'true' }, label } });
-const commandsJson = (label) => JSON.stringify([step(wait, wait, 3), step(read(LABEL), read(label), 6)], null, 2);
-const row = (json, maestro = 0) => ({ id: 'camera', maestro, ...probeVerdict(json) });
+const commandsJson = (label, id = 'camera') => JSON.stringify([
+  step(wait, wait, 3),
+  step(read(LABEL), read('VERDICT ' + id + ' ' + label), 6),
+  step(read('DONE ' + id), read('DONE ' + id), 7),
+]);
+const row = (json, { id = 'camera', platform = 'ios' } = {}) => batchVerdicts(json, [id], { platform, maestro: 0 })[0];
 
 test('a probe screen passes only when it said OK and its flow finished', () => {
-  const ok = row(commandsJson('VERDICT OK: permission granted'));
+  const ok = row(commandsJson('OK: permission granted'));
   assert.deepEqual([ok.outcome, probePassed(ok), describeProbe(ok)], ['ok', true, 'OK: permission granted']);
   assert.equal(probePassed({ ...ok, maestro: 1 }), false);
 
-  const failed = row(commandsJson("VERDICT FAILED: Cannot find native module 'ExpoCamera'"));
+  const failed = row(commandsJson("FAILED: Cannot find native module 'ExpoCamera'"));
   assert.deepEqual([failed.outcome, probePassed(failed), describeProbe(failed)], ['failed', false, "FAILED: Cannot find native module 'ExpoCamera'"]);
 });
 
 test('no verdict read is its own outcome and never passes', () => {
   // The cleared clipboard, the label Maestro left unfilled (what its terminal output shows), a system dialog's button,
   // a flow that stopped before the read, and a run that saved nothing.
-  for (const json of [commandsJson('VERDICT none'), commandsJson(LABEL), commandsJson('VERDICT OK'), JSON.stringify([step(wait, wait, 3)]), '']) {
+  for (const json of [commandsJson('none'), commandsJson('${maestro.copiedText}'), commandsJson('OK'), JSON.stringify([step(wait, wait, 3)]), '']) {
     const none = row(json);
     assert.equal(none.outcome, 'none');
     assert.equal(probePassed(none), false);
@@ -33,19 +37,21 @@ test('no verdict read is its own outcome and never passes', () => {
 });
 
 test('only the missing Android Expo Go mesh gradient adapter is a known limit', () => {
-  const missing = commandsJson('VERDICT FAILED: ViewManagerAdapter_ExpoMeshGradient was not found in the UIManager');
+  const failure = (label, id = 'mesh-gradient') => commandsJson(label, id);
+  const message = 'FAILED: ViewManagerAdapter_ExpoMeshGradient was not found in the UIManager';
+  const missing = failure(message);
   const android = { platform: 'android', id: 'mesh-gradient' };
-  const knownLimit = { ...probeVerdict(missing, android), maestro: 0 };
+  const knownLimit = row(missing, android);
   assert.equal(knownLimit.outcome, 'known-limit');
-  const withAppIdentifier = commandsJson('VERDICT FAILED: ViewManagerAdapter_ExpoMeshGradient_fixture was not found in the UIManager');
-  assert.equal(probeVerdict(withAppIdentifier, android).outcome, 'known-limit');
+  const withAppIdentifier = failure('FAILED: ViewManagerAdapter_ExpoMeshGradient_fixture was not found in the UIManager');
+  assert.equal(row(withAppIdentifier, android).outcome, 'known-limit');
   assert.equal(probePassed(knownLimit), false);
   assert.equal(probeAccepted(knownLimit), true);
   assert.equal(probeAccepted({ ...knownLimit, maestro: 1 }), false);
-  assert.equal(probeVerdict(missing, { ...android, platform: 'ios' }).outcome, 'failed');
-  assert.equal(probeVerdict(missing, { ...android, id: 'all-modules' }).outcome, 'failed');
-  assert.equal(probeVerdict(commandsJson('VERDICT FAILED: invalid mesh colors'), android).outcome, 'failed');
-  assert.equal(probeVerdict('', android).outcome, 'none');
+  assert.equal(row(missing, { ...android, platform: 'ios' }).outcome, 'failed');
+  assert.equal(row(failure(message, 'all-modules'), { ...android, id: 'all-modules' }).outcome, 'failed');
+  assert.equal(row(failure('FAILED: invalid mesh colors'), android).outcome, 'failed');
+  assert.equal(row('', android).outcome, 'none');
 });
 
 const marked = (label, timestamp = 0, status = 'COMPLETED') => ({ command: read('x'), metadata: { status, timestamp, evaluatedCommand: read(label) } });
@@ -74,7 +80,7 @@ test('a screen whose markers are missing never passes, even if Maestro exited 0'
 test('the module verdict names every failure without copying error details', async () => {
   const { moduleResult } = await import('./apps/capability-probe/mobile/src/probe/module-result.ts');
   const result = moduleResult(3, ['first: detail', '@group/second: detail']);
-  const report = row(commandsJson('VERDICT ' + result.accessibilityLabel));
+  const report = row(commandsJson(result.accessibilityLabel));
   assert.equal(describeProbe(report), 'FAILED: 2 of 3 modules threw on load (first, @group/second)');
   assert.equal(probePassed(report), false);
   assert.equal(result.detail, '2 of 3 modules threw on load');

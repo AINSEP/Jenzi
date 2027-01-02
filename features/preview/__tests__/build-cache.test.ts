@@ -27,7 +27,8 @@ test('an SDK setup requirement does not cache an earlier artifact under the new 
   expect((await cache.readPreview('app')).artifact?.revision).toBe('first');
   revisionId = 'second';
   installed = false;
-  expect(await cache.readPreview('app')).toMatchObject({ artifact: null, needsExpoSdk: true });
+  expect(await cache.readPreview('app')).toMatchObject({ artifact: null, error: setupRequired.message,
+    needsExpoSdk: true, needsExpoSdkToShow: true });
   installed = true;
   expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
   expect(build).toHaveBeenCalledTimes(3);
@@ -57,11 +58,12 @@ test('a preview reuses its cached build without reading the asset bytes again', 
     isSetupRequired: (_error): _error is Error => false,
   });
 
-  await cache.readPreview('app');
-  expect((await cache.readPreview('app')).artifact?.revision).toBe('first');
+  const initial = await cache.readPreview('app');
+  expect(initial.artifact).toMatchObject({ html: 'first', revision: 'first' });
+  expect(await cache.readPreview('app')).toEqual(initial);
   revisionId = 'second';
   expect((await cache.readPreview('app')).artifact?.revision).toBe('second');
-  await cache.readPreview('app', { force: true });
+  expect((await cache.readPreview('app', { force: true })).artifact).toMatchObject({ html: 'second', revision: 'second' });
   expect(byteReads).toEqual([true, false, true, true]);
   expect(build.mock.calls.map(call => call[4])).toEqual([assetBytes, assetBytes, assetBytes]);
 });
@@ -84,6 +86,9 @@ test('a failed reservation release does not replace why the preview failed', asy
     isSetupRequired: (_error): _error is Error => false,
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  try { expect(await cache.readPreview('app')).toMatchObject({ error: 'the first failure' }); }
+  try {
+    expect(await cache.readPreview('app')).toMatchObject({ artifact: null, error: 'the first failure' });
+    expect(cache.lastBuild('app')).toMatchObject({ ok: false, revision: 'first', error: 'the first failure' });
+  }
   finally { vi.restoreAllMocks(); }
 });
