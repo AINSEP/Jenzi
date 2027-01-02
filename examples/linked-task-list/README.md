@@ -7,7 +7,7 @@ cd examples/linked-task-list
 npm ci --offline --ignore-scripts
 ```
 
-On this machine the warm tarballs are in `$HOME/.jenzi/workspace/expo/npm-cache`; pass that path with `--cache` if needed. Use a supported Node version (22.13+, 24.3+ on the 24.x line, or 26+).
+Use a supported Node version (22.13+, 24.3+ on the 24.x line, or 26+).
 
 A cold npm cache needs the named batch in `package-lock.json` fetched before this works. Run `npm ci --ignore-scripts --prefer-offline` only after approving that fetch. Builds do not install dependencies. The shell's Playwright is separate, under `apps/shell`.
 

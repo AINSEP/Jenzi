@@ -1,12 +1,13 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoDownloadStatus } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { activateExpoSdk, createExpoCache, ExpoSdkRollbackError, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { activateExpoSdk, createExpoCache, ExpoSdkRollbackError, dependenciesInstalled, exists, waitForExpoLock } from './expo-cache.ts';
 import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
+import { runExpoNpm } from './expo-npm.ts';
+import { createExpoTidy, sdkInstallLock } from './expo-storage.ts';
 type Files = Record<string, string>;
 
 // Expo's own Metro defaults. Expo Go resolves whatever the installed SDK provides, @expo/ui included.
@@ -28,6 +29,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
     metroConfig, runPhone, metroFetch: hostPorts.metroFetch, expoAppFiles, expoFacesFiles, reporter: hostPorts.reporter });
   const shutdown = new AbortController();
+  const tidy = createExpoTidy({ work, reporter: hostPorts.reporter });
 
   const marker = join(sdk, '.installed');
   const core = Object.keys(expoDependencies);
@@ -75,21 +77,19 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     const next = sdk + '.next';
     const nextModules = join(next, 'node_modules');
     await rm(next, { recursive: true, force: true });
+    try { await stage(next, nextModules, signal); }
+    // The npm cache is in there too, so neither a finished nor a failed install keeps it.
+    finally { await rm(next, { recursive: true, force: true }); }
+  }
+
+  async function stage(next: string, nextModules: string, signal: AbortSignal) {
     await mkdir(next, { recursive: true });
     const npm = async (dependencies: Record<string, string>, peers: 'strict' | 'skip') => {
       await writeFile(join(next, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
       // Expo's list includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
       // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
-      const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        ...peers === 'skip' ? ['--legacy-peer-deps'] : [], '--cache', join(work, 'npm-cache')], {
-        cwd: next, env: expoInstallEnv(next), signal, timeout: 180_000,
-      });
-      if (!result.ok) {
-        const cause = { code: result.code, exitCode: result.code, signal: (result.error as { signal?: string } | null)?.signal };
-        const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
-          ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
-        throw new Error('Could not install Expo preview dependencies. ' + detail, { cause });
-      }
+      await runExpoNpm(next, ['install', ...peers === 'skip' ? ['--legacy-peer-deps'] : []], { signal, timeout: 180_000 })
+        .catch((error: Error) => { throw new Error('Could not install Expo preview dependencies. ' + error.message, { cause: error.cause }); });
     };
     await npm(expoDependencies, 'strict');
     // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
@@ -104,7 +104,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   /** Only the Expo download below calls this, for Preview or phone_qr. No build can install. */
   function installApproved(requestSignal: AbortSignal) {
     const signal = AbortSignal.any([shutdown.signal, requestSignal]);
-    return waitForExpoLock({ lockPath: join(work, 'sdk-install.lock'), signal, timeoutMs: Infinity, run: () => install(signal) });
+    return waitForExpoLock({ lockPath: join(work, sdkInstallLock), signal, timeoutMs: Infinity, run: () => install(signal) });
   }
 
   type ExpoKind = 'expo' | 'linked';
@@ -169,7 +169,8 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const restoreReact = (isLiveReact: (id: string) => Promise<boolean>) =>
     cache.restoreReact(isLiveReact, restoreFailed).catch((error: unknown) => { restoreFailed(error); throw error; });
 
-  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, expoDownload, goModules, sharedPackages, sharedRequirements, openView: cache.openView, restoreReact, removeApp, tidy, async close() {
+    await tidy.close();
     await phone.close();
     await linked.close();
     shutdown.abort();

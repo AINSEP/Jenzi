@@ -975,5 +975,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     expoDownload,
     watchSource: projects.watchSource, trackSourceWork: projects.trackSourceWork, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, managedServer,
     async close() { await managedServer.close(); await projects.close(); },
-    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };
+    reconcilePreview: projects.reconcilePreview, tidyExpo: expo.tidy.start, linkedMarker: projects.linkedMarker };
 }

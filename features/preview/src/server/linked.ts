@@ -11,7 +11,8 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { activateExpoSdk, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { activateExpoSdk, dependenciesInstalled, exists, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { runExpoNpm } from './expo-npm.ts';
 export { linkedCssEscape };
 type Files = Record<string, string>;
 
@@ -184,20 +185,23 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       // Built beside the real folder and swapped in when complete, so a failure leaves an earlier copy as it was.
       const next = batch + '.next';
       await rm(next, { recursive: true, force: true });
-      await mkdir(next, { recursive: true });
-      await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
-        writeFile(join(next, path), await readFile(join(template, path)))));
-      const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: next, env: expoInstallEnv(next), signal, timeout: 90_000 });
-      signal.throwIfAborted();
-      if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''),
-        { cause: { code: result.code, exitCode: result.code, signal: (result.error as { signal?: string } | null)?.signal } });
-      await writeFile(join(next, '.installed'), '');
-      await activateExpoSdk(next, batch);
+      try { await stageStarter(next, signal); }
+      // The npm cache is in there too, so neither a finished nor a failed install keeps it.
+      finally { await rm(next, { recursive: true, force: true }); }
     } });
     // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
     // after releasing the starter lock, so the two installs never write into the same tree.
     await sharedSdk.installApproved(signal);
+  }
+
+  async function stageStarter(next: string, signal: AbortSignal) {
+    await mkdir(next, { recursive: true });
+    await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
+      writeFile(join(next, path), await readFile(join(template, path)))));
+    await runExpoNpm(next, ['ci'], { signal, timeout: 90_000 })
+      .catch((error: Error) => { throw new Error('Could not install linked preview dependencies. ' + error.message, { cause: error.cause }); });
+    await writeFile(join(next, '.installed'), '');
+    await activateExpoSdk(next, batch);
   }
 
   function boardFor(id: string) {
