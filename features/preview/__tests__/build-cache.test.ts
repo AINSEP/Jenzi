@@ -86,6 +86,9 @@ test('a failed reservation release does not replace why the preview failed', asy
     isSetupRequired: (_error): _error is Error => false,
   });
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  try { expect(await cache.readPreview('app')).toMatchObject({ error: 'the first failure' }); }
+  try {
+    expect(await cache.readPreview('app')).toMatchObject({ artifact: null, error: 'the first failure' });
+    expect(cache.lastBuild('app')).toMatchObject({ ok: false, revision: 'first', error: 'the first failure' });
+  }
   finally { vi.restoreAllMocks(); }
 });
