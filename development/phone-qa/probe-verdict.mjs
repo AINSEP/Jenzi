@@ -32,14 +32,6 @@ function classify(text, { id, platform } = {}) {
   return { outcome: 'none', text: 'the screen showed no OK or FAILED line in time' };
 }
 
-export function probeVerdict(commandsJson, options) {
-  const steps = readSteps(commandsJson);
-  if (!steps) return { outcome: 'none', text: NO_FILE };
-  const labels = steps.map(labelOf).filter((label) => label.startsWith('VERDICT '));
-  if (!labels.length) return { outcome: 'none', text: STOPPED };
-  return classify(labels.at(-1).slice('VERDICT '.length).trim(), options);
-}
-
 function stoppedAt(steps, id) {
   const target = 'open-' + id;
   const failed = steps.some(step => step?.metadata?.status === 'FAILED'
