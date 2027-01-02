@@ -8,9 +8,13 @@ import { withGuideApproval } from '../server/composition/guide-approval.ts';
 it('waits for owner approval before sending and runs ordinary writes directly', async () => {
   const context: ToolExecutionContext = {
     executionId: 'execution', principal: { id: 'owner' }, run: { id: 'run' },
-    input: {}, signal: new AbortController().signal,
+    input: { message: 'Draft for review' }, signal: new AbortController().signal,
   };
-  const execute = vi.fn(async () => 'done');
+  const delivered: unknown[] = [];
+  const execute = vi.fn(async (request: ToolExecutionContext) => {
+    delivered.push(request.input);
+    return 'done';
+  });
   const registration: ToolRegistration = {
     descriptor: { id: 'guide_test', readOnly: false },
     handler: execute, policy: { authorize: () => 'allow' },
@@ -20,10 +24,12 @@ it('waits for owner approval before sending and runs ordinary writes directly', 
   await expect(send.handler(context)).rejects.toThrow('not approved');
   expect(confirm).toHaveBeenCalledOnce();
   expect(execute).not.toHaveBeenCalled();
+  expect(delivered).toEqual([]);
   confirm.mockResolvedValueOnce('confirm');
   await expect(send.handler(context)).resolves.toBe('done');
   expect(confirm).toHaveBeenCalledTimes(2);
 
+  expect(delivered).toEqual([{ message: 'Draft for review' }]);
   const write = withGuideApproval(registration, ['write'], 'owner', () => confirm);
   await expect(write.handler(context)).resolves.toBe('done');
   expect(confirm).toHaveBeenCalledTimes(2);
