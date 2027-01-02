@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { createChatHistory } from '../src/server/chat-history';
-import { retryTurnText } from '../src/react/retry-turn';
+import { retryCandidate } from '../src/react/retry-turn';
 import type { ChatMessage } from '@jini-ai/chat/core';
 
 function open(dir: string) {
@@ -47,6 +47,6 @@ test('reopening a saved failed reply offers the original message for retry', asy
   try {
     const messages = await reopened.dispatch('chat.messages', { id }) as ChatMessage[];
     expect(messages).toMatchObject([question, { id: 'reply', runStatus: 'failed', content: 'First' }]);
-    expect(retryTurnText(messages)).toBe(question.content);
+    expect(retryCandidate(messages)).toEqual({ replyId: 'reply', text: question.content });
   } finally { reopened.close(); }
 });
