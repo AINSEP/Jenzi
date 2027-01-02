@@ -23,7 +23,7 @@ beforeEach(async () => {
   await mkdir(template);
   await writeFile(join(template, 'package.json'), JSON.stringify({ dependencies: { expo: version } }));
   await writeFile(join(template, 'package-lock.json'), '{}');
-  npm = await fakeNpm(root, { registry: { expo: {}, 'expo-audio': {} }, catalog: { 'expo-audio': '~1.0.0' } });
+  npm = await fakeNpm(root, { registry: { expo: { files: ['ios/Core.xcframework/core', 'build/index.js'] }, 'expo-audio': {} }, catalog: { 'expo-audio': '~1.0.0' } });
   vi.stubEnv('PATH', npm.bin);
 });
 afterEach(async () => {
@@ -51,6 +51,15 @@ it.each(['expo', 'linked'] as const)('leaves no npm cache behind when the %s ins
   expect(download.error).toContain('ENOTFOUND');
   expect(download.error).not.toContain('_logs');
   expect(await expoFolder()).toEqual([]);
+});
+
+it.each(['expo', 'linked'] as const)('the %s install is complete without its native libraries', async kind => {
+  const { expoDownload } = preview();
+  await expoDownload.start(kind, 'app', () => {}).done;
+  expect(await expoDownload.status(kind)).toEqual({ state: 'installed' });
+  const expo = join(work, kind === 'linked' ? 'linked-sdk-2.0.0' : 'sdk-2.0.0', 'node_modules/expo');
+  expect((await readdir(expo)).sort()).toEqual(['bin', 'build', 'bundledNativeModules.json', 'ios', 'package.json']);
+  expect(await readdir(join(expo, 'ios'))).toEqual([]);
 });
 
 it('removes the shared npm cache of an earlier version, but not while an install runs', async () => {

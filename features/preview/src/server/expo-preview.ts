@@ -7,6 +7,7 @@ import { expoGoDependencies, readBundledModules, sdkPackages, withSdkPeers } fro
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 import { runExpoNpm } from './expo-npm.ts';
+import { removeNativeLibraries } from './expo-natives.ts';
 import { createExpoTidy, sdkInstallLock } from './expo-storage.ts';
 type Files = Record<string, string>;
 
@@ -95,6 +96,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
     const bundled = await readBundledModules(nextModules);
     await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
+    await removeNativeLibraries(nextModules, signal);
     if (!await sdkReady(nextModules)) throw new Error('Expo preview setup did not install all required Expo Go packages.');
     signal.throwIfAborted();
     await writeFile(join(next, '.installed'), '');

@@ -13,6 +13,7 @@ import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
 import { activateExpoSdk, dependenciesInstalled, exists, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 import { runExpoNpm } from './expo-npm.ts';
+import { removeNativeLibraries } from './expo-natives.ts';
 export { linkedCssEscape };
 type Files = Record<string, string>;
 
@@ -198,8 +199,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     await mkdir(next, { recursive: true });
     await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
       writeFile(join(next, path), await readFile(join(template, path)))));
-    await runExpoNpm(next, ['ci'], { signal, timeout: 90_000 })
+    // A preview runs the starter's dependencies. Its dev tools only serve someone who works on the starter itself.
+    await runExpoNpm(next, ['ci', '--omit=dev'], { signal, timeout: 90_000 })
       .catch((error: Error) => { throw new Error('Could not install linked preview dependencies. ' + error.message, { cause: error.cause }); });
+    await removeNativeLibraries(join(next, 'node_modules'), signal);
     await writeFile(join(next, '.installed'), '');
     await activateExpoSdk(next, batch);
   }
