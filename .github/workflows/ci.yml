@@ -176,6 +176,13 @@ jobs:
       - name: Fetch the locked Electron binary with its packaged checksums
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
         run: node apps/shell/node_modules/electron/install.js
+      # Installs what a first-time user gets from the real registry, about two minutes. On a pull request the script runs
+      # only when a file that decides the install changed. On main it always runs.
+      - name: Check the size of the Expo download
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }} # ci-guard-exception check-skipped: needs the installed packages from the setup step
+        run: node development/ci/expo-size.mts ${BASE_SHA:+--base "$BASE_SHA"}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
       # desktop-linked-compat starts the shell as it was at this commit, which is on no branch.
       - name: Fetch the pre-build baseline commit
         if: ${{ !cancelled() }}

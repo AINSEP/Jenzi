@@ -35,6 +35,9 @@ export async function ownFolder(parent: string, name: string) {
 
 export const folderNames = async (path: string) => await readdir(path).catch(missing) ?? [];
 
+/** What a folder holds. Links count for nothing and are not followed. */
+export const folderBytes = async (path: string) => (await measureStorageTree({ root: path, targets: [] })).total.knownBytes;
+
 /** Runs while no Jenzi on this profile installs Expo. Every version of Jenzi takes these same locks to install. */
 export async function whileNoInstall(work: string, signal: AbortSignal, run: () => Promise<void>) {
   const linked = (await folderNames(work)).filter(name => /^linked-sdk-\d+\.\d+\.\d+\.lock$/.test(name));
@@ -125,8 +128,7 @@ async function trimMetroCache(work: string, signal: AbortSignal) {
       // Metro writes into the numbered folders below, so they can be newer than their parent.
       const times = await Promise.all([path, ...(await folderNames(path)).map(name => join(path, name))]
         .map(async entry => (await lstat(entry).catch(missing))?.mtimeMs ?? 0));
-      const { total } = await measureStorageTree({ root: path, targets: [] });
-      caches.push({ path, openApp, usedAt: times.reduce((a, b) => Math.max(a, b), 0), bytes: total.knownBytes });
+      caches.push({ path, openApp, usedAt: times.reduce((a, b) => Math.max(a, b), 0), bytes: await folderBytes(path) });
     }
   }
   let bytes = caches.reduce((sum, cache) => sum + cache.bytes, 0);
