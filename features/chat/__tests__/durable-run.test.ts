@@ -32,7 +32,8 @@ test('lost start receipt recovers by reply ID and reconnects after the last uniq
   await done.promise;
   expect(receipt).toEqual({ runId: 'run' });
   expect(calls).toEqual(['start', 'status', 'follow', 'follow']);
-  expect(onEvent.mock.calls.filter(([event]) => event.kind === 'text')).toHaveLength(1);
+  expect(onEvent.mock.calls.map(([event]) => event).filter(event => event.kind === 'text'))
+    .toEqual([{ kind: 'text', text: 'one' }]);
 });
 
 test('unconfirmed completion stops reconnecting without claiming a saved terminal', async () => {
